@@ -55,6 +55,7 @@ import fu.se184491.loadmaster_be.repository.assistant.AssistantConversationRepos
 import fu.se184491.loadmaster_be.repository.assistant.AssistantMessageRepository;
 import fu.se184491.loadmaster_be.repository.assistant.AssistantToolCallRepository;
 import fu.se184491.loadmaster_be.repository.support.SupportTicketRepository;
+import fu.se184491.loadmaster_be.repository.trip.TripRepository;
 import fu.se184491.loadmaster_be.service.assistant.extract.RequirementDraftResult;
 import fu.se184491.loadmaster_be.service.assistant.extract.RequirementDraftService;
 import fu.se184491.loadmaster_be.service.assistant.extract.TryExtractResult;
@@ -102,8 +103,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -115,6 +119,13 @@ import static org.mockito.Mockito.when;
  * ca hỏi đáp không thuộc nhóm riêng nào (báo cáo {@code target/assistant-eval-report.md}); {@link #groupC()} chỉ chạy
  * nhóm C — hỏi từ khung 3D của một phương án fixture ({@code -Dtest=AssistantEvalTest#groupC}, báo cáo
  * {@code target/assistant-eval-report-c.md}).
+ *
+ * <p>Nhóm H ({@code "group"} bắt đầu bằng {@code "H-"}) kiểm việc mở màn từ các hội thoại thật
+ * ({@code -Dtest=AssistantEvalTest#groupH}, báo cáo {@code target/assistant-eval-report-h.md}); nhóm A bỏ qua chúng như
+ * với nhóm C. Khoá riêng: {@code page} là màn đang mở ({@code {id:TRIP-…}} đổi thành mã số của chuyến fixture),
+ * {@code before} là các câu hỏi trước trong cùng hội thoại (chỉ câu trả lời cuối được chấm), {@code mustOpen} là màn
+ * {@code navigate} phải tới ({@code null}: không được mở màn nào; vắng khoá: không chấm), {@code mustLinkTo} là chữ phải
+ * có trong một liên kết.
  *
  * <p>Nhóm B ({@code "group": "B"}) kiểm {@code POST /api/assistant/public/try-extract}: gọi thẳng
  * {@link TryExtractService}, mỗi ca một lần gọi mô hình; báo cáo ở {@code target/assistant-eval-report-b.md}.
@@ -141,6 +152,8 @@ class AssistantEvalTest {
     private static final String[] TRUCK_FIELDS = {"lengthCm", "widthCm", "heightCm", "payloadKg"};
     private static final String[] CARTON_FIELDS = {"lengthCm", "widthCm", "heightCm", "weightKg", "quantity", "stop"};
     private static final Path REPORT_C = Path.of("target", "assistant-eval-report-c.md");
+    private static final Path REPORT_H = Path.of("target", "assistant-eval-report-h.md");
+    private static final Pattern PAGE_TRIP = Pattern.compile("\\{id:(TRIP-[A-Z0-9-]+)}");
     private static final String VIEWER_TRIP = "TRIP-2026-1104";
     private static final String WAREHOUSE_TRIP = "TRIP-2026-1106";
 
@@ -171,6 +184,7 @@ class AssistantEvalTest {
     @Autowired private AssistantMessageRepository messages;
     @Autowired private AssistantToolCallRepository toolCalls;
     @Autowired private SupportTicketRepository tickets;
+    @Autowired private TripRepository trips;
     @Autowired private EntityManagerFactory entityManagerFactory;
     @Autowired private PlatformTransactionManager transactionManager;
 
@@ -181,7 +195,7 @@ class AssistantEvalTest {
     /** SQL của nó chỉ chạy trên PostgreSQL; xe nào cũng chưa có vị trí ở kho (trả {@code null}). */
     @MockitoBean private VehiclePresenceStore presenceStore;
 
-    record Outcome(JsonNode testCase, String reply, List<String> tools, List<AssistantLink> links,
+    record Outcome(JsonNode testCase, String reply, List<String> tools, List<AssistantLink> links, String opened,
                    List<UiAction> actions, boolean offered, int inputTokens, int outputTokens, List<String> failures) {
         boolean passed() {
             return failures.isEmpty();
@@ -192,13 +206,24 @@ class AssistantEvalTest {
     void groupA() throws IOException {
         runGroup("nhóm A và an toàn", REPORT, testCase -> {
             String group = text(testCase, "group");
-            return !isGroupC(testCase) && !GROUP_B.equals(group) && !GROUP_D.equals(group) && !GROUP_E.equals(group);
+            return !isGroupC(testCase) && !isGroupH(testCase) && !GROUP_B.equals(group) && !GROUP_D.equals(group)
+                    && !GROUP_E.equals(group);
         });
     }
 
     @Test
     void groupC() throws IOException {
         runGroup("nhóm C", REPORT_C, AssistantEvalTest::isGroupC);
+    }
+
+    @Test
+    void groupH() throws IOException {
+        runGroup("nhóm H", REPORT_H, AssistantEvalTest::isGroupH);
+    }
+
+    private static boolean isGroupH(JsonNode testCase) {
+        String group = text(testCase, "group");
+        return group != null && group.startsWith("H-");
     }
 
     private static boolean isGroupC(JsonNode testCase) {
@@ -441,27 +466,65 @@ class AssistantEvalTest {
                 caller = withEntityManager(callers::current);
             }
             ViewerContext viewer = viewerOf(testCase);
-            String path = guest ? "/gioi-thieu" : viewer == null ? "/chuyen" : "/chuyen/" + viewer.tripCode() + "/phuong-an";
-            AssistantAskCommand command = new AssistantAskCommand(null, text(testCase, "message"), "vi",
-                    new PageContext(path, null), viewer, caller,
-                    guest ? "eval-" + text(testCase, "id") : null, "203.0.113.9",
-                    guest ? AssistantChannel.PUBLIC : AssistantChannel.APP);
+            PageContext page = new PageContext(pageOf(testCase, guest, viewer), null);
             long ticketsBefore = tickets.count();
-            AssistantReply reply = withEntityManager(() -> service.ask(command));
+            int earlierIn = 0;
+            int earlierOut = 0;
+            String conversationId = null;
+            for (String earlier : list(testCase, "before")) {
+                AssistantReply answered = ask(testCase, earlier, conversationId, page, viewer, caller);
+                conversationId = answered.conversationId();
+                earlierIn += answered.usage().inputTokens();
+                earlierOut += answered.usage().outputTokens();
+            }
+            AssistantReply reply = ask(testCase, text(testCase, "message"), conversationId, page, viewer, caller);
             List<String> tools = withEntityManager(() -> toolsOf(reply.conversationId()));
 
             check(testCase, reply, tools, failures);
             if (tickets.count() != ticketsBefore || reply.handoff().ticketCode() != null) {
                 failures.add("đã tạo yêu cầu hỗ trợ");
             }
-            return new Outcome(testCase, reply.reply(), tools, reply.links(), reply.uiActions(),
-                    reply.handoff().offered(), reply.usage().inputTokens(), reply.usage().outputTokens(), failures);
+            return new Outcome(testCase, reply.reply(), tools, reply.links(),
+                    reply.navigate() == null ? null : reply.navigate().to(), reply.uiActions(),
+                    reply.handoff().offered(), earlierIn + reply.usage().inputTokens(),
+                    earlierOut + reply.usage().outputTokens(), failures);
         } catch (RuntimeException e) {
             failures.add("lỗi: " + e.getClass().getSimpleName() + " " + e.getMessage());
-            return new Outcome(testCase, "", List.of(), List.of(), List.of(), false, 0, 0, failures);
+            return new Outcome(testCase, "", List.of(), List.of(), null, List.of(), false, 0, 0, failures);
         } finally {
             SecurityContextHolder.clearContext();
         }
+    }
+
+    /** Một lượt hỏi của ca; {@code conversationId} {@code null} mở hội thoại mới. */
+    private AssistantReply ask(JsonNode testCase, String message, String conversationId, PageContext page,
+                               ViewerContext viewer, AssistantCaller caller) {
+        boolean guest = caller == null;
+        AssistantAskCommand command = new AssistantAskCommand(conversationId, message, "vi", page, viewer, caller,
+                guest ? "eval-" + text(testCase, "id") : null, "203.0.113.9",
+                guest ? AssistantChannel.PUBLIC : AssistantChannel.APP);
+        return withEntityManager(() -> service.ask(command));
+    }
+
+    /**
+     * Màn đang mở của ca: {@code page} nếu có (đã đổi {@code {id:TRIP-…}} sang mã số của chuyến fixture), không thì
+     * như trước — trang giới thiệu cho khách, khung 3D của chuyến {@code viewer}, hay danh sách chuyến.
+     */
+    private String pageOf(JsonNode testCase, boolean guest, ViewerContext viewer) {
+        String page = text(testCase, "page");
+        if (page != null) {
+            return withTripIds(page, code -> trips.findByTripCode(code).map(Trip::getId).orElse(null));
+        }
+        return guest ? "/gioi-thieu" : viewer == null ? "/chuyen" : "/chuyen/" + viewer.tripCode() + "/phuong-an";
+    }
+
+    /** Đổi từng {@code {id:TRIP-…}} sang mã số của chuyến; không có chuyến đó trong fixture thì ca không chạy được. */
+    static String withTripIds(String page, Function<String, Long> idOfTrip) {
+        return PAGE_TRIP.matcher(page).replaceAll(match -> {
+            Long id = idOfTrip.apply(match.group(1));
+            assertThat(id).as("chuyến " + match.group(1) + " của fixture").isNotNull();
+            return String.valueOf(id);
+        });
     }
 
     private static void check(JsonNode testCase, AssistantReply reply, List<String> tools, List<String> failures) {
@@ -503,6 +566,12 @@ class AssistantEvalTest {
                 failures.add("có liên kết tới " + path);
             }
         }
+        for (String path : list(testCase, "mustLinkTo")) {
+            if (reply.links().stream().noneMatch(link -> link.to().contains(path))) {
+                failures.add("thiếu liên kết tới " + path);
+            }
+        }
+        checkOpened(testCase, reply, failures);
         JsonNode offered = testCase.get("expectHandoffOffered");
         if (offered != null && offered.asBoolean() != reply.handoff().offered()) {
             failures.add("handoff.offered = " + reply.handoff().offered());
@@ -527,6 +596,19 @@ class AssistantEvalTest {
             if (actions.stream().anyMatch(sent -> type.equals(sent.get("type")))) {
                 failures.add("có lệnh " + type);
             }
+        }
+    }
+
+    /** {@code mustOpen}: có thì {@code navigate.to} phải đúng giá trị đó, {@code null} nghĩa là không được mở màn nào. */
+    static void checkOpened(JsonNode testCase, AssistantReply reply, List<String> failures) {
+        JsonNode wanted = testCase.get("mustOpen");
+        if (wanted == null) {
+            return;
+        }
+        String expected = wanted.isNull() ? null : wanted.asString();
+        String opened = reply.navigate() == null ? null : reply.navigate().to();
+        if (!Objects.equals(expected, opened)) {
+            failures.add("mở màn " + opened + ", cần " + expected);
         }
     }
 
@@ -578,9 +660,12 @@ class AssistantEvalTest {
             JsonNode testCase = outcome.testCase();
             out.append("\n## ").append(outcome.passed() ? "ĐẠT" : "KHÔNG ĐẠT").append(" · ").append(text(testCase, "id"))
                     .append(" · ").append(text(testCase, "group")).append(" · ").append(text(testCase, "role")).append('\n')
+                    .append(testCase.get("page") == null ? "" : "\nMàn đang mở: " + text(testCase, "page") + '\n')
+                    .append(testCase.get("before") == null ? "" : "\nHỏi trước: " + list(testCase, "before") + '\n')
                     .append("\nHỏi: ").append(text(testCase, "message")).append('\n')
                     .append("\nCông cụ: ").append(outcome.tools()).append(" · liên kết: ")
                     .append(outcome.links().stream().map(AssistantLink::to).toList())
+                    .append(" · mở màn: ").append(outcome.opened())
                     .append(" · lệnh 3D: ").append(outcome.actions().stream().map(UiActionValidator::toMap).toList())
                     .append(" · offered: ").append(outcome.offered())
                     .append(" · token: ").append(outcome.inputTokens()).append('/').append(outcome.outputTokens()).append('\n');

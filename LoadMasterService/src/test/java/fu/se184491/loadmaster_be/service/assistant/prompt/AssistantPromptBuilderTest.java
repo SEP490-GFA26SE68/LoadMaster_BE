@@ -37,6 +37,15 @@ class AssistantPromptBuilderTest {
     }
 
     @Test
+    void rulesTellTheModelToOpenAScreenInTheSameTurnAndNeverToPromiseIt() {
+        for (AssistantChannel channel : AssistantChannel.values()) {
+            assertThat(builder.systemText(channel)).as(channel.name())
+                    .contains("open_page")
+                    .contains("không bao giờ viết \"mình sẽ mở\"");
+        }
+    }
+
+    @Test
     void systemTextIsTheSameWhateverThePageSends() {
         String before = builder.systemText(AssistantChannel.APP);
         String context = builder.turnContext(DISPATCHER, new PageContext("/chuyen", INJECTION), null, "vi", NOW);
