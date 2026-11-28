@@ -1,0 +1,243 @@
+package fu.se184491.loadmaster_be.service.assistant.tool.action;
+
+import fu.se184491.loadmaster_be.constant.account.UserRole;
+import fu.se184491.loadmaster_be.repository.assistant.AssistantToolCallRepository;
+import fu.se184491.loadmaster_be.service.assistant.model.AssistantLink;
+import fu.se184491.loadmaster_be.service.assistant.output.LinkTarget;
+import fu.se184491.loadmaster_be.service.assistant.tool.AssistantToolRegistry;
+import fu.se184491.loadmaster_be.service.assistant.tool.AssistantTurn;
+import fu.se184491.loadmaster_be.service.assistant.tool.ToolCallLog;
+import fu.se184491.loadmaster_be.service.assistant.tool.ToolScope;
+import org.junit.jupiter.api.Test;
+import org.springframework.ai.chat.model.ToolContext;
+import org.springframework.ai.tool.ToolCallback;
+
+import java.time.Clock;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+
+/** Hai công cụ liên kết: gắn liên kết dưới câu trả lời và mở màn, theo quyền của người hỏi và màn họ đang ở. */
+class LinkToolTest {
+
+    private static final ToolScope PLANNER_USER = ToolScope.of(UserRole.DISPATCHER);
+    private static final LinkTarget PLANNER = LinkTarget.PLANNER;
+    private static final LinkTarget TRIPS = LinkTarget.TRIPS;
+    private static final LinkTarget FLEET = LinkTarget.FLEET;
+
+    private final LinkTool tool = new LinkTool();
+
+    private static AssistantTurn turnAt(String path, String currentTripCode) {
+        return turn(PLANNER_USER, path, currentTripCode);
+    }
+
+    private static AssistantTurn turn(ToolScope scope, String path, String currentTripCode) {
+        return new AssistantTurn(scope, "vi", null, false, null, List.of(), null, currentTripCode, path);
+    }
+
+    private static ToolContext context(AssistantTurn turn) {
+        return new ToolContext(Map.of(AssistantTurn.CONTEXT_KEY, turn));
+    }
+
+    private LinkTool.Result suggest(AssistantTurn turn, LinkTarget target, String tripCode) {
+        return tool.suggestLink(target, tripCode, context(turn));
+    }
+
+    private LinkTool.Result open(AssistantTurn turn, LinkTarget target, String tripCode) {
+        return tool.openPage(target, tripCode, context(turn));
+    }
+
+    @Test
+    void missingTripCodeMeansTheTripOnScreen() {
+        AssistantTurn turn = turnAt("/chuyen/TRIP-1/toi-uu", "TRIP-1");
+
+        assertThat(suggest(turn, PLANNER, null).status()).isEqualTo("ADDED");
+
+        assertThat(turn.links())
+                .containsExactly(new AssistantLink("Phương án xếp hàng chuyến TRIP-1", "/chuyen/TRIP-1/phuong-an"));
+    }
+
+    @Test
+    void blankTripCodeMeansTheTripOnScreenToo() {
+        for (String blank : new String[]{"", "   "}) {
+            AssistantTurn turn = turnAt("/chuyen/TRIP-1/toi-uu", "TRIP-1");
+
+            assertThat(suggest(turn, PLANNER, blank).status()).as("suggest '" + blank + "'").isEqualTo("ADDED");
+            assertThat(open(turn, PLANNER, blank).status()).as("open '" + blank + "'").isEqualTo("OPENING");
+            assertThat(turn.navigate()).isEqualTo(
+                    new AssistantLink("Phương án xếp hàng chuyến TRIP-1", "/chuyen/TRIP-1/phuong-an"));
+        }
+    }
+
+    @Test
+    void aTripCodeFromTheModelWinsOverTheOneOnScreen() {
+        AssistantTurn turn = turnAt("/chuyen/TRIP-1/toi-uu", "TRIP-1");
+
+        assertThat(suggest(turn, PLANNER, "TRIP-2").status()).isEqualTo("ADDED");
+
+        assertThat(turn.links())
+                .containsExactly(new AssistantLink("Phương án xếp hàng chuyến TRIP-2", "/chuyen/TRIP-2/phuong-an"));
+    }
+
+    @Test
+    void noTripOnScreenAndNoTripCodeIsNotAvailable() {
+        AssistantTurn turn = turnAt("/chuyen", null);
+
+        assertThat(suggest(turn, LinkTarget.TRIP_DETAIL, null).status()).isEqualTo("NOT_AVAILABLE");
+        assertThat(open(turn, LinkTarget.TRIP_DETAIL, "  ").status()).isEqualTo("NOT_AVAILABLE");
+        assertThat(turn.links()).isEmpty();
+        assertThat(turn.navigate()).isNull();
+    }
+
+    @Test
+    void theScreenAlreadyOpenGetsNoLink() {
+        AssistantTurn turn = turnAt("/chuyen", null);
+
+        assertThat(suggest(turn, TRIPS, null).status()).isEqualTo("ALREADY_OPEN");
+        assertThat(turn.links()).isEmpty();
+    }
+
+    @Test
+    void theTripScreenOnViewIsAlreadyOpenWhenTheTripCodeCameFromTheScreen() {
+        AssistantTurn turn = turnAt("/chuyen/TRIP-1/phuong-an", "TRIP-1");
+
+        assertThat(suggest(turn, PLANNER, null)).isEqualTo(
+                new LinkTool.Result("ALREADY_OPEN", "Phương án xếp hàng chuyến TRIP-1"));
+        assertThat(suggest(turn, PLANNER, "TRIP-2").status()).isEqualTo("ADDED");
+        assertThat(turn.links()).extracting(AssistantLink::to).containsExactly("/chuyen/TRIP-2/phuong-an");
+    }
+
+    @Test
+    void anUnknownScreenOnViewIsNeverAlreadyOpen() {
+        AssistantTurn turn = turnAt(null, null);
+
+        assertThat(suggest(turn, TRIPS, null).status()).isEqualTo("ADDED");
+        assertThat(open(turn, FLEET, null).status()).isEqualTo("OPENING");
+    }
+
+    @Test
+    void openPageSetsOneScreenAndKeepsItsLink() {
+        AssistantTurn turn = turnAt("/giam-sat", null);
+
+        assertThat(open(turn, TRIPS, null)).isEqualTo(new LinkTool.Result("OPENING", "Chuyến hàng"));
+        assertThat(turn.navigate()).isEqualTo(new AssistantLink("Chuyến hàng", "/chuyen"));
+        assertThat(turn.links()).containsExactly(new AssistantLink("Chuyến hàng", "/chuyen"));
+
+        assertThat(open(turn, FLEET, null).status()).isEqualTo("LIMIT_REACHED");
+        assertThat(turn.navigate()).isEqualTo(new AssistantLink("Chuyến hàng", "/chuyen"));
+        assertThat(turn.links()).containsExactly(new AssistantLink("Chuyến hàng", "/chuyen"));
+
+        assertThat(open(turn, TRIPS, null).status()).isEqualTo("OPENING");
+        assertThat(turn.links()).hasSize(1);
+    }
+
+    @Test
+    void openingTheScreenOnViewOpensNothing() {
+        AssistantTurn turn = turnAt("/chuyen", null);
+
+        assertThat(open(turn, TRIPS, null)).isEqualTo(new LinkTool.Result("ALREADY_OPEN", "Chuyến hàng"));
+        assertThat(turn.navigate()).isNull();
+        assertThat(turn.links()).isEmpty();
+    }
+
+    @Test
+    void openPageStillOpensWhenTheLinkSlotsAreFull() {
+        AssistantTurn turn = turnAt("/giam-sat", null);
+        assertThat(suggest(turn, TRIPS, null).status()).isEqualTo("ADDED");
+        assertThat(suggest(turn, LinkTarget.REQUIREMENTS, null).status()).isEqualTo("ADDED");
+        assertThat(suggest(turn, LinkTarget.PACKAGES, null).status()).isEqualTo("ADDED");
+        assertThat(suggest(turn, FLEET, null).status()).isEqualTo("LIMIT_REACHED");
+
+        assertThat(open(turn, FLEET, null)).isEqualTo(new LinkTool.Result("OPENING", "Đội xe"));
+
+        assertThat(turn.navigate()).isEqualTo(new AssistantLink("Đội xe", "/doi-xe"));
+        assertThat(turn.links()).hasSize(AssistantTurn.MAX_LINKS).doesNotContain(turn.navigate());
+    }
+
+    @Test
+    void screensOutsideTheRoleNeverOpen() {
+        AssistantTurn warehouse = turn(ToolScope.of(UserRole.WAREHOUSE_WORKER), "/kho", null);
+        AssistantTurn guest = turn(ToolScope.ofGuest(), "/bang-gia", null);
+        AssistantTurn dispatcher = turnAt("/chuyen", null);
+
+        assertThat(open(warehouse, LinkTarget.PAYROLL, null).status()).isEqualTo("NOT_AVAILABLE");
+        assertThat(open(guest, TRIPS, null).status()).isEqualTo("NOT_AVAILABLE");
+        assertThat(open(dispatcher, LinkTarget.TRIP_DETAIL, null).status()).isEqualTo("NOT_AVAILABLE");
+        assertThat(open(dispatcher, LinkTarget.BILLING, null).status()).isEqualTo("NOT_AVAILABLE");
+        for (AssistantTurn turn : List.of(warehouse, guest, dispatcher)) {
+            assertThat(turn.navigate()).isNull();
+            assertThat(turn.links()).isEmpty();
+        }
+    }
+
+    @Test
+    void aGuestOpensPublicPagesAndSeesNoLinkToTheOneOnScreen() {
+        AssistantTurn onPricing = turn(ToolScope.ofGuest(), "/bang-gia", null);
+        AssistantTurn elsewhere = turn(ToolScope.ofGuest(), "/gioi-thieu", null);
+
+        assertThat(open(onPricing, LinkTarget.PRICING, null).status()).isEqualTo("ALREADY_OPEN");
+        assertThat(onPricing.navigate()).isNull();
+        assertThat(open(elsewhere, LinkTarget.PRICING, null)).isEqualTo(new LinkTool.Result("OPENING", "Bảng giá"));
+        assertThat(elsewhere.navigate()).isEqualTo(new AssistantLink("Bảng giá", "/bang-gia"));
+    }
+
+    @Test
+    void registryOffersBothToolsToEveryoneAndKeepsTheContextOutOfTheSchema() {
+        AssistantToolRegistry registry = new AssistantToolRegistry(List.of(tool),
+                mock(AssistantToolCallRepository.class), Clock.systemUTC());
+
+        for (ToolScope scope : List.of(ToolScope.ofGuest(), ToolScope.of(UserRole.DRIVER),
+                ToolScope.of(UserRole.SYSTEM_SUPPORTER), PLANNER_USER)) {
+            List<ToolCallback> tools = registry.toolsFor(scope, new ToolCallLog());
+            assertThat(tools).extracting(callback -> callback.getToolDefinition().name())
+                    .containsExactlyInAnyOrder(LinkTool.NAME, LinkTool.OPEN);
+            for (ToolCallback callback : tools) {
+                assertThat(callback.getToolDefinition().inputSchema()).doesNotContain("ToolContext")
+                        .doesNotContain("\"context\"");
+            }
+        }
+        assertThat(LinkTool.OPEN).isEqualTo("open_page");
+    }
+
+    @Test
+    void registryRunsOpenPageThroughTheTurn() {
+        AssistantToolRegistry registry = new AssistantToolRegistry(List.of(tool),
+                mock(AssistantToolCallRepository.class), Clock.systemUTC());
+        AssistantTurn turn = turnAt("/giam-sat", null);
+        ToolCallback open = registry.toolsFor(turn, new ToolCallLog()).stream()
+                .filter(callback -> LinkTool.OPEN.equals(callback.getToolDefinition().name())).findFirst()
+                .orElseThrow();
+
+        assertThat(open.call("{\"target\":\"TRIPS\"}")).isEqualTo("{\"status\":\"OPENING\",\"label\":\"Chuyến hàng\"}");
+        assertThat(open.call("{\"target\":\"PAYROLL\"}")).isEqualTo("{\"status\":\"NOT_AVAILABLE\"}");
+        assertThat(turn.navigate()).isEqualTo(new AssistantLink("Chuyến hàng", "/chuyen"));
+    }
+
+    @Test
+    void toolDescriptionsAndTripCodeParameterAreTheAgreedText() {
+        AssistantToolRegistry registry = new AssistantToolRegistry(List.of(tool),
+                mock(AssistantToolCallRepository.class), Clock.systemUTC());
+        Map<String, ToolCallback> byName = new java.util.HashMap<>();
+        registry.toolsFor(ToolScope.of(UserRole.DISPATCHER), new ToolCallLog())
+                .forEach(callback -> byName.put(callback.getToolDefinition().name(), callback));
+
+        assertThat(byName.get(LinkTool.OPEN).getToolDefinition().description()).isEqualTo(
+                "Đưa người dùng tới một màn ngay khi câu trả lời hiện ra (kèm liên kết dưới câu trả lời). "
+                        + "Chỉ gọi khi người dùng bảo mở, đưa tới, chuyển tới hay đồng ý mở một màn; người dùng chỉ "
+                        + "hỏi màn đó để làm gì thì dùng suggest_link. Mỗi câu trả lời mở một màn. OPENING: màn sẽ "
+                        + "mở, nói đang mở màn nào. ALREADY_OPEN: họ đang ở đúng màn đó, nói vậy. NOT_AVAILABLE: "
+                        + "không mở được màn đó (hoặc thiếu mã chuyến), đừng nói đã mở. LIMIT_REACHED: lượt này "
+                        + "đã mở một màn khác.");
+        assertThat(byName.get(LinkTool.NAME).getToolDefinition().description())
+                .contains("ALREADY_OPEN: người hỏi đang ở đúng màn đó, nói vậy.");
+        String tripCodeText = "Mã chuyến dạng TRIP-… cho TRIP_DETAIL, OPTIMIZATION_SETUP, PLANNER, COMPARE; bỏ trống "
+                + "là chuyến người dùng đang xem (dòng \\\"Mã chuyến đang xem\\\"); lấy từ kết quả công cụ hoặc ngữ "
+                + "cảnh lượt, không tự đặt";
+        for (ToolCallback callback : byName.values()) {
+            assertThat(callback.getToolDefinition().inputSchema()).as(callback.getToolDefinition().name())
+                    .contains(tripCodeText).contains("OPTIMIZATION_SETUP thiết lập tối ưu");
+        }
+    }
+}

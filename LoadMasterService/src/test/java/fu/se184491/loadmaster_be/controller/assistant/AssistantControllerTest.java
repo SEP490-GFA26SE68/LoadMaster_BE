@@ -70,6 +70,23 @@ class AssistantControllerTest extends AssistantWebTestBase {
     }
 
     @Test
+    void openedScreenIsInTheJsonAndOnlyForTheTurnThatOpenedIt() throws Exception {
+        model.toolCall("open_page", "{\"target\":\"TRIPS\"}", 900, 20).reply("Mình đang mở màn Chuyến hàng.", 900, 20);
+
+        MvcResult opened = ask(null, "Mở danh sách chuyến giúp tôi");
+
+        assertThat(AssistantWebTestBase.<String>read(opened, "$.data.navigate.to")).isEqualTo("/chuyen");
+        assertThat(AssistantWebTestBase.<String>read(opened, "$.data.navigate.label")).isEqualTo("Chuyến hàng");
+        assertThat(AssistantWebTestBase.<String>read(opened, "$.data.links[0].to")).isEqualTo("/chuyen");
+
+        mockMvc.perform(post(URL).with(jwt()).contentType(MediaType.APPLICATION_JSON)
+                        .content(question(null, "Xin chào")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.reply").value(ANSWER))
+                .andExpect(jsonPath("$.data.navigate").doesNotExist());
+    }
+
+    @Test
     void ownConversationReadsBackInOrder() throws Exception {
         String id = read(ask(null, "Câu một"), "$.data.conversationId");
         assertThat(AssistantWebTestBase.<String>read(ask(id, "Câu hai"), "$.data.conversationId")).isEqualTo(id);

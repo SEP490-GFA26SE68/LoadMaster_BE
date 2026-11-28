@@ -215,7 +215,7 @@ public class AssistantService {
             replyCache.put(cacheKey.get(), new GuestReplyCache.Entry(result.text(), turn.links(), modelName, topicId));
         }
         return new AssistantReply(Objects.requireNonNull(saved).getPublicId(), result.text(), uiActions, turn.links(),
-                new Handoff(turn.handoffOffered(), turn.reportedTicketCode()), result.usage());
+                turn.navigate(), new Handoff(turn.handoffOffered(), turn.reportedTicketCode()), result.usage());
     }
 
     /**
@@ -232,19 +232,20 @@ public class AssistantService {
         if (routeStats != null) {
             routeStats.record(AssistantRoute.CACHED, cached.topicId(), locale);
         }
+        // Lượt mở màn không bao giờ vào đệm (cacheable), nên câu trả lời đã lưu không có màn để mở lại
         return new AssistantReply(Objects.requireNonNull(saved).getPublicId(), cached.text(), List.of(),
-                cached.links(), Handoff.none(), TokenUsage.ZERO);
+                cached.links(), null, Handoff.none(), TokenUsage.ZERO);
     }
 
     /**
      * Chỉ đệm câu trả lời trọn vẹn của lượt bình thường: không từ chối, không bị cắt vì {@code max_tokens}, không mời
-     * chuyển nhân viên hay tạo yêu cầu hỗ trợ, không lệnh khung 3D, không công cụ nào lỗi.
+     * chuyển nhân viên hay tạo yêu cầu hỗ trợ, không lệnh khung 3D, không mở màn, không công cụ nào lỗi.
      */
     private static boolean cacheable(LoopResult result, AssistantTurn turn, ToolCallLog toolLog,
                                      List<UiAction> uiActions) {
         return StringUtils.hasText(result.text()) && !UNCACHEABLE_STOPS.contains(result.stopReason())
                 && !turn.handoffOffered() && turn.reportedTicketCode() == null && uiActions.isEmpty()
-                && toolLog.entries().stream().allMatch(ToolCallLog.Entry::ok);
+                && turn.navigate() == null && toolLog.entries().stream().allMatch(ToolCallLog.Entry::ok);
     }
 
     /** Chủ đề suy được không tốn gì: từ công cụ mô hình đã gọi. Không có thì {@code null}. */

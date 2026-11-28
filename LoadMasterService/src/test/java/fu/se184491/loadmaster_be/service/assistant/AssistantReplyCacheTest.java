@@ -241,6 +241,39 @@ class AssistantReplyCacheTest {
     }
 
     @Test
+    void turnThatOpensAScreenIsNotCached() {
+        model.toolCall("open_page", "{\"target\":\"PRICING\"}", 900, 20)
+                .reply("Mình đang mở Bảng giá cho bạn.", 1000, 15)
+                .toolCall("open_page", "{\"target\":\"PRICING\"}", 900, 20)
+                .reply("Mình đang mở Bảng giá cho bạn.", 1000, 15);
+        AssistantService service = service(new LinkTool());
+
+        AssistantReply first = service.ask(guest(null, QUESTION));
+        AssistantReply second = service.ask(guest(null, QUESTION));
+
+        assertThat(first.navigate()).isEqualTo(new AssistantLink("Bảng giá", "/bang-gia"));
+        assertThat(second.navigate()).isEqualTo(new AssistantLink("Bảng giá", "/bang-gia"));
+        assertThat(model.calls()).isEqualTo(4);
+        assertThat(stats.stats(DAY, DAY).byRoute()).containsEntry("MODEL", 2L).containsEntry("CACHED", 0L);
+    }
+
+    @Test
+    void cachedReplayNeverOpensAScreen() {
+        model.toolCall("get_pricing_plans", "{}", 900, 20)
+                .textThenToolCall("Gói Basic 1.200.000 đ mỗi tháng.", "suggest_link", "{\"target\":\"PRICING\"}", 1000, 15)
+                .reply("", 1100, 5);
+        AssistantService service = service(pricingTool(), new LinkTool());
+
+        AssistantReply first = service.ask(guest(null, QUESTION));
+        AssistantReply replayed = service.ask(guest(null, QUESTION));
+
+        assertThat(first.navigate()).isNull();
+        assertThat(replayed.usage()).isEqualTo(TokenUsage.ZERO);
+        assertThat(replayed.links()).containsExactly(new AssistantLink("Bảng giá", "/bang-gia"));
+        assertThat(replayed.navigate()).isNull();
+    }
+
+    @Test
     void handoffAndBrokenToolTurnsAreNotCached() {
         model.toolCall("offer_handoff", "{}", 900, 20).reply("Bạn muốn gặp nhân viên không?", 900, 20)
                 .toolCall("offer_handoff", "{}", 900, 20).reply("Bạn muốn gặp nhân viên không?", 900, 20)

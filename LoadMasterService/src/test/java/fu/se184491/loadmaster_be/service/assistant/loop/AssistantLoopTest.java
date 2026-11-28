@@ -8,6 +8,8 @@ import fu.se184491.loadmaster_be.service.assistant.support.FakeChatModel;
 import fu.se184491.loadmaster_be.service.assistant.support.FakeTool;
 import fu.se184491.loadmaster_be.service.assistant.support.MutableClock;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.ai.anthropic.AnthropicChatOptions;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
@@ -77,6 +79,83 @@ class AssistantLoopTest {
                 .reply("Gói Pro giá 3.500.000 đ mỗi tháng.", 1100, 20);
 
         assertThat(run(List.of(link)).text()).isEqualTo("Gói Pro giá 3.500.000 đ mỗi tháng.");
+    }
+
+    @Test
+    void answerWrittenWithASuccessfulOpenPageIsKeptAndTheEchoAfterItIsDropped() {
+        FakeTool open = FakeTool.returning("open_page", "{\"status\":\"OPENING\",\"label\":\"Chuyến hàng\"}");
+        model.textThenToolCall("Mình đang mở màn Chuyến hàng cho bạn.", "open_page", "{\"target\":\"TRIPS\"}", 1000, 40)
+                .textThenToolCall("  ", "open_page", "{\"target\":\"TRIPS\"}", 1000, 5)
+                .reply("Màn Chuyến hàng đã mở, bạn xem nhé.", 1100, 20);
+
+        LoopResult result = run(List.of(open));
+
+        assertThat(result.text()).isEqualTo("Mình đang mở màn Chuyến hàng cho bạn.");
+        assertThat(open.calls()).hasSize(2);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"open_page,NOT_AVAILABLE", "open_page,LIMIT_REACHED", "open_page,ALREADY_OPEN",
+            "suggest_link,NOT_AVAILABLE", "suggest_link,LIMIT_REACHED", "suggest_link,ALREADY_OPEN"})
+    void textBesideAFailedLinkCallIsOnlyAPreambleSoTheCorrectedTextIsTheAnswer(String tool, String status) {
+        FakeTool link = FakeTool.returning(tool, "{\"status\":\"" + status + "\"}");
+        model.textThenToolCall("Mình đang mở màn Bảng lương.", tool, "{\"target\":\"PAYROLL\"}", 1000, 40)
+                .reply("Màn Bảng lương không mở được với tài khoản của bạn.", 1100, 20);
+
+        LoopResult result = run(List.of(link));
+
+        // Chỉ chữ của vòng sau tới người dùng: chữ viết cùng lời gọi hỏng là câu dẫn, bị bỏ khi vòng sau có chữ
+        assertThat(result.text()).isEqualTo("Màn Bảng lương không mở được với tài khoản của bạn.");
+        assertThat(link.calls()).hasSize(1);
+    }
+
+    @Test
+    void textBesideALinkCallThatErroredIsOnlyAPreamble() {
+        FakeTool broken = FakeTool.running("open_page", arguments -> {
+            throw new IllegalStateException("hỏng");
+        });
+        model.textThenToolCall("Mình đang mở màn Chuyến hàng.", "open_page", "{\"target\":\"TRIPS\"}", 1000, 40)
+                .reply("Mình chưa mở được màn đó lúc này.", 1100, 20);
+
+        assertThat(run(List.of(broken)).text()).isEqualTo("Mình chưa mở được màn đó lúc này.");
+    }
+
+    @Test
+    void failedOpenFollowedByASuccessfulLinkKeepsOnlyTheTextBesideTheSuccessfulOne() {
+        FakeTool open = FakeTool.returning("open_page", "{\"status\":\"NOT_AVAILABLE\"}");
+        FakeTool link = FakeTool.returning("suggest_link", "{\"status\":\"ADDED\",\"label\":\"Hồ sơ cá nhân\"}");
+        model.textThenToolCall("Mình đang mở màn Bảng lương.", "open_page", "{\"target\":\"PAYROLL\"}", 1000, 40)
+                .textThenToolCall("Bạn không mở được Bảng lương; hồ sơ của bạn ở liên kết dưới.", "suggest_link",
+                        "{\"target\":\"PROFILE\"}", 1100, 30)
+                .reply("Bạn mở Hồ sơ cá nhân ở liên kết bên dưới nhé.", 1200, 20);
+
+        assertThat(run(List.of(open, link)).text())
+                .isEqualTo("Bạn không mở được Bảng lương; hồ sơ của bạn ở liên kết dưới.");
+    }
+
+    @Test
+    void emptyLastMessageAfterAFailedOpenIsBlankNotTheFalseOpeningSentence() {
+        FakeTool open = FakeTool.returning("open_page", "{\"status\":\"NOT_AVAILABLE\"}");
+        model.textThenToolCall("Mình đang mở màn Bảng lương.", "open_page", "{\"target\":\"PAYROLL\"}", 900, 40)
+                .emptyReply(950, 2);
+
+        LoopResult result = run(List.of(open));
+
+        assertThat(result.text()).isEmpty();
+        assertThat(result.stopReason()).isEqualTo("empty");
+        assertThat(meter.total()).isEqualTo(new TokenUsage(1850, 42));
+    }
+
+    @Test
+    void emptyLastMessageAfterASuccessfulOpenKeepsTheText() {
+        FakeTool open = FakeTool.returning("open_page", "{\"status\":\"OPENING\",\"label\":\"Chuyến hàng\"}");
+        model.textThenToolCall("Mình đang mở màn Chuyến hàng.", "open_page", "{\"target\":\"TRIPS\"}", 900, 40)
+                .emptyReply(950, 2);
+
+        LoopResult result = run(List.of(open));
+
+        assertThat(result.text()).isEqualTo("Mình đang mở màn Chuyến hàng.");
+        assertThat(result.stopReason()).isEqualTo("empty");
     }
 
     @Test

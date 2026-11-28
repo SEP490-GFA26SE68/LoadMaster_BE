@@ -47,6 +47,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.MessageType;
+import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
@@ -123,11 +124,13 @@ class AssistantServiceTest {
     }
 
     /** Như {@link #service}, nhưng có bộ nhận ra chuyến đang mở (hàm dựng đầy đủ; không đệm, không đếm). */
-    private AssistantService serviceResolving(CurrentTripResolver currentTrips) {
+    private AssistantService serviceResolving(CurrentTripResolver currentTrips, AssistantTool... extra) {
         StaticListableBeanFactory beans = new StaticListableBeanFactory(
                 Map.<String, Object>of("assistantChatModel", model));
         AssistantRateLimiter limiter = (key, limit) -> rateKeys.add(key + "@" + limit);
-        AssistantToolRegistry tools = new AssistantToolRegistry(List.of(tripTools), toolCalls, clock);
+        List<AssistantTool> all = new ArrayList<>(List.of(tripTools));
+        all.addAll(List.of(extra));
+        AssistantToolRegistry tools = new AssistantToolRegistry(all, toolCalls, clock);
         return new AssistantService(beans.getBeanProvider(ChatModel.class), properties, limiter, budget, promptBuilder,
                 loop, tools, conversations, messages, transactionManager, clock, null, null, currentTrips);
     }
@@ -138,8 +141,19 @@ class AssistantServiceTest {
     }
 
     private static AssistantAskCommand user(AssistantCaller caller, String conversationId, String message) {
-        return new AssistantAskCommand(conversationId, message, "vi", new PageContext("/chuyen", null), null,
+        return userAt("/chuyen", caller, conversationId, message);
+    }
+
+    private static AssistantAskCommand userAt(String path, AssistantCaller caller, String conversationId,
+                                              String message) {
+        return new AssistantAskCommand(conversationId, message, "vi", new PageContext(path, null), null,
                 caller, null, "10.0.0.5", AssistantChannel.APP);
+    }
+
+    /** Kết quả công cụ cuối cùng mà mô hình nhận ở một lần gọi. */
+    private static String lastToolResult(Prompt prompt) {
+        List<Message> history = prompt.getInstructions();
+        return ((ToolResponseMessage) history.getLast()).getResponses().getFirst().responseData();
     }
 
     @Test
@@ -490,6 +504,65 @@ class AssistantServiceTest {
     }
 
     @Test
+    void openedScreenComesBackOnce() {
+        model.toolCall("open_page", "{\"target\":\"TRIPS\"}", 900, 20)
+                .reply("Mình đang mở màn Chuyến hàng.", 1000, 15)
+                .reply("Chào bạn.", 900, 10);
+        AssistantService service = service(model, new LinkTool());
+
+        AssistantReply opened = service.ask(userAt("/giam-sat", DISPATCHER, null, "Mở danh sách chuyến giúp tôi"));
+        AssistantReply next = service.ask(userAt("/chuyen", DISPATCHER, opened.conversationId(), "Cảm ơn"));
+
+        assertThat(opened.navigate()).isEqualTo(new AssistantLink("Chuyến hàng", "/chuyen"));
+        assertThat(opened.navigate().to()).isEqualTo("/chuyen");
+        assertThat(opened.links()).containsExactly(new AssistantLink("Chuyến hàng", "/chuyen"));
+        assertThat(lastToolResult(model.prompts().get(1))).isEqualTo("{\"status\":\"OPENING\",\"label\":\"Chuyến hàng\"}");
+        assertThat(next.navigate()).isNull();
+    }
+
+    @Test
+    void screenAlreadyOpenIsNotOpenedAgainOrLinked() {
+        model.toolCall("open_page", "{\"target\":\"TRIPS\"}", 900, 20)
+                .toolCall("suggest_link", "{\"target\":\"TRIPS\"}", 900, 20)
+                .reply("Bạn đang ở màn Chuyến hàng rồi.", 1000, 15);
+
+        AssistantReply reply = service(model, new LinkTool()).ask(user(DISPATCHER, null, "Mở danh sách chuyến"));
+
+        assertThat(lastToolResult(model.prompts().get(1))).isEqualTo("{\"status\":\"ALREADY_OPEN\",\"label\":\"Chuyến hàng\"}");
+        assertThat(lastToolResult(model.prompts().get(2))).isEqualTo("{\"status\":\"ALREADY_OPEN\",\"label\":\"Chuyến hàng\"}");
+        assertThat(reply.navigate()).isNull();
+        assertThat(reply.links()).isEmpty();
+        assertThat(reply.reply()).isEqualTo("Bạn đang ở màn Chuyến hàng rồi.");
+    }
+
+    @Test
+    void tripScreenTargetsWithoutACodeUseTheTripOnTheScreen() {
+        CurrentTripResolver currentTrips = mock(CurrentTripResolver.class);
+        when(currentTrips.tripCode(DISPATCHER, AssistantPage.of(new PageContext("/chuyen/14", null)), null))
+                .thenReturn(Optional.of("TRIP-1A2B3C4D-5E6"));
+        model.toolCall("open_page", "{\"target\":\"PLANNER\"}", 900, 20)
+                .reply("Mình đang mở phương án của chuyến này.", 1000, 15);
+
+        AssistantReply reply = serviceResolving(currentTrips, new LinkTool()).ask(
+                userAt("/chuyen/14", DISPATCHER, null, "Mở phương án xếp hàng của chuyến này"));
+
+        assertThat(reply.navigate()).isEqualTo(new AssistantLink("Phương án xếp hàng chuyến TRIP-1A2B3C4D-5E6",
+                "/chuyen/TRIP-1A2B3C4D-5E6/phuong-an"));
+    }
+
+    @Test
+    void emptyMessageAfterAFailedOpenIsUnavailableNotTheFalseOpeningSentence() {
+        model.textThenToolCall("Mình đang mở màn Bảng lương.", "open_page", "{\"target\":\"PAYROLL\"}", 900, 40)
+                .emptyReply(950, 2);
+
+        assertThatThrownBy(() -> service(model, new LinkTool()).ask(user(DISPATCHER, null, "Mở bảng lương")))
+                .extracting(e -> ((AppException) e).getErrorCode()).isEqualTo(ErrorCode.ASSISTANT_UNAVAILABLE);
+        assertThat(budget.recorded).containsExactly(1892L);
+        assertThat(conversations.count()).isZero();
+        assertThat(messages.count()).isZero();
+    }
+
+    @Test
     void emptyMessageWithNothingWrittenIsUnavailableButTheTokensStillCount() {
         model.emptyReply(900, 3);
 
@@ -552,10 +625,11 @@ class AssistantServiceTest {
 
     @Test
     void realRegistryGivesGuestsOnlyPricingAndLinksAndPlatformRolesNoHandoff() {
-        assertThat(toolNames(ToolScope.ofGuest())).containsExactlyInAnyOrder("get_pricing_plans", "suggest_link");
+        assertThat(toolNames(ToolScope.ofGuest()))
+                .containsExactlyInAnyOrder("get_pricing_plans", "suggest_link", "open_page");
         for (UserRole role : List.of(UserRole.SYSTEM_ADMIN, UserRole.SYSTEM_MANAGER, UserRole.SYSTEM_SUPPORTER)) {
             assertThat(toolNames(ToolScope.of(role))).as(role.name()).doesNotContain("request_human_support")
-                    .contains("suggest_link");
+                    .contains("suggest_link", "open_page");
         }
         assertThat(toolNames(ToolScope.of(UserRole.DRIVER))).contains("request_human_support", "get_my_payroll");
         registry.toolsFor(ToolScope.of(UserRole.DISPATCHER), new ToolCallLog()).forEach(tool ->
