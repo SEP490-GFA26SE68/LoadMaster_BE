@@ -41,6 +41,11 @@ import fu.se184491.loadmaster_be.dto.response.optimization.PlacementDetailRespon
 import fu.se184491.loadmaster_be.service.assistant.model.UiAction;
 import fu.se184491.loadmaster_be.service.assistant.model.ViewerContext;
 import fu.se184491.loadmaster_be.service.assistant.tool.action.ViewerActionTools;
+import fu.se184491.loadmaster_be.constant.planning.DeliveryRequirementStatus;
+import fu.se184491.loadmaster_be.dto.response.planning.DeliveryRequirementResponse;
+import fu.se184491.loadmaster_be.helpers.CurrentUserService;
+import fu.se184491.loadmaster_be.service.assistant.tool.data.RequirementsListTool;
+import fu.se184491.loadmaster_be.service.planning.DeliveryRequirementService;
 import fu.se184491.loadmaster_be.service.optimization.LoadPlanQueryService;
 import jakarta.persistence.EntityManager;
 import org.mockito.ArgumentCaptor;
@@ -58,6 +63,8 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -73,6 +80,7 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -476,6 +484,38 @@ class AssistantServiceTest {
             assertThat(offeredTools(model.prompts().get(i))).as("lượt %d", i).doesNotContain("open_page");
         }
         assertThat(offeredTools(model.prompts().get(3))).contains("open_page");
+    }
+
+    /** {@code proposal} trong {@code supports} là điều kiện để dòng chờ xếp chuyến mang {@code ref}; chỉ điều phối viên có. */
+    @Test
+    void requirementRefsReachOnlyDispatchersOnClientsThatListProposal() {
+        CurrentUserService currentUser = mock(CurrentUserService.class);
+        when(currentUser.getCurrentCompanyId()).thenReturn(1L);
+        DeliveryRequirementService requirements = mock(DeliveryRequirementService.class);
+        DeliveryRequirementResponse pending = DeliveryRequirementResponse.builder().id(90417L)
+                .customerName("Thế Giới Di Động").status(DeliveryRequirementStatus.PENDING).droppedPackageCount(0)
+                .build();
+        when(requirements.search(any(), any(), any(), any(), any(), any(), anyBoolean(), any()))
+                .thenReturn(new PageImpl<>(List.of(pending), PageRequest.of(0, 30), 1));
+        AssistantCaller manager = new AssistantCaller(9L, 1L, UserRole.MANAGER, "Vận tải Long Bình", "Pro");
+        for (int i = 0; i < 5; i++) {
+            model.toolCall("list_delivery_requirements", "{}", 900, 20).reply("Có một yêu cầu chờ xếp chuyến.", 1000, 15);
+        }
+        AssistantService service = service(model, new RequirementsListTool(currentUser, requirements));
+        AssistantAskCommand ask = user(DISPATCHER, null, "Còn yêu cầu nào chờ xếp chuyến?");
+
+        service.ask(ask);
+        service.ask(ask.withSupports(AssistantAskCommand.OPEN_PAGE));
+        service.ask(ask.withSupports("proposal"));
+        service.ask(ask.withSupports("proposal", "khong-biet", AssistantAskCommand.OPEN_PAGE));
+        service.ask(user(manager, null, "Còn yêu cầu nào chờ xếp chuyến?").withSupports("proposal"));
+
+        assertThat(lastToolResult(model.prompts().get(1))).as("không khai supports").doesNotContain("ref");
+        assertThat(lastToolResult(model.prompts().get(3))).as("chỉ open_page").doesNotContain("ref");
+        assertThat(lastToolResult(model.prompts().get(5))).as("điều phối viên + proposal").contains("\"ref\":\"R1\"")
+                .doesNotContain("90417");
+        assertThat(lastToolResult(model.prompts().get(7))).as("proposal cùng giá trị khác").contains("\"ref\":\"R1\"");
+        assertThat(lastToolResult(model.prompts().get(9))).as("quản lý + proposal").doesNotContain("ref");
     }
 
     @Test

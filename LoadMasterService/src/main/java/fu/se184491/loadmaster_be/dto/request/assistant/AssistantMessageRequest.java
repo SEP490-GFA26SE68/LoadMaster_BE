@@ -9,8 +9,9 @@ import java.util.List;
  * Câu hỏi trong ứng dụng. {@code page} và {@code viewer} do trình duyệt gửi: chỉ là gợi ý, trường sai dạng bị bỏ khi dựng
  * ngữ cảnh, và tiêu đề trang không bao giờ được đưa cho mô hình. Vai trò, công ty, gói lấy từ máy chủ, không từ đây.
  *
- * <p>{@code supports} (tuỳ chọn): việc ứng dụng khách làm được, hiện chỉ có {@code "open_page"} (mở màn khi nhận
- * {@code navigate}). Vắng, {@code null} hay rỗng là không làm được gì thêm; giá trị lạ bị bỏ qua.
+ * <p>{@code supports} (tuỳ chọn): việc ứng dụng khách làm được: {@code "open_page"} (mở màn khi nhận {@code navigate})
+ * và {@code "proposal"} (vẽ thẻ đề xuất thao tác để người dùng xác nhận). Vắng, {@code null} hay rỗng là không làm
+ * được gì thêm; giá trị lạ bị bỏ qua.
  */
 public record AssistantMessageRequest(
         @Size(max = 64, message = "INVALID_INPUT") String conversationId,

@@ -7,15 +7,17 @@ import fu.se184491.loadmaster_be.service.assistant.output.UiActionValidator.View
 import org.springframework.ai.chat.model.ToolContext;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
 
 /**
  * Trạng thái của một lượt hỏi mà công cụ hành động đọc và ghi: phạm vi, ngôn ngữ, liên kết đã gắn, việc chuyển nhân
- * viên, màn sẽ mở, lệnh cho khung 3D, phương án đang xem, chuyến và màn đang mở. Sổ công cụ đưa nó tới công cụ qua {@link ToolContext} ({@link #CONTEXT_KEY}); dịch vụ đọc lại sau vòng gọi để
+ * viên, màn sẽ mở, lệnh cho khung 3D, phương án đang xem, chuyến và màn đang mở, ký hiệu yêu cầu giao đã đưa cho mô hình. Sổ công cụ đưa nó tới công cụ qua {@link ToolContext} ({@link #CONTEXT_KEY}); dịch vụ đọc lại sau vòng gọi để
  * dựng câu trả lời và lưu tin. Một lượt chạy trên một luồng nên không cần đồng bộ.
  */
 public final class AssistantTurn {
@@ -33,6 +35,9 @@ public final class AssistantTurn {
     private final String currentTripCode;
     private final String currentPath;
     private final List<UiAction> uiActions = new ArrayList<>();
+    /** Ký hiệu yêu cầu giao trong lượt ({@code R1}, {@code R2}…) và mã yêu cầu của nó; chỉ sống hết lượt này. */
+    private final Map<String, Long> requirementsByRef = new LinkedHashMap<>();
+    private final Map<Long, String> refsByRequirement = new HashMap<>();
     /** Màn lượt này mở ngay khi câu trả lời hiện ra; {@code null}: không mở. */
     private AssistantLink navigate;
     /** {@code null}: chưa công cụ nào đọc phương án đang xem trong lượt này. */
@@ -186,6 +191,25 @@ public final class AssistantTurn {
 
     public List<UiAction> uiActions() {
         return List.copyOf(uiActions);
+    }
+
+    /**
+     * Ký hiệu của một yêu cầu giao trong lượt này ({@code R1}, {@code R2}… theo thứ tự lần đầu được đưa ra). Mô hình
+     * không bao giờ thấy mã số nội bộ: nó chỉ nói lại ký hiệu, và máy chủ đổi về mã bằng {@link #requirementOf}. Cùng
+     * yêu cầu luôn cùng ký hiệu trong lượt, dù bộ lọc hay thứ tự gọi ra sao.
+     */
+    public String refFor(Long requirementId) {
+        Objects.requireNonNull(requirementId, "requirementId");
+        return refsByRequirement.computeIfAbsent(requirementId, id -> {
+            String ref = "R" + (requirementsByRef.size() + 1);
+            requirementsByRef.put(ref, id);
+            return ref;
+        });
+    }
+
+    /** Mã yêu cầu của một ký hiệu do lượt này đưa ra; trống với ký hiệu lạ, của lượt khác hay {@code null}. */
+    public Optional<Long> requirementOf(String ref) {
+        return Optional.ofNullable(ref == null ? null : requirementsByRef.get(ref));
     }
 
     /** Lượt này hỏi người dùng có muốn chuyển cho nhân viên không. */

@@ -184,7 +184,7 @@ public class AssistantService {
                 : currentTrips.tripCode(caller, page, command.viewer()).orElse(null);
         Prompt prompt = new Prompt(promptMessages(command, page, currentTripCode, latest, question, locale, askedAt));
         AssistantTurn turn = turnOf(caller, conversation, latest, question, locale, command.viewer(), page,
-                currentTripCode, command.supportsOpenPage());
+                currentTripCode, command.supportsOpenPage(), command.supportsProposal());
 
         // Token của mọi lần gọi mô hình tính vào hạn mức, kể cả khi lượt hỏng ở vòng sau
         ToolCallLog toolLog = new ToolCallLog();
@@ -351,12 +351,13 @@ public class AssistantService {
     /**
      * Lượt hỏi cho công cụ hành động. Lời mời chuyển nhân viên chỉ tính khi tin trợ lý liền trước mang
      * {@code handoff_offered}; các tin gần nhất cộng câu hỏi này đi vào mô tả của yêu cầu hỗ trợ. {@code opensPages}:
-     * ứng dụng khách khai mở được màn, nên công cụ mở màn được mời mô hình dùng.
+     * ứng dụng khách khai mở được màn, nên công cụ mở màn được mời mô hình dùng. {@code showsProposals}: ứng dụng khách
+     * khai vẽ được thẻ đề xuất, nên kết quả công cụ có ký hiệu để dựng thẻ.
      */
     private static AssistantTurn turnOf(AssistantCaller caller, AssistantConversation conversation,
                                         List<AssistantMessage> latest, String question, String locale,
                                         ViewerContext viewer, AssistantPage page, String currentTripCode,
-                                        boolean opensPages) {
+                                        boolean opensPages, boolean showsProposals) {
         AssistantMessage previous = latest.isEmpty() ? null : latest.getLast();
         boolean invited = previous != null && previous.getRole() == AssistantMessageRole.ASSISTANT
                 && previous.isHandoffOffered();
@@ -368,6 +369,7 @@ public class AssistantService {
         Long viewerPlanId = caller == null ? null : viewerPlanId(viewer);
         ToolScope scope = viewerPlanId == null ? scopeOf(caller) : scopeOf(caller).withViewer();
         scope = opensPages ? scope.withOpenPages() : scope;
+        scope = showsProposals ? scope.withProposals() : scope;
         return new AssistantTurn(scope, locale, conversation == null ? null : conversation.getId(), invited,
                 conversation == null ? null : conversation.getHandoffTicketCode(), recent, viewerPlanId,
                 currentTripCode, page.pathFor(currentTripCode));
