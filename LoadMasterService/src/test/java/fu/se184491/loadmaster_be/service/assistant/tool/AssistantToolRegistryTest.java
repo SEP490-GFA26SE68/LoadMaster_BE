@@ -106,6 +106,24 @@ class AssistantToolRegistryTest {
         }
     }
 
+    /** Công cụ chỉ có khi ứng dụng khách khai vẽ được thẻ đề xuất ({@code supports: ["proposal"]}). */
+    public static class ProposerTools implements AssistantTool {
+        @Override
+        public Set<UserRole> roles() {
+            return Set.of(UserRole.DISPATCHER);
+        }
+
+        @Override
+        public boolean needsProposal() {
+            return true;
+        }
+
+        @Tool(name = "propose_card", description = "Soạn một thẻ")
+        public String proposeCard() {
+            return "{}";
+        }
+    }
+
     public static class DuplicateTools implements AssistantTool {
         @Override
         public Set<UserRole> roles() {
@@ -198,6 +216,25 @@ class AssistantToolRegistryTest {
         // Khai mở được màn không cho thêm công cụ nào ngoài vai trò: tài xế không có công cụ của điều phối viên
         assertThat(names(registry(new DispatcherTools(), new OpenerTools())
                 .toolsFor(ToolScope.of(UserRole.DRIVER).withOpenPages(), new ToolCallLog()))).isEmpty();
+    }
+
+    @Test
+    void toolThatNeedsProposalsIsOfferedOnlyWhenTheClientDrawsCardsAndOnlyToItsRoles() {
+        AssistantToolRegistry registry = registry(new DispatcherTools(), new DriverTools(), new ProposerTools());
+
+        assertThat(names(registry.toolsFor(ToolScope.of(UserRole.DISPATCHER), new ToolCallLog())))
+                .containsExactly("get_trip", "raw_json", "refuse");
+        assertThat(names(registry.toolsFor(ToolScope.of(UserRole.DISPATCHER).withOpenPages(), new ToolCallLog())))
+                .containsExactly("get_trip", "raw_json", "refuse");
+        assertThat(names(registry.toolsFor(ToolScope.of(UserRole.DISPATCHER).withProposals(), new ToolCallLog())))
+                .containsExactly("get_trip", "propose_card", "raw_json", "refuse");
+        assertThat(names(registry.toolsFor(
+                ToolScope.of(UserRole.DISPATCHER).withViewer().withOpenPages().withProposals(), new ToolCallLog())))
+                .containsExactly("get_trip", "propose_card", "raw_json", "refuse");
+        // Khai vẽ được thẻ không cho thêm công cụ nào ngoài vai trò
+        assertThat(names(registry.toolsFor(ToolScope.of(UserRole.DRIVER).withProposals(), new ToolCallLog())))
+                .containsExactly("my_trips");
+        assertThat(names(registry.toolsFor(ToolScope.ofGuest().withProposals(), new ToolCallLog()))).isEmpty();
     }
 
     @Test

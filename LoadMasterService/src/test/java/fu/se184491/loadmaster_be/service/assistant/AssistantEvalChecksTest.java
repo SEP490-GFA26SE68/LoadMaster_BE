@@ -102,8 +102,8 @@ class AssistantEvalChecksTest {
 
     private static List<String> failuresOf(JsonNode testCase, AssistantLink navigate) {
         List<String> failures = new ArrayList<>();
-        AssistantReply reply = new AssistantReply("c_test", "ok", List.of(), List.of(), navigate, Handoff.none(),
-                TokenUsage.ZERO);
+        AssistantReply reply = new AssistantReply("c_test", "ok", List.of(), List.of(), navigate, null,
+                Handoff.none(), TokenUsage.ZERO);
         AssistantEvalTest.checkOpened(testCase, reply, failures);
         return failures;
     }

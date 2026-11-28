@@ -64,7 +64,8 @@ public class AssistantToolRegistry {
     /**
      * Công cụ người hỏi được dùng trong lượt này: khách chỉ có công cụ khai {@code guest()}; người đăng nhập có hợp các vai
      * trò. Công cụ khai {@code needsViewer()} chỉ có khi lượt hỏi từ khung 3D; công cụ khai {@code needsOpenPage()} chỉ có
-     * khi ứng dụng khách khai mở được màn.
+     * khi ứng dụng khách khai mở được màn; công cụ khai {@code needsProposal()} chỉ có khi ứng dụng khách khai vẽ được thẻ
+     * đề xuất.
      */
     public List<ToolCallback> toolsFor(ToolScope scope, ToolCallLog log) {
         return select(scope, log, null);
@@ -80,7 +81,8 @@ public class AssistantToolRegistry {
         for (Registered tool : tools) {
             boolean allowed = (scope.guest() ? tool.guest() : !Collections.disjoint(tool.roles(), scope.roles()))
                     && (!tool.needsViewer() || scope.viewer())
-                    && (!tool.needsOpenPage() || scope.opensPages());
+                    && (!tool.needsOpenPage() || scope.opensPages())
+                    && (!tool.needsProposal() || scope.showsProposals());
             if (allowed) {
                 out.add(new Recording(tool.callback(), log, clock, context));
             }
@@ -130,14 +132,15 @@ public class AssistantToolRegistry {
                         .toolObject(bean)
                         .toolCallResultConverter(ToolResults.CONVERTER)
                         .build();
-                out.add(new Registered(callback, roles, bean.guest(), bean.needsViewer(), bean.needsOpenPage()));
+                out.add(new Registered(callback, roles, bean.guest(), bean.needsViewer(), bean.needsOpenPage(),
+                        bean.needsProposal()));
             }
         }
         return List.copyOf(out);
     }
 
     private record Registered(ToolCallback callback, Set<UserRole> roles, boolean guest, boolean needsViewer,
-                              boolean needsOpenPage) {
+                              boolean needsOpenPage, boolean needsProposal) {
     }
 
     /**

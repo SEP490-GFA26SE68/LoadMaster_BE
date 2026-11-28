@@ -11,7 +11,8 @@ import java.util.Set;
  * {@code opensPages}: ứng dụng khách khai mở được màn ({@code supports: ["open_page"]} trong yêu cầu); công cụ mở màn chỉ
  * có khi đó, vì app di động và web bản cũ bỏ qua {@code navigate} nên mô hình sẽ nói "đang mở" mà không màn nào mở.
  * {@code showsProposals}: ứng dụng khách khai vẽ được thẻ đề xuất ({@code supports: ["proposal"]}); chỉ khi đó kết quả
- * công cụ mới mang ký hiệu để dựng thẻ, còn app di động và web bản cũ nhận đúng kết quả cũ.
+ * công cụ mới mang ký hiệu để dựng thẻ và công cụ soạn thẻ mới được mời mô hình dùng; app di động và web bản cũ nhận đúng
+ * kết quả cũ, không có công cụ đó.
  */
 public record ToolScope(Set<UserRole> roles, boolean guest, boolean viewer, boolean opensPages,
                         boolean showsProposals) {
