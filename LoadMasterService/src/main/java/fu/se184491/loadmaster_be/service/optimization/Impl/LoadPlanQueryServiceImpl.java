@@ -22,7 +22,9 @@ import fu.se184491.loadmaster_be.service.optimization.manual.StopZoneResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -44,6 +46,7 @@ public class LoadPlanQueryServiceImpl implements LoadPlanQueryService {
     private final OptimizationClient optimizationClient;
     private final StopZoneResolver stopZoneResolver;
     private final InterruptedOptimizationJobService interruptedJobs;
+    private final PlatformTransactionManager transactionManager;
 
     @Override
     @Transactional(readOnly = true)
@@ -120,7 +123,11 @@ public class LoadPlanQueryServiceImpl implements LoadPlanQueryService {
                 .orElseThrow(() -> new AppException(ErrorCode.PLAN_TRIP_NOT_PLANNED));
         User approver = currentUserService.getCurrentUser();
         optimizationClient.approvePlan(planId, approver.getId());
-        return getPlan(planId);
+        // Self-invocation of getPlan does not apply its read-only transaction annotation.
+        // Assemble the DTO (including lazy vehicle/type and stop data) only after HTTP ends.
+        var readback = new TransactionTemplate(transactionManager);
+        readback.setReadOnly(true);
+        return readback.execute(status -> getPlan(planId));
     }
 
     private LoadPlanDetailResponse ownedPlan(Long planId) {

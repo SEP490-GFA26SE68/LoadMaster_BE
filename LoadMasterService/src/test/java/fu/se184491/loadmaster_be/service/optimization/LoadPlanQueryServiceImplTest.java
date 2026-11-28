@@ -58,6 +58,7 @@ class LoadPlanQueryServiceImplTest {
     @Mock OptimizationClient optimizationClient;
     @Mock StopZoneResolver stopZoneResolver;
     @Mock InterruptedOptimizationJobService interruptedJobs;
+    @Mock org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     @InjectMocks LoadPlanQueryServiceImpl service;
 
@@ -164,7 +165,12 @@ class LoadPlanQueryServiceImplTest {
 
         LoadPlanDetailResponse result = service.approvePlan(5L);
 
-        verify(optimizationClient).approvePlan(5L, 42L);
+        var order = org.mockito.Mockito.inOrder(optimizationClient, transactionManager, readRepository);
+        order.verify(optimizationClient).approvePlan(5L, 42L);
+        order.verify(transactionManager).getTransaction(org.mockito.ArgumentMatchers.argThat(
+                org.springframework.transaction.TransactionDefinition::isReadOnly));
+        order.verify(readRepository).findPlan(5L);
+        order.verify(transactionManager).commit(any());
         verify(tripRepository, never()).findByIdForUpdate(anyLong());
         assertThat(result.getApproved()).isTrue();
     }
