@@ -43,13 +43,15 @@ import java.util.Set;
  * Câu trả lời là chữ của mọi vòng ghép theo thứ tự: mô hình hay viết câu trả lời rồi mới gắn liên kết
  * ({@code suggest_link}) hay mở màn ({@code open_page}) trong cùng một tin. Chữ viết trước một công cụ khác (tra cứu,
  * chuyển nhân viên) thường là câu dẫn mà vòng sau viết lại đầy đủ, nên chỉ giữ khi không vòng nào sau đó có chữ. Chữ
- * viết cùng lời gọi liên kết chỉ là câu trả lời khi lời gọi không hỏng (không {@code NOT_AVAILABLE},
- * {@code LIMIT_REACHED}, {@code ALREADY_OPEN} hay lỗi); hỏng thì đó chỉ là câu dẫn, để câu mô hình sửa ở vòng sau tới
- * được người dùng. Mô hình có thể kết thúc bằng tin không có khối nội dung nào (thường ngay sau {@code suggest_link}):
- * đó là tin rỗng kết thúc lượt, không phải lỗi, với lý do dừng {@code empty} (không phải {@code end_turn}, nên lượt
- * không được đệm). Chữ viết cùng lời gọi liên kết thành công vẫn là câu trả lời, nhưng câu dẫn trước công cụ khác hay
- * trước lời gọi liên kết hỏng không được nâng thành câu trả lời chỉ vì vòng cuối rỗng: không còn chữ nào thì kết quả
- * rỗng và nơi gọi báo lỗi. Tin có khối nội dung mà chữ trống thì vẫn giữ câu dẫn cuối.
+ * viết cùng lời gọi liên kết thành công là câu trả lời, còn chữ viết sau nó là câu nhắc lại liên kết nên bỏ. Lời gọi
+ * liên kết hỏng ({@code NOT_AVAILABLE}, {@code LIMIT_REACHED}, {@code ALREADY_OPEN} hay lỗi) khác nhau theo công cụ:
+ * chữ viết cùng {@code suggest_link} hỏng vẫn là câu trả lời (người dùng hỏi màn đó để làm gì, liên kết chỉ là phần
+ * phụ) và không đánh dấu "đã trả lời kèm liên kết", nên chữ vòng sau cũng được giữ; chữ viết cùng {@code open_page}
+ * hỏng là lời hứa sai ("Mình đang mở…") nên không bao giờ tới người dùng. Mô hình có thể kết thúc bằng tin không có
+ * khối nội dung nào (thường ngay sau {@code suggest_link}): đó là tin rỗng kết thúc lượt, không phải lỗi, với lý do
+ * dừng {@code empty} (không phải {@code end_turn}, nên lượt không được đệm). Câu dẫn trước công cụ khác không được
+ * nâng thành câu trả lời chỉ vì vòng cuối rỗng: không còn chữ nào thì kết quả rỗng và nơi gọi báo lỗi. Tin có khối
+ * nội dung mà chữ trống thì vẫn giữ câu dẫn cuối.
  *
  * <p>Lỗi mạng, hết giờ, lỗi API đều thành {@code ASSISTANT_UNAVAILABLE}; cả lượt chạy quá {@code turnTimeoutSeconds}
  * thì không mở vòng mới. Công cụ lỗi không làm hỏng lượt: mô hình nhận {@code {"error":"<mã>"}} — mã của
@@ -118,12 +120,14 @@ public class AssistantLoop {
             boolean done = lastRound || !TOOL_USE.equals(step.stopReason()) || !output.hasToolCalls();
             boolean wrote = StringUtils.hasText(output.getText());
             boolean linksOnly = !done && onlyLinks(output.getToolCalls());
-            // Công cụ chạy trước khi xếp loại chữ: chữ viết cùng lời gọi liên kết chỉ là câu trả lời khi lời gọi không
-            // hỏng; hỏng thì đó là câu dẫn ("Mình đang mở…") mà vòng sau phải viết lại
+            // Công cụ chạy trước khi xếp loại chữ. Chữ viết cùng lời gọi mở màn hỏng là lời hứa sai ("Mình đang mở…"):
+            // không bao giờ tới người dùng. Chữ viết cùng lời gọi gắn liên kết hỏng vẫn là câu trả lời (đã nói xong
+            // nội dung), nhưng không đánh dấu "đã trả lời kèm liên kết": chữ vòng sau cũng được giữ
             ToolResponseMessage results = done ? null : runTools(output.getToolCalls(), byName);
-            boolean linkFailed = linksOnly && anyFailed(results);
-            if (wrote) {
-                said.add(new Said(output.getText().strip(), !done && (!linksOnly || linkFailed), answeredWithLink));
+            boolean openFailed = linksOnly && anyFailed(results, LinkTool.OPEN);
+            boolean linkFailed = openFailed || (linksOnly && anyFailed(results, LinkTool.NAME));
+            if (wrote && !openFailed) {
+                said.add(new Said(output.getText().strip(), !done && !linksOnly, answeredWithLink));
             }
             answeredWithLink = linksOnly && ((wrote && !linkFailed) || answeredWithLink);
             if (done) {
@@ -140,8 +144,10 @@ public class AssistantLoop {
         return calls.stream().allMatch(call -> LinkTool.NAME.equals(call.name()) || LinkTool.OPEN.equals(call.name()));
     }
 
-    private static boolean anyFailed(ToolResponseMessage results) {
-        return results.getResponses().stream().anyMatch(response -> failed(response.responseData()));
+    /** Có lời gọi {@code tool} trong vòng mà kết quả là hỏng. */
+    private static boolean anyFailed(ToolResponseMessage results, String tool) {
+        return results.getResponses().stream()
+                .anyMatch(response -> tool.equals(response.name()) && failed(response.responseData()));
     }
 
     /**
@@ -293,8 +299,8 @@ public class AssistantLoop {
     }
 
     /**
-     * Chữ của một vòng; {@code preamble}: viết cùng tin với lời gọi một công cụ khác công cụ liên kết, hoặc với lời gọi
-     * liên kết đã hỏng; {@code afterLinkedAnswer}: viết ngay sau vòng đã có chữ trả lời và chỉ gọi công cụ liên kết.
+     * Chữ của một vòng; {@code preamble}: viết cùng tin với lời gọi một công cụ khác công cụ liên kết;
+     * {@code afterLinkedAnswer}: viết ngay sau vòng đã có chữ trả lời kèm liên kết thành công và chỉ gọi công cụ liên kết.
      */
     private record Said(String text, boolean preamble, boolean afterLinkedAnswer) {
     }

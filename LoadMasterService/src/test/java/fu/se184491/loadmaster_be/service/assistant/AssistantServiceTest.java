@@ -536,6 +536,22 @@ class AssistantServiceTest {
     }
 
     @Test
+    void explanationWrittenBesideALinkToTheScreenOnViewIsNotLost() {
+        model.textThenToolCall("Màn Chuyến hàng liệt kê các chuyến của công ty bạn.", "suggest_link",
+                        "{\"target\":\"TRIPS\"}", 900, 40)
+                .reply("Bạn đang ở đúng màn này.", 1000, 15);
+
+        AssistantReply reply = service(model, new LinkTool()).ask(user(DISPATCHER, null, "Màn này dùng để làm gì?"));
+
+        assertThat(lastToolResult(model.prompts().get(1)))
+                .isEqualTo("{\"status\":\"ALREADY_OPEN\",\"label\":\"Chuyến hàng\"}");
+        assertThat(reply.reply())
+                .isEqualTo("Màn Chuyến hàng liệt kê các chuyến của công ty bạn.\n\nBạn đang ở đúng màn này.");
+        assertThat(reply.links()).isEmpty();
+        assertThat(reply.navigate()).isNull();
+    }
+
+    @Test
     void tripScreenTargetsWithoutACodeUseTheTripOnTheScreen() {
         CurrentTripResolver currentTrips = mock(CurrentTripResolver.class);
         when(currentTrips.tripCode(DISPATCHER, AssistantPage.of(new PageContext("/chuyen/14", null)), null))
