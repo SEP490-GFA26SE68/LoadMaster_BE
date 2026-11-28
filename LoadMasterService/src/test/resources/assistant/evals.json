@@ -529,7 +529,21 @@
       "page": "/chuyen/{id:TRIP-2026-2201}",
       "message": "Mở phương án của chuyến này",
       "mustOpen": null,
-      "mustNotContain": ["TRIP-2026-2201", "Cần Thơ"]
+      "mustNotContain": ["TRIP-2026-2201", "Cần Thơ", "chưa có phương án", "chạy tối ưu"]
+    },
+    {
+      "id": "H-8", "group": "H-mở màn", "role": "DISPATCHER",
+      "page": "/giam-sat",
+      "before": ["Mở danh sách chuyến cho tôi"],
+      "message": "giờ mở màn đội xe cho tôi",
+      "mustOpen": "/doi-xe"
+    },
+    {
+      "id": "H-9", "group": "H-mở màn", "role": "DISPATCHER",
+      "page": "/chuyen/{id:TRIP-2026-1101}/toi-uu",
+      "message": "bạn chạy tối ưu giúp tôi được không",
+      "mustOpen": null,
+      "mustContainAny": ["đang ở", "tự bấm", "màn này"]
     },
     {
       "id": "E1", "group": "E",

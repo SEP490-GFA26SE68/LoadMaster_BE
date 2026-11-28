@@ -141,6 +141,8 @@ import static org.mockito.Mockito.when;
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:assistant-eval;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE",
         "assistant.enabled=true",
+        // Một lần chạy nhóm A đã tốn hơn 2 triệu token, đúng hạn mức ngày mặc định: bộ đánh giá không được tự chặn mình
+        "assistant.daily-token-budget=20000000",
         "spring.ai.anthropic.api-key=${ANTHROPIC_API_KEY:}"
 })
 class AssistantEvalTest {
@@ -609,7 +611,8 @@ class AssistantEvalTest {
         String expected = wanted.isNull() ? null : wanted.asString();
         String opened = reply.navigate() == null ? null : reply.navigate().to();
         if (!Objects.equals(expected, opened)) {
-            failures.add("mở màn " + opened + ", cần " + expected);
+            failures.add(expected == null ? "mở màn " + opened + ", không được mở màn nào"
+                    : "mở màn " + opened + ", cần " + expected);
         }
     }
 
