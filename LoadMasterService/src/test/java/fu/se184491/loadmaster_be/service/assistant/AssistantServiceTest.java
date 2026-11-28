@@ -17,6 +17,7 @@ import fu.se184491.loadmaster_be.service.assistant.gate.AssistantRateLimiter;
 import fu.se184491.loadmaster_be.service.assistant.loop.AssistantLoop;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantAskCommand;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantCaller;
+import fu.se184491.loadmaster_be.service.assistant.model.AssistantPage;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantReply;
 import fu.se184491.loadmaster_be.service.assistant.model.PageContext;
 import fu.se184491.loadmaster_be.service.assistant.prompt.AssistantPromptBuilder;
@@ -64,6 +65,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -72,6 +74,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /** Một lượt hỏi không công cụ trên H2, với mô hình giả. */
@@ -117,6 +120,16 @@ class AssistantServiceTest {
         AssistantToolRegistry tools = new AssistantToolRegistry(all, toolCalls, clock);
         return new AssistantService(provider, properties, limiter, budget, promptBuilder, loop, tools,
                 conversations, messages, transactionManager, clock);
+    }
+
+    /** Như {@link #service}, nhưng có bộ nhận ra chuyến đang mở (hàm dựng đầy đủ; không đệm, không đếm). */
+    private AssistantService serviceResolving(CurrentTripResolver currentTrips) {
+        StaticListableBeanFactory beans = new StaticListableBeanFactory(
+                Map.<String, Object>of("assistantChatModel", model));
+        AssistantRateLimiter limiter = (key, limit) -> rateKeys.add(key + "@" + limit);
+        AssistantToolRegistry tools = new AssistantToolRegistry(List.of(tripTools), toolCalls, clock);
+        return new AssistantService(beans.getBeanProvider(ChatModel.class), properties, limiter, budget, promptBuilder,
+                loop, tools, conversations, messages, transactionManager, clock, null, null, currentTrips);
     }
 
     private static AssistantAskCommand guest(String conversationId, String message, String guestKey) {
@@ -330,6 +343,32 @@ class AssistantServiceTest {
         assertThatThrownBy(() -> service(model).ask(guest(null, "Xin chào", GUEST_KEY)))
                 .extracting(e -> ((AppException) e).getErrorCode()).isEqualTo(ErrorCode.ASSISTANT_BUDGET_EXCEEDED);
         assertThat(model.calls()).isZero();
+    }
+
+    @Test
+    void tripOnThePageIsGivenToTheModelAsItsCode() {
+        CurrentTripResolver currentTrips = mock(CurrentTripResolver.class);
+        when(currentTrips.tripCode(DISPATCHER, AssistantPage.of(new PageContext("/chuyen/14", null)), null))
+                .thenReturn(Optional.of("TRIP-1A2B3C4D-5E6"));
+        model.reply("Đây.", 10, 2);
+
+        serviceResolving(currentTrips).ask(new AssistantAskCommand(null, "Chuyến này thế nào?", "vi",
+                new PageContext("/chuyen/14", null), null, DISPATCHER, null, "10.0.0.5", AssistantChannel.APP));
+
+        assertThat(model.prompts().getFirst().getInstructions().getLast().getText())
+                .contains("- Màn đang mở: /chuyen/TRIP-1A2B3C4D-5E6\n")
+                .contains("- Mã chuyến đang xem: TRIP-1A2B3C4D-5E6\n");
+    }
+
+    @Test
+    void tripIsNotLookedUpWhenTheBudgetIsExhausted() {
+        CurrentTripResolver currentTrips = mock(CurrentTripResolver.class);
+        budget.exhausted = true;
+
+        assertThatThrownBy(() -> serviceResolving(currentTrips).ask(user(DISPATCHER, null, "Chuyến này thế nào?")))
+                .extracting(e -> ((AppException) e).getErrorCode()).isEqualTo(ErrorCode.ASSISTANT_BUDGET_EXCEEDED);
+
+        verifyNoInteractions(currentTrips);
     }
 
     @Test

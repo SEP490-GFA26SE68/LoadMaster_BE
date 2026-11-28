@@ -20,6 +20,7 @@ import fu.se184491.loadmaster_be.service.assistant.loop.LoopResult;
 import fu.se184491.loadmaster_be.service.assistant.loop.TokenMeter;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantAskCommand;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantCaller;
+import fu.se184491.loadmaster_be.service.assistant.model.AssistantPage;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantReply;
 import fu.se184491.loadmaster_be.service.assistant.model.Handoff;
 import fu.se184491.loadmaster_be.service.assistant.model.TokenUsage;
@@ -95,6 +96,8 @@ public class AssistantService {
     private final GuestReplyCache replyCache;
     /** {@code null}: không đếm (test dựng tay). */
     private final RouteStatsService routeStats;
+    /** {@code null}: không tra chuyến đang mở (test dựng tay). */
+    private final CurrentTripResolver currentTrips;
     private final SecureRandom random = new SecureRandom();
 
     @Autowired
@@ -103,9 +106,9 @@ public class AssistantService {
                             AssistantPromptBuilder promptBuilder, AssistantLoop loop, AssistantToolRegistry tools,
                             AssistantConversationRepository conversations, AssistantMessageRepository messages,
                             PlatformTransactionManager transactionManager, GuestReplyCache replyCache,
-                            RouteStatsService routeStats) {
+                            RouteStatsService routeStats, CurrentTripResolver currentTrips) {
         this(chatModels, properties, rateLimiter, budget, promptBuilder, loop, tools, conversations, messages,
-                transactionManager, Clock.systemUTC(), replyCache, routeStats);
+                transactionManager, Clock.systemUTC(), replyCache, routeStats, currentTrips);
     }
 
     AssistantService(ObjectProvider<ChatModel> chatModels, AssistantProperties properties,
@@ -113,16 +116,17 @@ public class AssistantService {
                      AssistantLoop loop, AssistantToolRegistry tools, AssistantConversationRepository conversations,
                      AssistantMessageRepository messages, PlatformTransactionManager transactionManager, Clock clock) {
         this(chatModels, properties, rateLimiter, budget, promptBuilder, loop, tools, conversations, messages,
-                transactionManager, clock, null, null);
+                transactionManager, clock, null, null, null);
     }
 
     AssistantService(ObjectProvider<ChatModel> chatModels, AssistantProperties properties,
                      AssistantRateLimiter rateLimiter, AssistantBudget budget, AssistantPromptBuilder promptBuilder,
                      AssistantLoop loop, AssistantToolRegistry tools, AssistantConversationRepository conversations,
                      AssistantMessageRepository messages, PlatformTransactionManager transactionManager, Clock clock,
-                     GuestReplyCache replyCache, RouteStatsService routeStats) {
+                     GuestReplyCache replyCache, RouteStatsService routeStats, CurrentTripResolver currentTrips) {
         this.replyCache = replyCache;
         this.routeStats = routeStats;
+        this.currentTrips = currentTrips;
         this.chatModels = chatModels;
         this.properties = properties;
         this.rateLimiter = rateLimiter;
@@ -173,8 +177,12 @@ public class AssistantService {
         AssistantConversation conversation = ownedConversation(command);
         Instant askedAt = clock.instant();
         List<AssistantMessage> latest = latestMessages(conversation);
-        Prompt prompt = new Prompt(promptMessages(command, latest, question, locale, askedAt));
-        AssistantTurn turn = turnOf(caller, conversation, latest, question, locale, command.viewer());
+        AssistantPage page = AssistantPage.of(command.page());
+        String currentTripCode = currentTrips == null ? null
+                : currentTrips.tripCode(caller, page, command.viewer()).orElse(null);
+        Prompt prompt = new Prompt(promptMessages(command, page, currentTripCode, latest, question, locale, askedAt));
+        AssistantTurn turn = turnOf(caller, conversation, latest, question, locale, command.viewer(), page,
+                currentTripCode);
 
         // Token của mọi lần gọi mô hình tính vào hạn mức, kể cả khi lượt hỏng ở vòng sau
         ToolCallLog toolLog = new ToolCallLog();
@@ -295,12 +303,14 @@ public class AssistantService {
         return conversation.getUserId() == null && Objects.equals(conversation.getGuestKey(), command.guestKey());
     }
 
-    private List<Message> promptMessages(AssistantAskCommand command, List<AssistantMessage> latest,
-                                         String question, String locale, Instant askedAt) {
+    private List<Message> promptMessages(AssistantAskCommand command, AssistantPage page, String currentTripCode,
+                                         List<AssistantMessage> latest, String question, String locale,
+                                         Instant askedAt) {
         List<Message> out = new ArrayList<>();
         out.add(new SystemMessage(promptBuilder.systemText(command.channel())));
         out.addAll(history(latest));
-        String context = promptBuilder.turnContext(command.caller(), command.page(), command.viewer(), locale, askedAt);
+        String context = promptBuilder.turnContext(command.caller(), page, command.viewer(), currentTripCode, locale,
+                askedAt);
         out.add(new UserMessage(context + "\n\n" + question));
         return out;
     }
@@ -322,7 +332,7 @@ public class AssistantService {
      */
     private static AssistantTurn turnOf(AssistantCaller caller, AssistantConversation conversation,
                                         List<AssistantMessage> latest, String question, String locale,
-                                        ViewerContext viewer) {
+                                        ViewerContext viewer, AssistantPage page, String currentTripCode) {
         AssistantMessage previous = latest.isEmpty() ? null : latest.getLast();
         boolean invited = previous != null && previous.getRole() == AssistantMessageRole.ASSISTANT
                 && previous.isHandoffOffered();
@@ -334,7 +344,8 @@ public class AssistantService {
         Long viewerPlanId = caller == null ? null : viewerPlanId(viewer);
         ToolScope scope = viewerPlanId == null ? scopeOf(caller) : scopeOf(caller).withViewer();
         return new AssistantTurn(scope, locale, conversation == null ? null : conversation.getId(), invited,
-                conversation == null ? null : conversation.getHandoffTicketCode(), recent, viewerPlanId);
+                conversation == null ? null : conversation.getHandoffTicketCode(), recent, viewerPlanId,
+                currentTripCode, page.pathFor(currentTripCode));
     }
 
     /** Mã phương án khung 3D gửi kèm (chuỗi số); sai dạng thì như không có. */

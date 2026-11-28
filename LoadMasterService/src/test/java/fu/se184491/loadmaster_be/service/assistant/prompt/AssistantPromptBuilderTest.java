@@ -3,6 +3,7 @@ package fu.se184491.loadmaster_be.service.assistant.prompt;
 import fu.se184491.loadmaster_be.constant.account.UserRole;
 import fu.se184491.loadmaster_be.constant.assistant.AssistantChannel;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantCaller;
+import fu.se184491.loadmaster_be.service.assistant.model.AssistantPage;
 import fu.se184491.loadmaster_be.service.assistant.model.PageContext;
 import fu.se184491.loadmaster_be.service.assistant.model.ViewerContext;
 import org.junit.jupiter.api.Test;
@@ -70,6 +71,23 @@ class AssistantPromptBuilderTest {
                 .doesNotContain("Mã kiện")
                 .doesNotContain("Quản trị hệ thống")
                 .doesNotContain("Ultimate");
+    }
+
+    @Test
+    void resolvedTripReplacesTheNumberOnThePage() {
+        String context = builder.turnContext(DISPATCHER, AssistantPage.of(new PageContext("/chuyen/14/toi-uu", null)),
+                null, "TRIP-1A2B3C4D-5E6", "vi", NOW);
+
+        assertThat(context).contains("- Màn đang mở: /chuyen/TRIP-1A2B3C4D-5E6/toi-uu\n")
+                .contains("- Mã chuyến đang xem: TRIP-1A2B3C4D-5E6\n").doesNotContain("/chuyen/14");
+    }
+
+    @Test
+    void unresolvedTripKeepsThePageAndTheViewerCode() {
+        String context = builder.turnContext(DISPATCHER, AssistantPage.of(new PageContext("/chuyen/14", null)),
+                new ViewerContext("TRIP-2026-1101", null, null), null, "vi", NOW);
+
+        assertThat(context).contains("- Màn đang mở: /chuyen/14\n").contains("- Mã chuyến đang xem: TRIP-2026-1101\n");
     }
 
     @Test

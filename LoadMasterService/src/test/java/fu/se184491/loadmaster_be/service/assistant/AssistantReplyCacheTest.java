@@ -127,7 +127,8 @@ class AssistantReplyCacheTest {
         AssistantToolRegistry tools = new AssistantToolRegistry(List.of(extra), toolCalls, clock);
         GuestReplyCache cache = new GuestReplyCache(properties, planRepository, promptBuilder, clock);
         return new AssistantService(beans.getBeanProvider(ChatModel.class), properties, limiter, budget,
-                promptBuilder, loop, tools, conversations, messages, transactionManager, clock, cache, stats);
+                promptBuilder, loop, tools, conversations, messages, transactionManager, clock, cache, stats,
+                null);
     }
 
     private static AssistantAskCommand guest(String conversationId, String message) {
