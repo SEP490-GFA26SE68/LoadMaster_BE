@@ -264,6 +264,22 @@ class AssistantReplyCacheTest {
     }
 
     @Test
+    void openedScreenWithNothingWrittenGetsTheOpeningSentenceAndIsNotCached() {
+        model.toolCall("open_page", "{\"target\":\"PRICING\"}", 900, 20).emptyReply(950, 2)
+                .toolCall("open_page", "{\"target\":\"PRICING\"}", 900, 20).emptyReply(950, 2);
+        AssistantService service = service(new LinkTool(), new OpenPageTool());
+
+        AssistantReply first = service.ask(canOpenScreens(guest(null, QUESTION)));
+        AssistantReply second = service.ask(canOpenScreens(guest(null, QUESTION)));
+
+        assertThat(first.reply()).isEqualTo("Mình đang mở màn Bảng giá.");
+        assertThat(first.navigate()).isEqualTo(new AssistantLink("Bảng giá", "/bang-gia"));
+        assertThat(second.reply()).isEqualTo("Mình đang mở màn Bảng giá.");
+        assertThat(model.calls()).isEqualTo(4);
+        assertThat(stats.stats(DAY, DAY).byRoute()).containsEntry("MODEL", 2L).containsEntry("CACHED", 0L);
+    }
+
+    @Test
     void cachedReplayOfALinkedAnswerCarriesTheLinkAndNoScreenToOpen() {
         model.toolCall("get_pricing_plans", "{}", 900, 20)
                 .textThenToolCall("Gói Basic 1.200.000 đ mỗi tháng.", "suggest_link", "{\"target\":\"PRICING\"}", 1000, 15)

@@ -623,6 +623,82 @@ class AssistantServiceTest {
         assertThat(messages.count()).isZero();
     }
 
+    /** Màn đã mở mà mô hình không viết chữ nào: người dùng vẫn nghe nói màn nào đang mở, không phải lỗi. */
+    @Test
+    void openedScreenWithNothingWrittenSaysWhichScreenIsOpening() {
+        model.toolCall("open_page", "{\"target\":\"TRIPS\"}", 900, 20).emptyReply(950, 2)
+                .toolCall("open_page", "{\"target\":\"TRIPS\"}", 900, 20).reply("  ", 950, 2);
+        AssistantService service = service(model, new LinkTool(), new OpenPageTool());
+
+        AssistantReply empty = service.ask(canOpenScreens(userAt("/giam-sat", DISPATCHER, null, "Mở chuyến giúp tôi")));
+        AssistantReply blank = service.ask(canOpenScreens(userAt("/giam-sat", DISPATCHER, null, "Mở chuyến giúp tôi")));
+
+        for (AssistantReply reply : List.of(empty, blank)) {
+            assertThat(reply.reply()).isEqualTo("Mình đang mở màn Chuyến hàng.");
+            assertThat(reply.navigate()).isEqualTo(new AssistantLink("Chuyến hàng", "/chuyen"));
+            AssistantConversation conversation = conversations.findByPublicId(reply.conversationId()).orElseThrow();
+            assertThat(messages.findByConversationIdOrderByIdAsc(conversation.getId()))
+                    .extracting(AssistantMessage::getContent)
+                    .containsExactly("Mở chuyến giúp tôi", "Mình đang mở màn Chuyến hàng.");
+        }
+        assertThat(budget.recorded).containsExactly(1872L, 1872L);
+    }
+
+    @Test
+    void openedScreenWithNothingWrittenSpeaksTheLanguageOfTheTurn() {
+        model.toolCall("open_page", "{\"target\":\"TRIPS\"}", 900, 20).emptyReply(950, 2);
+        AssistantAskCommand english = new AssistantAskCommand(null, "Open my trips", "en",
+                new PageContext("/giam-sat", null), null, DISPATCHER, null, "10.0.0.5", AssistantChannel.APP)
+                .withSupports(AssistantAskCommand.OPEN_PAGE);
+
+        AssistantReply reply = service(model, new LinkTool(), new OpenPageTool()).ask(english);
+
+        assertThat(reply.reply()).isEqualTo("Opening Trips.");
+        assertThat(reply.navigate()).isEqualTo(new AssistantLink("Trips", "/chuyen"));
+    }
+
+    @Test
+    void nothingWrittenAndNothingOpenedIsStillUnavailable() {
+        model.toolCall("open_page", "{\"target\":\"PAYROLL\"}", 900, 20).emptyReply(950, 2);
+
+        assertThatThrownBy(() -> service(model, new LinkTool(), new OpenPageTool())
+                .ask(canOpenScreens(user(DISPATCHER, null, "Mở bảng lương"))))
+                .extracting(e -> ((AppException) e).getErrorCode()).isEqualTo(ErrorCode.ASSISTANT_UNAVAILABLE);
+        assertThat(conversations.count()).isZero();
+    }
+
+    /** Mô hình từ chối sau khi open_page đã trả OPENING: câu từ chối không được kèm màn tự mở hay liên kết. */
+    @Test
+    void refusalAfterAnOpeningHasNoScreenToOpenAndNoLinks() {
+        model.toolCall("open_page", "{\"target\":\"TRIPS\"}", 900, 20).reply("", "refusal", 950, 2);
+
+        AssistantReply reply = service(model, new LinkTool(), new OpenPageTool())
+                .ask(canOpenScreens(userAt("/giam-sat", DISPATCHER, null, "Mở chuyến giúp tôi")));
+
+        assertThat(reply.reply()).isEqualTo(
+                "Mình không thể giúp với yêu cầu này. Bạn có thể hỏi mình về cách dùng LoadMaster.");
+        assertThat(reply.navigate()).isNull();
+        assertThat(reply.links()).isEmpty();
+    }
+
+    /** /chuyen/14/phuong-an: chuyến tra ra TRIP-… rồi mới so với màn PLANNER của chính chuyến đó. */
+    @Test
+    void openingThePlannerOfTheTripOnTheAddressIsAlreadyOpen() {
+        CurrentTripResolver currentTrips = mock(CurrentTripResolver.class);
+        when(currentTrips.tripCode(DISPATCHER, AssistantPage.of(new PageContext("/chuyen/14/phuong-an", null)), null))
+                .thenReturn(Optional.of("TRIP-1A2B3C4D-5E6"));
+        model.toolCall("open_page", "{\"target\":\"PLANNER\"}", 900, 20)
+                .reply("Bạn đang ở đúng màn Phương án xếp hàng của chuyến này.", 1000, 15);
+
+        AssistantReply reply = serviceResolving(currentTrips, new LinkTool(), new OpenPageTool()).ask(
+                canOpenScreens(userAt("/chuyen/14/phuong-an", DISPATCHER, null, "Mở phương án của chuyến này")));
+
+        assertThat(lastToolResult(model.prompts().get(1))).isEqualTo(
+                "{\"status\":\"ALREADY_OPEN\",\"label\":\"Phương án xếp hàng chuyến TRIP-1A2B3C4D-5E6\"}");
+        assertThat(reply.navigate()).isNull();
+        assertThat(reply.links()).isEmpty();
+    }
+
     @Test
     void emptyMessageWithNothingWrittenIsUnavailableButTheTokensStillCount() {
         model.emptyReply(900, 3);

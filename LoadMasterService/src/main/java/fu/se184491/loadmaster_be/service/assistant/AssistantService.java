@@ -20,6 +20,7 @@ import fu.se184491.loadmaster_be.service.assistant.loop.LoopResult;
 import fu.se184491.loadmaster_be.service.assistant.loop.TokenMeter;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantAskCommand;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantCaller;
+import fu.se184491.loadmaster_be.service.assistant.model.AssistantLink;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantPage;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantReply;
 import fu.se184491.loadmaster_be.service.assistant.model.Handoff;
@@ -77,8 +78,8 @@ public class AssistantService {
     private static final Pattern PLAN_ID = Pattern.compile("^[0-9]{1,19}$");
     /** Lý do dừng của lượt trúng đệm, chỉ dùng trong bộ nhớ. */
     private static final String CACHED_STOP = "cached";
-    /** {@code empty}: mô hình kết thúc bằng tin không có nội dung ({@code AssistantLoop.EMPTY}). */
-    private static final Set<String> UNCACHEABLE_STOPS = Set.of("refusal", "max_tokens", "empty");
+    /** {@code EMPTY}: mô hình kết thúc bằng tin không có nội dung. */
+    private static final Set<String> UNCACHEABLE_STOPS = Set.of(AssistantLoop.REFUSAL, "max_tokens", AssistantLoop.EMPTY);
     /** Công cụ nói rõ chủ đề (mã chủ đề trùng với bộ câu soạn sẵn của trang công khai). */
     private static final Map<String, String> TOOL_TOPICS = Map.of("get_pricing_plans", "plans");
 
@@ -198,24 +199,43 @@ public class AssistantService {
                 budget.record(spent);
             }
         }
-        if (result.text().isBlank()) {
-            throw new AppException(ErrorCode.ASSISTANT_UNAVAILABLE);
-        }
+        // Mô hình từ chối thì câu từ chối đứng một mình: không màn tự mở, không liên kết do công cụ gắn trước đó
+        boolean refused = AssistantLoop.REFUSAL.equals(result.stopReason());
+        AssistantLink navigate = refused ? null : turn.navigate();
+        List<AssistantLink> links = refused ? List.of() : turn.links();
+        LoopResult answer = withText(result, navigate, locale);
 
-        String modelName = StringUtils.hasText(result.model()) ? result.model() : properties.getModel();
+        String modelName = StringUtils.hasText(answer.model()) ? answer.model() : properties.getModel();
         // Lọc lần cuối theo whitelist trên đúng phương án công cụ đã đọc; không đọc được phương án thì không có lệnh nào
         List<UiAction> uiActions = UiActionValidator.filter(turn.uiActions(), turn.loadedViewerPlan().orElse(null));
         AssistantConversation saved = transactions.execute(status ->
-                save(command, conversation, question, result, modelName, askedAt, toolLog, turn, uiActions));
+                save(command, conversation, question, answer, modelName, askedAt, toolLog, turn, uiActions));
         String topicId = guestTurn ? topicOf(toolLog) : null;
         if (guestTurn && routeStats != null) {
             routeStats.record(AssistantRoute.MODEL, topicId, locale);
         }
-        if (cacheKey.isPresent() && cacheable(result, turn, toolLog, uiActions)) {
-            replyCache.put(cacheKey.get(), new GuestReplyCache.Entry(result.text(), turn.links(), modelName, topicId));
+        if (cacheKey.isPresent() && cacheable(answer, turn, toolLog, uiActions)) {
+            replyCache.put(cacheKey.get(), new GuestReplyCache.Entry(answer.text(), links, modelName, topicId));
         }
-        return new AssistantReply(Objects.requireNonNull(saved).getPublicId(), result.text(), uiActions, turn.links(),
-                turn.navigate(), new Handoff(turn.handoffOffered(), turn.reportedTicketCode()), result.usage());
+        return new AssistantReply(Objects.requireNonNull(saved).getPublicId(), answer.text(), uiActions, links,
+                navigate, new Handoff(turn.handoffOffered(), turn.reportedTicketCode()), answer.usage());
+    }
+
+    /**
+     * Màn đã mở mà mô hình không viết chữ nào: nói màn nào đang mở thay vì báo lỗi. Không có chữ và không màn nào mở thì
+     * lượt hỏng. Câu mở màn không bao giờ vào đệm ({@link #cacheable}: lượt có {@code navigate} không được đệm).
+     */
+    private static LoopResult withText(LoopResult result, AssistantLink navigate, String locale) {
+        if (!result.text().isBlank()) {
+            return result;
+        }
+        if (navigate == null) {
+            throw new AppException(ErrorCode.ASSISTANT_UNAVAILABLE);
+        }
+        String text = "en".equals(locale)
+                ? "Opening " + navigate.label() + "."
+                : "Mình đang mở màn " + navigate.label() + ".";
+        return new LoopResult(text, result.usage(), result.stopReason(), result.model());
     }
 
     /**

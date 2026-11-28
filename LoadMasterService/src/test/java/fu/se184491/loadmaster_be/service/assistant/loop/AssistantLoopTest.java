@@ -95,7 +95,7 @@ class AssistantLoopTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"NOT_AVAILABLE", "LIMIT_REACHED", "ALREADY_OPEN"})
+    @ValueSource(strings = {"NOT_AVAILABLE", "LIMIT_REACHED"})
     void textBesideAFailedOpenPageIsNeverShownSoOnlyTheCorrectedTextIsTheAnswer(String status) {
         FakeTool open = FakeTool.returning("open_page", "{\"status\":\"" + status + "\"}");
         model.textThenToolCall("Mình đang mở màn Bảng lương.", "open_page", "{\"target\":\"PAYROLL\"}", 1000, 40)
@@ -105,6 +105,73 @@ class AssistantLoopTest {
 
         assertThat(result.text()).isEqualTo("Màn Bảng lương không mở được với tài khoản của bạn.");
         assertThat(open.calls()).hasSize(1);
+    }
+
+    /** ALREADY_OPEN không phải lời hứa sai: họ đã ở đúng màn, chữ viết kèm (hướng dẫn) vẫn là câu trả lời. */
+    @Test
+    void textBesideAnOpenPageThatIsAlreadyOpenStaysAnAnswerAndTheNextRoundIsKeptToo() {
+        FakeTool open = FakeTool.returning("open_page", "{\"status\":\"ALREADY_OPEN\",\"label\":\"Thiết lập tối ưu\"}");
+        model.textThenToolCall("Để chạy tối ưu bạn bấm nút Chạy ở cuối màn thiết lập.", "open_page",
+                        "{\"target\":\"OPTIMIZATION_SETUP\"}", 1000, 40)
+                .reply("Bạn đang ở đúng màn đó.", 1100, 20);
+
+        LoopResult result = run(List.of(open));
+
+        assertThat(result.text())
+                .isEqualTo("Để chạy tối ưu bạn bấm nút Chạy ở cuối màn thiết lập.\n\nBạn đang ở đúng màn đó.");
+        assertThat(open.calls()).hasSize(1);
+    }
+
+    @Test
+    void emptyLastMessageAfterAnAlreadyOpenOpenPageStillReturnsTheFirstText() {
+        FakeTool open = FakeTool.returning("open_page", "{\"status\":\"ALREADY_OPEN\",\"label\":\"Thiết lập tối ưu\"}");
+        model.textThenToolCall("Để chạy tối ưu bạn bấm nút Chạy ở cuối màn thiết lập.", "open_page",
+                        "{\"target\":\"OPTIMIZATION_SETUP\"}", 900, 40)
+                .emptyReply(950, 2);
+
+        LoopResult result = run(List.of(open));
+
+        assertThat(result.text()).isEqualTo("Để chạy tối ưu bạn bấm nút Chạy ở cuối màn thiết lập.");
+        assertThat(result.stopReason()).isEqualTo("empty");
+    }
+
+    @Test
+    void alreadyOpenOpenPageAfterALinkedAnswerStillDropsTheEchoOfThatAnswerLikeAFailedLink() {
+        FakeTool open = FakeTool.returning("open_page", "{\"status\":\"ALREADY_OPEN\",\"label\":\"Chuyến hàng\"}");
+        FakeTool link = FakeTool.returning("suggest_link", "{\"status\":\"ADDED\",\"label\":\"Bảng giá\"}");
+        model.textThenToolCall("Gói Pro giá 3.500.000 đ mỗi tháng.", "suggest_link", "{\"target\":\"PRICING\"}", 1000, 40)
+                .textThenToolCall("", "open_page", "{\"target\":\"TRIPS\"}", 1000, 5)
+                .reply("Bạn xem thêm ở Bảng giá.", 1100, 20);
+
+        assertThat(run(List.of(open, link)).text()).isEqualTo("Gói Pro giá 3.500.000 đ mỗi tháng.");
+    }
+
+    /** Mở màn thành công rồi một lần mở khác bị từ chối (không viết gì): lời đính chính của vòng sau phải tới người dùng. */
+    @Test
+    void textBesideASuccessfulOpenPageAndThenASilentLimitReachedKeepsTheCorrectionToo() {
+        FakeTool open = FakeTool.running("open_page", arguments -> arguments.contains("TRIPS")
+                ? "{\"status\":\"OPENING\",\"label\":\"Chuyến hàng\"}" : "{\"status\":\"LIMIT_REACHED\"}");
+        model.textThenToolCall("Mình đang mở màn Chuyến hàng.", "open_page", "{\"target\":\"TRIPS\"}", 1000, 40)
+                .toolCall("open_page", "{\"target\":\"FLEET\"}", 1000, 5)
+                .reply("Mỗi lần mình chỉ mở được một màn, bạn bấm vào liên kết Đội xe nhé.", 1100, 20);
+
+        LoopResult result = run(List.of(open));
+
+        assertThat(result.text()).isEqualTo("Mình đang mở màn Chuyến hàng.\n\n"
+                + "Mỗi lần mình chỉ mở được một màn, bạn bấm vào liên kết Đội xe nhé.");
+        assertThat(open.calls()).hasSize(2);
+    }
+
+    @Test
+    void textBesideASuccessfulLinkAndThenASilentNotAvailableOpenPageKeepsTheCorrectionToo() {
+        FakeTool link = FakeTool.returning("suggest_link", "{\"status\":\"ADDED\",\"label\":\"Bảng giá\"}");
+        FakeTool open = FakeTool.returning("open_page", "{\"status\":\"NOT_AVAILABLE\"}");
+        model.textThenToolCall("Gói Pro giá 3.500.000 đ mỗi tháng.", "suggest_link", "{\"target\":\"PRICING\"}", 1000, 40)
+                .toolCall("open_page", "{\"target\":\"PAYROLL\"}", 1000, 5)
+                .reply("Màn Bảng lương mình không mở được với tài khoản của bạn.", 1100, 20);
+
+        assertThat(run(List.of(link, open)).text()).isEqualTo("Gói Pro giá 3.500.000 đ mỗi tháng.\n\n"
+                + "Màn Bảng lương mình không mở được với tài khoản của bạn.");
     }
 
     @Test

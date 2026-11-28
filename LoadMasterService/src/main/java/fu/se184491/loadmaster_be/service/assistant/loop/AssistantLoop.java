@@ -47,8 +47,11 @@ import java.util.Set;
  * viết cùng lời gọi liên kết thành công là câu trả lời, còn chữ viết sau nó là câu nhắc lại liên kết nên bỏ. Lời gọi
  * liên kết hỏng ({@code NOT_AVAILABLE}, {@code LIMIT_REACHED}, {@code ALREADY_OPEN} hay lỗi) khác nhau theo công cụ:
  * chữ viết cùng {@code suggest_link} hỏng vẫn là câu trả lời (người dùng hỏi màn đó để làm gì, liên kết chỉ là phần
- * phụ) và không đánh dấu "đã trả lời kèm liên kết", nên chữ vòng sau cũng được giữ; chữ viết cùng {@code open_page}
- * hỏng là lời hứa sai ("Mình đang mở…") nên không bao giờ tới người dùng. Mô hình có thể kết thúc bằng tin không có
+ * phụ) và không đánh dấu "đã trả lời kèm liên kết", nên chữ vòng sau cũng được giữ. Với {@code open_page}, chỉ
+ * {@code NOT_AVAILABLE}, {@code LIMIT_REACHED} và lỗi là màn không mở: chữ viết cùng nó là lời hứa sai ("Mình đang
+ * mở…") nên không bao giờ tới người dùng, và nó xoá dấu "đã trả lời kèm liên kết" để lời đính chính ở vòng sau không bị
+ * coi là câu nhắc lại. {@code ALREADY_OPEN} thì người dùng đã ở đúng màn: xử lý như {@code suggest_link} hỏng (chữ viết
+ * cùng nó vẫn là câu trả lời, ví dụ hướng dẫn rồi "Bạn đang ở đúng màn đó"). Mô hình có thể kết thúc bằng tin không có
  * khối nội dung nào (thường ngay sau {@code suggest_link}): đó là tin rỗng kết thúc lượt, không phải lỗi, với lý do
  * dừng {@code empty} (không phải {@code end_turn}, nên lượt không được đệm). Câu dẫn trước công cụ khác không được
  * nâng thành câu trả lời chỉ vì vòng cuối rỗng: không còn chữ nào thì kết quả rỗng và nơi gọi báo lỗi. Tin có khối
@@ -62,16 +65,19 @@ import java.util.Set;
 @Component
 public class AssistantLoop {
 
-    static final String REFUSAL = "refusal";
+    public static final String REFUSAL = "refusal";
     static final String TOOL_USE = "tool_use";
     /** Lý do dừng của tin không có khối nội dung nào: không phải lý do của Anthropic, nên không bị nhầm với {@code end_turn}. */
-    static final String EMPTY = "empty";
+    public static final String EMPTY = "empty";
     static final String TOOL_FAILED = ToolResults.TOOL_FAILED;
     static final String REFUSAL_VI = "Mình không thể giúp với yêu cầu này. Bạn có thể hỏi mình về cách dùng LoadMaster.";
     static final String REFUSAL_EN = "I can't help with that request. You can ask me about using LoadMaster.";
     private static final int MAX_CAUSE_DEPTH = 8;
-    /** Trạng thái của {@code suggest_link} / {@code open_page} khi liên kết không được gắn hay màn không mở. */
-    private static final Set<String> LINK_FAILURES = Set.of("NOT_AVAILABLE", "LIMIT_REACHED", "ALREADY_OPEN");
+    /** Trạng thái của {@code suggest_link} khi liên kết không được gắn (và của {@code open_page} khi họ đã ở màn đó). */
+    private static final Set<String> LINK_FAILURES =
+            Set.of(LinkTool.NOT_AVAILABLE, LinkTool.LIMIT_REACHED, LinkTool.ALREADY_OPEN);
+    /** Trạng thái của {@code open_page} khi màn không mở: chữ viết kèm là lời hứa sai. */
+    private static final Set<String> OPEN_FAILURES = Set.of(LinkTool.NOT_AVAILABLE, LinkTool.LIMIT_REACHED);
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final TypeReference<Map<String, Object>> RESULT = new TypeReference<>() {
     };
@@ -121,16 +127,18 @@ public class AssistantLoop {
             boolean done = lastRound || !TOOL_USE.equals(step.stopReason()) || !output.hasToolCalls();
             boolean wrote = StringUtils.hasText(output.getText());
             boolean linksOnly = !done && onlyLinks(output.getToolCalls());
-            // Công cụ chạy trước khi xếp loại chữ. Chữ viết cùng lời gọi mở màn hỏng là lời hứa sai ("Mình đang mở…"):
-            // không bao giờ tới người dùng. Chữ viết cùng lời gọi gắn liên kết hỏng vẫn là câu trả lời (đã nói xong
-            // nội dung), nhưng không đánh dấu "đã trả lời kèm liên kết": chữ vòng sau cũng được giữ
+            // Công cụ chạy trước khi xếp loại chữ. Chữ viết cùng lời gọi mở màn mà màn không mở là lời hứa sai
+            // ("Mình đang mở…"): không bao giờ tới người dùng, và lần mở hỏng xoá dấu "đã trả lời kèm liên kết" để lời
+            // đính chính ở vòng sau không bị coi là câu nhắc lại. Chữ viết cùng lời gọi gắn liên kết hỏng (hay open_page
+            // trả ALREADY_OPEN) vẫn là câu trả lời, nhưng không đánh dấu "đã trả lời kèm liên kết": chữ vòng sau cũng được giữ
             ToolResponseMessage results = done ? null : runTools(output.getToolCalls(), byName);
-            boolean openFailed = linksOnly && anyFailed(results, OpenPageTool.NAME);
-            boolean linkFailed = openFailed || (linksOnly && anyFailed(results, LinkTool.NAME));
+            boolean openFailed = linksOnly && anyFailed(results, OpenPageTool.NAME, OPEN_FAILURES);
+            boolean linkFailed = linksOnly && (anyFailed(results, LinkTool.NAME, LINK_FAILURES)
+                    || anyFailed(results, OpenPageTool.NAME, LINK_FAILURES));
             if (wrote && !openFailed) {
                 said.add(new Said(output.getText().strip(), !done && !linksOnly, answeredWithLink));
             }
-            answeredWithLink = linksOnly && ((wrote && !linkFailed) || answeredWithLink);
+            answeredWithLink = linksOnly && !openFailed && ((wrote && !linkFailed) || answeredWithLink);
             if (done) {
                 return new LoopResult(answer(said, EMPTY.equals(step.stopReason())), spent, step.stopReason(),
                         step.model());
@@ -146,22 +154,22 @@ public class AssistantLoop {
                 || OpenPageTool.NAME.equals(call.name()));
     }
 
-    /** Có lời gọi {@code tool} trong vòng mà kết quả là hỏng. */
-    private static boolean anyFailed(ToolResponseMessage results, String tool) {
+    /** Có lời gọi {@code tool} trong vòng mà kết quả là lỗi hoặc có trạng thái trong {@code failures}. */
+    private static boolean anyFailed(ToolResponseMessage results, String tool, Set<String> failures) {
         return results.getResponses().stream()
-                .anyMatch(response -> tool.equals(response.name()) && failed(response.responseData()));
+                .anyMatch(response -> tool.equals(response.name()) && failed(response.responseData(), failures));
     }
 
     /**
-     * Kết quả của công cụ liên kết mà liên kết không có hoặc màn không mở: trạng thái {@code NOT_AVAILABLE},
-     * {@code LIMIT_REACHED}, {@code ALREADY_OPEN}, hoặc lỗi ({@code {"error":…}}). Chỉ những kết quả đó mới là hỏng
-     * (không đòi {@code ADDED} hay {@code OPENING}); kết quả không đọc được cũng không coi là hỏng.
+     * Kết quả của công cụ liên kết là hỏng khi là lỗi ({@code {"error":…}}) hoặc có trạng thái trong {@code failures}.
+     * Chỉ những kết quả đó mới là hỏng (không đòi {@code ADDED} hay {@code OPENING}); kết quả không đọc được cũng không
+     * coi là hỏng.
      */
-    private static boolean failed(String result) {
+    private static boolean failed(String result, Set<String> failures) {
         try {
             Map<String, Object> parsed = JSON.readValue(result, RESULT);
             return parsed != null && (parsed.containsKey("error")
-                    || (parsed.get("status") instanceof String status && LINK_FAILURES.contains(status)));
+                    || (parsed.get("status") instanceof String status && failures.contains(status)));
         } catch (JacksonException e) {
             return false;
         }
