@@ -501,6 +501,18 @@ class AssistantServiceTest {
     }
 
     @Test
+    void emptyMessageAfterAPreambleIsUnavailableNotTheHalfSentence() {
+        model.textThenToolCall("Để mình xem chuyến TRIP-1.", "get_trip", "{\"tripCode\":\"TRIP-1\"}", 900, 30)
+                .emptyReply(950, 2);
+
+        assertThatThrownBy(() -> service(model).ask(user(DISPATCHER, null, "TRIP-1 thế nào?")))
+                .extracting(e -> ((AppException) e).getErrorCode()).isEqualTo(ErrorCode.ASSISTANT_UNAVAILABLE);
+        assertThat(budget.recorded).containsExactly(1882L);
+        assertThat(conversations.count()).isZero();
+        assertThat(messages.count()).isZero();
+    }
+
+    @Test
     void viewerCommandsAreCheckedAgainstThePlanOnScreenAndSavedWithTheAnswer() {
         LoadPlanQueryService loadPlans = mock(LoadPlanQueryService.class);
         List<PlacementDetailResponse> placements = new ArrayList<>();

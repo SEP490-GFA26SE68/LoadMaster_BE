@@ -77,7 +77,8 @@ public class AssistantService {
     private static final Pattern PLAN_ID = Pattern.compile("^[0-9]{1,19}$");
     /** Lý do dừng của lượt trúng đệm, chỉ dùng trong bộ nhớ. */
     private static final String CACHED_STOP = "cached";
-    private static final Set<String> UNCACHEABLE_STOPS = Set.of("refusal", "max_tokens");
+    /** {@code empty}: mô hình kết thúc bằng tin không có nội dung ({@code AssistantLoop.EMPTY}). */
+    private static final Set<String> UNCACHEABLE_STOPS = Set.of("refusal", "max_tokens", "empty");
     /** Công cụ nói rõ chủ đề (mã chủ đề trùng với bộ câu soạn sẵn của trang công khai). */
     private static final Map<String, String> TOOL_TOPICS = Map.of("get_pricing_plans", "plans");
 

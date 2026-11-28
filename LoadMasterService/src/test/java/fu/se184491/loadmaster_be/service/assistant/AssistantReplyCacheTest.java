@@ -224,6 +224,23 @@ class AssistantReplyCacheTest {
     }
 
     @Test
+    void turnThatEndsWithAnEmptyMessageIsNotCached() {
+        model.textThenToolCall("Gói Basic 1.200.000 đ mỗi tháng.", "suggest_link", "{\"target\":\"PRICING\"}", 900, 20)
+                .emptyReply(950, 2)
+                .textThenToolCall("Gói Basic 1.200.000 đ mỗi tháng.", "suggest_link", "{\"target\":\"PRICING\"}", 900, 20)
+                .emptyReply(950, 2);
+        AssistantService service = service(new LinkTool());
+
+        AssistantReply first = service.ask(guest(null, QUESTION));
+        AssistantReply second = service.ask(guest(null, QUESTION));
+
+        assertThat(first.reply()).isEqualTo("Gói Basic 1.200.000 đ mỗi tháng.");
+        assertThat(second.usage()).isNotEqualTo(TokenUsage.ZERO);
+        assertThat(model.calls()).isEqualTo(4);
+        assertThat(stats.stats(DAY, DAY).byRoute()).containsEntry("MODEL", 2L).containsEntry("CACHED", 0L);
+    }
+
+    @Test
     void handoffAndBrokenToolTurnsAreNotCached() {
         model.toolCall("offer_handoff", "{}", 900, 20).reply("Bạn muốn gặp nhân viên không?", 900, 20)
                 .toolCall("offer_handoff", "{}", 900, 20).reply("Bạn muốn gặp nhân viên không?", 900, 20)

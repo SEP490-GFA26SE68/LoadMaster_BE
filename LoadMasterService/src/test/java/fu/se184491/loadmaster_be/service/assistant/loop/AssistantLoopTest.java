@@ -111,21 +111,33 @@ class AssistantLoopTest {
         assertThat(result.text()).isEqualTo("Kho có 1 chuyến cần soạn.");
         assertThat(result.usage()).isEqualTo(new TokenUsage(1850, 82));
         assertThat(meter.total()).isEqualTo(new TokenUsage(1850, 82));
-        assertThat(result.stopReason()).isEqualTo("end_turn");
+        assertThat(result.stopReason()).isEqualTo("empty");
         assertThat(model.calls()).isEqualTo(2);
     }
 
     @Test
-    void emptyMessageAfterALookupPreambleKeepsThePreamble() {
+    void emptyMessageAfterALookupPreambleIsBlank() {
         FakeTool getTrip = FakeTool.returning("get_trip", TRIP);
         model.textThenToolCall("Để mình xem.", "get_trip", "{}", 900, 30)
                 .emptyReply(950, 2);
 
         LoopResult result = run(List.of(getTrip));
 
+        assertThat(result.text()).isEmpty();
+        assertThat(result.stopReason()).isEqualTo("empty");
+        assertThat(meter.total()).isEqualTo(new TokenUsage(1850, 32));
+    }
+
+    @Test
+    void blankMessageFromARealGenerationStillKeepsThePreambleBeforeIt() {
+        FakeTool getTrip = FakeTool.returning("get_trip", TRIP);
+        model.textThenToolCall("Để mình xem.", "get_trip", "{}", 900, 30)
+                .reply("", 950, 2);
+
+        LoopResult result = run(List.of(getTrip));
+
         assertThat(result.text()).isEqualTo("Để mình xem.");
         assertThat(result.stopReason()).isEqualTo("end_turn");
-        assertThat(meter.total()).isEqualTo(new TokenUsage(1850, 32));
     }
 
     @Test
@@ -137,7 +149,7 @@ class AssistantLoopTest {
         LoopResult result = run(List.of(getTrip));
 
         assertThat(result.text()).isEmpty();
-        assertThat(result.stopReason()).isEqualTo("end_turn");
+        assertThat(result.stopReason()).isEqualTo("empty");
         assertThat(meter.total()).isEqualTo(new TokenUsage(1850, 32));
     }
 

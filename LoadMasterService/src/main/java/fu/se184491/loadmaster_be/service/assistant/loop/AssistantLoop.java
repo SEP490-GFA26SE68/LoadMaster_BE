@@ -39,8 +39,10 @@ import java.util.Map;
  * Câu trả lời là chữ của mọi vòng ghép theo thứ tự: mô hình hay viết câu trả lời rồi mới gắn liên kết
  * ({@code suggest_link}) trong cùng một tin. Chữ viết trước một công cụ khác (tra cứu, chuyển nhân viên) thường là câu
  * dẫn mà vòng sau viết lại đầy đủ, nên chỉ giữ khi không vòng nào sau đó có chữ. Mô hình có thể kết thúc bằng tin không
- * có khối nội dung nào (thường ngay sau {@code suggest_link}): đó là tin rỗng kết thúc lượt, không phải lỗi, nên chữ
- * đã viết ở các vòng trước vẫn là câu trả lời.
+ * có khối nội dung nào (thường ngay sau {@code suggest_link}): đó là tin rỗng kết thúc lượt, không phải lỗi, với lý do
+ * dừng {@code empty} (không phải {@code end_turn}, nên lượt không được đệm). Chữ viết cùng lời gọi liên kết vẫn là câu
+ * trả lời, nhưng câu dẫn trước công cụ khác không được nâng thành câu trả lời chỉ vì vòng cuối rỗng: không còn chữ nào
+ * thì kết quả rỗng và nơi gọi báo lỗi. Tin có khối nội dung mà chữ trống thì vẫn giữ câu dẫn cuối.
  *
  * <p>Lỗi mạng, hết giờ, lỗi API đều thành {@code ASSISTANT_UNAVAILABLE}; cả lượt chạy quá {@code turnTimeoutSeconds}
  * thì không mở vòng mới. Công cụ lỗi không làm hỏng lượt: mô hình nhận {@code {"error":"<mã>"}} — mã của
@@ -52,7 +54,8 @@ public class AssistantLoop {
 
     static final String REFUSAL = "refusal";
     static final String TOOL_USE = "tool_use";
-    static final String END_TURN = "end_turn";
+    /** Lý do dừng của tin không có khối nội dung nào: không phải lý do của Anthropic, nên không bị nhầm với {@code end_turn}. */
+    static final String EMPTY = "empty";
     static final String TOOL_FAILED = ToolResults.TOOL_FAILED;
     static final String REFUSAL_VI = "Mình không thể giúp với yêu cầu này. Bạn có thể hỏi mình về cách dùng LoadMaster.";
     static final String REFUSAL_EN = "I can't help with that request. You can ask me about using LoadMaster.";
@@ -107,7 +110,8 @@ public class AssistantLoop {
             }
             answeredWithLink = !done && onlyLinks(output.getToolCalls()) && (wrote || answeredWithLink);
             if (done) {
-                return new LoopResult(answer(said), spent, step.stopReason(), step.model());
+                return new LoopResult(answer(said, EMPTY.equals(step.stopReason())), spent, step.stopReason(),
+                        step.model());
             }
             history.add(output);
             history.add(runTools(output.getToolCalls(), byName));
@@ -120,15 +124,16 @@ public class AssistantLoop {
 
     /**
      * Câu dẫn chỉ còn lại khi là chữ cuối cùng của lượt (vòng sau không viết gì). Chữ viết sau một vòng đã trả lời
-     * rồi gắn liên kết là câu nhắc lại liên kết đó ("Bạn có thể mở màn Kho…"), nên bỏ.
+     * rồi gắn liên kết là câu nhắc lại liên kết đó ("Bạn có thể mở màn Kho…"), nên bỏ. Khi lượt kết thúc bằng tin rỗng
+     * ({@code endedEmpty}) thì không có chữ cuối nào để giữ: câu dẫn không được nâng thành câu trả lời.
      */
-    private static String answer(List<Said> said) {
+    private static String answer(List<Said> said, boolean endedEmpty) {
         List<String> kept = new ArrayList<>();
         for (int i = 0; i < said.size(); i++) {
             if (said.get(i).afterLinkedAnswer()) {
                 continue;
             }
-            if (!said.get(i).preamble() || i == said.size() - 1) {
+            if (!said.get(i).preamble() || (!endedEmpty && i == said.size() - 1)) {
                 kept.add(said.get(i).text());
             }
         }
@@ -178,9 +183,10 @@ public class AssistantLoop {
         Generation result = response.getResult();
         if (result == null || result.getOutput() == null) {
             // Tin rỗng: mô hình kết thúc mà không viết khối nội dung nào (hay xảy ra ngay sau lời gọi suggest_link).
-            // Không phải lỗi: token đã tốn, và chữ các vòng trước vẫn là câu trả lời
+            // Không phải lỗi: token đã tốn, và chữ viết cùng lời gọi liên kết ở vòng trước vẫn là câu trả lời. Lý do dừng
+            // là EMPTY, không bịa end_turn: lượt này không được đệm
             log.debug("Mô hình kết thúc bằng tin không có nội dung");
-            return new Step(new AssistantMessage(""), usageOf(response), END_TURN, modelName);
+            return new Step(new AssistantMessage(""), usageOf(response), EMPTY, modelName);
         }
         String stopReason = result.getMetadata() == null ? null : result.getMetadata().getFinishReason();
         return new Step(result.getOutput(), usageOf(response),
