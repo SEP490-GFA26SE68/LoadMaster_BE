@@ -46,10 +46,11 @@ public class OpenPageTool implements AssistantTool {
 
     @Tool(name = NAME, description = """
             Đưa người dùng tới một màn ngay khi câu trả lời hiện ra (kèm liên kết dưới câu trả lời). Chỉ gọi khi \
-            người dùng bảo mở, đưa tới, chuyển tới hay đồng ý mở một màn; người dùng chỉ hỏi màn đó để làm gì thì \
-            dùng suggest_link. Mỗi câu trả lời mở một màn. OPENING: màn sẽ mở, nói đang mở màn nào. ALREADY_OPEN: \
-            họ đang ở đúng màn đó, nói vậy. NOT_AVAILABLE: không mở được màn đó (hoặc thiếu mã chuyến), đừng nói \
-            đã mở. LIMIT_REACHED: lượt này đã mở một màn khác.""")
+            người dùng bảo mở, đưa tới, chuyển tới hay đồng ý mở một màn, hoặc nhờ làm giúp một việc phải tự bấm \
+            ở màn đó; người dùng chỉ hỏi màn đó để làm gì thì dùng suggest_link. Gọi trước khi viết câu trả lời. \
+            Mỗi câu trả lời mở một màn. OPENING: màn sẽ mở, nói đang mở màn nào. ALREADY_OPEN: họ đang ở đúng màn \
+            đó, nói vậy. NOT_AVAILABLE: không mở được màn đó (hoặc thiếu mã chuyến), đừng nói đã mở và đừng đoán \
+            lý do. LIMIT_REACHED: lượt này đã mở một màn khác.""")
     public LinkTool.Result openPage(
             @ToolParam(description = LinkTool.TARGET_PARAM) LinkTarget target,
             @ToolParam(required = false, description = LinkTool.TRIP_CODE_PARAM) String tripCode,

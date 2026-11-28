@@ -73,6 +73,28 @@ class CurrentTripResolverTest {
         verifyNoInteractions(lookup);
     }
 
+    /** Mã chuyến khung 3D gửi kèm là chữ trình duyệt: sai dạng mã TRIP-… thì bị bỏ, không tra cơ sở dữ liệu. */
+    @Test
+    void viewerTripOfTheWrongShapeIsIgnoredWithoutAQuery() {
+        for (String wrong : new String[] {"TRIP-2026\u0000-1101", "42", "trip-2026-1101", "TRIP-", "TRIP-2026 1101",
+                "../chuyen/9", "TRIP-" + "A".repeat(41), "TRIP-2026-1101\n"}) {
+            assertThat(resolver.tripCode(DISPATCHER, page("/giam-sat"), new ViewerContext(wrong, null, null)))
+                    .as(wrong).isEmpty();
+        }
+
+        verifyNoInteractions(lookup);
+    }
+
+    /** Dạng hợp lệ nhưng không phải chuyến của công ty: vẫn là một lần tra và kết quả rỗng. */
+    @Test
+    void viewerTripOfTheRightShapeIsStillLookedUpInTheCallersCompany() {
+        when(lookup.requireTrip("TRIP-2026-9999", 1L)).thenThrow(new AppException(ErrorCode.TRIP_NOT_FOUND));
+
+        assertThat(resolver.tripCode(DISPATCHER, page("/giam-sat"), new ViewerContext("TRIP-2026-9999", null, null)))
+                .isEmpty();
+        verify(lookup).requireTrip("TRIP-2026-9999", 1L);
+    }
+
     private static AssistantPage page(String path) {
         return AssistantPage.of(new PageContext(path, null));
     }

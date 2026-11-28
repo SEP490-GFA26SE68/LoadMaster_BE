@@ -89,6 +89,11 @@ public final class LinkCatalog {
     private LinkCatalog() {
     }
 
+    /** {@code code} đúng dạng mã chuyến trên URL của web ({@code TRIP-…}); {@code null} thì không. */
+    public static boolean isTripCode(String code) {
+        return code != null && TRIP_CODE.matcher(code).matches();
+    }
+
     private static void put(LinkTarget target, String path, Set<UserRole> roles, boolean guest, String vi, String en) {
         ENTRIES.put(target, new Entry(path, Set.copyOf(roles), guest, vi, en));
     }

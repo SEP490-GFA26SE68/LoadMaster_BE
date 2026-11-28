@@ -45,6 +45,28 @@ class AssistantPromptBuilderTest {
         }
     }
 
+    /** Ba gạch đầu dòng về việc mở màn: đúng chữ đã thống nhất, và gạch cũ gộp một ý đã bỏ. */
+    @Test
+    void rulesHoldTheThreeAgreedOpenScreenBullets() {
+        String open = "- Mở màn: người dùng bảo mở, đưa tới, chuyển tới một màn, hay trả lời đồng ý (\"mở đi\", \"ok\") "
+                + "sau khi bạn vừa nhắc một màn thì gọi open_page trong chính lượt đó, trước khi viết, không hỏi lại. "
+                + "Lượt trước đã mở màn rồi thì lượt này vẫn phải gọi lại. Chỉ viết \"mình đang mở…\" khi chính lượt "
+                + "này open_page vừa trả OPENING; không bao giờ viết \"mình sẽ mở\" hay \"mình mở cho bạn nhé\". "
+                + "Công cụ trả ALREADY_OPEN thì nói người dùng đang ở đúng màn đó. Trả NOT_AVAILABLE thì nói mình "
+                + "không mở được màn đó, không đoán lý do. Không có công cụ open_page thì gắn liên kết bằng "
+                + "suggest_link và mời họ bấm.";
+        String only = "- Chỉ mở đúng màn người dùng đòi. Họ không có quyền mở màn đó thì nói ngắn ai mở được và không "
+                + "gọi open_page cho màn nào khác; muốn gợi ý một màn khác thì dùng suggest_link.";
+        String doForThem = "- Người dùng nhờ bạn làm giúp một việc bạn không làm thay được mà có màn để làm (chạy tối "
+                + "ưu là OPTIMIZATION_SETUP, duyệt phương án là PLANNER…): luôn gọi open_page tới màn đó trước khi "
+                + "viết, rồi nói ngắn là họ tự bấm ở màn đang mở. Trả lời việc đó mà lượt này chưa gọi open_page là sai.";
+        for (AssistantChannel channel : AssistantChannel.values()) {
+            String rules = builder.systemText(channel).replace("\r\n", "\n");
+            assertThat(rules).as(channel.name()).contains(open + "\n" + only + "\n" + doForThem)
+                    .doesNotContain("rồi gọi open_page tới màn làm việc đó");
+        }
+    }
+
     @Test
     void systemTextIsTheSameWhateverThePageSends() {
         String before = builder.systemText(AssistantChannel.APP);

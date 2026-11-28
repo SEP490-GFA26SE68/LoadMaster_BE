@@ -5,6 +5,7 @@ import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantCaller;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantPage;
 import fu.se184491.loadmaster_be.service.assistant.model.ViewerContext;
+import fu.se184491.loadmaster_be.service.assistant.output.LinkCatalog;
 import fu.se184491.loadmaster_be.service.monitoring.TripLookupHelper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -27,8 +28,10 @@ public class CurrentTripResolver {
         if (caller == null || caller.companyId() == null || !mayViewTrips(caller.role())) {
             return Optional.empty();
         }
-        String ref = page.tripRef() != null ? page.tripRef() : viewer == null ? null : viewer.tripCode();
-        if (ref == null || ref.isBlank()) {
+        // tripRef đã qua mẫu của AssistantPage; mã khung 3D là chữ trình duyệt gửi, phải đúng dạng TRIP-… mới được tra
+        String ref = page.tripRef() != null ? page.tripRef()
+                : viewer != null && LinkCatalog.isTripCode(viewer.tripCode()) ? viewer.tripCode() : null;
+        if (ref == null) {
             return Optional.empty();
         }
         try {
