@@ -117,6 +117,19 @@ class LinkToolTest {
         assertThat(open(turn, FLEET, null).status()).isEqualTo("OPENING");
     }
 
+    /** /kho là danh sách chuyến, /kho?chuyen=… là phiên xếp: máy chủ chỉ thấy đường dẫn nên không biết họ ở màn nào. */
+    @Test
+    void theWarehouseScreenIsNeverAlreadyOpenWhateverTheWorkerIsOn() {
+        ToolScope worker = ToolScope.of(UserRole.WAREHOUSE_WORKER);
+        AssistantTurn suggested = turn(worker, "/kho", null);
+        AssistantTurn opened = turn(worker, "/kho", null);
+
+        assertThat(suggest(suggested, LinkTarget.WAREHOUSE, null)).isEqualTo(new LinkTool.Result("ADDED", "Kho"));
+        assertThat(suggested.links()).containsExactly(new AssistantLink("Kho", "/kho"));
+        assertThat(open(opened, LinkTarget.WAREHOUSE, null)).isEqualTo(new LinkTool.Result("OPENING", "Kho"));
+        assertThat(opened.navigate()).isEqualTo(new AssistantLink("Kho", "/kho"));
+    }
+
     @Test
     void openPageSetsOneScreenAndKeepsItsLink() {
         AssistantTurn turn = turnAt("/giam-sat", null);

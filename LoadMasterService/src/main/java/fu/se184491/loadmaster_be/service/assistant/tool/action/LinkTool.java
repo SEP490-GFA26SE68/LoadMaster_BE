@@ -79,7 +79,7 @@ public class LinkTool implements AssistantTool {
         if (link.isEmpty()) {
             return new Result("NOT_AVAILABLE", null);
         }
-        if (isOnScreen(link.get(), turn)) {
+        if (isOnScreen(target, link.get(), turn)) {
             return new Result("ALREADY_OPEN", link.get().label());
         }
         return turn.addLink(link.get()) ? new Result("ADDED", link.get().label()) : new Result("LIMIT_REACHED", null);
@@ -100,7 +100,7 @@ public class LinkTool implements AssistantTool {
         if (link.isEmpty()) {
             return new Result("NOT_AVAILABLE", null);
         }
-        if (isOnScreen(link.get(), turn)) {
+        if (isOnScreen(target, link.get(), turn)) {
             return new Result("ALREADY_OPEN", link.get().label());
         }
         if (!turn.open(link.get())) {
@@ -117,7 +117,11 @@ public class LinkTool implements AssistantTool {
         return LinkCatalog.resolve(target, code, turn.scope(), turn.locale());
     }
 
-    private static boolean isOnScreen(AssistantLink link, AssistantTurn turn) {
-        return link.to().equals(turn.currentPath());
+    /**
+     * Màn Kho có hai dạng dưới một đường dẫn (/kho và /kho?chuyen=…) mà máy chủ chỉ thấy đường dẫn, nên không bao giờ
+     * coi là đã mở.
+     */
+    private static boolean isOnScreen(LinkTarget target, AssistantLink link, AssistantTurn turn) {
+        return target != LinkTarget.WAREHOUSE && link.to().equals(turn.currentPath());
     }
 }
