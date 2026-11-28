@@ -28,6 +28,7 @@ class LinkToolTest {
     private static final LinkTarget FLEET = LinkTarget.FLEET;
 
     private final LinkTool tool = new LinkTool();
+    private final OpenPageTool openTool = new OpenPageTool();
 
     private static AssistantTurn turnAt(String path, String currentTripCode) {
         return turn(PLANNER_USER, path, currentTripCode);
@@ -35,6 +36,10 @@ class LinkToolTest {
 
     private static AssistantTurn turn(ToolScope scope, String path, String currentTripCode) {
         return new AssistantTurn(scope, "vi", null, false, null, List.of(), null, currentTripCode, path);
+    }
+
+    private static AssistantTurn turnWithOpenPages(ToolScope scope, String path, String currentTripCode) {
+        return turn(scope.withOpenPages(), path, currentTripCode);
     }
 
     private static ToolContext context(AssistantTurn turn) {
@@ -46,7 +51,7 @@ class LinkToolTest {
     }
 
     private LinkTool.Result open(AssistantTurn turn, LinkTarget target, String tripCode) {
-        return tool.openPage(target, tripCode, context(turn));
+        return openTool.openPage(target, tripCode, context(turn));
     }
 
     @Test
@@ -196,31 +201,38 @@ class LinkToolTest {
         assertThat(elsewhere.navigate()).isEqualTo(new AssistantLink("Bảng giá", "/bang-gia"));
     }
 
+    private AssistantToolRegistry registry() {
+        return new AssistantToolRegistry(List.of(tool, openTool), mock(AssistantToolCallRepository.class),
+                Clock.systemUTC());
+    }
+
     @Test
-    void registryOffersBothToolsToEveryoneAndKeepsTheContextOutOfTheSchema() {
-        AssistantToolRegistry registry = new AssistantToolRegistry(List.of(tool),
-                mock(AssistantToolCallRepository.class), Clock.systemUTC());
+    void suggestLinkIsOfferedToEveryoneAndOpenPageOnlyToAClientThatCanOpenScreens() {
+        AssistantToolRegistry registry = registry();
 
         for (ToolScope scope : List.of(ToolScope.ofGuest(), ToolScope.of(UserRole.DRIVER),
                 ToolScope.of(UserRole.SYSTEM_SUPPORTER), PLANNER_USER)) {
-            List<ToolCallback> tools = registry.toolsFor(scope, new ToolCallLog());
-            assertThat(tools).extracting(callback -> callback.getToolDefinition().name())
-                    .containsExactlyInAnyOrder(LinkTool.NAME, LinkTool.OPEN);
+            assertThat(registry.toolsFor(scope, new ToolCallLog()))
+                    .as("không khai mở được màn: %s", scope)
+                    .extracting(callback -> callback.getToolDefinition().name())
+                    .containsExactly(LinkTool.NAME);
+            List<ToolCallback> tools = registry.toolsFor(scope.withOpenPages(), new ToolCallLog());
+            assertThat(tools).as("khai mở được màn: %s", scope)
+                    .extracting(callback -> callback.getToolDefinition().name())
+                    .containsExactlyInAnyOrder(LinkTool.NAME, OpenPageTool.NAME);
             for (ToolCallback callback : tools) {
                 assertThat(callback.getToolDefinition().inputSchema()).doesNotContain("ToolContext")
                         .doesNotContain("\"context\"");
             }
         }
-        assertThat(LinkTool.OPEN).isEqualTo("open_page");
+        assertThat(OpenPageTool.NAME).isEqualTo("open_page");
     }
 
     @Test
     void registryRunsOpenPageThroughTheTurn() {
-        AssistantToolRegistry registry = new AssistantToolRegistry(List.of(tool),
-                mock(AssistantToolCallRepository.class), Clock.systemUTC());
-        AssistantTurn turn = turnAt("/giam-sat", null);
-        ToolCallback open = registry.toolsFor(turn, new ToolCallLog()).stream()
-                .filter(callback -> LinkTool.OPEN.equals(callback.getToolDefinition().name())).findFirst()
+        AssistantTurn turn = turnWithOpenPages(PLANNER_USER, "/giam-sat", null);
+        ToolCallback open = registry().toolsFor(turn, new ToolCallLog()).stream()
+                .filter(callback -> OpenPageTool.NAME.equals(callback.getToolDefinition().name())).findFirst()
                 .orElseThrow();
 
         assertThat(open.call("{\"target\":\"TRIPS\"}")).isEqualTo("{\"status\":\"OPENING\",\"label\":\"Chuyến hàng\"}");
@@ -230,13 +242,11 @@ class LinkToolTest {
 
     @Test
     void toolDescriptionsAndTripCodeParameterAreTheAgreedText() {
-        AssistantToolRegistry registry = new AssistantToolRegistry(List.of(tool),
-                mock(AssistantToolCallRepository.class), Clock.systemUTC());
         Map<String, ToolCallback> byName = new java.util.HashMap<>();
-        registry.toolsFor(ToolScope.of(UserRole.DISPATCHER), new ToolCallLog())
+        registry().toolsFor(ToolScope.of(UserRole.DISPATCHER).withOpenPages(), new ToolCallLog())
                 .forEach(callback -> byName.put(callback.getToolDefinition().name(), callback));
 
-        assertThat(byName.get(LinkTool.OPEN).getToolDefinition().description()).isEqualTo(
+        assertThat(byName.get(OpenPageTool.NAME).getToolDefinition().description()).isEqualTo(
                 "Đưa người dùng tới một màn ngay khi câu trả lời hiện ra (kèm liên kết dưới câu trả lời). "
                         + "Chỉ gọi khi người dùng bảo mở, đưa tới, chuyển tới hay đồng ý mở một màn; người dùng chỉ "
                         + "hỏi màn đó để làm gì thì dùng suggest_link. Mỗi câu trả lời mở một màn. OPENING: màn sẽ "

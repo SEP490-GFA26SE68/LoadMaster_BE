@@ -30,6 +30,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
+import java.util.HashSet;
 
 /**
  * Trợ lý trong ứng dụng, mọi vai trò đã đăng nhập. Người hỏi luôn đọc từ token; công ty bị khoá gói thì bộ lọc chặn
@@ -61,7 +62,8 @@ public class AssistantController {
                 viewer == null ? null : new ViewerContext(viewer.tripCode(),
                         viewer.loadPlanId() == null ? null : String.valueOf(viewer.loadPlanId()),
                         viewer.selectedPackageCode()),
-                callerResolver.current(), null, null, AssistantChannel.APP);
+                callerResolver.current(), null, null, AssistantChannel.APP,
+                request.supports() == null ? null : new HashSet<>(request.supports()));
         return ApiResponse.success(assistantService.ask(command));
     }
 

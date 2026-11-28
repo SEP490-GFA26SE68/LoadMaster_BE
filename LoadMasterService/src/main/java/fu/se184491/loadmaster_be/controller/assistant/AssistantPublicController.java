@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.HashSet;
 import java.util.Objects;
 
 /**
@@ -50,7 +51,7 @@ public class AssistantPublicController {
                                            HttpServletRequest http) {
         AssistantAskCommand command = new AssistantAskCommand(request.conversationId(), request.message(),
                 request.locale(), null, null, null, request.guestKey(), clientIpResolver.resolve(http),
-                AssistantChannel.PUBLIC);
+                AssistantChannel.PUBLIC, request.supports() == null ? null : new HashSet<>(request.supports()));
         return ApiResponse.success(assistantService.ask(command));
     }
 

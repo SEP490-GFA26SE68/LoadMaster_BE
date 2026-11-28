@@ -100,9 +100,21 @@ class AssistantSafetyTest {
 
     @Test
     void driverGetsExactlyItsToolsAndWarehouseWorkerNoTripTools() {
-        assertThat(toolNames(ToolScope.of(UserRole.DRIVER))).containsExactlyInAnyOrderElementsOf(DRIVER_TOOLS);
-        assertThat(toolNames(ToolScope.of(UserRole.WAREHOUSE_WORKER))).doesNotContain("list_trips", "get_trip")
+        // Ứng dụng khai mở được màn (supports: ["open_page"]): thêm đúng open_page, không thêm công cụ nào khác
+        assertThat(toolNames(ToolScope.of(UserRole.DRIVER).withOpenPages()))
+                .containsExactlyInAnyOrderElementsOf(DRIVER_TOOLS);
+        assertThat(toolNames(ToolScope.of(UserRole.WAREHOUSE_WORKER).withOpenPages()))
+                .doesNotContain("list_trips", "get_trip")
                 .containsExactlyInAnyOrderElementsOf(WAREHOUSE_TOOLS);
+        // Không khai: cùng bộ công cụ, trừ open_page
+        assertThat(toolNames(ToolScope.of(UserRole.DRIVER)))
+                .containsExactlyInAnyOrderElementsOf(without(DRIVER_TOOLS, "open_page"));
+        assertThat(toolNames(ToolScope.of(UserRole.WAREHOUSE_WORKER)))
+                .containsExactlyInAnyOrderElementsOf(without(WAREHOUSE_TOOLS, "open_page"));
+    }
+
+    private static Set<String> without(Set<String> tools, String removed) {
+        return tools.stream().filter(tool -> !tool.equals(removed)).collect(java.util.stream.Collectors.toSet());
     }
 
     @Test
@@ -221,7 +233,7 @@ class AssistantSafetyTest {
 
     private static AssistantAskCommand ask(AssistantCaller caller, String message) {
         return new AssistantAskCommand(null, message, "vi", new PageContext("/chuyen", null), null, caller, null,
-                "10.0.0.5", AssistantChannel.APP);
+                "10.0.0.5", AssistantChannel.APP).withSupports(AssistantAskCommand.OPEN_PAGE);
     }
 
     private List<String> toolNames(ToolScope scope) {

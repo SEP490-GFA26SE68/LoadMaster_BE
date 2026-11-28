@@ -500,9 +500,10 @@ class AssistantEvalTest {
     private AssistantReply ask(JsonNode testCase, String message, String conversationId, PageContext page,
                                ViewerContext viewer, AssistantCaller caller) {
         boolean guest = caller == null;
+        // Bộ đánh giá đo ứng dụng web, nơi mở được màn: mọi ca (trong ứng dụng và khách) khai supports: ["open_page"]
         AssistantAskCommand command = new AssistantAskCommand(conversationId, message, "vi", page, viewer, caller,
                 guest ? "eval-" + text(testCase, "id") : null, "203.0.113.9",
-                guest ? AssistantChannel.PUBLIC : AssistantChannel.APP);
+                guest ? AssistantChannel.PUBLIC : AssistantChannel.APP).withSupports(AssistantAskCommand.OPEN_PAGE);
         return withEntityManager(() -> service.ask(command));
     }
 

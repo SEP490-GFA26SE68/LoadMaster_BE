@@ -24,4 +24,12 @@ public interface AssistantTool {
     default boolean needsViewer() {
         return false;
     }
+
+    /**
+     * Chỉ có khi ứng dụng khách khai mở được màn ({@link ToolScope#opensPages()}): công cụ mở màn không được mời mô hình
+     * dùng khi ứng dụng bỏ qua {@code navigate}.
+     */
+    default boolean needsOpenPage() {
+        return false;
+    }
 }

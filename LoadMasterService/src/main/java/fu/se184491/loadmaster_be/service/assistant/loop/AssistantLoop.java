@@ -8,6 +8,7 @@ import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.service.assistant.model.TokenUsage;
 import fu.se184491.loadmaster_be.service.assistant.tool.ToolResults;
 import fu.se184491.loadmaster_be.service.assistant.tool.action.LinkTool;
+import fu.se184491.loadmaster_be.service.assistant.tool.action.OpenPageTool;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.anthropic.AnthropicChatOptions;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -124,7 +125,7 @@ public class AssistantLoop {
             // không bao giờ tới người dùng. Chữ viết cùng lời gọi gắn liên kết hỏng vẫn là câu trả lời (đã nói xong
             // nội dung), nhưng không đánh dấu "đã trả lời kèm liên kết": chữ vòng sau cũng được giữ
             ToolResponseMessage results = done ? null : runTools(output.getToolCalls(), byName);
-            boolean openFailed = linksOnly && anyFailed(results, LinkTool.OPEN);
+            boolean openFailed = linksOnly && anyFailed(results, OpenPageTool.NAME);
             boolean linkFailed = openFailed || (linksOnly && anyFailed(results, LinkTool.NAME));
             if (wrote && !openFailed) {
                 said.add(new Said(output.getText().strip(), !done && !linksOnly, answeredWithLink));
@@ -141,7 +142,8 @@ public class AssistantLoop {
 
     /** Vòng chỉ gọi công cụ liên kết: gắn liên kết ({@code suggest_link}) hoặc mở màn ({@code open_page}). */
     private static boolean onlyLinks(List<AssistantMessage.ToolCall> calls) {
-        return calls.stream().allMatch(call -> LinkTool.NAME.equals(call.name()) || LinkTool.OPEN.equals(call.name()));
+        return calls.stream().allMatch(call -> LinkTool.NAME.equals(call.name())
+                || OpenPageTool.NAME.equals(call.name()));
     }
 
     /** Có lời gọi {@code tool} trong vòng mà kết quả là hỏng. */

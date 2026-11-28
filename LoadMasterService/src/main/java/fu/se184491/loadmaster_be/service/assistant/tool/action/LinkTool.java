@@ -17,18 +17,25 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * Gắn liên kết tới một màn vào câu trả lời ({@code suggest_link}) hoặc mở màn đó ngay khi câu trả lời hiện ra
- * ({@code open_page}). Mô hình chỉ chọn đích trong {@link LinkTarget}; đường dẫn và nhãn do {@link LinkCatalog} dựng
- * theo vai trò của người hỏi, nên mô hình không bao giờ tự viết URL. Màn người hỏi đang ở không được gắn hay mở lại
- * ({@code ALREADY_OPEN}). Mọi người hỏi, kể cả khách.
+ * Gắn liên kết tới một màn vào câu trả lời ({@code suggest_link}). Mô hình chỉ chọn đích trong {@link LinkTarget};
+ * đường dẫn và nhãn do {@link LinkCatalog} dựng theo vai trò của người hỏi, nên mô hình không bao giờ tự viết URL. Màn
+ * người hỏi đang ở không được gắn lại ({@code ALREADY_OPEN}). Mọi người hỏi, kể cả khách. Mở màn ngay
+ * ({@code open_page}) là {@link OpenPageTool}, dùng chung cách dựng liên kết ({@link #resolve}) và phép kiểm "đang ở
+ * màn đó" ({@link #isOnScreen}) của lớp này.
  */
 @Component
 public class LinkTool implements AssistantTool {
 
     public static final String NAME = "suggest_link";
-    public static final String OPEN = "open_page";
 
-    private static final String TARGET_PARAM = """
+    /** Trạng thái trong {@link Result#status()} của {@code suggest_link} và {@code open_page}. */
+    public static final String ADDED = "ADDED";
+    public static final String OPENING = "OPENING";
+    public static final String ALREADY_OPEN = "ALREADY_OPEN";
+    public static final String NOT_AVAILABLE = "NOT_AVAILABLE";
+    public static final String LIMIT_REACHED = "LIMIT_REACHED";
+
+    static final String TARGET_PARAM = """
             Màn cần mở: PRICING bảng giá; TRIAL_SIGNUP đăng ký dùng thử (khách chưa có tài khoản); TRIPS \
             danh sách chuyến; TRIP_DETAIL chi tiết một chuyến; OPTIMIZATION_SETUP thiết lập tối ưu xếp hàng \
             của một chuyến; PLANNER phương án xếp hàng 3D của một chuyến; COMPARE so sánh ba phương án của \
@@ -41,14 +48,14 @@ public class LinkTool implements AssistantTool {
             khách từ trang giới thiệu; COMPANIES danh sách công ty của nền tảng; TRIAL_REQUESTS đơn đăng ký \
             dùng thử chờ duyệt""";
 
-    private static final String TRIP_CODE_PARAM = """
+    static final String TRIP_CODE_PARAM = """
             Mã chuyến dạng TRIP-… cho TRIP_DETAIL, OPTIMIZATION_SETUP, PLANNER, COMPARE; bỏ trống là chuyến \
             người dùng đang xem (dòng "Mã chuyến đang xem"); lấy từ kết quả công cụ hoặc ngữ cảnh lượt, không \
             tự đặt""";
 
     /**
-     * {@code ADDED} / {@code OPENING} kèm nhãn của màn; {@code ALREADY_OPEN} (người hỏi đang ở đúng màn đó, kèm nhãn);
-     * {@code NOT_AVAILABLE}; {@code LIMIT_REACHED}.
+     * Kết quả của {@code suggest_link} và {@code open_page}: {@code ADDED} / {@code OPENING} kèm nhãn của màn;
+     * {@code ALREADY_OPEN} (người hỏi đang ở đúng màn đó, kèm nhãn); {@code NOT_AVAILABLE}; {@code LIMIT_REACHED}.
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Result(String status, String label) {
@@ -77,42 +84,16 @@ public class LinkTool implements AssistantTool {
         AssistantTurn turn = AssistantTurn.of(context);
         Optional<AssistantLink> link = resolve(target, tripCode, turn);
         if (link.isEmpty()) {
-            return new Result("NOT_AVAILABLE", null);
+            return new Result(NOT_AVAILABLE, null);
         }
         if (isOnScreen(target, link.get(), turn)) {
-            return new Result("ALREADY_OPEN", link.get().label());
+            return new Result(ALREADY_OPEN, link.get().label());
         }
-        return turn.addLink(link.get()) ? new Result("ADDED", link.get().label()) : new Result("LIMIT_REACHED", null);
-    }
-
-    @Tool(name = OPEN, description = """
-            Đưa người dùng tới một màn ngay khi câu trả lời hiện ra (kèm liên kết dưới câu trả lời). Chỉ gọi khi \
-            người dùng bảo mở, đưa tới, chuyển tới hay đồng ý mở một màn; người dùng chỉ hỏi màn đó để làm gì thì \
-            dùng suggest_link. Mỗi câu trả lời mở một màn. OPENING: màn sẽ mở, nói đang mở màn nào. ALREADY_OPEN: \
-            họ đang ở đúng màn đó, nói vậy. NOT_AVAILABLE: không mở được màn đó (hoặc thiếu mã chuyến), đừng nói \
-            đã mở. LIMIT_REACHED: lượt này đã mở một màn khác.""")
-    public Result openPage(
-            @ToolParam(description = TARGET_PARAM) LinkTarget target,
-            @ToolParam(required = false, description = TRIP_CODE_PARAM) String tripCode,
-            ToolContext context) {
-        AssistantTurn turn = AssistantTurn.of(context);
-        Optional<AssistantLink> link = resolve(target, tripCode, turn);
-        if (link.isEmpty()) {
-            return new Result("NOT_AVAILABLE", null);
-        }
-        if (isOnScreen(target, link.get(), turn)) {
-            return new Result("ALREADY_OPEN", link.get().label());
-        }
-        if (!turn.open(link.get())) {
-            return new Result("LIMIT_REACHED", null);
-        }
-        // Liên kết dưới câu trả lời là phần phụ: hết chỗ liên kết thì màn vẫn mở
-        turn.addLink(link.get());
-        return new Result("OPENING", link.get().label());
+        return turn.addLink(link.get()) ? new Result(ADDED, link.get().label()) : new Result(LIMIT_REACHED, null);
     }
 
     /** Mã chuyến trống là chuyến người dùng đang xem. Đích ngoài quyền hay thiếu mã chuyến thì không có liên kết. */
-    private static Optional<AssistantLink> resolve(LinkTarget target, String tripCode, AssistantTurn turn) {
+    static Optional<AssistantLink> resolve(LinkTarget target, String tripCode, AssistantTurn turn) {
         String code = tripCode == null || tripCode.isBlank() ? turn.currentTripCode() : tripCode;
         return LinkCatalog.resolve(target, code, turn.scope(), turn.locale());
     }
@@ -121,7 +102,7 @@ public class LinkTool implements AssistantTool {
      * Màn Kho có hai dạng dưới một đường dẫn (/kho và /kho?chuyen=…) mà máy chủ chỉ thấy đường dẫn, nên không bao giờ
      * coi là đã mở.
      */
-    private static boolean isOnScreen(LinkTarget target, AssistantLink link, AssistantTurn turn) {
+    static boolean isOnScreen(LinkTarget target, AssistantLink link, AssistantTurn turn) {
         return target != LinkTarget.WAREHOUSE && link.to().equals(turn.currentPath());
     }
 }

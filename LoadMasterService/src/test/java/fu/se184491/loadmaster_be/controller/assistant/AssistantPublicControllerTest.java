@@ -1,6 +1,7 @@
 package fu.se184491.loadmaster_be.controller.assistant;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -37,6 +38,40 @@ class AssistantPublicControllerTest extends AssistantWebTestBase {
         assertThat(AssistantWebTestBase.<String>read(result, "$.data.reply")).isEqualTo(ANSWER);
         assertThat(AssistantWebTestBase.<String>read(result, "$.data.conversationId")).startsWith("c_");
         assertThat(AssistantWebTestBase.<List<?>>read(result, "$.data.uiActions")).isEmpty();
+    }
+
+    /** {@code supports} là đoạn JSON của khoá {@code supports}, {@code null}: không gửi khoá. */
+    private static String questionSupporting(String supports) {
+        return "{\"message\":\"Cho mình xem bảng giá\",\"locale\":\"vi\",\"guestKey\":\"" + GUEST_KEY + "\""
+                + (supports == null ? "" : ",\"supports\":" + supports) + "}";
+    }
+
+    private List<String> offeredTools(String ip, String supports) throws Exception {
+        mockMvc.perform(post(URL).with(from(ip)).contentType(MediaType.APPLICATION_JSON).content(questionSupporting(supports)))
+                .andExpect(status().isOk());
+        return ((ToolCallingChatOptions) model.prompts().getLast().getOptions()).getToolCallbacks().stream()
+                .map(tool -> tool.getToolDefinition().name()).toList();
+    }
+
+    @Test
+    void openPageIsOfferedToAGuestOnlyWhenTheBodyListsItInSupports() throws Exception {
+        assertThat(offeredTools("203.0.113.40", null)).contains("suggest_link").doesNotContain("open_page");
+        assertThat(offeredTools("203.0.113.40", "null")).doesNotContain("open_page");
+        assertThat(offeredTools("203.0.113.40", "[]")).doesNotContain("open_page");
+        assertThat(offeredTools("203.0.113.40", "[\"proposal\",\"khong-biet\",null]")).doesNotContain("open_page");
+        assertThat(offeredTools("203.0.113.40", "[\"open_page\"]")).contains("suggest_link", "open_page");
+    }
+
+    @Test
+    void tooManyOrTooLongSupportsAreInvalidInput() throws Exception {
+        String eleven = "[" + "\"open_page\",".repeat(10) + "\"open_page\"]";
+        String longValue = "[\"" + "x".repeat(33) + "\"]";
+        for (String supports : new String[] {eleven, longValue}) {
+            mockMvc.perform(post(URL).with(from("203.0.113.41")).contentType(MediaType.APPLICATION_JSON)
+                            .content(questionSupporting(supports)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+        }
     }
 
     @Test
