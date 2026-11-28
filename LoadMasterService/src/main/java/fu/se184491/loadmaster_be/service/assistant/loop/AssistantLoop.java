@@ -38,7 +38,9 @@ import java.util.Map;
  * thì gọi thêm một lần với {@code tool_choice: none} — vẫn khai công cụ vì lịch sử đã có khối {@code tool_use}.
  * Câu trả lời là chữ của mọi vòng ghép theo thứ tự: mô hình hay viết câu trả lời rồi mới gắn liên kết
  * ({@code suggest_link}) trong cùng một tin. Chữ viết trước một công cụ khác (tra cứu, chuyển nhân viên) thường là câu
- * dẫn mà vòng sau viết lại đầy đủ, nên chỉ giữ khi không vòng nào sau đó có chữ.
+ * dẫn mà vòng sau viết lại đầy đủ, nên chỉ giữ khi không vòng nào sau đó có chữ. Mô hình có thể kết thúc bằng tin không
+ * có khối nội dung nào (thường ngay sau {@code suggest_link}): đó là tin rỗng kết thúc lượt, không phải lỗi, nên chữ
+ * đã viết ở các vòng trước vẫn là câu trả lời.
  *
  * <p>Lỗi mạng, hết giờ, lỗi API đều thành {@code ASSISTANT_UNAVAILABLE}; cả lượt chạy quá {@code turnTimeoutSeconds}
  * thì không mở vòng mới. Công cụ lỗi không làm hỏng lượt: mô hình nhận {@code {"error":"<mã>"}} — mã của
@@ -50,6 +52,7 @@ public class AssistantLoop {
 
     static final String REFUSAL = "refusal";
     static final String TOOL_USE = "tool_use";
+    static final String END_TURN = "end_turn";
     static final String TOOL_FAILED = ToolResults.TOOL_FAILED;
     static final String REFUSAL_VI = "Mình không thể giúp với yêu cầu này. Bạn có thể hỏi mình về cách dùng LoadMaster.";
     static final String REFUSAL_EN = "I can't help with that request. You can ask me about using LoadMaster.";
@@ -168,12 +171,18 @@ public class AssistantLoop {
             log.warn("Gọi mô hình của trợ lý thất bại: {}", e.getClass().getSimpleName());
             throw new AppException(ErrorCode.ASSISTANT_UNAVAILABLE);
         }
-        Generation result = response == null ? null : response.getResult();
-        if (result == null || result.getOutput() == null) {
+        if (response == null) {
             throw new AppException(ErrorCode.ASSISTANT_UNAVAILABLE);
         }
-        String stopReason = result.getMetadata() == null ? null : result.getMetadata().getFinishReason();
         String modelName = response.getMetadata() == null ? null : response.getMetadata().getModel();
+        Generation result = response.getResult();
+        if (result == null || result.getOutput() == null) {
+            // Tin rỗng: mô hình kết thúc mà không viết khối nội dung nào (hay xảy ra ngay sau lời gọi suggest_link).
+            // Không phải lỗi: token đã tốn, và chữ các vòng trước vẫn là câu trả lời
+            log.debug("Mô hình kết thúc bằng tin không có nội dung");
+            return new Step(new AssistantMessage(""), usageOf(response), END_TURN, modelName);
+        }
+        String stopReason = result.getMetadata() == null ? null : result.getMetadata().getFinishReason();
         return new Step(result.getOutput(), usageOf(response),
                 stopReason == null ? null : stopReason.toLowerCase(Locale.ROOT), modelName);
     }

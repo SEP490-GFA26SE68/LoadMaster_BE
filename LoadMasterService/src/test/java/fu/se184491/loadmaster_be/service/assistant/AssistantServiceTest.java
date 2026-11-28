@@ -470,6 +470,37 @@ class AssistantServiceTest {
     }
 
     @Test
+    void answerWrittenBeforeALinkSurvivesAnEmptyFinalMessage() {
+        model.textThenToolCall("Chuyến TRIP-1 thiết lập tối ưu ở màn bên dưới.", "suggest_link",
+                        "{\"target\":\"OPTIMIZATION_SETUP\",\"tripCode\":\"TRIP-1\"}", 900, 80)
+                .emptyReply(950, 2);
+
+        AssistantReply reply = service(model, new LinkTool()).ask(user(DISPATCHER, null, "Chạy tối ưu TRIP-1 ở đâu?"));
+
+        assertThat(reply.reply()).isEqualTo("Chuyến TRIP-1 thiết lập tối ưu ở màn bên dưới.");
+        assertThat(reply.links())
+                .containsExactly(new AssistantLink("Thiết lập tối ưu chuyến TRIP-1", "/chuyen/TRIP-1/toi-uu"));
+        assertThat(reply.usage().inputTokens()).isEqualTo(1850);
+        assertThat(reply.usage().outputTokens()).isEqualTo(82);
+        assertThat(budget.recorded).containsExactly(1932L);
+        AssistantConversation conversation = conversations.findByPublicId(reply.conversationId()).orElseThrow();
+        assertThat(messages.findByConversationIdOrderByIdAsc(conversation.getId()))
+                .extracting(AssistantMessage::getContent)
+                .containsExactly("Chạy tối ưu TRIP-1 ở đâu?", "Chuyến TRIP-1 thiết lập tối ưu ở màn bên dưới.");
+    }
+
+    @Test
+    void emptyMessageWithNothingWrittenIsUnavailableButTheTokensStillCount() {
+        model.emptyReply(900, 3);
+
+        assertThatThrownBy(() -> service(model).ask(guest(null, "Xin chào", GUEST_KEY)))
+                .extracting(e -> ((AppException) e).getErrorCode()).isEqualTo(ErrorCode.ASSISTANT_UNAVAILABLE);
+        assertThat(budget.recorded).containsExactly(903L);
+        assertThat(conversations.count()).isZero();
+        assertThat(messages.count()).isZero();
+    }
+
+    @Test
     void viewerCommandsAreCheckedAgainstThePlanOnScreenAndSavedWithTheAnswer() {
         LoadPlanQueryService loadPlans = mock(LoadPlanQueryService.class);
         List<PlacementDetailResponse> placements = new ArrayList<>();

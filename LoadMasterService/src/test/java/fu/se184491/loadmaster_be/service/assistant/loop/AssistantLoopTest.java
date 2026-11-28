@@ -14,6 +14,7 @@ import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
@@ -97,6 +98,55 @@ class AssistantLoopTest {
                 .reply("", 1100, 0);
 
         assertThat(run(List.of(getTrip)).text()).isEqualTo("Chuyến đã lập kế hoạch.");
+    }
+
+    @Test
+    void emptyLastMessageKeepsTheAnswerAlreadyWritten() {
+        FakeTool link = FakeTool.returning("suggest_link", "{\"status\":\"ADDED\"}");
+        model.textThenToolCall("Kho có 1 chuyến cần soạn.", "suggest_link", "{}", 900, 80)
+                .emptyReply(950, 2);
+
+        LoopResult result = run(List.of(link));
+
+        assertThat(result.text()).isEqualTo("Kho có 1 chuyến cần soạn.");
+        assertThat(result.usage()).isEqualTo(new TokenUsage(1850, 82));
+        assertThat(meter.total()).isEqualTo(new TokenUsage(1850, 82));
+        assertThat(result.stopReason()).isEqualTo("end_turn");
+        assertThat(model.calls()).isEqualTo(2);
+    }
+
+    @Test
+    void emptyMessageAfterALookupPreambleKeepsThePreamble() {
+        FakeTool getTrip = FakeTool.returning("get_trip", TRIP);
+        model.textThenToolCall("Để mình xem.", "get_trip", "{}", 900, 30)
+                .emptyReply(950, 2);
+
+        LoopResult result = run(List.of(getTrip));
+
+        assertThat(result.text()).isEqualTo("Để mình xem.");
+        assertThat(result.stopReason()).isEqualTo("end_turn");
+        assertThat(meter.total()).isEqualTo(new TokenUsage(1850, 32));
+    }
+
+    @Test
+    void emptyMessageWithNothingWrittenIsBlank() {
+        FakeTool getTrip = FakeTool.returning("get_trip", TRIP);
+        model.toolCall("get_trip", "{}", 900, 30)
+                .emptyReply(950, 2);
+
+        LoopResult result = run(List.of(getTrip));
+
+        assertThat(result.text()).isEmpty();
+        assertThat(result.stopReason()).isEqualTo("end_turn");
+        assertThat(meter.total()).isEqualTo(new TokenUsage(1850, 32));
+    }
+
+    @Test
+    void nullResponseIsStillUnavailable() {
+        ChatModel returningNull = prompt -> null;
+
+        assertThatThrownBy(() -> loop.run(returningNull, prompt(), List.of(), "vi", meter))
+                .extracting(e -> ((AppException) e).getErrorCode()).isEqualTo(ErrorCode.ASSISTANT_UNAVAILABLE);
     }
 
     @Test
