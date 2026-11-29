@@ -5,16 +5,20 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 /**
- * Bỏ ký hiệu yêu cầu giao do chính lượt này cấp mà mô hình lỡ viết cho người dùng. Chỉ ba dạng: ký hiệu trong ngoặc
- * (một mình hay cùng mục khác), và ký hiệu đứng đầu tên khách. Mọi thứ khác giữ nguyên, kể cả "R1 và R2".
+ * Bỏ ký hiệu yêu cầu giao do chính lượt này cấp mà mô hình lỡ viết cho người dùng. Chỉ bốn dạng: ký hiệu trong ngoặc
+ * (một mình hay cùng mục khác), ký hiệu đứng đầu tên khách, và ký hiệu đứng ngay trước ngoặc mở đầu bằng chữ hoa. Mọi
+ * thứ khác giữ nguyên, kể cả "R1 và R2".
  */
 class RefScrubberTest {
 
@@ -83,9 +87,35 @@ class RefScrubberTest {
                         "Đưa Siêu thị Co.op và Điện máy Xanh vào chuyến"));
     }
 
+    /**
+     * Dạng 4: ký hiệu đứng ngay trước ngoặc mở mà bên trong bắt đầu bằng chữ hoa (thường là tên khách): bỏ ký hiệu và
+     * khoảng trắng theo sau, ngoặc giữ nguyên.
+     */
+    static Stream<Arguments> beforeAParenthesisThatStartsWithACapital() {
+        return Stream.of(
+                Arguments.of("yêu cầu R1 (Siêu thị Co.op Biên Hoà, hạn 26/11) đã quá hạn",
+                        "yêu cầu (Siêu thị Co.op Biên Hoà, hạn 26/11) đã quá hạn"),
+                Arguments.of("R1 (Siêu thị Co.op)", "(Siêu thị Co.op)"),
+                Arguments.of("R1(Siêu thị Co.op)", "(Siêu thị Co.op)"),
+                Arguments.of("R1   (Siêu thị Co.op)", "(Siêu thị Co.op)"),
+                Arguments.of("R1\t(Siêu thị Co.op)", "(Siêu thị Co.op)"),
+                Arguments.of("R1 (Điện máy Xanh)", "(Điện máy Xanh)"),
+                Arguments.of("R1 (Đà Nẵng)", "(Đà Nẵng)"),
+                Arguments.of("**R1** (Siêu thị Co.op)", "(Siêu thị Co.op)"),
+                Arguments.of("**R1 (Siêu thị Co.op)**", "**(Siêu thị Co.op)**"),
+                Arguments.of("- R1 (Siêu thị Co.op, khẩn)\n- R2 (Điện máy Xanh)",
+                        "- (Siêu thị Co.op, khẩn)\n- (Điện máy Xanh)"),
+                Arguments.of("Đưa R1 (Siêu thị Co.op) và R2 (Điện máy Xanh) vào chuyến",
+                        "Đưa (Siêu thị Co.op) và (Điện máy Xanh) vào chuyến"),
+                Arguments.of("R1 R2 (Siêu thị Co.op)", "(Siêu thị Co.op)"),
+                // Ký hiệu nằm trong chính ngoặc đó vẫn bị dạng 2 bỏ như cũ
+                Arguments.of("R1 (Siêu thị Co.op, R2)", "(Siêu thị Co.op)"));
+    }
+
     @ParameterizedTest(name = "{0}")
-    @MethodSource({"aloneInParentheses", "withOtherItemsInParentheses", "atTheStartOfAName"})
-    void theIssuedRefsAreRemovedOnlyInTheThreeNarrowForms(String text, String expected) {
+    @MethodSource({"aloneInParentheses", "withOtherItemsInParentheses", "atTheStartOfAName",
+            "beforeAParenthesisThatStartsWithACapital"})
+    void theIssuedRefsAreRemovedOnlyInTheFourNarrowForms(String text, String expected) {
         assertThat(strip(text)).isEqualTo(expected);
     }
 
@@ -125,6 +155,18 @@ class RefScrubberTest {
                 "R1:",
                 // Dấu chấm chỉ tính khi ký hiệu mở đầu một dòng hay một mục liệt kê
                 "Đã chọn R1. Siêu thị Co.op được ưu tiên.",
+                // Dạng 4 chỉ khi trong ngoặc mở đầu bằng chữ hoa, đứng liền sau ký hiệu đã cấp
+                "R1 (khẩn)",
+                "Xem R1 (khẩn) nhé",
+                "R1 (12 kiện)",
+                "R1 ( Siêu thị Co.op)",
+                "R1 (",
+                "R1\n(Siêu thị Co.op)",
+                "R9 (Siêu thị Co.op)",
+                "R15 (Siêu thị Co.op)",
+                "QR1 (Siêu thị Co.op)",
+                "PK-R1 (Siêu thị Co.op)",
+                "r1 (Siêu thị Co.op)",
                 // Ngoặc không chứa ký hiệu hay không phải ngoặc kín
                 "Co.op (khẩn)",
                 "Co.op (R1",
@@ -151,6 +193,40 @@ class RefScrubberTest {
     void onlyTheRefsOfThisTurnAreRemoved() {
         assertThat(RefScrubber.strip("Co.op (R1) và Điện máy (R2)", Set.of("R1"))).isEqualTo("Co.op và Điện máy (R2)");
         assertThat(RefScrubber.strip("Co.op (R2, khẩn)", Set.of("R1"))).isEqualTo("Co.op (R2, khẩn)");
+    }
+
+    /** Còn lại toàn dấu câu sau khi bỏ ký hiệu thì coi như trống, để chỗ gọi dùng câu thay thế. */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"(R7).", "(R1, R2)!", "(R1), (R2).", "**(R7)**.", "(R7) 👍"})
+    void whatIsLeftWithoutAnyLetterOrDigitIsBlank(String text) {
+        assertThat(strip(text)).isEmpty();
+    }
+
+    @Test
+    void aTextThatHadNoRefToStripIsNeverTurnedBlank() {
+        String punctuation = "...";
+
+        assertThat(strip(punctuation)).isSameAs(punctuation);
+        assertThat(strip("Co.op (R1).")).isEqualTo("Co.op.");
+        assertThat(strip("(R7) 5")).isEqualTo("5");
+    }
+
+    /** Dãy khoảng trắng dài không có ngoặc theo sau không được làm tốn thời gian theo bình phương độ dài. */
+    @Test
+    void aLongRunOfWhitespaceIsScannedInLinearTime() {
+        String spaces = " ".repeat(20_000);
+        String tabs = "\t".repeat(20_000);
+        String noGroup = "Co.op" + spaces + "xong" + tabs + "hết";
+        String group = "Co.op" + spaces + "(R1)";
+        String tabbedGroup = "Co.op" + tabs + "(R1)";
+        String afterRef = "R1" + spaces + "xong";
+
+        assertTimeoutPreemptively(Duration.ofSeconds(2), () -> {
+            assertThat(strip(noGroup)).isSameAs(noGroup);
+            assertThat(strip(group)).isEqualTo("Co.op");
+            assertThat(strip(tabbedGroup)).isEqualTo("Co.op");
+            assertThat(strip(afterRef)).isSameAs(afterRef);
+        });
     }
 
     @Test

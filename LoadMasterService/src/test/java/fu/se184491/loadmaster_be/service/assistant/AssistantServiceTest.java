@@ -682,6 +682,20 @@ class AssistantServiceTest {
         assertThat(reply.proposal()).isNotNull();
     }
 
+    /** Còn dấu câu mà không còn chữ hay số nào cũng là trống: không trả về một dấu chấm lẻ loi. */
+    @Test
+    void aTextThatIsOnlyARefAndPunctuationFallsBackToTheCardSentence() {
+        model.toolCall(LIST_REQUIREMENTS, "{}", 900, 20)
+                .toolCall(PROPOSE, PROPOSE_BOTH, 950, 25)
+                .reply("(R1).", 1000, 15);
+
+        AssistantReply reply = service(model, cardTools()).ask(user(DISPATCHER, null,
+                "Đưa hai yêu cầu đầu tiên vào chuyến TRIP-1A2B3C4D-5E6").withSupports("proposal"));
+
+        assertThat(reply.reply()).isEqualTo("Mình đã soạn thẻ đề xuất bên dưới, bạn kiểm lại rồi bấm Xác nhận.");
+        assertThat(reply.proposal()).isNotNull();
+    }
+
     @Test
     void cardToolIsOfferedOnlyToDispatchersOnClientsThatListProposal() {
         model.answerAlways("Chào bạn.", 10, 2);

@@ -9,7 +9,7 @@ import java.util.regex.Pattern;
 /**
  * Bỏ ký hiệu yêu cầu giao ({@code R1}, {@code R2}…) mà mô hình lỡ viết ra cho người dùng. Ký hiệu là của máy chủ và
  * mô hình, người dùng không bao giờ cần thấy. Chỉ bỏ ký hiệu do chính lượt này cấp ({@code R<số>} viết hoa, nguyên cả
- * chữ), và chỉ ba dạng:
+ * chữ), và chỉ bốn dạng:
  * <ol>
  *   <li>ký hiệu đứng riêng trong ngoặc: {@code Cái Răng (R7)} thành {@code Cái Răng}, bỏ cả khoảng trắng đứng trước
  *       (kể cả khi nằm trong ký hiệu đậm hay nghiêng của markdown: {@code **Cái Răng** (R7)});</li>
@@ -18,17 +18,26 @@ import java.util.regex.Pattern;
  *   <li>ký hiệu đứng đầu tên khách, theo sau là chữ hoa cùng dấu phân cách tuỳ chọn ({@code :}, {@code -},
  *       {@code –}, {@code —}, {@code .}): {@code R1 Siêu thị}, {@code R1: Siêu thị}, {@code **R1** Siêu thị} thành
  *       {@code Siêu thị}. Dấu chấm chỉ tính khi ký hiệu mở đầu một dòng hay một mục liệt kê, để câu "…là R1. Mình…" không
- *       bị ăn mất chữ.</li>
+ *       bị ăn mất chữ;</li>
+ *   <li>ký hiệu đứng ngay trước ngoặc mở mà bên trong bắt đầu bằng chữ hoa (thường là tên khách): {@code yêu cầu R1
+ *       (Siêu thị Co.op, hạn 26/11) đã quá hạn} thành {@code yêu cầu (Siêu thị Co.op, hạn 26/11) đã quá hạn}; ký hiệu và
+ *       khoảng trắng theo sau bị bỏ, ngoặc giữ nguyên. Ngoặc mở đầu bằng chữ thường hay số ({@code R1 (khẩn)}) không tính,
+ *       vì không chắc đó là phần bổ nghĩa cho ký hiệu.</li>
  * </ol>
  * Không sửa câu nào khác: {@code R1 và R2} vẫn nguyên. Ký hiệu chưa cấp ({@code R9}), hay là một phần của chữ khác
  * ({@code QR1}, {@code PK-R1}, {@code R15} khi chỉ có {@code R1}) không bao giờ bị đụng. Không có gì để bỏ thì trả đúng
- * chuỗi đã nhận.
+ * chuỗi đã nhận. Có bỏ mà phần còn lại không còn chữ hay số nào ({@code (R7).} còn {@code .}) thì trả chuỗi rỗng, để chỗ
+ * gọi coi như câu trả lời trống.
  */
 final class RefScrubber {
 
-    /** Một cặp ngoặc đơn một dòng, kèm khoảng trắng đứng trước và ký hiệu đậm / nghiêng ngay trước / sau nó. */
+    /**
+     * Một cặp ngoặc đơn một dòng, kèm khoảng trắng đứng trước và ký hiệu đậm / nghiêng ngay trước / sau nó. Chỉ bắt đầu
+     * ở khoảng trắng đầu tiên của một dãy ({@code (?<![ \t])}): nếu không, mỗi khoảng trắng trong dãy dài không có ngoặc
+     * theo sau lại quét hết phần còn lại của dãy, tốn thời gian theo bình phương độ dài.
+     */
     private static final Pattern GROUP = Pattern.compile(
-            "(?<pre>[ \\t]*)(?<wrap>\\*{1,2}|_{1,2})?\\((?<content>[^()\\n]*)\\)(?<wrapEnd>\\*{1,2}|_{1,2})?");
+            "(?<![ \\t])(?<pre>[ \\t]*)(?<wrap>\\*{1,2}|_{1,2})?\\((?<content>[^()\\n]*)\\)(?<wrapEnd>\\*{1,2}|_{1,2})?");
 
     /** Một mục trong ngoặc chỉ gồm ký hiệu (có thể bọc đậm hay nghiêng). */
     private static final Pattern ITEM_REF = Pattern.compile("^(?:\\*{1,2}|_{1,2})?R(\\d+)(?:\\*{1,2}|_{1,2})?$");
@@ -36,10 +45,15 @@ final class RefScrubber {
     /** Mục trong ngoặc cách nhau bởi dấu phẩy và khoảng trắng; "1,5" của số thập phân không phải chỗ cách. */
     private static final Pattern ITEM_SEPARATOR = Pattern.compile(",\\s+");
 
-    /** Ký hiệu đứng đầu tên: không dính chữ, số, gạch nối hay gạch dưới đứng trước; theo sau là phân cách rồi chữ hoa. */
+    /**
+     * Ký hiệu đứng đầu tên hay đứng trước ngoặc kể tên: không dính chữ, số, gạch nối hay gạch dưới đứng trước. Theo sau là
+     * một trong hai: phân cách ({@code sep}) rồi chữ hoa; hoặc khoảng trắng tuỳ chọn rồi ngoặc mở mà bên trong bắt đầu
+     * bằng chữ hoa ({@code sep} trống, ngoặc không nằm trong phần bị bỏ).
+     */
     private static final Pattern NAME_REF = Pattern.compile(
             "(?<![\\p{L}\\p{N}_-])(?<open>\\*{1,2}|_{1,2})?R(?<num>\\d+)(?<close>\\*{1,2}|_{1,2})?"
-                    + "(?<sep>[ \\t]*[:\\-\u2013\u2014][ \\t]*|[ \\t]+|[ \\t]*\\.[ \\t]+)(?=\\p{Lu})");
+                    + "(?:(?<sep>[ \\t]*[:\\-–—][ \\t]*|[ \\t]+|[ \\t]*\\.[ \\t]+)(?=\\p{Lu})"
+                    + "|[ \\t]*(?=\\(\\p{Lu}))");
 
     /** Phần đứng trước ký hiệu trên cùng dòng chỉ là dấu liệt kê hay số thứ tự. */
     private static final Pattern LINE_PREFIX = Pattern.compile("^[ \\t]*(?:[-*+\u2022]|\\d+[.)])?[ \\t]*$");
@@ -52,7 +66,11 @@ final class RefScrubber {
             return text;
         }
         String out = stripNames(stripGroups(text, issued), issued);
-        return out.equals(text) ? text : out;
+        if (out.equals(text)) {
+            return text;
+        }
+        // Còn lại toàn dấu câu ("(R7)." thành ".") thì không còn gì để đọc: trống, để chỗ gọi dùng câu thay thế
+        return hasLetterOrDigit(out) ? out : "";
     }
 
     private static String stripGroups(String text, Set<String> issued) {
@@ -111,9 +129,10 @@ final class RefScrubber {
         while (matcher.find()) {
             String open = matcher.group("open");
             String close = matcher.group("close");
+            String sep = matcher.group("sep");
             boolean droppable = issued.contains("R" + matcher.group("num"))
                     && (close == null || close.equals(open))
-                    && (!matcher.group("sep").contains(".") || startsLine(text, matcher.start()));
+                    && (sep == null || !sep.contains(".") || startsLine(text, matcher.start()));
             if (!droppable) {
                 continue;
             }
@@ -128,6 +147,10 @@ final class RefScrubber {
             return text;
         }
         return out.append(text, last, text.length()).toString();
+    }
+
+    private static boolean hasLetterOrDigit(String text) {
+        return text.codePoints().anyMatch(Character::isLetterOrDigit);
     }
 
     private static boolean isIssuedRef(String item, Set<String> issued) {
