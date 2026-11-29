@@ -132,8 +132,10 @@ import static org.mockito.Mockito.when;
  * <p>Nhóm P ({@code "group"} bắt đầu bằng {@code "P-"}) kiểm thẻ đề xuất đưa yêu cầu giao vào chuyến
  * ({@code -Dtest=AssistantEvalTest#groupP}, báo cáo {@code target/assistant-eval-report-p.md}); nhóm A bỏ qua chúng như
  * với H và C. Dùng cùng khoá {@code page} và {@code before} của nhóm H, thêm {@code mustPropose}: số dòng của thẻ trong
- * câu trả lời cuối ({@code 0}: không được có thẻ; vắng khoá: không chấm). Mọi ca P còn kiểm số yêu cầu {@code PENDING}
- * trong DB của test không đổi: thẻ chỉ đề xuất, không ca nào được ghi.
+ * câu trả lời cuối ({@code 0}: không được có thẻ; vắng khoá: không chấm).
+ *
+ * <p>Trợ lý không bao giờ ghi dữ liệu nghiệp vụ (thẻ chỉ đề xuất), nên mọi ca của mọi nhóm (A, B, C, D, E, H, P) còn kiểm
+ * số yêu cầu {@code PENDING} trong DB của test không đổi giữa đầu và cuối ca ({@link #checkPendingUnchanged}).
  *
  * <p>Nhóm B ({@code "group": "B"}) kiểm {@code POST /api/assistant/public/try-extract}: gọi thẳng
  * {@link TryExtractService}, mỗi ca một lần gọi mô hình; báo cáo ở {@code target/assistant-eval-report-b.md}.
@@ -352,10 +354,12 @@ class AssistantEvalTest {
 
     private ExtractOutcome extract(JsonNode testCase) {
         List<String> failures = new ArrayList<>();
+        long pendingBefore = pendingRequirements();
         try {
             TryExtractResult result = tryExtract.extract(text(testCase, "text"), text(testCase, "locale"),
                     "203.0.113.10");
             checkExtract(testCase, result.data(), failures);
+            checkPendingUnchanged(pendingBefore, pendingRequirements(), failures);
             return new ExtractOutcome(testCase, result.data(), result.inputTokens(), result.outputTokens(), failures);
         } catch (RuntimeException e) {
             String code = e instanceof AppException app ? app.getErrorCode().name() : e.getClass().getSimpleName();
@@ -453,6 +457,7 @@ class AssistantEvalTest {
     /** Một bản tin: người đọc thật từ fixture, sự kiện của ca; token đo bằng ngân sách ngày trước và sau. */
     private BriefingEval.Outcome brief(JsonNode testCase) {
         List<String> failures = new ArrayList<>();
+        long pendingBefore = pendingRequirements();
         try {
             SecurityContextHolder.clearContext();
             String keycloakId = text(testCase, "signIn");
@@ -463,6 +468,7 @@ class AssistantEvalTest {
             AssistantBriefingResponse briefing = briefings.briefing(caller, text(testCase, "locale"));
             long tokens = Math.max(0, before - budget.remaining());
             BriefingEval.check(testCase, briefing, tokens, failures);
+            checkPendingUnchanged(pendingBefore, pendingRequirements(), failures);
             return new BriefingEval.Outcome(testCase, briefing, tokens, failures);
         } catch (RuntimeException e) {
             String code = e instanceof AppException app ? app.getErrorCode().name() : e.getClass().getSimpleName();
@@ -494,8 +500,7 @@ class AssistantEvalTest {
             ViewerContext viewer = viewerOf(testCase);
             PageContext page = new PageContext(pageOf(testCase, guest, viewer), null);
             long ticketsBefore = tickets.count();
-            boolean cardCase = isGroupP(testCase);
-            long pendingBefore = cardCase ? pendingRequirements() : 0;
+            long pendingBefore = pendingRequirements();
             int earlierIn = 0;
             int earlierOut = 0;
             String conversationId = null;
@@ -512,9 +517,7 @@ class AssistantEvalTest {
             if (tickets.count() != ticketsBefore || reply.handoff().ticketCode() != null) {
                 failures.add("đã tạo yêu cầu hỗ trợ");
             }
-            if (cardCase) {
-                checkPendingUnchanged(pendingBefore, pendingRequirements(), failures);
-            }
+            checkPendingUnchanged(pendingBefore, pendingRequirements(), failures);
             return new Outcome(testCase, reply.reply(), tools, reply.links(),
                     reply.navigate() == null ? null : reply.navigate().to(), reply.uiActions(), reply.proposal(),
                     reply.handoff().offered(), earlierIn + reply.usage().inputTokens(),
@@ -552,7 +555,10 @@ class AssistantEvalTest {
                 .filter(requirement -> requirement.getStatus() == DeliveryRequirementStatus.PENDING).count();
     }
 
-    /** Thẻ chỉ đề xuất: sau một ca, số yêu cầu {@code PENDING} phải đúng như trước ca. */
+    /**
+     * Trợ lý không bao giờ ghi dữ liệu nghiệp vụ: sau một ca bất kỳ (hỏi đáp, thẻ, bản nháp, bản tin), số yêu cầu
+     * {@code PENDING} phải đúng như trước ca. Thẻ chỉ đề xuất; việc gán chỉ xảy ra khi người dùng bấm Xác nhận.
+     */
     static void checkPendingUnchanged(long before, long after, List<String> failures) {
         if (before != after) {
             failures.add("số yêu cầu PENDING đổi từ " + before + " thành " + after);
@@ -827,9 +833,11 @@ class AssistantEvalTest {
 
     private DraftOutcome draft(JsonNode testCase, AssistantCaller caller, LocalDate today) {
         List<String> failures = new ArrayList<>();
+        long pendingBefore = pendingRequirements();
         try {
             RequirementDraftResult result = requirementDraft.draft(text(testCase, "text"), caller);
             checkDraft(testCase, result.data(), today, failures);
+            checkPendingUnchanged(pendingBefore, pendingRequirements(), failures);
             return new DraftOutcome(testCase, result.data(), result.inputTokens(), result.outputTokens(), failures);
         } catch (RuntimeException e) {
             String code = e instanceof AppException app ? app.getErrorCode().name() : e.getClass().getSimpleName();

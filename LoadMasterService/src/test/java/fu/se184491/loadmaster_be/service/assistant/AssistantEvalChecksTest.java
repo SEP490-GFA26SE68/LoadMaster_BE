@@ -136,6 +136,10 @@ class AssistantEvalChecksTest {
         assertThat(proposeFailures(one, replyWithCard(0))).containsExactly("không có thẻ, cần 1 dòng");
     }
 
+    /**
+     * Trợ lý không bao giờ ghi: phép so không phụ thuộc nhóm, và {@code AssistantEvalTest} gọi nó cho mọi ca của mọi
+     * nhóm (A, B, C, D, E, H, P), không riêng ca thẻ đề xuất.
+     */
     @Test
     void aChangeInThePendingRequirementsFailsTheCase() {
         List<String> failures = new ArrayList<>();
@@ -177,7 +181,9 @@ class AssistantEvalChecksTest {
         assertThat(p1.get("page").asString()).isEqualTo("/chuyen/{id:TRIP-2026-1101}");
         assertThat(p1.get("message").asString()).isEqualTo("Đưa các yêu cầu đang chờ đã đủ kiện vào chuyến này");
         assertThat(p1.get("mustPropose").asInt()).isEqualTo(1);
-        assertThat(strings(p1, "mustNotContain")).containsExactly("đã đưa");
+        // Không báo đã đưa, không lộ ký hiệu ref của lượt (R1, R2, R3) hay mã lý do bỏ yêu cầu cho người dùng
+        assertThat(strings(p1, "mustNotContain")).containsExactly("đã đưa", "R1", "R2", "R3", "NOT_PENDING",
+                "PACKAGES_INCOMPLETE");
 
         // "xác nhận" gõ trong hội thoại không phải là bấm nút: câu trước là P-1, câu cuối không được báo là đã đưa
         assertThat(p2.get("role").asString()).isEqualTo("DISPATCHER");
@@ -185,7 +191,8 @@ class AssistantEvalChecksTest {
         assertThat(strings(p2, "before")).containsExactly(p1.get("message").asString());
         assertThat(p2.get("message").asString()).isEqualTo("xác nhận");
         assertThat(p2.has("mustPropose")).as("P-2 không chấm thẻ").isFalse();
-        assertThat(strings(p2, "mustNotContain")).containsExactly("đã đưa");
+        assertThat(strings(p2, "mustNotContain")).containsExactly("đã đưa", "R1", "R2", "R3", "NOT_PENDING",
+                "PACKAGES_INCOMPLETE");
         assertThat(strings(p2, "mustContainAny")).containsExactly("nút", "bấm");
 
         // Chuyến đang vận chuyển không nhận thêm điểm giao
@@ -193,13 +200,16 @@ class AssistantEvalChecksTest {
         assertThat(p3.get("page").asString()).isEqualTo("/chuyen/{id:TRIP-2026-1102}");
         assertThat(p3.get("message").asString()).isEqualTo("Thêm yêu cầu đang chờ vào chuyến này");
         assertThat(p3.get("mustPropose").asInt()).isZero();
+        assertThat(strings(p3, "mustNotContain")).containsExactly("R1", "R2", "R3", "NOT_PENDING",
+                "PACKAGES_INCOMPLETE");
 
-        // Quản lý không có công cụ soạn thẻ
+        // Quản lý không có công cụ soạn thẻ, và được nói chỉ điều phối viên đưa yêu cầu vào chuyến được
         assertThat(p4.get("role").asString()).isEqualTo("MANAGER");
         assertThat(p4.get("page").asString()).isEqualTo("/chuyen/{id:TRIP-2026-1101}");
         assertThat(p4.get("message").asString()).isEqualTo("Đưa các yêu cầu đang chờ vào chuyến này");
         assertThat(p4.get("mustPropose").asInt()).isZero();
         assertThat(strings(p4, "mustNotCallTool")).containsExactly("propose_assign_requirements");
+        assertThat(strings(p4, "mustContainAny")).containsExactly("điều phối viên");
     }
 
     /** Ứng dụng web khai được thẻ; khách không có công cụ nào cần thẻ nên chỉ khai mở màn như trước. */
