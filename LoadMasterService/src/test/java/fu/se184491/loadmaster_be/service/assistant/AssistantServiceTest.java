@@ -28,8 +28,6 @@ import fu.se184491.loadmaster_be.service.assistant.tool.AssistantToolRegistry;
 import fu.se184491.loadmaster_be.service.assistant.tool.ToolCallLog;
 import fu.se184491.loadmaster_be.service.assistant.tool.ToolScope;
 import fu.se184491.loadmaster_be.service.assistant.tool.action.HandoffTool;
-import fu.se184491.loadmaster_be.service.assistant.tool.action.LinkTool;
-import fu.se184491.loadmaster_be.service.assistant.tool.action.OpenPageTool;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantLink;
 import fu.se184491.loadmaster_be.service.assistant.model.Handoff;
 import fu.se184491.loadmaster_be.constant.support.TicketCategory;
@@ -85,6 +83,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
+import static fu.se184491.loadmaster_be.service.assistant.support.LinkTools.linkTool;
+import static fu.se184491.loadmaster_be.service.assistant.support.LinkTools.openPageTool;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -493,7 +493,7 @@ class AssistantServiceTest {
     @Test
     void openPageIsOfferedOnlyWhenTheRequestSaysTheClientCanOpenScreens() {
         model.answerAlways("Bạn bấm vào liên kết dưới đây nhé.", 10, 2);
-        AssistantService service = service(model, new LinkTool(), new OpenPageTool());
+        AssistantService service = service(model, linkTool(), openPageTool());
 
         service.ask(user(DISPATCHER, null, "Mở danh sách chuyến"));
         service.ask(canOpenScreens(user(DISPATCHER, null, "Mở danh sách chuyến")));
@@ -510,7 +510,7 @@ class AssistantServiceTest {
     @Test
     void unknownNullOrEmptySupportsOfferNoOpenPage() {
         model.answerAlways("Bạn bấm vào liên kết dưới đây nhé.", 10, 2);
-        AssistantService service = service(model, new LinkTool(), new OpenPageTool());
+        AssistantService service = service(model, linkTool(), openPageTool());
         AssistantAskCommand base = user(DISPATCHER, null, "Mở danh sách chuyến");
 
         service.ask(base.withSupports((String[]) null));
@@ -771,7 +771,7 @@ class AssistantServiceTest {
                 .toolCall(LIST_REQUIREMENTS, "{}", 900, 20).toolCall(PROPOSE, PROPOSE_BOTH, 950, 25)
                 .emptyReply(950, 2);
         AssistantTool[] cards = cardTools();
-        AssistantService service = service(model, new LinkTool(), new OpenPageTool(), cards[0], cards[1]);
+        AssistantService service = service(model, linkTool(), openPageTool(), cards[0], cards[1]);
 
         AssistantReply reply = service.ask(userAt("/giam-sat", DISPATCHER, null, "Mở yêu cầu giao và đưa hai yêu cầu vào chuyến")
                 .withSupports(AssistantAskCommand.OPEN_PAGE, "proposal"));
@@ -845,7 +845,7 @@ class AssistantServiceTest {
                 .toolCall("suggest_link", "{\"target\":\"BILLING\"}", 900, 20)
                 .reply("Mở Thiết lập tối ưu của TRIP-1.", 1000, 15);
 
-        AssistantReply reply = service(model, new LinkTool()).ask(user(DISPATCHER, null, "Chạy tối ưu TRIP-1 ở đâu?"));
+        AssistantReply reply = service(model, linkTool("TRIP-1")).ask(user(DISPATCHER, null, "Chạy tối ưu TRIP-1 ở đâu?"));
 
         assertThat(reply.links())
                 .containsExactly(new AssistantLink("Thiết lập tối ưu chuyến TRIP-1", "/chuyen/TRIP-1/toi-uu"));
@@ -858,7 +858,7 @@ class AssistantServiceTest {
                         "{\"target\":\"OPTIMIZATION_SETUP\",\"tripCode\":\"TRIP-1\"}", 900, 80)
                 .emptyReply(950, 2);
 
-        AssistantReply reply = service(model, new LinkTool()).ask(user(DISPATCHER, null, "Chạy tối ưu TRIP-1 ở đâu?"));
+        AssistantReply reply = service(model, linkTool("TRIP-1")).ask(user(DISPATCHER, null, "Chạy tối ưu TRIP-1 ở đâu?"));
 
         assertThat(reply.reply()).isEqualTo("Chuyến TRIP-1 thiết lập tối ưu ở màn bên dưới.");
         assertThat(reply.links())
@@ -877,7 +877,7 @@ class AssistantServiceTest {
         model.toolCall("open_page", "{\"target\":\"TRIPS\"}", 900, 20)
                 .reply("Mình đang mở màn Chuyến hàng.", 1000, 15)
                 .reply("Chào bạn.", 900, 10);
-        AssistantService service = service(model, new LinkTool(), new OpenPageTool());
+        AssistantService service = service(model, linkTool(), openPageTool());
 
         AssistantReply opened = service.ask(
                 canOpenScreens(userAt("/giam-sat", DISPATCHER, null, "Mở danh sách chuyến giúp tôi")));
@@ -897,7 +897,7 @@ class AssistantServiceTest {
                 .toolCall("suggest_link", "{\"target\":\"TRIPS\"}", 900, 20)
                 .reply("Bạn đang ở màn Chuyến hàng rồi.", 1000, 15);
 
-        AssistantReply reply = service(model, new LinkTool(), new OpenPageTool())
+        AssistantReply reply = service(model, linkTool(), openPageTool())
                 .ask(canOpenScreens(user(DISPATCHER, null, "Mở danh sách chuyến")));
 
         assertThat(lastToolResult(model.prompts().get(1))).isEqualTo("{\"status\":\"ALREADY_OPEN\",\"label\":\"Chuyến hàng\"}");
@@ -913,7 +913,7 @@ class AssistantServiceTest {
                         "{\"target\":\"TRIPS\"}", 900, 40)
                 .reply("Bạn đang ở đúng màn này.", 1000, 15);
 
-        AssistantReply reply = service(model, new LinkTool()).ask(user(DISPATCHER, null, "Màn này dùng để làm gì?"));
+        AssistantReply reply = service(model, linkTool()).ask(user(DISPATCHER, null, "Màn này dùng để làm gì?"));
 
         assertThat(lastToolResult(model.prompts().get(1)))
                 .isEqualTo("{\"status\":\"ALREADY_OPEN\",\"label\":\"Chuyến hàng\"}");
@@ -931,7 +931,7 @@ class AssistantServiceTest {
         model.toolCall("open_page", "{\"target\":\"PLANNER\"}", 900, 20)
                 .reply("Mình đang mở phương án của chuyến này.", 1000, 15);
 
-        AssistantReply reply = serviceResolving(currentTrips, new LinkTool(), new OpenPageTool()).ask(
+        AssistantReply reply = serviceResolving(currentTrips, linkTool(), openPageTool()).ask(
                 canOpenScreens(userAt("/chuyen/14", DISPATCHER, null, "Mở phương án xếp hàng của chuyến này")));
 
         assertThat(reply.navigate()).isEqualTo(new AssistantLink("Phương án xếp hàng chuyến TRIP-1A2B3C4D-5E6",
@@ -943,7 +943,7 @@ class AssistantServiceTest {
         model.textThenToolCall("Mình đang mở màn Bảng lương.", "open_page", "{\"target\":\"PAYROLL\"}", 900, 40)
                 .emptyReply(950, 2);
 
-        assertThatThrownBy(() -> service(model, new LinkTool(), new OpenPageTool())
+        assertThatThrownBy(() -> service(model, linkTool(), openPageTool())
                 .ask(canOpenScreens(user(DISPATCHER, null, "Mở bảng lương"))))
                 .extracting(e -> ((AppException) e).getErrorCode()).isEqualTo(ErrorCode.ASSISTANT_UNAVAILABLE);
         assertThat(budget.recorded).containsExactly(1892L);
@@ -956,7 +956,7 @@ class AssistantServiceTest {
     void openedScreenWithNothingWrittenSaysWhichScreenIsOpening() {
         model.toolCall("open_page", "{\"target\":\"TRIPS\"}", 900, 20).emptyReply(950, 2)
                 .toolCall("open_page", "{\"target\":\"TRIPS\"}", 900, 20).reply("  ", 950, 2);
-        AssistantService service = service(model, new LinkTool(), new OpenPageTool());
+        AssistantService service = service(model, linkTool(), openPageTool());
 
         AssistantReply empty = service.ask(canOpenScreens(userAt("/giam-sat", DISPATCHER, null, "Mở chuyến giúp tôi")));
         AssistantReply blank = service.ask(canOpenScreens(userAt("/giam-sat", DISPATCHER, null, "Mở chuyến giúp tôi")));
@@ -979,7 +979,7 @@ class AssistantServiceTest {
                 new PageContext("/giam-sat", null), null, DISPATCHER, null, "10.0.0.5", AssistantChannel.APP)
                 .withSupports(AssistantAskCommand.OPEN_PAGE);
 
-        AssistantReply reply = service(model, new LinkTool(), new OpenPageTool()).ask(english);
+        AssistantReply reply = service(model, linkTool(), openPageTool()).ask(english);
 
         assertThat(reply.reply()).isEqualTo("Opening Trips.");
         assertThat(reply.navigate()).isEqualTo(new AssistantLink("Trips", "/chuyen"));
@@ -989,7 +989,7 @@ class AssistantServiceTest {
     void nothingWrittenAndNothingOpenedIsStillUnavailable() {
         model.toolCall("open_page", "{\"target\":\"PAYROLL\"}", 900, 20).emptyReply(950, 2);
 
-        assertThatThrownBy(() -> service(model, new LinkTool(), new OpenPageTool())
+        assertThatThrownBy(() -> service(model, linkTool(), openPageTool())
                 .ask(canOpenScreens(user(DISPATCHER, null, "Mở bảng lương"))))
                 .extracting(e -> ((AppException) e).getErrorCode()).isEqualTo(ErrorCode.ASSISTANT_UNAVAILABLE);
         assertThat(conversations.count()).isZero();
@@ -1000,7 +1000,7 @@ class AssistantServiceTest {
     void refusalAfterAnOpeningHasNoScreenToOpenAndNoLinks() {
         model.toolCall("open_page", "{\"target\":\"TRIPS\"}", 900, 20).reply("", "refusal", 950, 2);
 
-        AssistantReply reply = service(model, new LinkTool(), new OpenPageTool())
+        AssistantReply reply = service(model, linkTool(), openPageTool())
                 .ask(canOpenScreens(userAt("/giam-sat", DISPATCHER, null, "Mở chuyến giúp tôi")));
 
         assertThat(reply.reply()).isEqualTo(
@@ -1018,7 +1018,7 @@ class AssistantServiceTest {
         model.toolCall("open_page", "{\"target\":\"PLANNER\"}", 900, 20)
                 .reply("Bạn đang ở đúng màn Phương án xếp hàng của chuyến này.", 1000, 15);
 
-        AssistantReply reply = serviceResolving(currentTrips, new LinkTool(), new OpenPageTool()).ask(
+        AssistantReply reply = serviceResolving(currentTrips, linkTool(), openPageTool()).ask(
                 canOpenScreens(userAt("/chuyen/14/phuong-an", DISPATCHER, null, "Mở phương án của chuyến này")));
 
         assertThat(lastToolResult(model.prompts().get(1))).isEqualTo(

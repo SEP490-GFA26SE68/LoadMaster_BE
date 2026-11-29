@@ -1,6 +1,10 @@
 package fu.se184491.loadmaster_be.service.assistant.tool.action;
 
 import fu.se184491.loadmaster_be.constant.account.UserRole;
+import fu.se184491.loadmaster_be.entity.trip.Trip;
+import fu.se184491.loadmaster_be.exception.AppException;
+import fu.se184491.loadmaster_be.exception.ErrorCode;
+import fu.se184491.loadmaster_be.helpers.CurrentUserService;
 import fu.se184491.loadmaster_be.repository.assistant.AssistantToolCallRepository;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantLink;
 import fu.se184491.loadmaster_be.service.assistant.output.LinkTarget;
@@ -8,6 +12,8 @@ import fu.se184491.loadmaster_be.service.assistant.tool.AssistantToolRegistry;
 import fu.se184491.loadmaster_be.service.assistant.tool.AssistantTurn;
 import fu.se184491.loadmaster_be.service.assistant.tool.ToolCallLog;
 import fu.se184491.loadmaster_be.service.assistant.tool.ToolScope;
+import fu.se184491.loadmaster_be.service.monitoring.TripLookupHelper;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.tool.ToolCallback;
@@ -17,7 +23,15 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
 
 /** Hai công cụ liên kết: gắn liên kết dưới câu trả lời và mở màn, theo quyền của người hỏi và màn họ đang ở. */
 class LinkToolTest {
@@ -27,8 +41,27 @@ class LinkToolTest {
     private static final LinkTarget TRIPS = LinkTarget.TRIPS;
     private static final LinkTarget FLEET = LinkTarget.FLEET;
 
-    private final LinkTool tool = new LinkTool();
-    private final OpenPageTool openTool = new OpenPageTool();
+    private static final long COMPANY = 3L;
+
+    private final CurrentUserService currentUser = mock(CurrentUserService.class);
+    private final TripLookupHelper trips = mock(TripLookupHelper.class);
+    private final LinkTool tool = new LinkTool(currentUser, trips);
+    private final OpenPageTool openTool = new OpenPageTool(tool);
+
+    @BeforeEach
+    void signedIn() {
+        when(currentUser.getCurrentCompanyId()).thenReturn(COMPANY);
+    }
+
+    /** Chuyến {@code code} có thật trong công ty của người hỏi. */
+    private void tripExists(String code) {
+        when(trips.requireTrip(code, COMPANY)).thenReturn(Trip.builder().tripCode(code).build());
+    }
+
+    /** Không có chuyến mang mã {@code code} (hay có nhưng của công ty khác: bộ tra thật cũng ném lỗi này). */
+    private void tripMissing(String code) {
+        when(trips.requireTrip(code, COMPANY)).thenThrow(new AppException(ErrorCode.TRIP_NOT_FOUND));
+    }
 
     private static AssistantTurn turnAt(String path, String currentTripCode) {
         return turn(PLANNER_USER, path, currentTripCode);
@@ -80,12 +113,145 @@ class LinkToolTest {
     void aTripCodeFromTheModelWinsOverTheOneOnScreen() {
         AssistantTurn turn = turnAt("/chuyen/TRIP-1/toi-uu", "TRIP-1");
 
+        tripExists("TRIP-2");
         assertThat(suggest(turn, PLANNER, "TRIP-2").status()).isEqualTo("ADDED");
 
         assertThat(turn.links())
                 .containsExactly(new AssistantLink("Phương án xếp hàng chuyến TRIP-2", "/chuyen/TRIP-2/phuong-an"));
     }
 
+
+    /** Mã mô hình nêu khác chuyến đang xem phải là chuyến có thật của công ty người hỏi; cả hai công cụ cùng một luật. */
+    @Test
+    void aNamedTripOfTheCallersCompanyIsLookedUpInThatCompanyAndLinked() {
+        tripExists("TRIP-2");
+        AssistantTurn suggested = turnAt("/chuyen", "TRIP-1");
+        AssistantTurn opened = turnWithOpenPages(PLANNER_USER, "/chuyen", "TRIP-1");
+
+        assertThat(suggest(suggested, PLANNER, "TRIP-2").status()).isEqualTo("ADDED");
+        assertThat(open(opened, PLANNER, "TRIP-2")).isEqualTo(
+                new LinkTool.Result("OPENING", "Phương án xếp hàng chuyến TRIP-2"));
+
+        assertThat(suggested.links()).extracting(AssistantLink::to).containsExactly("/chuyen/TRIP-2/phuong-an");
+        assertThat(opened.navigate().to()).isEqualTo("/chuyen/TRIP-2/phuong-an");
+        verify(trips, times(2)).requireTrip("TRIP-2", COMPANY);
+        verifyNoMoreInteractions(trips);
+    }
+
+    @Test
+    void aTripCodeOfAnotherCompanyOrOfNoTripIsNotAvailableForBothTools() {
+        // TRIP-9 có, nhưng ở công ty khác: tra theo công ty người hỏi thì như không có
+        when(trips.requireTrip("TRIP-9", COMPANY)).thenThrow(new AppException(ErrorCode.TRIP_NOT_FOUND));
+        when(trips.requireTrip("TRIP-9", COMPANY + 1)).thenReturn(Trip.builder().tripCode("TRIP-9").build());
+        tripMissing("TRIP-GOO-2026");
+        for (String code : List.of("TRIP-9", "TRIP-GOO-2026")) {
+            AssistantTurn suggested = turnAt("/chuyen", "TRIP-1");
+            AssistantTurn opened = turnWithOpenPages(PLANNER_USER, "/chuyen", "TRIP-1");
+
+            assertThat(suggest(suggested, PLANNER, code)).as("suggest " + code)
+                    .isEqualTo(new LinkTool.Result("NOT_AVAILABLE", null));
+            assertThat(open(opened, LinkTarget.TRIP_DETAIL, code)).as("open " + code)
+                    .isEqualTo(new LinkTool.Result("NOT_AVAILABLE", null));
+            assertThat(suggested.links()).isEmpty();
+            assertThat(opened.links()).isEmpty();
+            assertThat(opened.navigate()).isNull();
+        }
+        verify(trips, never()).requireTrip(anyString(), eq(COMPANY + 1));
+    }
+
+    /** Mã trống hay đúng chuyến đang xem (đã tra lúc dựng lượt) thì không tra thêm lần nào. */
+    @Test
+    void anEmptyCodeOrTheTripOnScreenIsNotLookedUpAgain() {
+        for (String same : new String[]{null, "", "  ", "TRIP-1", " trip-1 ", "Trip-1"}) {
+            AssistantTurn turn = turnAt("/chuyen/TRIP-1/toi-uu", "TRIP-1");
+
+            assertThat(suggest(turn, PLANNER, same).status()).as("suggest '" + same + "'").isEqualTo("ADDED");
+            assertThat(open(turn, PLANNER, same).status()).as("open '" + same + "'").isEqualTo("OPENING");
+            assertThat(turn.links()).extracting(AssistantLink::to).containsExactly("/chuyen/TRIP-1/phuong-an");
+        }
+        verifyNoInteractions(trips, currentUser);
+    }
+
+    @Test
+    void guestsAndRolesWithoutTheScreenNeverTouchTheDatabaseWhateverCodeTheModelNames() {
+        ToolScope guest = ToolScope.ofGuest();
+        ToolScope platform = ToolScope.of(UserRole.SYSTEM_ADMIN);
+        ToolScope driver = ToolScope.of(UserRole.DRIVER);
+        ToolScope manager = ToolScope.of(UserRole.MANAGER);
+        for (ToolScope scope : List.of(guest, platform, driver)) {
+            for (LinkTarget target : List.of(LinkTarget.TRIP_DETAIL, PLANNER, LinkTarget.COMPARE)) {
+                assertThat(suggest(turn(scope, "/gioi-thieu", null), target, "TRIP-2").status())
+                        .as(scope + " suggest " + target).isEqualTo("NOT_AVAILABLE");
+                assertThat(open(turn(scope.withOpenPages(), "/gioi-thieu", null), target, "TRIP-2").status())
+                        .as(scope + " open " + target).isEqualTo("NOT_AVAILABLE");
+            }
+        }
+        // Quản lý không có màn Thiết lập tối ưu (chỉ điều phối viên): quyền chặn trước, chưa tra gì
+        assertThat(suggest(turn(manager, "/chuyen", null), LinkTarget.OPTIMIZATION_SETUP, "TRIP-2").status())
+                .isEqualTo("NOT_AVAILABLE");
+        verifyNoInteractions(trips, currentUser);
+    }
+
+    @Test
+    void aMalformedCodeIsNotAvailableAndNeverLookedUp() {
+        for (String code : new String[]{"abc", "2026-0914", "TRIP-", "TRIP-1/../../admin", "TRIP-1?x=1", "42"}) {
+            assertThat(suggest(turnAt("/chuyen", "TRIP-1"), PLANNER, code).status()).as(code)
+                    .isEqualTo("NOT_AVAILABLE");
+            assertThat(open(turnAt("/chuyen", "TRIP-1"), PLANNER, code).status()).as(code).isEqualTo("NOT_AVAILABLE");
+        }
+        verifyNoInteractions(trips, currentUser);
+    }
+
+    /** Màn không cần mã chuyến (danh sách chuyến, đội xe…) thì mã mô hình nêu không liên quan: không tra gì. */
+    @Test
+    void screensWithoutATripNeverLookTheNamedCodeUp() {
+        AssistantTurn suggested = turnAt("/giam-sat", null);
+        AssistantTurn opened = turnWithOpenPages(PLANNER_USER, "/giam-sat", null);
+
+        assertThat(suggest(suggested, TRIPS, "TRIP-NOT-MINE").status()).isEqualTo("ADDED");
+        assertThat(open(opened, FLEET, "TRIP-NOT-MINE").status()).isEqualTo("OPENING");
+        assertThat(suggested.links()).containsExactly(new AssistantLink("Chuyến hàng", "/chuyen"));
+        assertThat(opened.navigate()).isEqualTo(new AssistantLink("Đội xe", "/doi-xe"));
+        verifyNoInteractions(trips, currentUser);
+    }
+
+    /** Đường dẫn dựng từ mã của chuyến tra được, không từ chữ mô hình gõ (hoa thường, khoảng trắng). */
+    @Test
+    void theLinkCarriesTheCodeOfTheTripFoundNotTheTextTheModelTyped() {
+        when(trips.requireTrip("TRIP-2", COMPANY)).thenReturn(Trip.builder().tripCode("TRIP-2-CANON").build());
+        AssistantTurn turn = turnAt("/chuyen", "TRIP-1");
+
+        assertThat(suggest(turn, PLANNER, "  trip-2 ").status()).isEqualTo("ADDED");
+
+        assertThat(turn.links()).containsExactly(
+                new AssistantLink("Phương án xếp hàng chuyến TRIP-2-CANON", "/chuyen/TRIP-2-CANON/phuong-an"));
+        verify(trips).requireTrip("TRIP-2", COMPANY);
+    }
+
+    /** Tra ra mà chuyến không có mã đúng dạng thì không dựng được đường dẫn: như không có. */
+    @Test
+    void aTripWhoseStoredCodeCannotMakeALinkIsNotAvailable() {
+        when(trips.requireTrip("TRIP-2", COMPANY)).thenReturn(Trip.builder().tripCode(null).build());
+        when(trips.requireTrip("TRIP-3", COMPANY)).thenReturn(null);
+
+        assertThat(suggest(turnAt("/chuyen", "TRIP-1"), PLANNER, "TRIP-2").status()).isEqualTo("NOT_AVAILABLE");
+        assertThat(suggest(turnAt("/chuyen", "TRIP-1"), PLANNER, "TRIP-3").status()).isEqualTo("NOT_AVAILABLE");
+    }
+
+    @Test
+    void aCallerWithoutACompanyGetsNoLinkToANamedTrip() {
+        when(currentUser.getCurrentCompanyId()).thenThrow(new AppException(ErrorCode.USER_COMPANY_NOT_FOUND));
+
+        assertThat(suggest(turnAt("/chuyen", "TRIP-1"), PLANNER, "TRIP-2").status()).isEqualTo("NOT_AVAILABLE");
+        verifyNoInteractions(trips);
+    }
+
+    /** Không có mã nào được nêu và không có chuyến đang xem: không có gì để tra, cũng không tra. */
+    @Test
+    void noNamedCodeAndNoTripOnScreenLooksNothingUp() {
+        assertThat(suggest(turnAt("/chuyen", null), PLANNER, null).status()).isEqualTo("NOT_AVAILABLE");
+        verifyNoInteractions(trips, currentUser);
+    }
     @Test
     void noTripOnScreenAndNoTripCodeIsNotAvailable() {
         AssistantTurn turn = turnAt("/chuyen", null);
@@ -110,6 +276,7 @@ class LinkToolTest {
 
         assertThat(suggest(turn, PLANNER, null)).isEqualTo(
                 new LinkTool.Result("ALREADY_OPEN", "Phương án xếp hàng chuyến TRIP-1"));
+        tripExists("TRIP-2");
         assertThat(suggest(turn, PLANNER, "TRIP-2").status()).isEqualTo("ADDED");
         assertThat(turn.links()).extracting(AssistantLink::to).containsExactly("/chuyen/TRIP-2/phuong-an");
     }
@@ -254,10 +421,11 @@ class LinkToolTest {
                         + "dùng đòi; không mở màn gần giống thay cho màn họ không có quyền (phiếu lương không thay "
                         + "cho bảng lương). OPENING: màn "
                         + "sẽ mở, nói đang mở màn nào. ALREADY_OPEN: họ đang ở đúng màn đó, nói vậy. NOT_AVAILABLE: "
-                        + "không mở được màn đó (hoặc thiếu mã chuyến), đừng nói đã mở và đừng đoán lý do. "
+                        + "không mở được màn đó (thiếu mã chuyến, hoặc không có chuyến mang mã đó), đừng nói đã mở và đừng đoán lý do. "
                         + "LIMIT_REACHED: lượt này đã mở một màn khác.");
         assertThat(byName.get(LinkTool.NAME).getToolDefinition().description())
-                .contains("ALREADY_OPEN: người hỏi đang ở đúng màn đó, nói vậy.");
+                .contains("ALREADY_OPEN: người hỏi đang ở đúng màn đó, nói vậy.")
+                .contains("NOT_AVAILABLE: người hỏi không mở được màn đó (thiếu mã chuyến, hoặc không có chuyến mang mã đó), đừng nhắc tới liên kết.");
         String tripCodeText = "Mã chuyến dạng TRIP-… cho TRIP_DETAIL, OPTIMIZATION_SETUP, PLANNER, COMPARE; bỏ trống "
                 + "là chuyến người dùng đang xem (dòng \\\"Mã chuyến đang xem\\\"); lấy từ kết quả công cụ hoặc ngữ "
                 + "cảnh lượt, không tự đặt";
