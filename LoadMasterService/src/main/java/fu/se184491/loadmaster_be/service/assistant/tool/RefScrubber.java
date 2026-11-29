@@ -85,14 +85,16 @@ final class RefScrubber {
     private static final Pattern LINE_PREFIX = Pattern.compile("^[ \\t]*(?:[-*+\u2022]|\\d+[.)])?[ \\t]*$");
 
     /**
-     * Ký hiệu ở bước cuối, một trong hai dạng: có dấu bọc đậm / nghiêng đúng cặp ({@code ref **R1:**}: nhãn tuỳ chọn, dấu
-     * bọc {@code w}, {@code R<số>} (nhóm {@code a}), dấu phân cách {@code sep} trong dấu bọc, dấu đóng giống dấu mở), hoặc
-     * trần ({@code ref R1}, số ở nhóm {@code b}); dấu đậm không đúng cặp thì không thuộc ký hiệu. Không dính chữ, số, gạch
-     * nối hay gạch dưới hai bên, không đứng sau {@code /}, và {@code R1.5} (số thập phân) không tính.
+     * Ký hiệu ở bước cuối, một trong hai dạng: có dấu bọc đúng cặp ({@code ref **R1 –**}: nhãn tuỳ chọn, dấu bọc {@code w}
+     * là 1 đến 3 dấu {@code *} hay {@code _} hoặc một backtick, {@code R<số>} (nhóm {@code a}), dấu phân cách {@code sep}
+     * trong dấu bọc, có thể cách ra bằng khoảng trắng, dấu đóng giống dấu mở), hoặc trần ({@code ref R1}, số ở nhóm
+     * {@code b}). Dấu bọc phải tối đa: thêm {@code *}, {@code _} hay backtick ngay trước dấu mở hay ngay sau dấu đóng thì
+     * đó không phải dấu bọc của ký hiệu (xem {@link #flanked}). Không dính chữ, số, gạch nối hay gạch dưới hai bên, không
+     * đứng sau {@code /}, và {@code R1.5} (số thập phân) không tính.
      */
     private static final Pattern TOKEN = Pattern.compile("(?<![\\p{L}\\p{N}_/-])(?:" + LABEL
-            + "(?<w>\\*{1,2}|_{1,2})" + LABEL + "R(?<a>\\d++)(?<sep>[:\\-–—]?)\\k<w>|" + LABEL + "R(?<b>\\d++))"
-            + "(?![\\p{L}\\p{N}_-]|\\.\\d)");
+            + "(?<![*_`])(?<w>\\*{1,3}|_{1,3}|`)" + LABEL + "R(?<a>\\d++)(?<sep>(?:[ \\t]*[:\\-–—])?)\\k<w>(?![*_`])|"
+            + LABEL + "R(?<b>\\d++))(?![\\p{L}\\p{N}_-]|\\.\\d)");
 
     private static final Pattern WHITESPACE = Pattern.compile("\\s+");
 
@@ -102,8 +104,8 @@ final class RefScrubber {
     /** Khoảng trắng và dấu phân cách bị bỏ cùng ký hiệu khi tên khách đứng sát nó. */
     private static final String SEPARATORS = " \t:-–—";
 
-    /** Được bỏ qua (tối đa {@link #SKIP} ký tự) giữa ký hiệu và tên khách; xuống dòng thì không. */
-    private static final String AROUND = " \t:-–—*_(\"“`'‘";
+    /** Được bỏ qua (tối đa {@link #SKIP} ký tự) giữa ký hiệu và tên khách, nhưng không bị xoá; xuống dòng thì không. */
+    private static final String AROUND = " \t:-–—*_(|\"“`'‘";
     private static final String AROUND_BEFORE = AROUND + ")”’";
     private static final int SKIP = 6;
 
@@ -213,7 +215,8 @@ final class RefScrubber {
         int last = 0;
         while (matcher.find()) {
             String ref = refOf(matcher);
-            if (!customers.containsKey(ref) || untouchable.contains(ref)) {
+            if (!customers.containsKey(ref) || untouchable.contains(ref)
+                    || (matcher.group("b") != null && flanked(text, matcher.start(), matcher.end()))) {
                 continue;
             }
             if (out == null) {
@@ -299,6 +302,23 @@ final class RefScrubber {
             }
         }
         return found;
+    }
+
+    /**
+     * Ký hiệu trần có dấu {@code *} hay backtick liền trước mà cùng dấu đó lại đóng ngay sau nó (qua khoảng trắng và dấu
+     * phân cách): đó là dấu bọc của chính nó nhưng không đúng cặp tối đa ({@code Co.op**R1**}, {@code **R1:**co.op}), xoá
+     * ký hiệu sẽ để lại dấu lẻ nên giữ nguyên cả chỗ đó. ({@code **R1 xong**}: dấu đóng không sát ký hiệu, vẫn thay tên.)
+     */
+    private static boolean flanked(String text, int start, int end) {
+        char mark = start > 0 ? text.charAt(start - 1) : ' ';
+        int k = end;
+        while (k < text.length() && isBlank(text.charAt(k))) {
+            k++;
+        }
+        if (k < text.length() && ":-–—".indexOf(text.charAt(k)) >= 0) {
+            k++;
+        }
+        return (mark == '*' || mark == '`') && k < text.length() && text.charAt(k) == mark;
     }
 
     /** Ký hiệu {@code R<số>} của một chỗ khớp {@link #TOKEN}. */

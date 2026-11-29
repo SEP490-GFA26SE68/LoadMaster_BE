@@ -212,9 +212,10 @@ class RefScrubberTest {
                 Arguments.of("**R1** (khẩn)", "**Siêu thị Co.op** (khẩn)"),
                 // Dấu đậm không đúng cặp quanh ký hiệu là của chữ khác: chỉ thay chữ ký hiệu, không đụng tới dấu
                 Arguments.of("**Gồm R1 và R2**", "**Gồm Siêu thị Co.op và Điện máy Xanh**"),
-                Arguments.of("x**R1**", "x**Siêu thị Co.op**"),
-                Arguments.of("**R1**x", "**Siêu thị Co.op**x"),
-                Arguments.of("**R1 xong**", "**Siêu thị Co.op xong**"));
+                Arguments.of("**R1 xong**", "**Siêu thị Co.op xong**"),
+                // Dấu bọc dính chữ khác không đúng cặp quanh ký hiệu: giữ nguyên, không thay và không để dấu lẻ
+                Arguments.of("x**R1**", "x**R1**"),
+                Arguments.of("**R1**x", "**R1**x"));
     }
 
     /**
@@ -260,15 +261,142 @@ class RefScrubberTest {
                 Arguments.of("Đã đưa Siêu thị Co.opmart R1", "Đã đưa Siêu thị Co.opmart Siêu thị Co.op"));
     }
 
+    /**
+     * Dấu bọc quanh ký hiệu phải đúng cặp tối đa ("***R1***" là một dấu bọc, không phải "**" cộng "*"), dấu phân cách có thể
+     * cách ra trong dấu bọc, backtick cũng là dấu bọc, và "|" của bảng chỉ được bỏ qua chứ không bị xoá. Ký hiệu dính dấu
+     * mà không đúng cặp thì giữ nguyên cả câu, không bao giờ để lại dấu lẻ.
+     */
+    static Stream<Arguments> markersAroundTheRef() {
+        return Stream.of(
+                // Dấu bọc tối đa: dấu thừa ngay trước dấu mở hay ngay sau dấu đóng thì không phải dấu bọc của ký hiệu
+                Arguments.of("***R1*** Siêu thị Co.op", "Siêu thị Co.op"),
+                Arguments.of("Siêu thị Co.op ***R1***", "Siêu thị Co.op"),
+                Arguments.of("___R1___ Siêu thị Co.op", "Siêu thị Co.op"),
+                Arguments.of("***R1*** xong", "***Siêu thị Co.op*** xong"),
+                Arguments.of("Siêu thị Co.op**R1**", "Siêu thị Co.op**R1**"),
+                Arguments.of("**R1**Siêu thị Co.op", "**R1**Siêu thị Co.op"),
+                Arguments.of("**R1:**siêu thị co.op", "**R1:**siêu thị co.op"),
+                Arguments.of("Siêu thị Co.op***R1***", "Siêu thị Co.op***R1***"),
+                Arguments.of("****R1**** xong", "****R1**** xong"),
+                Arguments.of("**R1*** xong", "**R1*** xong"),
+                Arguments.of("***R1** xong", "***R1** xong"),
+                Arguments.of("*_R1_* xong", "*_R1_* xong"),
+                // Dấu phân cách trong dấu bọc có thể cách ra bằng khoảng trắng
+                Arguments.of("**R1 –** Siêu thị Co.op", "Siêu thị Co.op"),
+                Arguments.of("*R1 —* Siêu thị Co.op", "Siêu thị Co.op"),
+                Arguments.of("*R1 —* xong", "*Siêu thị Co.op —* xong"),
+                Arguments.of("**R1 :** xong", "**Siêu thị Co.op :** xong"),
+                Arguments.of("**R1  -** xong", "**Siêu thị Co.op  -** xong"),
+                // Backtick là dấu bọc của ký hiệu như dấu đậm
+                Arguments.of("`R1` Siêu thị Co.op", "Siêu thị Co.op"),
+                Arguments.of("Siêu thị Co.op `R1`", "Siêu thị Co.op"),
+                Arguments.of("`R1` xong", "`Siêu thị Co.op` xong"),
+                Arguments.of("`ref R1:` Siêu thị Co.op", "Siêu thị Co.op"),
+                Arguments.of("`R1 xong`", "`Siêu thị Co.op xong`"),
+                Arguments.of("``R1`` xong", "``R1`` xong"),
+                // "|" của bảng markdown được bỏ qua khi tìm tên, nhưng không bao giờ bị xoá
+                Arguments.of("| R1 | Siêu thị Co.op |", "| | Siêu thị Co.op |"),
+                Arguments.of("| Siêu thị Co.op | R1 |", "| Siêu thị Co.op | |"),
+                Arguments.of("| R1 | xong |", "| Siêu thị Co.op | xong |"),
+                Arguments.of("|**R1**|Siêu thị Co.op|", "||Siêu thị Co.op|"));
+    }
+
     @ParameterizedTest(name = "{0}")
-    @MethodSource({"replacedByTheName", "nameRightNextToTheRef"})
+    @MethodSource({"replacedByTheName", "nameRightNextToTheRef", "markersAroundTheRef"})
     void anIssuedRefLeftOverIsReplacedByTheCustomerNameOrDroppedNextToIt(String text, String expected) {
         String out = strip(text);
 
         assertThat(out).isEqualTo(expected);
-        // Dấu đậm / nghiêng không bao giờ bị lẻ vì bước này: số dấu ** và * giữ chẵn lẻ như chữ vào
-        assertThat(count(out, "**") % 2).as("**").isEqualTo(count(text, "**") % 2);
-        assertThat(count(out, "_") % 2).as("_").isEqualTo(count(text, "_") % 2);
+        // Dấu đậm / nghiêng / backtick không bao giờ bị lẻ vì bước này: số dấu giữ chẵn lẻ như chữ vào
+        for (String mark : List.of("**", "*", "_", "`")) {
+            assertThat(count(out, mark) % 2).as(mark).isEqualTo(count(text, mark) % 2);
+        }
+    }
+
+    /** Đúng các ca điều phối đã nêu, với khách tên "Coop Mart": không ca nào để lại dấu lẻ. */
+    @Test
+    void theReviewedInputsNeverLeaveALoneMarker() {
+        Map<String, String> coop = customers("R1", "Coop Mart");
+        Map<String, String> expected = new LinkedHashMap<>();
+        expected.put("Coop Mart**R1**", "Coop Mart**R1**");
+        expected.put("**R1**Coop Mart", "**R1**Coop Mart");
+        expected.put("**R1:**coop mart", "**R1:**coop mart");
+        expected.put("***R1*** Coop Mart", "Coop Mart");
+        expected.put("Coop Mart ***R1***", "Coop Mart");
+        expected.put("**R1 –** Coop Mart", "Coop Mart");
+        expected.put("*R1 —* X", "*Coop Mart —* X");
+        expected.put("`R1` Coop Mart", "Coop Mart");
+        expected.put("| R1 | Coop Mart |", "| | Coop Mart |");
+        expected.forEach((text, out) -> {
+            assertThat(strip(text, coop, List.of())).as(text).isEqualTo(out);
+            for (String mark : List.of("**", "`")) {
+                assertThat(count(out, mark) % 2).as(text + " " + mark).isZero();
+            }
+        });
+    }
+
+    private static final List<String> WRAPPERS = List.of("", "*", "**", "***", "_", "__", "___", "`");
+    private static final List<String> GLUE_BEFORE = List.of("", " ", "x", "-", "/", ":", "|", "(", "“", "_", "*", "`", ".");
+    private static final List<String> GLUE_AFTER = List.of("", " ", "x", "-", ":", "|", ")", "”", ".", "_", "*", "`", "5");
+    private static final List<String> SEPARATORS = List.of("", ":", " –", " —", "-", " :", "  -");
+    private static final List<String> LABELS = List.of("", "ref ", "Ký hiệu ");
+    private static final List<String> HEADS = List.of("", "Siêu thị Co.op", "Siêu thị Co.op ", "Đã đưa ", "| ");
+    private static final List<String> TAILS = List.of("", "Siêu thị Co.op", " Siêu thị Co.op", " siêu thị co.op",
+            "siêu thị co.op", " |", " xong");
+
+    /**
+     * Dấu bọc nhân với ký tự dính hai phía, chữ trước và sau; thêm nhãn và dấu phân cách bằng thử ngẫu nhiên với hạt giống
+     * cố định: nếu chữ vào có {@code *}, {@code _} và backtick đủ cặp (số ký tự mỗi loại chẵn) thì chữ ra cũng đủ cặp.
+     */
+    @Test
+    void wrappersAndGluedCharactersNeverLeaveALoneMarker() {
+        int checked = 0;
+        for (String head : HEADS) {
+            for (String before : GLUE_BEFORE) {
+                for (String wrap : WRAPPERS) {
+                    for (String after : GLUE_AFTER) {
+                        for (String tail : TAILS) {
+                            checked += checkBalanced(head + before + wrap + "R1" + wrap + after + tail);
+                        }
+                    }
+                }
+            }
+        }
+        java.util.Random random = new java.util.Random(20261129L);
+        for (int i = 0; i < 40_000; i++) {
+            String wrap = pick(random, WRAPPERS);
+            checked += checkBalanced(pick(random, HEADS) + pick(random, GLUE_BEFORE) + wrap + pick(random, LABELS) + "R1"
+                    + pick(random, SEPARATORS) + wrap + pick(random, GLUE_AFTER) + pick(random, TAILS));
+        }
+        assertThat(checked).as("số chữ cân dấu đã thử").isGreaterThan(20_000);
+    }
+
+    /** Chữ cân dấu thì chữ ra cũng cân dấu; trả 1 khi chữ vào cân dấu (đã kiểm), 0 khi không. */
+    private static int checkBalanced(String text) {
+        if (!balanced(text)) {
+            return 0;
+        }
+        String out = strip(text);
+        assertThat(balanced(out)).as("%s -> %s", text, out).isTrue();
+        return 1;
+    }
+
+    private static String pick(java.util.Random random, List<String> from) {
+        return from.get(random.nextInt(from.size()));
+    }
+
+    /**
+     * Dấu đậm ({@code **}, {@code __}), dấu nghiêng ({@code *}, {@code _}) và backtick đều có đôi: số lần xuất hiện của từng
+     * dấu đậm chẵn, rồi số dấu nghiêng còn lại chẵn ("**Co.op" là một dấu đậm lẻ dù có hai ký tự {@code *}).
+     */
+    private static boolean balanced(String text) {
+        for (String mark : List.of("*", "_")) {
+            String bold = mark + mark;
+            if (count(text, bold) % 2 != 0 || count(text.replace(bold, ""), mark) % 2 != 0) {
+                return false;
+            }
+        }
+        return count(text, "`") % 2 == 0;
     }
 
     private static int count(String text, String part) {
