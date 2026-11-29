@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.service.assistant.tool;
 
+import fu.se184491.loadmaster_be.service.assistant.model.ActionProposal;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantLink;
 import fu.se184491.loadmaster_be.service.assistant.model.UiAction;
 import fu.se184491.loadmaster_be.service.assistant.output.UiActionValidator;
@@ -7,16 +8,19 @@ import fu.se184491.loadmaster_be.service.assistant.output.UiActionValidator.View
 import org.springframework.ai.chat.model.ToolContext;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
 
 /**
  * Trạng thái của một lượt hỏi mà công cụ hành động đọc và ghi: phạm vi, ngôn ngữ, liên kết đã gắn, việc chuyển nhân
- * viên, màn sẽ mở, lệnh cho khung 3D, phương án đang xem, chuyến và màn đang mở. Sổ công cụ đưa nó tới công cụ qua {@link ToolContext} ({@link #CONTEXT_KEY}); dịch vụ đọc lại sau vòng gọi để
- * dựng câu trả lời và lưu tin. Một lượt chạy trên một luồng nên không cần đồng bộ.
+ * viên, màn sẽ mở, thẻ đề xuất đã soạn, lệnh cho khung 3D, phương án đang xem, chuyến và màn đang mở, ký hiệu yêu cầu
+ * giao đã đưa cho mô hình. Sổ công cụ đưa nó tới công cụ qua {@link ToolContext} ({@link #CONTEXT_KEY}); dịch vụ đọc lại
+ * sau vòng gọi để dựng câu trả lời và lưu tin. Một lượt chạy trên một luồng nên không cần đồng bộ.
  */
 public final class AssistantTurn {
 
@@ -33,8 +37,13 @@ public final class AssistantTurn {
     private final String currentTripCode;
     private final String currentPath;
     private final List<UiAction> uiActions = new ArrayList<>();
+    /** Ký hiệu yêu cầu giao trong lượt ({@code R1}, {@code R2}…) và mã yêu cầu của nó; chỉ sống hết lượt này. */
+    private final Map<String, Long> requirementsByRef = new LinkedHashMap<>();
+    private final Map<Long, String> refsByRequirement = new HashMap<>();
     /** Màn lượt này mở ngay khi câu trả lời hiện ra; {@code null}: không mở. */
     private AssistantLink navigate;
+    /** Thẻ đề xuất lượt này đã soạn; {@code null}: chưa có. */
+    private ActionProposal proposal;
     /** {@code null}: chưa công cụ nào đọc phương án đang xem trong lượt này. */
     private Optional<ViewerPlan> viewerPlan;
     private String ticketCode;
@@ -141,6 +150,21 @@ public final class AssistantTurn {
         return navigate;
     }
 
+    /** Ghi thẻ đề xuất của lượt. Mỗi lượt một thẻ: đã có thẻ thì {@code false} và thẻ cũ giữ nguyên. */
+    public boolean propose(ActionProposal proposal) {
+        Objects.requireNonNull(proposal, "proposal");
+        if (this.proposal != null) {
+            return false;
+        }
+        this.proposal = proposal;
+        return true;
+    }
+
+    /** Thẻ đề xuất lượt này đã soạn, hoặc {@code null} khi lượt không soạn thẻ nào. */
+    public ActionProposal proposal() {
+        return proposal;
+    }
+
     /** Phương án đang mở ở khung 3D, hoặc {@code null} khi lượt không hỏi từ khung 3D. */
     public Long viewerPlanId() {
         return viewerPlanId;
@@ -186,6 +210,35 @@ public final class AssistantTurn {
 
     public List<UiAction> uiActions() {
         return List.copyOf(uiActions);
+    }
+
+    /**
+     * Ký hiệu của một yêu cầu giao trong lượt này ({@code R1}, {@code R2}… theo thứ tự lần đầu được đưa ra). Mô hình
+     * không bao giờ thấy mã số nội bộ: nó chỉ nói lại ký hiệu, và máy chủ đổi về mã bằng {@link #requirementOf}. Cùng
+     * yêu cầu luôn cùng ký hiệu trong lượt, dù bộ lọc hay thứ tự gọi ra sao.
+     */
+    public String refFor(Long requirementId) {
+        Objects.requireNonNull(requirementId, "requirementId");
+        return refsByRequirement.computeIfAbsent(requirementId, id -> {
+            String ref = "R" + (requirementsByRef.size() + 1);
+            requirementsByRef.put(ref, id);
+            return ref;
+        });
+    }
+
+    /** Mã yêu cầu của một ký hiệu do lượt này đưa ra; trống với ký hiệu lạ, của lượt khác hay {@code null}. */
+    public Optional<Long> requirementOf(String ref) {
+        return Optional.ofNullable(ref == null ? null : requirementsByRef.get(ref));
+    }
+
+    /**
+     * Câu trả lời đã bỏ các ký hiệu do chính lượt này đưa ra mà mô hình lỡ viết cho người dùng ({@code (R7)},
+     * {@code (R1, khẩn)}, {@code R1 Siêu thị…}, {@code R1 (Siêu thị…)}); chỉ các dạng đó, không viết lại câu nào. Ký hiệu
+     * chưa đưa ra trong lượt ({@code R9}, {@code QR1}, {@code PK-R1}) không bao giờ bị đụng. Lượt chưa đưa ký hiệu nào thì
+     * trả đúng chuỗi đã nhận; bỏ xong mà không còn chữ hay số nào thì trả chuỗi rỗng.
+     */
+    public String withoutIssuedRefs(String text) {
+        return requirementsByRef.isEmpty() ? text : RefScrubber.strip(text, requirementsByRef.keySet());
     }
 
     /** Lượt này hỏi người dùng có muốn chuyển cho nhân viên không. */

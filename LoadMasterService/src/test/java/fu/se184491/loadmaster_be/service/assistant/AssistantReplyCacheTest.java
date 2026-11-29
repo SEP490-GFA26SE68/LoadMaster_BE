@@ -19,6 +19,7 @@ import fu.se184491.loadmaster_be.service.assistant.cache.GuestReplyCache;
 import fu.se184491.loadmaster_be.service.assistant.gate.AssistantBudget;
 import fu.se184491.loadmaster_be.service.assistant.gate.AssistantRateLimiter;
 import fu.se184491.loadmaster_be.service.assistant.loop.AssistantLoop;
+import fu.se184491.loadmaster_be.service.assistant.model.ActionProposal;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantAskCommand;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantLink;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantReply;
@@ -334,6 +335,35 @@ class AssistantReplyCacheTest {
         assertThat(model.calls()).isEqualTo(8);
     }
 
+    /** Lượt có thẻ đề xuất không bao giờ vào đệm: thẻ của lượt này không được phát lại cho người hỏi khác. */
+    @Test
+    void turnThatPreparesACardIsNotCachedAndTheReplayCarriesNoCard() {
+        model.toolCall("prepare_card", "{}", 900, 20).reply("Mình đã soạn thẻ.", 1000, 15)
+                .toolCall("prepare_card", "{}", 900, 20).reply("Mình đã soạn thẻ.", 1000, 15);
+        AssistantService service = service(new GuestTools());
+
+        AssistantReply first = service.ask(guest(null, QUESTION));
+        AssistantReply second = service.ask(guest(null, QUESTION));
+
+        assertThat(first.proposal()).isNotNull();
+        assertThat(second.proposal()).isNotNull();
+        assertThat(model.calls()).isEqualTo(4);
+        assertThat(stats.stats(DAY, DAY).byRoute()).containsEntry("MODEL", 2L).containsEntry("CACHED", 0L);
+    }
+
+    @Test
+    void aReplayedTurnCarriesNoCard() {
+        model.reply("Gói Basic 1.200.000 đ mỗi tháng.", 900, 20);
+        AssistantService service = service();
+
+        AssistantReply first = service.ask(guest(null, QUESTION));
+        AssistantReply replayed = service.ask(guest(null, QUESTION));
+
+        assertThat(first.proposal()).isNull();
+        assertThat(replayed.usage()).isEqualTo(TokenUsage.ZERO);
+        assertThat(replayed.proposal()).isNull();
+    }
+
     @Test
     void cachedAnswerStillCountsAgainstTheGuestRateLimit() {
         model.answerAlways("Gói Basic 1.200.000 đ.", 900, 20);
@@ -381,6 +411,14 @@ class AssistantReplyCacheTest {
         @Tool(name = "broken_lookup", description = "Tra cứu luôn lỗi")
         public String brokenLookup() {
             throw new IllegalStateException("hỏng");
+        }
+
+        /** Công cụ thật của thẻ đề xuất không dành cho khách; giả đây chỉ để thử rằng lượt có thẻ không vào đệm. */
+        @Tool(name = "prepare_card", description = "Soạn một thẻ đề xuất")
+        public String prepareCard(ToolContext context) {
+            AssistantTurn.of(context).propose(new ActionProposal(ActionProposal.ASSIGN_REQUIREMENTS, 14L,
+                    "TRIP-1", false, List.of(new ActionProposal.Item(1L, "Khách", "Kho", null, 2))));
+            return "{\"status\":\"PROPOSED\"}";
         }
     }
 }

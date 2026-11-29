@@ -5,11 +5,14 @@ import fu.se184491.loadmaster_be.constant.planning.DeliveryRequirementPriority;
 import fu.se184491.loadmaster_be.constant.planning.DeliveryRequirementStatus;
 import fu.se184491.loadmaster_be.dto.response.planning.DeliveryRequirementResponse;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
+import fu.se184491.loadmaster_be.service.assistant.tool.AssistantTurn;
 import fu.se184491.loadmaster_be.service.assistant.tool.ToolResults;
+import fu.se184491.loadmaster_be.service.assistant.tool.ToolScope;
 import fu.se184491.loadmaster_be.service.planning.DeliveryRequirementService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -20,6 +23,8 @@ import tools.jackson.databind.json.JsonMapper;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -31,11 +36,16 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-/** Yêu cầu giao qua đúng hàm tìm của màn, theo công ty người hỏi, hạn gần nhất trước, giao thiếu đọc là PARTIAL. */
+/**
+ * Yêu cầu giao qua đúng hàm tìm của màn, theo công ty người hỏi, hạn gần nhất trước, giao thiếu đọc là PARTIAL. Điều phối
+ * viên dùng ứng dụng vẽ được thẻ đề xuất ({@code proposal}) thì dòng chờ xếp chuyến mang {@code ref} của lượt.
+ */
 class RequirementsListToolTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final long COMPANY = 3L;
+    /** Điều phối viên trên ứng dụng khai {@code supports: ["proposal"]}: người duy nhất được thấy {@code ref}. */
+    private static final ToolScope DISPATCHER_WITH_CARDS = ToolScope.of(UserRole.DISPATCHER).withProposals();
 
     private final CurrentUserService currentUser = mock(CurrentUserService.class);
     private final DeliveryRequirementService service = mock(DeliveryRequirementService.class);
@@ -44,6 +54,29 @@ class RequirementsListToolTest {
     @BeforeEach
     void signedIn() {
         when(currentUser.getCurrentCompanyId()).thenReturn(COMPANY);
+    }
+
+    private static AssistantTurn turn(ToolScope scope) {
+        return new AssistantTurn(scope, "vi", null, false, null, List.of());
+    }
+
+    private static ToolContext context(AssistantTurn turn) {
+        return new ToolContext(Map.of(AssistantTurn.CONTEXT_KEY, turn));
+    }
+
+    private static DeliveryRequirementResponse requirement(Long id, String customer, DeliveryRequirementStatus status) {
+        return DeliveryRequirementResponse.builder().id(id).customerName(customer).status(status)
+                .droppedPackageCount(0).build();
+    }
+
+    private void listing(DeliveryRequirementResponse... rows) {
+        when(service.search(any(), any(), any(), any(), any(), any(), anyBoolean(), any()))
+                .thenReturn(new PageImpl<>(List.of(rows), PageRequest.of(0, 30), rows.length));
+    }
+
+    private JsonNode rowsOf(AssistantTurn turn) {
+        return JSON.readTree(ToolResults.json(tool.listDeliveryRequirements(null, null, null, null, context(turn))))
+                .get("rows");
     }
 
     @Test
@@ -56,7 +89,8 @@ class RequirementsListToolTest {
         when(service.search(any(), any(), any(), any(), any(), any(), anyBoolean(), any()))
                 .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 30), 0));
 
-        tool.listDeliveryRequirements(" pending ", "urgent", "2026-11-24", "2026-11-25");
+        tool.listDeliveryRequirements(" pending ", "urgent", "2026-11-24", "2026-11-25",
+                context(turn(DISPATCHER_WITH_CARDS)));
 
         ArgumentCaptor<Pageable> window = ArgumentCaptor.forClass(Pageable.class);
         verify(service).search(eq(COMPANY), isNull(), eq("PENDING"), eq("URGENT"),
@@ -80,7 +114,8 @@ class RequirementsListToolTest {
         when(service.search(any(), any(), any(), any(), any(), any(), anyBoolean(), any()))
                 .thenReturn(new PageImpl<>(List.of(partial, pending), PageRequest.of(0, 30), 47));
 
-        String json = ToolResults.json(tool.listDeliveryRequirements(null, null, null, null));
+        String json = ToolResults.json(
+                tool.listDeliveryRequirements(null, null, null, null, context(turn(DISPATCHER_WITH_CARDS))));
         JsonNode out = JSON.readTree(json);
 
         assertThat(out.get("total").asInt()).isEqualTo(47);
@@ -96,10 +131,114 @@ class RequirementsListToolTest {
     void wrongFiltersAreRejectedWithoutReadingAnything() {
         String invalid = ToolResults.error(ToolResults.INVALID_FILTER);
 
-        assertThat(tool.listDeliveryRequirements("DELIVERED", null, null, null)).isEqualTo(invalid);
-        assertThat(tool.listDeliveryRequirements(null, "CRITICAL", null, null)).isEqualTo(invalid);
-        assertThat(tool.listDeliveryRequirements(null, null, "24/11/2026", null)).isEqualTo(invalid);
-        assertThat(tool.listDeliveryRequirements(null, null, "2026-11-25", "2026-11-23")).isEqualTo(invalid);
+        ToolContext context = context(turn(DISPATCHER_WITH_CARDS));
+
+        assertThat(tool.listDeliveryRequirements("DELIVERED", null, null, null, context)).isEqualTo(invalid);
+        assertThat(tool.listDeliveryRequirements(null, "CRITICAL", null, null, context)).isEqualTo(invalid);
+        assertThat(tool.listDeliveryRequirements(null, null, "24/11/2026", null, context)).isEqualTo(invalid);
+        assertThat(tool.listDeliveryRequirements(null, null, "2026-11-25", "2026-11-23", context)).isEqualTo(invalid);
         verifyNoInteractions(service);
+    }
+
+    @Test
+    void pendingRowsCarryARefForDispatchersOnly() {
+        listing(requirement(90417L, "Thế Giới Di Động", DeliveryRequirementStatus.PENDING),
+                requirement(90418L, "Điện máy Xanh", DeliveryRequirementStatus.ASSIGNED));
+
+        JsonNode dispatcher = rowsOf(turn(DISPATCHER_WITH_CARDS));
+        assertThat(dispatcher.get(0).get("ref").asString()).isEqualTo("R1");
+        assertThat(dispatcher.get(1).has("ref")).as("đã vào chuyến thì không có ref").isFalse();
+        assertThat(dispatcher.toString()).doesNotContain("90417").doesNotContain("90418").doesNotContain("\"id\"");
+
+        JsonNode manager = rowsOf(turn(ToolScope.of(UserRole.MANAGER).withProposals()));
+        assertThat(manager.get(0).has("ref")).isFalse();
+        assertThat(manager.get(1).has("ref")).isFalse();
+    }
+
+    @Test
+    void noRefWhenTheClientCannotShowTheCard() {
+        listing(requirement(90417L, "Thế Giới Di Động", DeliveryRequirementStatus.PENDING));
+        AssistantTurn oldClient = turn(ToolScope.of(UserRole.DISPATCHER));
+
+        assertThat(rowsOf(oldClient).get(0).has("ref")).isFalse();
+        assertThat(oldClient.requirementOf("R1")).isEmpty();
+    }
+
+    @Test
+    void onlyAPendingRowWithAnIdGetsARef() {
+        DeliveryRequirementResponse partial = DeliveryRequirementResponse.builder().id(90419L)
+                .customerName("Điện máy Xanh").status(DeliveryRequirementStatus.IN_TRIP).shortDelivered(true)
+                .droppedPackageCount(1).build();
+        listing(requirement(null, "Không mã", DeliveryRequirementStatus.PENDING), partial,
+                requirement(90420L, "Thế Giới Di Động", DeliveryRequirementStatus.PENDING));
+        AssistantTurn turn = turn(DISPATCHER_WITH_CARDS);
+
+        JsonNode rows = rowsOf(turn);
+
+        assertThat(rows.get(0).has("ref")).as("không có mã nội bộ thì không đặt được ref").isFalse();
+        assertThat(rows.get(1).get("status").asString()).isEqualTo("PARTIAL");
+        assertThat(rows.get(1).has("ref")).isFalse();
+        assertThat(rows.get(2).get("ref").asString()).isEqualTo("R1");
+        assertThat(turn.requirementOf("R1")).contains(90420L);
+    }
+
+    /**
+     * "Chờ xếp chuyến" là {@code PENDING} chưa có chuyến, không phải cờ giao thiếu của màn: yêu cầu bị đưa lại hàng chờ
+     * (kho bỏ bớt kiện, chuyến bị huỷ) vẫn còn đưa vào chuyến khác được, dù màn đọc nó là PARTIAL.
+     */
+    @Test
+    void aRequeuedRequirementWithDroppedPackagesStillGetsARef() {
+        DeliveryRequirementResponse requeued = DeliveryRequirementResponse.builder().id(90430L)
+                .customerName("Nhà sách Thủ Đức").status(DeliveryRequirementStatus.PENDING).shortDelivered(true)
+                .droppedPackageCount(1).expectedPackageCount(2).receivedPackageCount(1).build();
+        DeliveryRequirementResponse inATrip = DeliveryRequirementResponse.builder().id(90431L)
+                .customerName("Điện máy Xanh").status(DeliveryRequirementStatus.PENDING).tripCode("TRIP-AST-1")
+                .droppedPackageCount(0).build();
+        listing(requeued, inATrip);
+        AssistantTurn turn = turn(DISPATCHER_WITH_CARDS);
+
+        JsonNode rows = rowsOf(turn);
+
+        assertThat(rows.get(0).get("status").asString()).as("màn vẫn đọc là giao thiếu").isEqualTo("PARTIAL");
+        assertThat(rows.get(0).get("ref").asString()).isEqualTo("R1");
+        assertThat(turn.requirementOf("R1")).contains(90430L);
+        assertThat(rows.get(1).has("ref")).as("đã có chuyến thì không còn chờ xếp chuyến").isFalse();
+        assertThat(turn.requirementOf("R2")).isEmpty();
+    }
+
+    @Test
+    void sameRequirementKeepsItsRefInTheTurn() {
+        AssistantTurn turn = turn(DISPATCHER_WITH_CARDS);
+        DeliveryRequirementResponse first = requirement(90417L, "Thế Giới Di Động", DeliveryRequirementStatus.PENDING);
+        DeliveryRequirementResponse second = requirement(90421L, "FPT Shop", DeliveryRequirementStatus.PENDING);
+
+        listing(first);
+        assertThat(rowsOf(turn).get(0).get("ref").asString()).isEqualTo("R1");
+        assertThat(rowsOf(turn).get(0).get("ref").asString()).as("gọi lại").isEqualTo("R1");
+
+        listing(second, first);
+        JsonNode other = rowsOf(turn);
+        assertThat(other.get(0).get("ref").asString()).as("yêu cầu mới, bộ lọc khác").isEqualTo("R2");
+        assertThat(other.get(1).get("ref").asString()).as("thứ tự khác vẫn là R1").isEqualTo("R1");
+
+        assertThat(turn.refFor(90417L)).isEqualTo("R1");
+        assertThat(turn.refFor(90421L)).isEqualTo("R2");
+        assertThat(turn.requirementOf("R1")).contains(90417L);
+        assertThat(turn.requirementOf("R2")).contains(90421L);
+    }
+
+    @Test
+    void refsOfAnotherTurnAreUnknown() {
+        listing(requirement(90417L, "Thế Giới Di Động", DeliveryRequirementStatus.PENDING));
+        AssistantTurn turn = turn(DISPATCHER_WITH_CARDS);
+        rowsOf(turn);
+        assertThat(turn.requirementOf("R1")).isPresent();
+
+        AssistantTurn next = turn(DISPATCHER_WITH_CARDS);
+
+        assertThat(next.requirementOf("R1")).isEqualTo(Optional.empty());
+        assertThat(turn.requirementOf("R9")).isEmpty();
+        assertThat(turn.requirementOf(null)).isEmpty();
+        assertThat(turn.requirementOf("90417")).as("mã số nội bộ không phải ref").isEmpty();
     }
 }

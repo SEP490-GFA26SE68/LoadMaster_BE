@@ -27,8 +27,10 @@ public record AssistantAskCommand(
 
     /** Ứng dụng khách mở được màn khi nhận {@code navigate}. */
     public static final String OPEN_PAGE = "open_page";
+    /** Ứng dụng vẽ được thẻ đề xuất thao tác (đưa yêu cầu giao vào chuyến) và để người dùng bấm xác nhận. */
+    public static final String PROPOSAL = "proposal";
 
-    private static final Set<String> KNOWN = Set.of(OPEN_PAGE);
+    private static final Set<String> KNOWN = Set.of(OPEN_PAGE, PROPOSAL);
 
     public AssistantAskCommand {
         supports = supports == null ? Set.of()
@@ -51,5 +53,9 @@ public record AssistantAskCommand(
 
     public boolean supportsOpenPage() {
         return supports.contains(OPEN_PAGE);
+    }
+
+    public boolean supportsProposal() {
+        return supports.contains(PROPOSAL);
     }
 }

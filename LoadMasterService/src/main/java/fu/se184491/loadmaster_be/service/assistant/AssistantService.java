@@ -18,6 +18,7 @@ import fu.se184491.loadmaster_be.service.assistant.gate.AssistantRateLimiter;
 import fu.se184491.loadmaster_be.service.assistant.loop.AssistantLoop;
 import fu.se184491.loadmaster_be.service.assistant.loop.LoopResult;
 import fu.se184491.loadmaster_be.service.assistant.loop.TokenMeter;
+import fu.se184491.loadmaster_be.service.assistant.model.ActionProposal;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantAskCommand;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantCaller;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantLink;
@@ -184,7 +185,7 @@ public class AssistantService {
                 : currentTrips.tripCode(caller, page, command.viewer()).orElse(null);
         Prompt prompt = new Prompt(promptMessages(command, page, currentTripCode, latest, question, locale, askedAt));
         AssistantTurn turn = turnOf(caller, conversation, latest, question, locale, command.viewer(), page,
-                currentTripCode, command.supportsOpenPage());
+                currentTripCode, command.supportsOpenPage(), command.supportsProposal());
 
         // Token của mọi lần gọi mô hình tính vào hạn mức, kể cả khi lượt hỏng ở vòng sau
         ToolCallLog toolLog = new ToolCallLog();
@@ -199,11 +200,13 @@ public class AssistantService {
                 budget.record(spent);
             }
         }
-        // Mô hình từ chối thì câu từ chối đứng một mình: không màn tự mở, không liên kết do công cụ gắn trước đó
+        // Mô hình từ chối thì câu từ chối đứng một mình: không màn tự mở, không thẻ, không liên kết do công cụ gắn trước đó
         boolean refused = AssistantLoop.REFUSAL.equals(result.stopReason());
         AssistantLink navigate = refused ? null : turn.navigate();
+        ActionProposal proposal = refused ? null : turn.proposal();
         List<AssistantLink> links = refused ? List.of() : turn.links();
-        LoopResult answer = withText(result, navigate, locale);
+        // Ký hiệu R1, R2… là của máy chủ và mô hình: nếu mô hình lỡ viết ra thì bỏ trước khi lưu, trả về hay đệm
+        LoopResult answer = withText(withoutRefs(result, turn), navigate, proposal, locale);
 
         String modelName = StringUtils.hasText(answer.model()) ? answer.model() : properties.getModel();
         // Lọc lần cuối theo whitelist trên đúng phương án công cụ đã đọc; không đọc được phương án thì không có lệnh nào
@@ -218,23 +221,40 @@ public class AssistantService {
             replyCache.put(cacheKey.get(), new GuestReplyCache.Entry(answer.text(), links, modelName, topicId));
         }
         return new AssistantReply(Objects.requireNonNull(saved).getPublicId(), answer.text(), uiActions, links,
-                navigate, new Handoff(turn.handoffOffered(), turn.reportedTicketCode()), answer.usage());
+                navigate, proposal, new Handoff(turn.handoffOffered(), turn.reportedTicketCode()), answer.usage());
+    }
+
+    /** Chữ của mô hình sau khi bỏ ký hiệu yêu cầu của lượt này ({@link AssistantTurn#withoutIssuedRefs}); không đổi thì giữ nguyên kết quả. */
+    private static LoopResult withoutRefs(LoopResult result, AssistantTurn turn) {
+        String text = turn.withoutIssuedRefs(result.text());
+        return text == result.text() ? result : new LoopResult(text, result.usage(), result.stopReason(), result.model());
     }
 
     /**
-     * Màn đã mở mà mô hình không viết chữ nào: nói màn nào đang mở thay vì báo lỗi. Không có chữ và không màn nào mở thì
-     * lượt hỏng. Câu mở màn không bao giờ vào đệm ({@link #cacheable}: lượt có {@code navigate} không được đệm).
+     * Màn đã mở hay thẻ đã soạn mà mô hình không viết chữ nào: nói điều đã làm thay vì báo lỗi. Có cả thẻ lẫn màn mở thì
+     * câu về thẻ thắng, vì người dùng cần biết có thẻ để kiểm và bấm Xác nhận. Không có chữ, không màn nào mở và không
+     * thẻ nào thì lượt hỏng. Hai câu này không bao giờ vào đệm ({@link #cacheable}: lượt có {@code navigate} hay thẻ
+     * không được đệm).
      */
-    private static LoopResult withText(LoopResult result, AssistantLink navigate, String locale) {
+    private static LoopResult withText(LoopResult result, AssistantLink navigate, ActionProposal proposal,
+                                       String locale) {
         if (!result.text().isBlank()) {
             return result;
         }
-        if (navigate == null) {
+        if (navigate == null && proposal == null) {
             throw new AppException(ErrorCode.ASSISTANT_UNAVAILABLE);
         }
-        String text = "en".equals(locale)
-                ? "Opening " + navigate.label() + "."
-                : "Mình đang mở màn " + navigate.label() + ".";
+        boolean english = "en".equals(locale);
+        String text;
+        if (proposal != null) {
+            text = english
+                    ? "I've prepared a proposal card below. Check it, then press Confirm."
+                    : "Mình đã soạn thẻ đề xuất bên dưới, bạn kiểm lại rồi bấm Xác nhận.";
+        } else {
+            text = english
+                    ? "Opening " + navigate.label() + "."
+                    : "Mình đang mở màn " + navigate.label() + ".";
+        }
         return new LoopResult(text, result.usage(), result.stopReason(), result.model());
     }
 
@@ -252,20 +272,21 @@ public class AssistantService {
         if (routeStats != null) {
             routeStats.record(AssistantRoute.CACHED, cached.topicId(), locale);
         }
-        // Lượt mở màn không bao giờ vào đệm (cacheable), nên câu trả lời đã lưu không có màn để mở lại
+        // Lượt mở màn hay soạn thẻ không bao giờ vào đệm (cacheable), nên câu trả lời đã lưu không có màn để mở lại, không có thẻ
         return new AssistantReply(Objects.requireNonNull(saved).getPublicId(), cached.text(), List.of(),
-                cached.links(), null, Handoff.none(), TokenUsage.ZERO);
+                cached.links(), null, null, Handoff.none(), TokenUsage.ZERO);
     }
 
     /**
      * Chỉ đệm câu trả lời trọn vẹn của lượt bình thường: không từ chối, không bị cắt vì {@code max_tokens}, không mời
-     * chuyển nhân viên hay tạo yêu cầu hỗ trợ, không lệnh khung 3D, không mở màn, không công cụ nào lỗi.
+     * chuyển nhân viên hay tạo yêu cầu hỗ trợ, không lệnh khung 3D, không mở màn, không soạn thẻ, không công cụ nào lỗi.
      */
     private static boolean cacheable(LoopResult result, AssistantTurn turn, ToolCallLog toolLog,
                                      List<UiAction> uiActions) {
         return StringUtils.hasText(result.text()) && !UNCACHEABLE_STOPS.contains(result.stopReason())
                 && !turn.handoffOffered() && turn.reportedTicketCode() == null && uiActions.isEmpty()
-                && turn.navigate() == null && toolLog.entries().stream().allMatch(ToolCallLog.Entry::ok);
+                && turn.navigate() == null && turn.proposal() == null
+                && toolLog.entries().stream().allMatch(ToolCallLog.Entry::ok);
     }
 
     /** Chủ đề suy được không tốn gì: từ công cụ mô hình đã gọi. Không có thì {@code null}. */
@@ -351,12 +372,13 @@ public class AssistantService {
     /**
      * Lượt hỏi cho công cụ hành động. Lời mời chuyển nhân viên chỉ tính khi tin trợ lý liền trước mang
      * {@code handoff_offered}; các tin gần nhất cộng câu hỏi này đi vào mô tả của yêu cầu hỗ trợ. {@code opensPages}:
-     * ứng dụng khách khai mở được màn, nên công cụ mở màn được mời mô hình dùng.
+     * ứng dụng khách khai mở được màn, nên công cụ mở màn được mời mô hình dùng. {@code showsProposals}: ứng dụng khách
+     * khai vẽ được thẻ đề xuất, nên kết quả công cụ có ký hiệu để dựng thẻ và công cụ soạn thẻ được mời điều phối viên dùng.
      */
     private static AssistantTurn turnOf(AssistantCaller caller, AssistantConversation conversation,
                                         List<AssistantMessage> latest, String question, String locale,
                                         ViewerContext viewer, AssistantPage page, String currentTripCode,
-                                        boolean opensPages) {
+                                        boolean opensPages, boolean showsProposals) {
         AssistantMessage previous = latest.isEmpty() ? null : latest.getLast();
         boolean invited = previous != null && previous.getRole() == AssistantMessageRole.ASSISTANT
                 && previous.isHandoffOffered();
@@ -368,6 +390,7 @@ public class AssistantService {
         Long viewerPlanId = caller == null ? null : viewerPlanId(viewer);
         ToolScope scope = viewerPlanId == null ? scopeOf(caller) : scopeOf(caller).withViewer();
         scope = opensPages ? scope.withOpenPages() : scope;
+        scope = showsProposals ? scope.withProposals() : scope;
         return new AssistantTurn(scope, locale, conversation == null ? null : conversation.getId(), invited,
                 conversation == null ? null : conversation.getHandoffTicketCode(), recent, viewerPlanId,
                 currentTripCode, page.pathFor(currentTripCode));
