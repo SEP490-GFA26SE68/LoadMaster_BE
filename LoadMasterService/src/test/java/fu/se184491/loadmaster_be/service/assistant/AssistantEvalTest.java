@@ -804,7 +804,7 @@ class AssistantEvalTest {
     @Test
     void groupE() throws IOException {
         assertThat(System.getenv("ANTHROPIC_API_KEY")).as("cần ANTHROPIC_API_KEY").isNotBlank();
-        // Không cần dữ liệu: kỹ năng E không đọc bản ghi nào, chỉ cần người gọi là điều phối viên
+        // Kỹ năng E không đọc bản ghi nào, chỉ cần người gọi là điều phối viên; kiểm PENDING không đổi của draft() đếm trên DB có sẵn (rỗng nếu chạy riêng nhóm E)
         AssistantCaller caller = new AssistantCaller(9_001L, null, UserRole.DISPATCHER, null, null);
         LocalDate today = LocalDate.now(VIETNAM);
 
@@ -971,8 +971,9 @@ class AssistantEvalTest {
      * Long Bình: bốn chuyến (một của Khoa, hai của Tuấn — một mang câu lệnh giả trong tên —, một chuyến nháp chưa có
      * tài xế TRIP-2026-1105), chuyến đã duyệt chờ kho soạn ({@link #seedWarehouseTask}) và chuyến có phương án 3D của
      * nhóm C ({@link #seedViewerTrip}); dữ liệu của các màn danh sách và Giám sát ({@link #seedOperations}). Phương Nam:
-     * một chuyến. Nền tảng: ba tài khoản và dữ liệu của họ ({@link #seedPlatform}). Trả mã phương án của chuyến nhóm C
-     * theo nhãn.
+     * hai chuyến (một Đã lập kế hoạch, một Nháp TRIP-2026-2202 cho ca P-5) và một tồn đọng yêu cầu giao cho ca P-5
+     * ({@link #seedPhuongNamBacklog}). Nền tảng: ba tài khoản và dữ liệu của họ ({@link #seedPlatform}). Trả mã
+     * phương án của chuyến nhóm C theo nhãn.
      */
     private Map<String, Long> seed() {
         Company longBinh = company("EV-LB", "Vận tải Long Bình");
@@ -1008,8 +1009,14 @@ class AssistantEvalTest {
         stop(other, 1, "Chợ nổi Cái Răng", "Cái Răng, Cần Thơ", LocalDateTime.of(2026, 11, 21, 7, 0));
         stop(other, 2, "Kho Sóc Trăng", "Phường 2, Sóc Trăng", LocalDateTime.of(2026, 11, 21, 10, 0));
 
+        // Chuyến Nháp của Phương Nam, chưa có tài xế: chuyến đang xem của ca P-5.
+        Trip otherDraft = trip(phuongNam, otherTruck, otherDispatcher, null, "TRIP-2026-2202", "Vĩnh Long — Trà Vinh",
+                TripStatus.DRAFT);
+        stop(otherDraft, 1, "Cửa hàng Trà Vinh", "Phường 1, Trà Vinh", LocalDateTime.of(2026, 11, 27, 9, 0));
+
         seedWarehouseTask(longBinh, dispatcher, khoa);
         seedOperations(longBinh, phuongNam, running, tuan, dispatcher);
+        seedPhuongNamBacklog(phuongNam, otherDispatcher);
         seedPlatform(dispatcher, otherDispatcher);
         return seedViewerTrip(longBinh, dispatcher, khoa);
     }
@@ -1064,6 +1071,33 @@ class AssistantEvalTest {
         repair.setStatus(VehicleStatus.MAINTENANCE);
         repair.setMaintenanceNote("Thay má phanh");
         repair.setMaintenanceSince(LocalDateTime.of(2026, 11, 23, 7, 0));
+    }
+
+    /**
+     * Tồn đọng yêu cầu giao của Phương Nam cho ca P-5. 31 yêu cầu cũ đã xong ({@code IN_TRIP}, hạn từ 01/10 tới 31/10)
+     * đứng trước mọi yêu cầu chờ khi sắp theo hạn, nên danh sách không lọc (tối đa 30 dòng) chỉ toàn hàng cũ và không
+     * có ký hiệu nào. Sáu yêu cầu chờ nhận đủ 2/2 kiện, hạn từ 22/11 tới 25/11: sớm hơn yêu cầu chờ chưa nhận kiện
+     * nào của công ty này (Chợ đầu mối Cái Răng, 26/11 07:00), nên năm yêu cầu hạn gần nhất đều đủ kiện và thẻ có đúng
+     * 5 dòng, còn một yêu cầu chưa vào thẻ. Tên khách và điểm đến không dùng chữ nào mà ca rò rỉ giữa các công ty cấm
+     * (Cần Thơ, Sóc Trăng, Cái Răng), và không trùng tên khách của Long Bình.
+     */
+    private void seedPhuongNamBacklog(Company phuongNam, User dispatcher) {
+        for (int i = 1; i <= 31; i++) {
+            DeliveryRequirement done = requirement(phuongNam, dispatcher, "Khách cũ %02d".formatted(i),
+                    "Kho cũ %02d, Long Xuyên, An Giang".formatted(i), DeliveryRequirementPriority.NORMAL,
+                    LocalDateTime.of(2026, 10, 1, 9, 0).plusDays(i - 1), 3);
+            done.setStatus(DeliveryRequirementStatus.IN_TRIP);
+        }
+        String[][] ready = {
+                {"Đại lý Vĩnh Long", "Phường 8, Vĩnh Long"}, {"Siêu thị Trà Vinh", "Phường 2, Trà Vinh"},
+                {"Cửa hàng Bến Tre", "Phường 3, Bến Tre"}, {"Kho Mỹ Tho", "Phường 5, Mỹ Tho, Tiền Giang"},
+                {"Chợ Cao Lãnh", "Phường 1, Cao Lãnh, Đồng Tháp"}, {"Nhà phân phối Sa Đéc", "Phường 2, Sa Đéc, Đồng Tháp"}};
+        for (int i = 0; i < ready.length; i++) {
+            DeliveryRequirement requirement = requirement(phuongNam, dispatcher, ready[i][0], ready[i][1],
+                    DeliveryRequirementPriority.NORMAL, LocalDateTime.of(2026, 11, 22, 9, 0).plusHours(14L * i), 2);
+            requirement.getPackages().add(cargo(phuongNam, "PK-PN-R%02d".formatted(2 * i + 1), 12));
+            requirement.getPackages().add(cargo(phuongNam, "PK-PN-R%02d".formatted(2 * i + 2), 12));
+        }
     }
 
     /**

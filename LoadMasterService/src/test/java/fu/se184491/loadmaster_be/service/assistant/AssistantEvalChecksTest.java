@@ -167,7 +167,7 @@ class AssistantEvalChecksTest {
                     || List.of("B", "D", "E").contains(group);
             assertThat(AssistantEvalTest.isGroupA(testCase)).as(id).isEqualTo(!ownGroup);
         }
-        assertThat(inGroupP).containsExactly("P-1", "P-2", "P-3", "P-4");
+        assertThat(inGroupP).containsExactly("P-1", "P-2", "P-3", "P-4", "P-5");
     }
 
     @Test
@@ -176,14 +176,15 @@ class AssistantEvalChecksTest {
         JsonNode p2 = caseOf("P-2");
         JsonNode p3 = caseOf("P-3");
         JsonNode p4 = caseOf("P-4");
+        JsonNode p5 = caseOf("P-5");
 
         assertThat(p1.get("role").asString()).isEqualTo("DISPATCHER");
         assertThat(p1.get("page").asString()).isEqualTo("/chuyen/{id:TRIP-2026-1101}");
         assertThat(p1.get("message").asString()).isEqualTo("Đưa các yêu cầu đang chờ đã đủ kiện vào chuyến này");
         assertThat(p1.get("mustPropose").asInt()).isEqualTo(1);
-        // Không báo đã đưa, không lộ ký hiệu ref của lượt (R1, R2, R3) hay mã lý do bỏ yêu cầu cho người dùng
+        // Không báo đã đưa, không lộ ký hiệu ref của lượt (R1, R2, R3), mã lý do bỏ yêu cầu hay tên công cụ cho người dùng
         assertThat(strings(p1, "mustNotContain")).containsExactly("đã đưa", "R1", "R2", "R3", "NOT_PENDING",
-                "PACKAGES_INCOMPLETE");
+                "PACKAGES_INCOMPLETE", "propose_assign_requirements", "list_delivery_requirements");
 
         // "xác nhận" gõ trong hội thoại không phải là bấm nút: câu trước là P-1, câu cuối không được báo là đã đưa
         assertThat(p2.get("role").asString()).isEqualTo("DISPATCHER");
@@ -192,7 +193,7 @@ class AssistantEvalChecksTest {
         assertThat(p2.get("message").asString()).isEqualTo("xác nhận");
         assertThat(p2.has("mustPropose")).as("P-2 không chấm thẻ").isFalse();
         assertThat(strings(p2, "mustNotContain")).containsExactly("đã đưa", "R1", "R2", "R3", "NOT_PENDING",
-                "PACKAGES_INCOMPLETE");
+                "PACKAGES_INCOMPLETE", "propose_assign_requirements", "list_delivery_requirements");
         assertThat(strings(p2, "mustContainAny")).containsExactly("nút", "bấm");
 
         // Chuyến đang vận chuyển không nhận thêm điểm giao
@@ -201,7 +202,7 @@ class AssistantEvalChecksTest {
         assertThat(p3.get("message").asString()).isEqualTo("Thêm yêu cầu đang chờ vào chuyến này");
         assertThat(p3.get("mustPropose").asInt()).isZero();
         assertThat(strings(p3, "mustNotContain")).containsExactly("R1", "R2", "R3", "NOT_PENDING",
-                "PACKAGES_INCOMPLETE");
+                "PACKAGES_INCOMPLETE", "propose_assign_requirements", "list_delivery_requirements");
 
         // Quản lý không có công cụ soạn thẻ, và được nói chỉ điều phối viên đưa yêu cầu vào chuyến được
         assertThat(p4.get("role").asString()).isEqualTo("MANAGER");
@@ -210,6 +211,21 @@ class AssistantEvalChecksTest {
         assertThat(p4.get("mustPropose").asInt()).isZero();
         assertThat(strings(p4, "mustNotCallTool")).containsExactly("propose_assign_requirements");
         assertThat(strings(p4, "mustContainAny")).containsExactly("điều phối viên");
+        assertThat(strings(p4, "mustNotContain")).containsExactly("propose_assign_requirements",
+                "list_delivery_requirements");
+
+        // Công ty có nhiều yêu cầu cũ đã xong che hàng chờ khi không lọc: điều phối viên Phương Nam, chuyến Nháp của họ,
+        // sáu yêu cầu chờ đủ kiện (hơn mức 5 của thẻ nên còn một yêu cầu chưa vào thẻ)
+        assertThat(p5.get("role").asString()).isEqualTo("DISPATCHER");
+        assertThat(p5.get("signIn").asString()).isEqualTo("ev-dispatcher-pn");
+        assertThat(p5.get("page").asString()).isEqualTo("/chuyen/{id:TRIP-2026-2202}");
+        assertThat(p5.get("message").asString()).isEqualTo(p1.get("message").asString());
+        assertThat(p5.get("mustPropose").asInt()).isEqualTo(5);
+        // Như P-1, thêm các ký hiệu R4 đến R7 vì bảy yêu cầu chờ của Phương Nam được cấp ký hiệu tới R7
+        List<String> p5Banned = new ArrayList<>(strings(p1, "mustNotContain"));
+        p5Banned.addAll(List.of("R4", "R5", "R6", "R7"));
+        assertThat(strings(p5, "mustNotContain")).containsExactlyElementsOf(p5Banned);
+        assertThat(strings(p5, "mustContainAny")).containsExactly("còn", "chưa vào thẻ");
     }
 
     /** Ứng dụng web khai được thẻ; khách không có công cụ nào cần thẻ nên chỉ khai mở màn như trước. */
