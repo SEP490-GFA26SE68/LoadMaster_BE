@@ -122,6 +122,10 @@ public class RequirementsListTool implements AssistantTool {
         // Chờ xếp chuyến là PENDING chưa có chuyến, như điều kiện của API gán; cờ giao thiếu chỉ là cách màn gọi tên nó
         boolean waiting = requirement.getStatus() == DeliveryRequirementStatus.PENDING
                 && requirement.getTripCode() == null;
+        if (refTurn != null) {
+            // Mọi dòng đã đưa cho mô hình, không chỉ dòng có ký hiệu: ký hiệu nằm sẵn trong chữ thật của chúng không bị thay
+            refTurn.noteShown(requirement.getCustomerName(), requirement.getDestination());
+        }
         String ref = refTurn != null && waiting && requirement.getId() != null
                 ? refTurn.refFor(requirement.getId(), requirement.getCustomerName(), requirement.getDestination())
                 : null;

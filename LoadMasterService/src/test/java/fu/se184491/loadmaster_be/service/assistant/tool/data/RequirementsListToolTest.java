@@ -285,7 +285,7 @@ class RequirementsListToolTest {
 
         assertThat(turn.withoutIssuedRefs("R1 và R2 đã đủ kiện, còn R3 thì sao?"))
                 .isEqualTo("Thế Giới Di Động và Điện máy Xanh đã đủ kiện, còn R3 thì sao?");
-        assertThat(turn.withoutIssuedRefs("ref R2: điện máy xanh đã đủ")).isEqualTo("Điện máy Xanh đã đủ");
+        assertThat(turn.withoutIssuedRefs("ref R2: điện máy xanh đã đủ")).isEqualTo("điện máy xanh đã đủ");
     }
 
     /** Dòng chưa có tên khách thì ký hiệu thành "yêu cầu giao" (hay "the delivery requirement" với lượt tiếng Anh). */
@@ -313,6 +313,25 @@ class RequirementsListToolTest {
 
         assertThat(turn.withoutIssuedRefs("Giao Kho R1 cho R2"))
                 .isEqualTo("Giao Kho R1 cho Điện máy Xanh");
+    }
+
+    /**
+     * Dòng không có ký hiệu (đã có chuyến) cũng là chữ thật đã đưa cho mô hình: điểm đến "Kho R2" của nó không bị đổi thành
+     * tên khách của yêu cầu mang ký hiệu R2.
+     */
+    @Test
+    void aRefInsideTheDestinationOfAListedRowWithoutARefIsLeftAlone() {
+        DeliveryRequirementResponse inATrip = DeliveryRequirementResponse.builder().id(90419L)
+                .customerName("Nhà sách Thủ Đức").destination("Kho R2").status(DeliveryRequirementStatus.PENDING)
+                .tripCode("TRIP-AST-1").droppedPackageCount(0).build();
+        listing(requirement(90417L, "Thế Giới Di Động", DeliveryRequirementStatus.PENDING),
+                requirement(90418L, "Điện máy Xanh", DeliveryRequirementStatus.PENDING), inATrip);
+        AssistantTurn turn = turn(DISPATCHER_WITH_CARDS);
+        JsonNode rows = rowsOf(turn);
+
+        assertThat(rows.get(2).has("ref")).isFalse();
+        assertThat(turn.withoutIssuedRefs("Kho R2 đã vào chuyến")).isEqualTo("Kho R2 đã vào chuyến");
+        assertThat(turn.withoutIssuedRefs("R1 đã đủ")).isEqualTo("Thế Giới Di Động đã đủ");
     }
 
     /** Quản lý và ứng dụng cũ không nhận ký hiệu nên lượt không có gì để đổi: câu của mô hình giữ nguyên. */

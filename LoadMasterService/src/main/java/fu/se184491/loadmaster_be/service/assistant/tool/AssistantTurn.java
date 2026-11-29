@@ -228,8 +228,7 @@ public final class AssistantTurn {
 
     /**
      * Như {@link #refFor(Long, String)}, kèm điểm đến của yêu cầu. Tên khách để đổi ký hiệu mô hình lỡ viết về tên (trống
-     * thì dùng chữ chung "yêu cầu giao"); tên khách và điểm đến của mọi dòng đã cấp ký hiệu còn để biết ký hiệu nào đã nằm
-     * sẵn trong chữ thật ({@code Kho R1}) mà không được đụng tới.
+     * thì dùng chữ chung "yêu cầu giao"); tên khách và điểm đến còn được ghi như {@link #noteShown}.
      */
     public String refFor(Long requirementId, String customerName, String destination) {
         Objects.requireNonNull(requirementId, "requirementId");
@@ -240,14 +239,24 @@ public final class AssistantTurn {
         });
         if (customerName != null && !customerName.isBlank()) {
             customersByRef.put(ref, customerName.strip());
-            shownTexts.add(customerName);
         } else {
             customersByRef.putIfAbsent(ref, null);
+        }
+        noteShown(customerName, destination);
+        return ref;
+    }
+
+    /**
+     * Ghi tên khách và điểm đến của một dòng công cụ đã đưa cho mô hình, kể cả dòng không cấp ký hiệu: ký hiệu nằm sẵn trong
+     * chữ thật đó ({@code Kho R2}) không bao giờ bị thay, dòng đó có ký hiệu hay không.
+     */
+    public void noteShown(String customerName, String destination) {
+        if (customerName != null && !customerName.isBlank()) {
+            shownTexts.add(customerName);
         }
         if (destination != null && !destination.isBlank()) {
             shownTexts.add(destination);
         }
-        return ref;
     }
 
     /** Mã yêu cầu của một ký hiệu do lượt này đưa ra; trống với ký hiệu lạ, của lượt khác hay {@code null}. */
@@ -259,8 +268,9 @@ public final class AssistantTurn {
      * Câu trả lời đã bỏ các ký hiệu do chính lượt này đưa ra mà mô hình lỡ viết cho người dùng. Bốn dạng đứng cạnh tên
      * khách hay trong ngoặc ({@code (R7)}, {@code (R1, khẩn)}, {@code R1 Siêu thị…}, {@code R1 (Siêu thị…)}) thì bỏ hẳn;
      * ký hiệu đã cấp còn sót ở chỗ khác ({@code R1 và R2 đã đủ kiện}, {@code ref R3}) được thay bằng tên khách của yêu
-     * cầu đó, hay "yêu cầu giao" khi yêu cầu không có tên. Ký hiệu chưa đưa ra trong lượt ({@code R9}, {@code QR1},
-     * {@code PK-R1}) và ký hiệu đã nằm sẵn trong tên khách hay điểm đến ({@code Kho R1}) không bao giờ bị đụng. Lượt chưa
+     * cầu đó (hay "yêu cầu giao" khi yêu cầu không có tên), hoặc chỉ bỏ khi tên khách đã đứng sát nó ({@code R1 **Siêu
+     * thị**}). Ký hiệu chưa đưa ra trong lượt ({@code R9}, {@code QR1}, {@code PK-R1}, {@code /R1}) và ký hiệu đã nằm sẵn
+     * trong tên khách hay điểm đến của bất kỳ dòng nào đã đưa ra ({@code Kho R1}) không bao giờ bị đụng. Lượt chưa
      * đưa ký hiệu nào thì trả đúng chuỗi đã nhận; bỏ xong mà không còn chữ hay số nào thì trả chuỗi rỗng.
      */
     public String withoutIssuedRefs(String text) {
