@@ -27,6 +27,8 @@ import org.springframework.ai.tool.ToolCallback;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -122,6 +124,19 @@ class ProposeAssignToolTest {
         verify(requirements, never()).extendDeadline(any(), any(), any(), any());
     }
 
+    /**
+     * Chặt hơn {@link #assertNothingWasWritten()}: dịch vụ yêu cầu giao chỉ bị hỏi đúng các lần {@code getById} đã
+     * kể (mã nào xuất hiện mấy lần thì đọc bấy nhiêu lần) và không có lời gọi nào khác, kể cả hàm ghi thêm về sau.
+     */
+    private void assertOnlyRead(Long... requirementIds) {
+        assertNothingWasWritten();
+        List<Long> read = Arrays.asList(requirementIds);
+        for (Long id : new LinkedHashSet<>(read)) {
+            verify(requirements, times(Collections.frequency(read, id))).getById(COMPANY, id);
+        }
+        verifyNoMoreInteractions(requirements);
+    }
+
     @Test
     void twoWaitingRequirementsWithAllPackagesMakeACardOfTwoLinesForADraftTrip() {
         tripIn(TripStatus.DRAFT);
@@ -137,7 +152,7 @@ class ProposeAssignToolTest {
                 new ActionProposal.Item(90417L, "Thế Giới Di Động", "Kho Thế Giới Di Động", DEADLINE, 12),
                 new ActionProposal.Item(90418L, "Điện máy Xanh", "Kho Điện máy Xanh", DEADLINE, 4))));
         verify(trips).requireTrip(TRIP_CODE, COMPANY);
-        assertNothingWasWritten();
+        assertOnlyRead(90417L, 90418L);
     }
 
     @Test
@@ -150,7 +165,7 @@ class ProposeAssignToolTest {
 
         assertThat(turn.proposal().backToDraft()).isTrue();
         assertThat(turn.proposal().tripCode()).isEqualTo(TRIP_CODE);
-        assertNothingWasWritten();
+        assertOnlyRead(90417L);
     }
 
     @ParameterizedTest
@@ -206,7 +221,7 @@ class ProposeAssignToolTest {
         assertThat(tool.propose(List.of("R1"), " TRIP-2026-0001 ", context(named)).status()).isEqualTo("PROPOSED");
         assertThat(named.proposal().tripId()).isEqualTo(88L);
         assertThat(named.proposal().backToDraft()).isTrue();
-        assertNothingWasWritten();
+        assertOnlyRead(90417L, 90417L);
     }
 
     @Test
@@ -225,7 +240,7 @@ class ProposeAssignToolTest {
         assertThat(result.skipped()).containsExactly(new ProposeAssignTool.Skipped("R1", "NOT_PENDING"),
                 new ProposeAssignTool.Skipped("R2", "PACKAGES_INCOMPLETE"));
         assertThat(turn.proposal().items()).extracting(ActionProposal.Item::requirementId).containsExactly(90419L);
-        assertNothingWasWritten();
+        assertOnlyRead(90417L, 90418L, 90419L);
     }
 
     @Test
@@ -255,7 +270,7 @@ class ProposeAssignToolTest {
                 new ProposeAssignTool.Skipped("R1", "PACKAGES_INCOMPLETE"),
                 new ProposeAssignTool.Skipped("R2", "NOT_PENDING"))));
         assertThat(turn.proposal()).isNull();
-        assertNothingWasWritten();
+        assertOnlyRead(90417L, 90418L);
     }
 
     @Test
@@ -309,8 +324,7 @@ class ProposeAssignToolTest {
         assertThat(result).isEqualTo(new ProposeAssignTool.Result("PROPOSED",
                 List.of(new ProposeAssignTool.Skipped("R1", "NOT_PENDING"))));
         assertThat(turn.proposal().items()).extracting(ActionProposal.Item::requirementId).containsExactly(90418L);
-        verify(requirements).getById(COMPANY, 90417L);
-        assertNothingWasWritten();
+        assertOnlyRead(90417L, 90418L);
     }
 
     @Test
@@ -361,8 +375,8 @@ class ProposeAssignToolTest {
         assertThat(result).isEqualTo(new ProposeAssignTool.Result("PROPOSED", List.of()));
         assertThat(turn.proposal().items()).extracting(ActionProposal.Item::requirementId)
                 .containsExactly(1L, 2L, 3L, 4L, 5L);
-        verify(requirements, times(1)).getById(COMPANY, 1L);
-        verify(requirements, times(1)).getById(COMPANY, 2L);
+        // Ký hiệu trùng chỉ đọc một lần
+        assertOnlyRead(1L, 2L, 3L, 4L, 5L);
     }
 
     @Test
@@ -381,8 +395,43 @@ class ProposeAssignToolTest {
         assertThat(first.items()).extracting(ActionProposal.Item::requirementId).containsExactly(90417L);
         // Lần hai không đọc gì thêm: một lần tra chuyến, một lần đọc yêu cầu
         verify(trips, times(1)).requireTrip(anyString(), anyLong());
-        verify(requirements, times(1)).getById(anyLong(), anyLong());
-        assertNothingWasWritten();
+        assertOnlyRead(90417L);
+    }
+
+    /**
+     * Thẻ của lượt đã có thì lần gọi sau trả LIMIT_REACHED trước mọi kết quả khác, dù đối số lẽ ra cho TOO_MANY,
+     * UNKNOWN_REF, TRIP_NOT_FOUND, TRIP_NOT_EDITABLE hay NOTHING_TO_ASSIGN: không đọc thêm gì, thẻ đầu giữ nguyên.
+     */
+    @Test
+    void limitReachedOutranksEveryOtherAnswerOfASecondCall() {
+        tripIn(TripStatus.DRAFT);
+        when(trips.requireTrip("TRIP-GONE", COMPANY)).thenThrow(new AppException(ErrorCode.TRIP_NOT_FOUND));
+        when(trips.requireTrip("TRIP-LOADING", COMPANY))
+                .thenReturn(Trip.builder().id(88L).tripCode("TRIP-LOADING").status(TripStatus.LOADING).build());
+        waiting(90417L, "Thế Giới Di Động", 12, 12);
+        AssistantTurn turn = turnListing(90417L, 2L, 3L, 4L, 5L, 6L);
+        propose(turn, "R1");
+        ActionProposal first = turn.proposal();
+        assertThat(first).isNotNull();
+
+        assertThat(propose(turn, "R1", "R2", "R3", "R4", "R5", "R6").status()).as("TOO_MANY")
+                .isEqualTo("LIMIT_REACHED");
+        assertThat(propose(turn, "R1", "R9").status()).as("UNKNOWN_REF").isEqualTo("LIMIT_REACHED");
+        assertThat(tool.propose(List.of("R2"), "TRIP-GONE", context(turn)).status()).as("TRIP_NOT_FOUND")
+                .isEqualTo("LIMIT_REACHED");
+        assertThat(tool.propose(List.of("R2"), "TRIP-LOADING", context(turn)).status()).as("TRIP_NOT_EDITABLE")
+                .isEqualTo("LIMIT_REACHED");
+        assertThat(tool.propose(null, null, context(turn)).status()).as("NOTHING_TO_ASSIGN")
+                .isEqualTo("LIMIT_REACHED");
+        assertThat(ToolResults.json(propose(turn, "R9"))).isEqualTo("{\"status\":\"LIMIT_REACHED\"}");
+
+        assertThat(turn.proposal()).isSameAs(first);
+        // Chỉ lần gọi đầu đọc: một lần tra chuyến TRIP_CODE, một lần đọc yêu cầu 90417; không lần nào tra TRIP-GONE hay
+        // TRIP-LOADING, không đọc yêu cầu nào khác
+        verify(trips, times(1)).requireTrip(TRIP_CODE, COMPANY);
+        verifyNoMoreInteractions(trips);
+        verify(currentUser, times(1)).getCurrentCompanyId();
+        assertOnlyRead(90417L);
     }
 
     @Test
@@ -475,7 +524,7 @@ class ProposeAssignToolTest {
         });
         verify(trips).requireTrip(TRIP_CODE, COMPANY);
         verifyNoMoreInteractions(trips);
-        assertNothingWasWritten();
+        assertOnlyRead(90417L, 90418L);
     }
 
     private static List<String> names(AssistantToolRegistry registry, ToolScope scope) {

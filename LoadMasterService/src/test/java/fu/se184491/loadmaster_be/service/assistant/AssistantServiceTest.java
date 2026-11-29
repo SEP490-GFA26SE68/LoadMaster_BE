@@ -106,6 +106,8 @@ class AssistantServiceTest {
     private static final String LIST_REQUIREMENTS = "list_delivery_requirements";
     private static final String PROPOSE = "propose_assign_requirements";
     private static final String PROPOSE_BOTH = "{\"refs\":[\"R1\",\"R2\"],\"tripCode\":\"TRIP-1A2B3C4D-5E6\"}";
+    /** Mã số chuyến của {@code cardTools()}: đủ lạ để không trùng chữ nào khác trong lời nhắn gửi mô hình. */
+    private static final long CARD_TRIP_ID = 40914L;
     private static final AssistantCaller DISPATCHER =
             new AssistantCaller(8L, 1L, UserRole.DISPATCHER, "Vận tải Long Bình", "Pro");
 
@@ -180,6 +182,29 @@ class AssistantServiceTest {
     private static String lastToolResult(Prompt prompt) {
         List<Message> history = prompt.getInstructions();
         return ((ToolResponseMessage) history.getLast()).getResponses().getFirst().responseData();
+    }
+
+    /**
+     * Mọi chữ một lần gọi mô hình nhận: nội dung từng tin, tham số các lệnh gọi công cụ và kết quả công cụ (hai thứ
+     * sau không nằm trong {@code getText()}).
+     */
+    private static String everythingSentTo(Prompt prompt) {
+        StringBuilder all = new StringBuilder();
+        for (Message message : prompt.getInstructions()) {
+            if (message.getText() != null) {
+                all.append(message.getText()).append('\n');
+            }
+            // Tên đầy đủ vì entity AssistantMessage của hệ thống trùng tên đơn giản
+            if (message instanceof org.springframework.ai.chat.messages.AssistantMessage assistant) {
+                assistant.getToolCalls().forEach(call ->
+                        all.append(call.name()).append(' ').append(call.arguments()).append('\n'));
+            }
+            if (message instanceof ToolResponseMessage tool) {
+                tool.getResponses().forEach(response ->
+                        all.append(response.name()).append(' ').append(response.responseData()).append('\n'));
+            }
+        }
+        return all.toString();
     }
 
     @Test
@@ -552,7 +577,7 @@ class AssistantServiceTest {
         when(requirements.getById(1L, 90418L)).thenReturn(second);
         TripLookupHelper trips = mock(TripLookupHelper.class);
         when(trips.requireTrip("TRIP-1A2B3C4D-5E6", 1L)).thenReturn(
-                Trip.builder().id(14L).tripCode("TRIP-1A2B3C4D-5E6").status(TripStatus.PLANNED).build());
+                Trip.builder().id(CARD_TRIP_ID).tripCode("TRIP-1A2B3C4D-5E6").status(TripStatus.PLANNED).build());
         return new AssistantTool[]{new RequirementsListTool(currentUser, requirements),
                 new ProposeAssignTool(currentUser, trips, requirements)};
     }
@@ -570,7 +595,7 @@ class AssistantServiceTest {
         AssistantReply next = service.ask(user(DISPATCHER, reply.conversationId(), "Cảm ơn").withSupports("proposal"));
 
         assertThat(reply.reply()).isEqualTo("Mình đã soạn thẻ đưa 2 yêu cầu vào chuyến này, bạn kiểm lại nhé.");
-        assertThat(reply.proposal()).isEqualTo(new ActionProposal(ActionProposal.ASSIGN_REQUIREMENTS, 14L,
+        assertThat(reply.proposal()).isEqualTo(new ActionProposal(ActionProposal.ASSIGN_REQUIREMENTS, CARD_TRIP_ID,
                 "TRIP-1A2B3C4D-5E6", true, List.of(
                 new ActionProposal.Item(90417L, "Thế Giới Di Động", "Dĩ An, Bình Dương",
                         LocalDateTime.of(2026, 11, 30, 17, 0), 12),
@@ -578,10 +603,19 @@ class AssistantServiceTest {
                         LocalDateTime.of(2026, 12, 1, 9, 0), 4))));
         // Mô hình chỉ nhận trạng thái: không mã yêu cầu, không mã chuyến
         assertThat(lastToolResult(model.prompts().get(2))).isEqualTo("{\"status\":\"PROPOSED\"}");
+        // Không lời nhắn nào của lượt soạn thẻ (ba lần gọi) và lượt kế tiếp (một lần gọi) mang mã yêu cầu hay mã chuyến
+        assertThat(model.prompts()).hasSize(4);
+        for (int i = 0; i < model.prompts().size(); i++) {
+            assertThat(everythingSentTo(model.prompts().get(i))).as("lần gọi mô hình thứ %d", i)
+                    .doesNotContain("90417").doesNotContain("90418").doesNotContain(String.valueOf(CARD_TRIP_ID));
+        }
+        // Hàm gom chữ có đọc kết quả công cụ và tham số lệnh gọi: ký hiệu, kết quả soạn thẻ, mã TRIP-… đều thấy trong đó
+        assertThat(everythingSentTo(model.prompts().get(2))).contains("\"ref\":\"R1\"", "{\"status\":\"PROPOSED\"}",
+                "TRIP-1A2B3C4D-5E6", "Đưa hai yêu cầu đầu tiên vào chuyến");
         // Thẻ nằm trong JSON gửi cho ứng dụng của chính người hỏi, kèm mã để gọi API gán khi họ bấm Xác nhận
         JsonNode proposal = JSON.readTree(JSON.writeValueAsString(reply)).get("proposal");
         assertThat(proposal.get("type").asString()).isEqualTo("ASSIGN_REQUIREMENTS");
-        assertThat(proposal.get("tripId").asLong()).isEqualTo(14L);
+        assertThat(proposal.get("tripId").asLong()).isEqualTo(CARD_TRIP_ID);
         assertThat(proposal.get("tripCode").asString()).isEqualTo("TRIP-1A2B3C4D-5E6");
         assertThat(proposal.get("backToDraft").asBoolean()).isTrue();
         assertThat(proposal.get("items")).hasSize(2);

@@ -126,7 +126,7 @@ public class ProposeAssignTool implements AssistantTool {
         List<ActionProposal.Item> items = new ArrayList<>();
         List<Skipped> skipped = new ArrayList<>();
         for (String ref : wanted) {
-            DeliveryRequirementResponse requirement = requirementOf(companyId, turn.requirementOf(ref).orElseThrow());
+            DeliveryRequirementResponse requirement = loadRequirement(companyId, turn.requirementOf(ref).orElseThrow());
             if (requirement == null || !isPending(requirement)) {
                 skipped.add(new Skipped(ref, NOT_PENDING));
             } else if (!hasAllPackages(requirement)) {
@@ -161,7 +161,7 @@ public class ProposeAssignTool implements AssistantTool {
     }
 
     /** Yêu cầu của công ty người hỏi; không còn hay của công ty khác ({@code AppException}) thì {@code null}. */
-    private DeliveryRequirementResponse requirementOf(Long companyId, Long requirementId) {
+    private DeliveryRequirementResponse loadRequirement(Long companyId, Long requirementId) {
         try {
             return requirements.getById(companyId, requirementId);
         } catch (AppException e) {
