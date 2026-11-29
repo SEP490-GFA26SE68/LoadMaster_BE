@@ -489,8 +489,8 @@ class AssistantServiceTest {
 
         service.ask(base.withSupports((String[]) null));
         service.ask(base.withSupports());
-        service.ask(base.withSupports("proposal", "OPEN_PAGE", " open_page", "", null));
-        service.ask(base.withSupports("proposal", "open_page", "open_page"));
+        service.ask(base.withSupports("khong-biet", "OPEN_PAGE", " open_page", "", null));
+        service.ask(base.withSupports("khong-biet", "open_page", "open_page"));
 
         for (int i = 0; i < 3; i++) {
             assertThat(offeredTools(model.prompts().get(i))).as("lượt %d", i).doesNotContain("open_page");

@@ -44,8 +44,9 @@ public class RequirementsListTool implements AssistantTool {
     private final DeliveryRequirementService requirements;
 
     /**
-     * Một yêu cầu giao; {@code status} PARTIAL khi đã vào chuyến mà kho bỏ bớt kiện. {@code ref}: ký hiệu trong lượt, chỉ
-     * có ở dòng chờ xếp chuyến cho điều phối viên trên ứng dụng vẽ được thẻ đề xuất.
+     * Một yêu cầu giao; {@code status} PARTIAL khi kho bỏ bớt kiện. {@code ref}: ký hiệu trong lượt, chỉ có ở dòng
+     * {@code PENDING} chưa có chuyến (kể cả dòng giao thiếu được đưa lại hàng chờ) cho điều phối viên trên ứng dụng vẽ
+     * được thẻ đề xuất.
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Requirement(String ref, String customerName, String destination, LocalDateTime deadline,
@@ -107,7 +108,9 @@ public class RequirementsListTool implements AssistantTool {
         boolean partial = Boolean.TRUE.equals(requirement.getShortDelivered());
         Integer dropped = requirement.getDroppedPackageCount() != null && requirement.getDroppedPackageCount() > 0
                 ? requirement.getDroppedPackageCount() : null;
-        boolean waiting = !partial && requirement.getStatus() == DeliveryRequirementStatus.PENDING;
+        // Chờ xếp chuyến là PENDING chưa có chuyến, như điều kiện của API gán; cờ giao thiếu chỉ là cách màn gọi tên nó
+        boolean waiting = requirement.getStatus() == DeliveryRequirementStatus.PENDING
+                && requirement.getTripCode() == null;
         String ref = refTurn != null && waiting && requirement.getId() != null
                 ? refTurn.refFor(requirement.getId()) : null;
         return new Requirement(ref, requirement.getCustomerName(), requirement.getDestination(),

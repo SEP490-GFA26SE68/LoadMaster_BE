@@ -182,6 +182,30 @@ class RequirementsListToolTest {
         assertThat(turn.requirementOf("R1")).contains(90420L);
     }
 
+    /**
+     * "Chờ xếp chuyến" là {@code PENDING} chưa có chuyến, không phải cờ giao thiếu của màn: yêu cầu bị đưa lại hàng chờ
+     * (kho bỏ bớt kiện, chuyến bị huỷ) vẫn còn đưa vào chuyến khác được, dù màn đọc nó là PARTIAL.
+     */
+    @Test
+    void aRequeuedRequirementWithDroppedPackagesStillGetsARef() {
+        DeliveryRequirementResponse requeued = DeliveryRequirementResponse.builder().id(90430L)
+                .customerName("Nhà sách Thủ Đức").status(DeliveryRequirementStatus.PENDING).shortDelivered(true)
+                .droppedPackageCount(1).expectedPackageCount(2).receivedPackageCount(1).build();
+        DeliveryRequirementResponse inATrip = DeliveryRequirementResponse.builder().id(90431L)
+                .customerName("Điện máy Xanh").status(DeliveryRequirementStatus.PENDING).tripCode("TRIP-AST-1")
+                .droppedPackageCount(0).build();
+        listing(requeued, inATrip);
+        AssistantTurn turn = turn(DISPATCHER_WITH_CARDS);
+
+        JsonNode rows = rowsOf(turn);
+
+        assertThat(rows.get(0).get("status").asString()).as("màn vẫn đọc là giao thiếu").isEqualTo("PARTIAL");
+        assertThat(rows.get(0).get("ref").asString()).isEqualTo("R1");
+        assertThat(turn.requirementOf("R1")).contains(90430L);
+        assertThat(rows.get(1).has("ref")).as("đã có chuyến thì không còn chờ xếp chuyến").isFalse();
+        assertThat(turn.requirementOf("R2")).isEmpty();
+    }
+
     @Test
     void sameRequirementKeepsItsRefInTheTurn() {
         AssistantTurn turn = turn(DISPATCHER_WITH_CARDS);
