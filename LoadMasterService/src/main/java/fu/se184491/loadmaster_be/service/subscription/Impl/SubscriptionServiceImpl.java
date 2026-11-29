@@ -305,7 +305,9 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         if (sub == null || sub.getStartedAt() == null || sub.getExpiresAt() == null) {
             return 1;
         }
-        long months = ChronoUnit.MONTHS.between(sub.getStartedAt(), sub.getExpiresAt());
+        // plusMonths kẹp ngày 29–31 về cuối tháng ngắn (29/10 + 4 tháng = 28/2), nên hạn có thể sớm hơn tròn tháng tối đa
+        // 3 ngày; không bù thì đếm thiếu một tháng và thu thừa một tháng tiền khi gia hạn năm
+        long months = ChronoUnit.MONTHS.between(sub.getStartedAt(), sub.getExpiresAt().plusDays(3));
         if (months > 0) {
             return (int) months;
         }
