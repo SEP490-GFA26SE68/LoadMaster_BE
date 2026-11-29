@@ -231,6 +231,15 @@ public final class AssistantTurn {
         return Optional.ofNullable(ref == null ? null : requirementsByRef.get(ref));
     }
 
+    /**
+     * Câu trả lời đã bỏ các ký hiệu do chính lượt này đưa ra mà mô hình lỡ viết cho người dùng ({@code (R7)},
+     * {@code (R1, khẩn)}, {@code R1 Siêu thị…}); chỉ các dạng đó, không viết lại câu nào. Ký hiệu chưa đưa ra trong lượt
+     * ({@code R9}, {@code QR1}, {@code PK-R1}) không bao giờ bị đụng. Lượt chưa đưa ký hiệu nào thì trả đúng chuỗi đã nhận.
+     */
+    public String withoutIssuedRefs(String text) {
+        return requirementsByRef.isEmpty() ? text : RefScrubber.strip(text, requirementsByRef.keySet());
+    }
+
     /** Lượt này hỏi người dùng có muốn chuyển cho nhân viên không. */
     public void offerHandoff() {
         handoffOffered = true;

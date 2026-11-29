@@ -633,6 +633,55 @@ class AssistantServiceTest {
         assertThat(next.proposal()).isNull();
     }
 
+    /** Mô hình lỡ viết ký hiệu của lượt ("(R1)") ra thì câu trả lời trả về và câu đã lưu không có nó; thẻ vẫn nguyên. */
+    @Test
+    void refsTheModelPrintsAreStrippedFromTheReturnedAndTheSavedText() {
+        model.toolCall(LIST_REQUIREMENTS, "{}", 900, 20)
+                .toolCall(PROPOSE, PROPOSE_BOTH, 950, 25)
+                .reply("Mình đã soạn thẻ cho **Thế Giới Di Động** (R1) và Điện máy Xanh (R2). Còn R9 và QR1 giữ "
+                        + "nguyên, bạn kiểm lại nhé.", 1000, 15);
+
+        AssistantReply reply = service(model, cardTools()).ask(user(DISPATCHER, null,
+                "Đưa hai yêu cầu đầu tiên vào chuyến TRIP-1A2B3C4D-5E6").withSupports("proposal"));
+
+        String expected = "Mình đã soạn thẻ cho **Thế Giới Di Động** và Điện máy Xanh. Còn R9 và QR1 giữ nguyên, "
+                + "bạn kiểm lại nhé.";
+        assertThat(reply.reply()).isEqualTo(expected);
+        assertThat(reply.proposal()).isNotNull();
+        AssistantConversation conversation = conversations.findByPublicId(reply.conversationId()).orElseThrow();
+        assertThat(messages.findByConversationIdOrderByIdAsc(conversation.getId()))
+                .extracting(AssistantMessage::getContent).last().isEqualTo(expected);
+    }
+
+    /** Lượt không cấp ký hiệu nào thì chữ của mô hình giữ nguyên dù có "R1" hay "(R2, khẩn)" trong đó. */
+    @Test
+    void aTurnThatIssuedNoRefKeepsTheModelTextAsItIs() {
+        String text = "Bạn xem R1 và Co.op (R2, khẩn) nhé";
+        model.reply(text, 10, 2);
+
+        AssistantReply reply = service(model, cardTools()).ask(user(DISPATCHER, null, "Chào")
+                .withSupports("proposal"));
+
+        assertThat(reply.reply()).isEqualTo(text);
+        AssistantConversation conversation = conversations.findByPublicId(reply.conversationId()).orElseThrow();
+        assertThat(messages.findByConversationIdOrderByIdAsc(conversation.getId()))
+                .extracting(AssistantMessage::getContent).last().isEqualTo(text);
+    }
+
+    /** Chữ của mô hình chỉ còn ký hiệu thì sau khi bỏ là trống: câu thay thế về thẻ, không phải câu rỗng. */
+    @Test
+    void aTextThatWasOnlyARefFallsBackToTheCardSentence() {
+        model.toolCall(LIST_REQUIREMENTS, "{}", 900, 20)
+                .toolCall(PROPOSE, PROPOSE_BOTH, 950, 25)
+                .reply("(R1, R2)", 1000, 15);
+
+        AssistantReply reply = service(model, cardTools()).ask(user(DISPATCHER, null,
+                "Đưa hai yêu cầu đầu tiên vào chuyến TRIP-1A2B3C4D-5E6").withSupports("proposal"));
+
+        assertThat(reply.reply()).isEqualTo("Mình đã soạn thẻ đề xuất bên dưới, bạn kiểm lại rồi bấm Xác nhận.");
+        assertThat(reply.proposal()).isNotNull();
+    }
+
     @Test
     void cardToolIsOfferedOnlyToDispatchersOnClientsThatListProposal() {
         model.answerAlways("Chào bạn.", 10, 2);

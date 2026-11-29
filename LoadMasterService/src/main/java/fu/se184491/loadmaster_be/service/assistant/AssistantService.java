@@ -205,7 +205,8 @@ public class AssistantService {
         AssistantLink navigate = refused ? null : turn.navigate();
         ActionProposal proposal = refused ? null : turn.proposal();
         List<AssistantLink> links = refused ? List.of() : turn.links();
-        LoopResult answer = withText(result, navigate, proposal, locale);
+        // Ký hiệu R1, R2… là của máy chủ và mô hình: nếu mô hình lỡ viết ra thì bỏ trước khi lưu, trả về hay đệm
+        LoopResult answer = withText(withoutRefs(result, turn), navigate, proposal, locale);
 
         String modelName = StringUtils.hasText(answer.model()) ? answer.model() : properties.getModel();
         // Lọc lần cuối theo whitelist trên đúng phương án công cụ đã đọc; không đọc được phương án thì không có lệnh nào
@@ -221,6 +222,12 @@ public class AssistantService {
         }
         return new AssistantReply(Objects.requireNonNull(saved).getPublicId(), answer.text(), uiActions, links,
                 navigate, proposal, new Handoff(turn.handoffOffered(), turn.reportedTicketCode()), answer.usage());
+    }
+
+    /** Chữ của mô hình sau khi bỏ ký hiệu yêu cầu của lượt này ({@link AssistantTurn#withoutIssuedRefs}); không đổi thì giữ nguyên kết quả. */
+    private static LoopResult withoutRefs(LoopResult result, AssistantTurn turn) {
+        String text = turn.withoutIssuedRefs(result.text());
+        return text == result.text() ? result : new LoopResult(text, result.usage(), result.stopReason(), result.model());
     }
 
     /**
