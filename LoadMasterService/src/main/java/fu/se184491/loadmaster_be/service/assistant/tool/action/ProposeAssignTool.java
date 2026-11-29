@@ -9,6 +9,7 @@ import fu.se184491.loadmaster_be.entity.trip.Trip;
 import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
 import fu.se184491.loadmaster_be.service.assistant.model.ActionProposal;
+import fu.se184491.loadmaster_be.service.assistant.output.LinkCatalog;
 import fu.se184491.loadmaster_be.service.assistant.tool.AssistantTool;
 import fu.se184491.loadmaster_be.service.assistant.tool.AssistantTurn;
 import fu.se184491.loadmaster_be.service.monitoring.TripLookupHelper;
@@ -83,10 +84,12 @@ public class ProposeAssignTool implements AssistantTool {
 
     @Tool(name = NAME, description = """
             Soạn một thẻ đề xuất đưa yêu cầu giao vào chuyến; không ghi gì. Người dùng tự kiểm thẻ và bấm Xác nhận. \
-            refs lấy từ list_delivery_requirements trong lượt này (tối đa 5). Chuyến bỏ trống là chuyến đang xem. \
-            PROPOSED: thẻ đã soạn; skipped là các yêu cầu không đưa vào được (NOT_PENDING không còn chờ, \
-            PACKAGES_INCOMPLETE chưa nhận đủ kiện). TRIP_NOT_EDITABLE: chuyến không còn ở Nháp hay Đã lập kế hoạch. \
-            NOTHING_TO_ASSIGN, TRIP_NOT_FOUND, UNKNOWN_REF, TOO_MANY, LIMIT_REACHED: không có thẻ nào.""")
+            refs lấy từ list_delivery_requirements (status PENDING) trong lượt này, tối đa 5. Chuyến bỏ trống là \
+            chuyến đang xem. PROPOSED: thẻ đã soạn; skipped là các yêu cầu không đưa vào được (NOT_PENDING không còn \
+            chờ, PACKAGES_INCOMPLETE chưa nhận đủ kiện). TOO_MANY: quá 5, gọi lại với 5 yêu cầu có hạn gần nhất và \
+            nói còn bao nhiêu yêu cầu chưa vào thẻ. NOTHING_TO_ASSIGN: không yêu cầu nào đưa vào được, lý do ở \
+            skipped. TRIP_NOT_EDITABLE: chuyến không còn ở Nháp hay Đã lập kế hoạch. TRIP_NOT_FOUND, UNKNOWN_REF: \
+            không có thẻ. LIMIT_REACHED: lượt này đã có một thẻ và thẻ đó vẫn còn; yêu cầu còn lại để lượt sau.""")
     public Result propose(
             @ToolParam(description = """
                     Ký hiệu (ref) của các yêu cầu giao cần đưa vào chuyến, đúng như list_delivery_requirements đã \
@@ -111,11 +114,16 @@ public class ProposeAssignTool implements AssistantTool {
                 return new Result(UNKNOWN_REF, List.of());
             }
         }
+        // Mã chuyến mô hình nói phải đúng dạng TRIP-…: sai dạng là không có chuyến, không tra gì và không lùi về chuyến
+        // đang xem (mô hình đã chủ ý chỉ một chuyến khác). Bỏ trống mới là chuyến đang xem.
+        String named = StringUtils.hasText(tripCode) ? tripCode.strip().toUpperCase(Locale.ROOT) : null;
+        if (named != null && !LinkCatalog.isTripCode(named)) {
+            return new Result(TRIP_NOT_FOUND, List.of());
+        }
         Long companyId = currentUser.getCurrentCompanyId();
         Trip trip;
         try {
-            trip = trips.requireTrip(StringUtils.hasText(tripCode) ? tripCode.strip() : turn.currentTripCode(),
-                    companyId);
+            trip = trips.requireTrip(named != null ? named : turn.currentTripCode(), companyId);
         } catch (AppException e) {
             return new Result(TRIP_NOT_FOUND, List.of());
         }
@@ -134,7 +142,7 @@ public class ProposeAssignTool implements AssistantTool {
             } else {
                 items.add(new ActionProposal.Item(requirement.getId(), requirement.getCustomerName(),
                         requirement.getDestination(), requirement.getDeadline(),
-                        requirement.getExpectedPackageCount()));
+                        requirement.getReceivedPackageCount()));
             }
         }
         if (items.isEmpty()) {

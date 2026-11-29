@@ -10,7 +10,11 @@ import java.util.List;
  * không bao giờ trong kết quả công cụ đưa cho mô hình.
  *
  * @param type        loại thao tác; hiện chỉ {@link #ASSIGN_REQUIREMENTS}
- * @param backToDraft chuyến đang Đã lập kế hoạch và việc thêm điểm giao sẽ đưa nó về Nháp (bỏ tuyến đã tối ưu)
+ * @param backToDraft chuyến đang Đã lập kế hoạch. Xác nhận một dòng (đúng {@code assignRequirementToTrip}) làm mất công
+ *                    của lần lập kế hoạch: bỏ tuyến đã tối ưu (kèm giờ đến dự kiến của các điểm giao), đưa mọi phương án
+ *                    xếp của chuyến thành lỗi thời và thôi là bản duyệt ({@code markStaleByTripId}), rồi đưa chuyến về
+ *                    Nháp. Phương án phải tối ưu và duyệt lại. Chuyến Nháp thì phương án xếp cũng thành lỗi thời như vậy
+ *                    (và tuyến, nếu có, cũng bị bỏ), chỉ không có bước về Nháp.
  * @param items       các dòng của thẻ, tối đa {@value #MAX_ITEMS}
  */
 public record ActionProposal(String type, Long tripId, String tripCode, boolean backToDraft, List<Item> items) {
@@ -23,7 +27,10 @@ public record ActionProposal(String type, Long tripId, String tripCode, boolean 
         items = items == null ? List.of() : List.copyOf(items);
     }
 
-    /** Một yêu cầu giao trong thẻ; {@code packages} là số kiện dự kiến (đã nhận đủ). */
+    /**
+     * Một yêu cầu giao trong thẻ; {@code packages} là số kiện đã nhận, tức số kiện sẽ vào chuyến (không ít hơn số dự
+     * kiến, nhưng có thể nhiều hơn). Tên khách, điểm đến và hạn có thể {@code null}; JSON vẫn giữ khoá với giá trị null.
+     */
     public record Item(Long requirementId, String customerName, String destination, LocalDateTime deadline,
                        Integer packages) {
     }

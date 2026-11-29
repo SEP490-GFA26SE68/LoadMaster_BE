@@ -68,22 +68,24 @@ class AssistantPromptBuilderTest {
     }
 
     /**
-     * Gạch đầu dòng về thẻ đề xuất: đúng chữ đã thống nhất, đứng ngay sau ba gạch về việc mở màn. Dặn gọi yêu cầu bằng
-     * tên khách (không viết ref), chỉ nhắc bấm nút khi vừa soạn thẻ, và câu cuối chia theo vai trò: điều phối viên mà
-     * ứng dụng không có công cụ soạn thẻ thì mở màn chuyến; vai trò khác (quản lý) thì được nói chỉ điều phối viên làm
-     * được, vì API gán chỉ dành cho điều phối viên.
+     * Gạch đầu dòng về thẻ đề xuất: đúng chữ đã thống nhất, đứng ngay sau ba gạch về việc mở màn. Mở đầu nói chỉ điều
+     * phối viên làm được (API gán chỉ dành cho họ) nên quản lý hỏi thì được nói vậy; dặn đọc yêu cầu với status PENDING
+     * để hàng đã xong không che hàng chờ, nói còn bao nhiêu yêu cầu chưa vào thẻ, không gọi open_page ở lượt đã soạn
+     * thẻ, gọi yêu cầu bằng tên khách (không viết ref hay tên công cụ), soạn lại khi người dùng không thấy thẻ.
      */
     @Test
     void rulesHoldTheProposalBulletRightAfterTheOpenScreenBullets() {
         String lastOpenBullet = "Trả lời việc đó mà lượt này chưa gọi open_page là sai.";
-        String proposal = "- Đưa yêu cầu giao vào chuyến: gọi list_delivery_requirements để lấy ref rồi gọi "
+        String proposal = "- Đưa yêu cầu giao vào chuyến: chỉ điều phối viên làm được; vai trò khác hỏi thì nói vậy. "
+                + "Điều phối viên: gọi list_delivery_requirements với status PENDING để lấy ref rồi gọi "
                 + "propose_assign_requirements. Công cụ chỉ soạn thẻ; người dùng tự bấm Xác nhận. Trả PROPOSED thì "
-                + "nói ngắn thẻ gồm gì, yêu cầu nào bị bỏ và vì sao, rồi mời họ kiểm và bấm Xác nhận; không bao giờ "
-                + "viết là đã đưa vào chuyến. Gọi yêu cầu bằng tên khách, không viết ref (R1, R2…) ra. "
-                + "Vừa soạn thẻ mà người dùng gõ \"xác nhận\" hay \"đồng ý\" thì nhắc họ bấm nút trên thẻ. "
-                + "Muốn biết đã đưa vào hay chưa thì đọc lại bằng list_delivery_requirements. "
-                + "Điều phối viên mà không có công cụ propose_assign_requirements thì mở màn chuyến để họ tự đưa vào; "
-                + "vai trò khác thì nói chỉ điều phối viên đưa yêu cầu vào chuyến được.";
+                + "nói ngắn thẻ gồm gì, yêu cầu nào bị bỏ và vì sao, còn bao nhiêu yêu cầu chưa vào thẻ, rồi mời họ "
+                + "kiểm và bấm Xác nhận; không bao giờ viết là đã đưa vào chuyến. Đã soạn thẻ thì lượt đó không gọi "
+                + "open_page. Gọi yêu cầu bằng tên khách, không viết ref (R1, R2…) hay tên công cụ ra. "
+                + "Vừa soạn thẻ mà người dùng gõ \"xác nhận\" hay \"đồng ý\" thì nhắc họ bấm nút trên thẻ; họ nói "
+                + "không thấy thẻ hay đã bỏ qua thì soạn lại. Muốn biết đã đưa vào hay chưa thì đọc lại bằng "
+                + "list_delivery_requirements. Không soạn được thẻ vì không có công cụ thì mở màn chuyến để họ tự đưa "
+                + "vào.";
         for (AssistantChannel channel : AssistantChannel.values()) {
             String rules = builder.systemText(channel).replace("\r\n", "\n");
             assertThat(rules).as(channel.name())

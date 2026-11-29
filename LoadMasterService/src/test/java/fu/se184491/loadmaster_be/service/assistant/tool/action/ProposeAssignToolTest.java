@@ -23,6 +23,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.tool.ToolCallback;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
@@ -34,6 +36,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -57,6 +60,9 @@ class ProposeAssignToolTest {
     private static final LocalDateTime DEADLINE = LocalDateTime.of(2026, 11, 30, 17, 0);
     /** Điều phối viên trên ứng dụng khai {@code supports: ["proposal"]}: người duy nhất được dùng công cụ này. */
     private static final ToolScope DISPATCHER_WITH_CARDS = ToolScope.of(UserRole.DISPATCHER).withProposals();
+
+    /** Như ObjectMapper của ứng dụng: không đặt gì về trường {@code null} nên mọi khoá đều ra, giá trị {@code null}. */
+    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final CurrentUserService currentUser = mock(CurrentUserService.class);
     private final TripLookupHelper trips = mock(TripLookupHelper.class);
@@ -222,6 +228,75 @@ class ProposeAssignToolTest {
         assertThat(named.proposal().tripId()).isEqualTo(88L);
         assertThat(named.proposal().backToDraft()).isTrue();
         assertOnlyRead(90417L, 90417L);
+    }
+
+    /** Mã chuyến do mô hình đưa phải đúng dạng TRIP-…: sai dạng là không có chuyến, không tra gì và không lùi về chuyến đang xem. */
+    @Test
+    void aTripCodeThatIsNotShapedLikeOneIsTripNotFoundWithoutAnyLookup() {
+        AssistantTurn turn = turnListing(90417L);
+
+        for (String bad : List.of("3", "42", "TRIP", "TRIP-", "trip", "2026-0914", "TRIP 2026", "TRIP-2026-0914;DROP",
+                "../TRIP-1", "TRIP-" + "A".repeat(41))) {
+            assertThat(tool.propose(List.of("R1"), bad, context(turn)).status()).as(bad).isEqualTo("TRIP_NOT_FOUND");
+        }
+
+        assertThat(turn.proposal()).isNull();
+        verifyNoInteractions(currentUser, trips, requirements);
+    }
+
+    @Test
+    void aTripCodeIsStrippedAndUpperCasedBeforeTheLookup() {
+        tripIn(TripStatus.DRAFT);
+        waiting(90417L, "Thế Giới Di Động", 12, 12);
+        AssistantTurn turn = turnListing(90417L);
+
+        ProposeAssignTool.Result result = tool.propose(List.of("R1"), "  trip-2026-0914 ", context(turn));
+
+        assertThat(result.status()).isEqualTo("PROPOSED");
+        assertThat(turn.proposal().tripCode()).isEqualTo(TRIP_CODE);
+        verify(trips).requireTrip(TRIP_CODE, COMPANY);
+        verifyNoMoreInteractions(trips);
+    }
+
+    @Test
+    void anUnknownRefStillComesBeforeABadTripCode() {
+        AssistantTurn turn = turnListing(90417L);
+
+        assertThat(tool.propose(List.of("R9"), "3", context(turn)).status()).isEqualTo("UNKNOWN_REF");
+        verifyNoInteractions(currentUser, trips, requirements);
+    }
+
+    /** Vào chuyến là số kiện đã nhận, nên dòng thẻ mang số đó (dự kiến chỉ để so đủ hay thiếu). */
+    @Test
+    void aLineCarriesTheReceivedPackageCountBecauseThatIsWhatGoesIntoTheTrip() {
+        tripIn(TripStatus.DRAFT);
+        waiting(90417L, "Nhận nhiều hơn dự kiến", 4, 6);
+        waiting(90418L, "Nhận đúng dự kiến", 4, 4);
+        AssistantTurn turn = turnListing(90417L, 90418L);
+
+        assertThat(propose(turn, "R1", "R2").status()).isEqualTo("PROPOSED");
+
+        assertThat(turn.proposal().items()).extracting(ActionProposal.Item::requirementId, ActionProposal.Item::packages)
+                .containsExactly(tuple(90417L, 6), tuple(90418L, 4));
+    }
+
+    /** Tên khách, điểm đến hay hạn vắng thì dòng vẫn ra và JSON giữ khoá với giá trị null: kiểu của web là {@code string | null}. */
+    @Test
+    void aLineWithoutCustomerNameDestinationOrDeadlineKeepsTheKeysAsNull() {
+        tripIn(TripStatus.DRAFT);
+        stored(DeliveryRequirementResponse.builder().id(90417L).status(DeliveryRequirementStatus.PENDING)
+                .expectedPackageCount(2).receivedPackageCount(2).build());
+        AssistantTurn turn = turnListing(90417L);
+
+        assertThat(propose(turn, "R1").status()).isEqualTo("PROPOSED");
+
+        JsonNode line = JSON.readTree(JSON.writeValueAsString(turn.proposal())).get("items").get(0);
+        assertThat(line.get("requirementId").asLong()).isEqualTo(90417L);
+        for (String key : List.of("customerName", "destination", "deadline")) {
+            assertThat(line.has(key)).as("khoá %s có mặt", key).isTrue();
+            assertThat(line.get(key).isNull()).as("khoá %s là null", key).isTrue();
+        }
+        assertThat(line.get("packages").asInt()).isEqualTo(2);
     }
 
     @Test
@@ -490,11 +565,13 @@ class ProposeAssignToolTest {
         assertThat(callback.getToolDefinition().name()).isEqualTo("propose_assign_requirements");
         assertThat(callback.getToolDefinition().description()).isEqualTo(
                 "Soạn một thẻ đề xuất đưa yêu cầu giao vào chuyến; không ghi gì. Người dùng tự kiểm thẻ và bấm Xác nhận. "
-                        + "refs lấy từ list_delivery_requirements trong lượt này (tối đa 5). Chuyến bỏ trống là chuyến "
-                        + "đang xem. PROPOSED: thẻ đã soạn; skipped là các yêu cầu không đưa vào được (NOT_PENDING không "
-                        + "còn chờ, PACKAGES_INCOMPLETE chưa nhận đủ kiện). TRIP_NOT_EDITABLE: chuyến không còn ở Nháp "
-                        + "hay Đã lập kế hoạch. NOTHING_TO_ASSIGN, TRIP_NOT_FOUND, UNKNOWN_REF, TOO_MANY, LIMIT_REACHED: "
-                        + "không có thẻ nào.");
+                        + "refs lấy từ list_delivery_requirements (status PENDING) trong lượt này, tối đa 5. Chuyến bỏ "
+                        + "trống là chuyến đang xem. PROPOSED: thẻ đã soạn; skipped là các yêu cầu không đưa vào được "
+                        + "(NOT_PENDING không còn chờ, PACKAGES_INCOMPLETE chưa nhận đủ kiện). TOO_MANY: quá 5, gọi lại "
+                        + "với 5 yêu cầu có hạn gần nhất và nói còn bao nhiêu yêu cầu chưa vào thẻ. NOTHING_TO_ASSIGN: "
+                        + "không yêu cầu nào đưa vào được, lý do ở skipped. TRIP_NOT_EDITABLE: chuyến không còn ở Nháp "
+                        + "hay Đã lập kế hoạch. TRIP_NOT_FOUND, UNKNOWN_REF: không có thẻ. LIMIT_REACHED: lượt này đã có "
+                        + "một thẻ và thẻ đó vẫn còn; yêu cầu còn lại để lượt sau.");
         String schema = callback.getToolDefinition().inputSchema();
         assertThat(schema).contains("\"refs\"").contains("\"tripCode\"")
                 .doesNotContain("requirementId").doesNotContain("tripId").doesNotContain("ToolContext")
