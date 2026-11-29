@@ -62,6 +62,16 @@ public final class FakeChatModel implements ChatModel {
         return this;
     }
 
+    /**
+     * Mô hình kết thúc bằng tin không có khối nội dung nào: {@code ChatResponse} có metadata (model, token) nhưng
+     * danh sách generation rỗng, nên {@code getResult()} là {@code null}.
+     */
+    public FakeChatModel emptyReply(int inputTokens, int outputTokens) {
+        replies.addLast(() -> new ChatResponse(List.of(), ChatResponseMetadata.builder()
+                .model(MODEL).usage(new DefaultUsage(inputTokens, outputTokens)).build()));
+        return this;
+    }
+
     /** Hết câu đã xếp thì đòi công cụ mãi: thử xem vòng gọi có dừng không. */
     public FakeChatModel toolCallAlways(String tool, String arguments, int inputTokens, int outputTokens) {
         fallback = () -> toolUse(tool, arguments, "tool_use", inputTokens, outputTokens);

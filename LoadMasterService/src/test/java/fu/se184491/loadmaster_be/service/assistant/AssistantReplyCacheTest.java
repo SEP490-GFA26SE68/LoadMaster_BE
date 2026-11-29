@@ -31,6 +31,7 @@ import fu.se184491.loadmaster_be.service.assistant.tool.AssistantTool;
 import fu.se184491.loadmaster_be.service.assistant.tool.AssistantToolRegistry;
 import fu.se184491.loadmaster_be.service.assistant.tool.AssistantTurn;
 import fu.se184491.loadmaster_be.service.assistant.tool.action.LinkTool;
+import fu.se184491.loadmaster_be.service.assistant.tool.action.OpenPageTool;
 import fu.se184491.loadmaster_be.service.assistant.tool.data.PricingPlansTool;
 import fu.se184491.loadmaster_be.service.subscription.SubscriptionPlanService;
 import org.junit.jupiter.api.BeforeEach;
@@ -127,12 +128,18 @@ class AssistantReplyCacheTest {
         AssistantToolRegistry tools = new AssistantToolRegistry(List.of(extra), toolCalls, clock);
         GuestReplyCache cache = new GuestReplyCache(properties, planRepository, promptBuilder, clock);
         return new AssistantService(beans.getBeanProvider(ChatModel.class), properties, limiter, budget,
-                promptBuilder, loop, tools, conversations, messages, transactionManager, clock, cache, stats);
+                promptBuilder, loop, tools, conversations, messages, transactionManager, clock, cache, stats,
+                null);
     }
 
     private static AssistantAskCommand guest(String conversationId, String message) {
         return new AssistantAskCommand(conversationId, message, "vi", null, null, null, GUEST_KEY, "203.0.113.7",
                 AssistantChannel.PUBLIC);
+    }
+
+    /** Lượt do ứng dụng khách khai mở được màn ({@code supports: ["open_page"]}). */
+    private static AssistantAskCommand canOpenScreens(AssistantAskCommand command) {
+        return command.withSupports(AssistantAskCommand.OPEN_PAGE);
     }
 
     private static PricingPlansTool pricingTool() {
@@ -220,6 +227,94 @@ class AssistantReplyCacheTest {
         service.ask(guest(null, QUESTION));
 
         assertThat(model.calls()).isEqualTo(4);
+    }
+
+    @Test
+    void turnThatEndsWithAnEmptyMessageIsNotCached() {
+        model.textThenToolCall("Gói Basic 1.200.000 đ mỗi tháng.", "suggest_link", "{\"target\":\"PRICING\"}", 900, 20)
+                .emptyReply(950, 2)
+                .textThenToolCall("Gói Basic 1.200.000 đ mỗi tháng.", "suggest_link", "{\"target\":\"PRICING\"}", 900, 20)
+                .emptyReply(950, 2);
+        AssistantService service = service(new LinkTool());
+
+        AssistantReply first = service.ask(guest(null, QUESTION));
+        AssistantReply second = service.ask(guest(null, QUESTION));
+
+        assertThat(first.reply()).isEqualTo("Gói Basic 1.200.000 đ mỗi tháng.");
+        assertThat(second.usage()).isNotEqualTo(TokenUsage.ZERO);
+        assertThat(model.calls()).isEqualTo(4);
+        assertThat(stats.stats(DAY, DAY).byRoute()).containsEntry("MODEL", 2L).containsEntry("CACHED", 0L);
+    }
+
+    @Test
+    void turnThatOpensAScreenIsNotCached() {
+        model.toolCall("open_page", "{\"target\":\"PRICING\"}", 900, 20)
+                .reply("Mình đang mở Bảng giá cho bạn.", 1000, 15)
+                .toolCall("open_page", "{\"target\":\"PRICING\"}", 900, 20)
+                .reply("Mình đang mở Bảng giá cho bạn.", 1000, 15);
+        AssistantService service = service(new LinkTool(), new OpenPageTool());
+
+        AssistantReply first = service.ask(canOpenScreens(guest(null, QUESTION)));
+        AssistantReply second = service.ask(canOpenScreens(guest(null, QUESTION)));
+
+        assertThat(first.navigate()).isEqualTo(new AssistantLink("Bảng giá", "/bang-gia"));
+        assertThat(second.navigate()).isEqualTo(new AssistantLink("Bảng giá", "/bang-gia"));
+        assertThat(model.calls()).isEqualTo(4);
+        assertThat(stats.stats(DAY, DAY).byRoute()).containsEntry("MODEL", 2L).containsEntry("CACHED", 0L);
+    }
+
+    @Test
+    void openedScreenWithNothingWrittenGetsTheOpeningSentenceAndIsNotCached() {
+        model.toolCall("open_page", "{\"target\":\"PRICING\"}", 900, 20).emptyReply(950, 2)
+                .toolCall("open_page", "{\"target\":\"PRICING\"}", 900, 20).emptyReply(950, 2);
+        AssistantService service = service(new LinkTool(), new OpenPageTool());
+
+        AssistantReply first = service.ask(canOpenScreens(guest(null, QUESTION)));
+        AssistantReply second = service.ask(canOpenScreens(guest(null, QUESTION)));
+
+        assertThat(first.reply()).isEqualTo("Mình đang mở màn Bảng giá.");
+        assertThat(first.navigate()).isEqualTo(new AssistantLink("Bảng giá", "/bang-gia"));
+        assertThat(second.reply()).isEqualTo("Mình đang mở màn Bảng giá.");
+        assertThat(model.calls()).isEqualTo(4);
+        assertThat(stats.stats(DAY, DAY).byRoute()).containsEntry("MODEL", 2L).containsEntry("CACHED", 0L);
+    }
+
+    @Test
+    void cachedReplayOfALinkedAnswerCarriesTheLinkAndNoScreenToOpen() {
+        model.toolCall("get_pricing_plans", "{}", 900, 20)
+                .textThenToolCall("Gói Basic 1.200.000 đ mỗi tháng.", "suggest_link", "{\"target\":\"PRICING\"}", 1000, 15)
+                .reply("", 1100, 5);
+        AssistantService service = service(pricingTool(), new LinkTool(), new OpenPageTool());
+
+        AssistantReply first = service.ask(guest(null, QUESTION));
+        AssistantReply replayed = service.ask(guest(null, QUESTION));
+
+        assertThat(first.navigate()).isNull();
+        assertThat(replayed.usage()).isEqualTo(TokenUsage.ZERO);
+        assertThat(replayed.links()).containsExactly(new AssistantLink("Bảng giá", "/bang-gia"));
+        assertThat(replayed.navigate()).isNull();
+    }
+
+    /**
+     * Khoá đệm không chứa {@code supports}, và vẫn an toàn: lượt nào mở màn không bao giờ vào đệm, còn câu đã đệm
+     * không mang {@code navigate}, nên máy khách nào nhận lại cũng được một câu đúng (liên kết để bấm).
+     */
+    @Test
+    void aReplyCachedForAClientWithoutSupportsServesAClientThatCanOpenScreensWithoutAScreenToOpen() {
+        model.toolCall("get_pricing_plans", "{}", 900, 20)
+                .textThenToolCall("Gói Basic 1.200.000 đ mỗi tháng, bạn xem ở Bảng giá.", "suggest_link",
+                        "{\"target\":\"PRICING\"}", 1000, 15)
+                .reply("", 1100, 5);
+        AssistantService service = service(pricingTool(), new LinkTool(), new OpenPageTool());
+
+        AssistantReply first = service.ask(guest(null, QUESTION));
+        AssistantReply forOpeningClient = service.ask(canOpenScreens(guest(null, QUESTION)));
+
+        assertThat(model.calls()).isEqualTo(3);
+        assertThat(forOpeningClient.usage()).isEqualTo(TokenUsage.ZERO);
+        assertThat(forOpeningClient.reply()).isEqualTo(first.reply());
+        assertThat(forOpeningClient.links()).containsExactly(new AssistantLink("Bảng giá", "/bang-gia"));
+        assertThat(forOpeningClient.navigate()).isNull();
     }
 
     @Test

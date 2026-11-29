@@ -15,7 +15,7 @@ import java.util.function.Supplier;
 
 /**
  * Trạng thái của một lượt hỏi mà công cụ hành động đọc và ghi: phạm vi, ngôn ngữ, liên kết đã gắn, việc chuyển nhân
- * viên, lệnh cho khung 3D và phương án đang xem. Sổ công cụ đưa nó tới công cụ qua {@link ToolContext} ({@link #CONTEXT_KEY}); dịch vụ đọc lại sau vòng gọi để
+ * viên, màn sẽ mở, lệnh cho khung 3D, phương án đang xem, chuyến và màn đang mở. Sổ công cụ đưa nó tới công cụ qua {@link ToolContext} ({@link #CONTEXT_KEY}); dịch vụ đọc lại sau vòng gọi để
  * dựng câu trả lời và lưu tin. Một lượt chạy trên một luồng nên không cần đồng bộ.
  */
 public final class AssistantTurn {
@@ -30,7 +30,11 @@ public final class AssistantTurn {
     private final List<Line> recent;
     private final Map<String, AssistantLink> links = new LinkedHashMap<>();
     private final Long viewerPlanId;
+    private final String currentTripCode;
+    private final String currentPath;
     private final List<UiAction> uiActions = new ArrayList<>();
+    /** Màn lượt này mở ngay khi câu trả lời hiện ra; {@code null}: không mở. */
+    private AssistantLink navigate;
     /** {@code null}: chưa công cụ nào đọc phương án đang xem trong lượt này. */
     private Optional<ViewerPlan> viewerPlan;
     private String ticketCode;
@@ -54,6 +58,16 @@ public final class AssistantTurn {
     /** @param viewerPlanId phương án đang mở ở khung 3D (chỉ khi {@code scope.viewer()}), hoặc {@code null} */
     public AssistantTurn(ToolScope scope, String locale, Long conversationId, boolean handoffInvited,
                          String ticketCode, List<Line> recent, Long viewerPlanId) {
+        this(scope, locale, conversationId, handoffInvited, ticketCode, recent, viewerPlanId, null, null);
+    }
+
+    /**
+     * @param currentTripCode mã chuyến đang mở đã tra được trong công ty của người hỏi, hoặc {@code null}
+     * @param currentPath     màn đang mở, mã chuyến thay cho số trong địa chỉ; {@code null} khi không có màn hợp lệ
+     */
+    public AssistantTurn(ToolScope scope, String locale, Long conversationId, boolean handoffInvited,
+                         String ticketCode, List<Line> recent, Long viewerPlanId, String currentTripCode,
+                         String currentPath) {
         this.scope = scope;
         this.locale = locale;
         this.conversationId = conversationId;
@@ -61,6 +75,8 @@ public final class AssistantTurn {
         this.ticketCode = ticketCode;
         this.recent = recent == null ? List.of() : List.copyOf(recent);
         this.viewerPlanId = scope != null && scope.viewer() ? viewerPlanId : null;
+        this.currentTripCode = currentTripCode;
+        this.currentPath = currentPath;
     }
 
     /** Lượt của một lần gọi công cụ; thiếu là lỗi lập trình (sổ công cụ luôn gắn lượt khi gọi qua {@link AssistantToolRegistry#toolsFor(AssistantTurn, ToolCallLog)}). */
@@ -108,9 +124,36 @@ public final class AssistantTurn {
         return List.copyOf(links.values());
     }
 
+    /**
+     * Mở một màn khi câu trả lời hiện ra. Mỗi lượt mở một màn: gọi lại với đúng màn đó vẫn được, màn khác thì
+     * {@code false} và màn đã mở giữ nguyên.
+     */
+    public boolean open(AssistantLink link) {
+        if (navigate != null && !navigate.to().equals(link.to())) {
+            return false;
+        }
+        navigate = link;
+        return true;
+    }
+
+    /** Màn lượt này mở, hoặc {@code null} khi không mở màn nào. */
+    public AssistantLink navigate() {
+        return navigate;
+    }
+
     /** Phương án đang mở ở khung 3D, hoặc {@code null} khi lượt không hỏi từ khung 3D. */
     public Long viewerPlanId() {
         return viewerPlanId;
+    }
+
+    /** Mã chuyến đang mở, hoặc {@code null} khi màn không phải của một chuyến hay chuyến không tra được. */
+    public String currentTripCode() {
+        return currentTripCode;
+    }
+
+    /** Màn đang mở sau khi làm sạch, mã chuyến thay cho số; {@code null} khi không có màn hợp lệ. */
+    public String currentPath() {
+        return currentPath;
     }
 
     /** Phương án đang xem, đọc một lần mỗi lượt qua {@code loader} (trống: không đọc được, ví dụ của công ty khác). */

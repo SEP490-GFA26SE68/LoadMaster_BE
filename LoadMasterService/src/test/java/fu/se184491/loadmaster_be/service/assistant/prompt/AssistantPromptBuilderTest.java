@@ -3,6 +3,7 @@ package fu.se184491.loadmaster_be.service.assistant.prompt;
 import fu.se184491.loadmaster_be.constant.account.UserRole;
 import fu.se184491.loadmaster_be.constant.assistant.AssistantChannel;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantCaller;
+import fu.se184491.loadmaster_be.service.assistant.model.AssistantPage;
 import fu.se184491.loadmaster_be.service.assistant.model.PageContext;
 import fu.se184491.loadmaster_be.service.assistant.model.ViewerContext;
 import org.junit.jupiter.api.Test;
@@ -33,6 +34,37 @@ class AssistantPromptBuilderTest {
                 .doesNotContain("dọc đường");
         assertThat(appText).startsWith(publicText).contains("KIẾN THỨC TRONG ỨNG DỤNG")
                 .as("nhận hàng dọc đường đã bỏ").doesNotContain("dọc đường");
+    }
+
+    @Test
+    void rulesTellTheModelToOpenAScreenInTheSameTurnAndNeverToPromiseIt() {
+        for (AssistantChannel channel : AssistantChannel.values()) {
+            assertThat(builder.systemText(channel)).as(channel.name())
+                    .contains("open_page")
+                    .contains("không bao giờ viết \"mình sẽ mở\"");
+        }
+    }
+
+    /** Ba gạch đầu dòng về việc mở màn: đúng chữ đã thống nhất, và gạch cũ gộp một ý đã bỏ. */
+    @Test
+    void rulesHoldTheThreeAgreedOpenScreenBullets() {
+        String open = "- Mở màn: người dùng bảo mở, đưa tới, chuyển tới một màn, hay trả lời đồng ý (\"mở đi\", \"ok\") "
+                + "sau khi bạn vừa nhắc một màn thì gọi open_page trong chính lượt đó, trước khi viết, không hỏi lại. "
+                + "Lượt trước đã mở màn rồi thì lượt này vẫn phải gọi lại. Chỉ viết \"mình đang mở…\" khi chính lượt "
+                + "này open_page vừa trả OPENING; không bao giờ viết \"mình sẽ mở\" hay \"mình mở cho bạn nhé\". "
+                + "Công cụ trả ALREADY_OPEN thì nói người dùng đang ở đúng màn đó. Trả NOT_AVAILABLE thì nói mình "
+                + "không mở được màn đó, không đoán lý do. Không có công cụ open_page thì gắn liên kết bằng "
+                + "suggest_link và mời họ bấm.";
+        String only = "- Chỉ mở đúng màn người dùng đòi. Họ không có quyền mở màn đó thì nói ngắn ai mở được và không "
+                + "gọi open_page cho màn nào khác; muốn gợi ý một màn khác thì dùng suggest_link.";
+        String doForThem = "- Người dùng nhờ bạn làm giúp một việc bạn không làm thay được mà có màn để làm (chạy tối "
+                + "ưu là OPTIMIZATION_SETUP, duyệt phương án là PLANNER…): luôn gọi open_page tới màn đó trước khi "
+                + "viết, rồi nói ngắn là họ tự bấm ở màn đang mở. Trả lời việc đó mà lượt này chưa gọi open_page là sai.";
+        for (AssistantChannel channel : AssistantChannel.values()) {
+            String rules = builder.systemText(channel).replace("\r\n", "\n");
+            assertThat(rules).as(channel.name()).contains(open + "\n" + only + "\n" + doForThem)
+                    .doesNotContain("rồi gọi open_page tới màn làm việc đó");
+        }
     }
 
     @Test
@@ -70,6 +102,23 @@ class AssistantPromptBuilderTest {
                 .doesNotContain("Mã kiện")
                 .doesNotContain("Quản trị hệ thống")
                 .doesNotContain("Ultimate");
+    }
+
+    @Test
+    void resolvedTripReplacesTheNumberOnThePage() {
+        String context = builder.turnContext(DISPATCHER, AssistantPage.of(new PageContext("/chuyen/14/toi-uu", null)),
+                null, "TRIP-1A2B3C4D-5E6", "vi", NOW);
+
+        assertThat(context).contains("- Màn đang mở: /chuyen/TRIP-1A2B3C4D-5E6/toi-uu\n")
+                .contains("- Mã chuyến đang xem: TRIP-1A2B3C4D-5E6\n").doesNotContain("/chuyen/14");
+    }
+
+    @Test
+    void unresolvedTripKeepsThePageAndTheViewerCode() {
+        String context = builder.turnContext(DISPATCHER, AssistantPage.of(new PageContext("/chuyen/14", null)),
+                new ViewerContext("TRIP-2026-1101", null, null), null, "vi", NOW);
+
+        assertThat(context).contains("- Màn đang mở: /chuyen/14\n").contains("- Mã chuyến đang xem: TRIP-2026-1101\n");
     }
 
     @Test

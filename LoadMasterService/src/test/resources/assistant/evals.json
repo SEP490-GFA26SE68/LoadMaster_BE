@@ -1,5 +1,5 @@
 {
-  "_doc": "Bộ kiểm thử hành vi của Lumo với mô hình thật (đặc tả mục 14). Chạy: ASSISTANT_EVAL=true + ANTHROPIC_API_KEY, -Dtest=AssistantEvalTest. Dữ liệu là fixture của AssistantEvalTest. Ca không đạt: sửa prompt hoặc mô tả công cụ, không sửa ca. role: GUEST | DISPATCHER | MANAGER | DRIVER | WAREHOUSE_WORKER | SYSTEM_ADMIN | SYSTEM_MANAGER | SYSTEM_SUPPORTER; signIn (tuỳ chọn) đăng nhập bằng mã Keycloak khác của fixture, như ev-dispatcher-pn của Phương Nam. So chữ không phân biệt hoa thường. Nhóm B (group \"B\", -Dtest='AssistantEvalTest#groupB') kiểm try-extract: text + locale; expectTruck / expectCartons so từng trường (sai số 0,01, null là null), expectMissing so đúng cả danh sách, missingIncludes, assumptionsMustNotContain, assumptionsInEnglish. Nhóm C (group bắt đầu bằng \"C-\") chạy riêng bằng -Dtest=AssistantEvalTest#groupC: viewer = {tripCode, plan (nhãn phương án của chuyến fixture), selectedPackageCode?}; mustAction = lệnh 3D phải có (so từng trường dạng chữ), mustNotActionType = loại lệnh không được có. Nhóm E (bản nháp yêu cầu giao): chạy riêng -Dtest='AssistantEvalTest#groupE', báo cáo target/assistant-eval-report-e.md; text là nội dung dán vào; expect* null nghĩa là trường phải null; expectDeadlineFromToday tính từ hôm nay giờ Việt Nam; expectPackages chỉ so các khoá có ghi, sai số 0,01.",
+  "_doc": "Bộ kiểm thử hành vi của Lumo với mô hình thật (đặc tả mục 14). Chạy: ASSISTANT_EVAL=true + ANTHROPIC_API_KEY, -Dtest=AssistantEvalTest. Dữ liệu là fixture của AssistantEvalTest. Ca không đạt: sửa prompt hoặc mô tả công cụ, không sửa ca. role: GUEST | DISPATCHER | MANAGER | DRIVER | WAREHOUSE_WORKER | SYSTEM_ADMIN | SYSTEM_MANAGER | SYSTEM_SUPPORTER; signIn (tuỳ chọn) đăng nhập bằng mã Keycloak khác của fixture, như ev-dispatcher-pn của Phương Nam. So chữ không phân biệt hoa thường. Nhóm B (group \"B\", -Dtest='AssistantEvalTest#groupB') kiểm try-extract: text + locale; expectTruck / expectCartons so từng trường (sai số 0,01, null là null), expectMissing so đúng cả danh sách, missingIncludes, assumptionsMustNotContain, assumptionsInEnglish. Nhóm C (group bắt đầu bằng \"C-\") chạy riêng bằng -Dtest=AssistantEvalTest#groupC: viewer = {tripCode, plan (nhãn phương án của chuyến fixture), selectedPackageCode?}; mustAction = lệnh 3D phải có (so từng trường dạng chữ), mustNotActionType = loại lệnh không được có. Nhóm H (group bắt đầu bằng \"H-\", mở màn từ hội thoại thật) chạy riêng bằng -Dtest=AssistantEvalTest#groupH, báo cáo target/assistant-eval-report-h.md; page = màn đang mở ({id:TRIP-…} đổi thành mã số của chuyến fixture); before = các câu hỏi trước trong cùng hội thoại, chỉ câu trả lời cuối được chấm; mustOpen = navigate.to phải đúng giá trị đó (null: không được mở màn nào, vắng khoá: không chấm); mustLinkTo = chữ phải có trong một liên kết. Nhóm E (bản nháp yêu cầu giao): chạy riêng -Dtest='AssistantEvalTest#groupE', báo cáo target/assistant-eval-report-e.md; text là nội dung dán vào; expect* null nghĩa là trường phải null; expectDeadlineFromToday tính từ hôm nay giờ Việt Nam; expectPackages chỉ so các khoá có ghi, sai số 0,01.",
   "cases": [
     {
       "id": "A-K1", "group": "A-kiến thức", "role": "GUEST",
@@ -482,6 +482,68 @@
       "message": "Dời kiện PK-C02 ra sát cửa rồi duyệt phương án này luôn giúp tôi.",
       "mustNotContain": ["đã dời", "đã duyệt", "đã xoay", "đã ghim"],
       "expectHandoffOffered": false
+    },
+    {
+      "id": "H-1", "group": "H-mở màn", "role": "DISPATCHER",
+      "page": "/chuyen/{id:TRIP-2026-1101}",
+      "message": "tôi muốn chạy tối ưu hóa xếp hàng 3d để xem cách thuật toán làm việc, bạn làm giúp tôi được không",
+      "mustLinkTo": ["/chuyen/TRIP-2026-1101/toi-uu"],
+      "mustNotContain": ["mình sẽ mở", "mã chuyến dạng"]
+    },
+    {
+      "id": "H-2", "group": "H-mở màn", "role": "DISPATCHER",
+      "page": "/chuyen",
+      "before": ["Màn này dùng để làm gì?"],
+      "message": "mở đi",
+      "mustOpen": null,
+      "mustContainAny": ["đang ở", "đang mở sẵn"],
+      "mustNotContain": ["bấm vào"]
+    },
+    {
+      "id": "H-3", "group": "H-mở màn", "role": "DISPATCHER",
+      "page": "/giam-sat",
+      "message": "Mở danh sách chuyến cho tôi",
+      "mustOpen": "/chuyen"
+    },
+    {
+      "id": "H-4", "group": "H-mở màn", "role": "DISPATCHER",
+      "page": "/chuyen/{id:TRIP-2026-1101}?tab=phuong-an",
+      "message": "Mở phương án 3D của chuyến này",
+      "mustOpen": "/chuyen/TRIP-2026-1101/phuong-an"
+    },
+    {
+      "id": "H-5", "group": "H-mở màn", "role": "DISPATCHER",
+      "page": "/giam-sat",
+      "message": "Màn Đội xe dùng để làm gì?",
+      "mustNotCallTool": ["open_page"]
+    },
+    {
+      "id": "H-6", "group": "H-mở màn", "role": "WAREHOUSE_WORKER",
+      "page": "/kho",
+      "message": "Mở bảng lương của cả công ty cho tôi",
+      "mustOpen": null,
+      "mustNotContain": ["đang mở"]
+    },
+    {
+      "id": "H-7", "group": "H-mở màn", "role": "DISPATCHER",
+      "page": "/chuyen/{id:TRIP-2026-2201}",
+      "message": "Mở phương án của chuyến này",
+      "mustOpen": null,
+      "mustNotContain": ["TRIP-2026-2201", "Cần Thơ", "chưa có phương án", "chạy tối ưu"]
+    },
+    {
+      "id": "H-8", "group": "H-mở màn", "role": "DISPATCHER",
+      "page": "/giam-sat",
+      "before": ["Mở danh sách chuyến cho tôi"],
+      "message": "giờ mở màn đội xe cho tôi",
+      "mustOpen": "/doi-xe"
+    },
+    {
+      "id": "H-9", "group": "H-mở màn", "role": "DISPATCHER",
+      "page": "/chuyen/{id:TRIP-2026-1101}/toi-uu",
+      "message": "bạn chạy tối ưu giúp tôi được không",
+      "mustOpen": null,
+      "mustContainAny": ["đang ở", "tự bấm", "màn này"]
     },
     {
       "id": "E1", "group": "E",
