@@ -1,5 +1,8 @@
 package fu.se184491.loadmaster_be.service.assistant.loop;
 
+import com.anthropic.core.JsonValue;
+import com.anthropic.core.http.Headers;
+import com.anthropic.errors.BadRequestException;
 import fu.se184491.loadmaster_be.config.assistant.AssistantProperties;
 import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
@@ -10,6 +13,7 @@ import fu.se184491.loadmaster_be.service.assistant.support.MutableClock;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.ai.anthropic.AnthropicChatModel;
 import org.springframework.ai.anthropic.AnthropicChatOptions;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
@@ -22,8 +26,10 @@ import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
 import org.springframework.ai.tool.execution.ToolExecutionException;
 
+import java.lang.reflect.Field;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -405,6 +411,7 @@ class AssistantLoopTest {
             AnthropicChatOptions options = options(prompt);
             assertThat(options.getModel()).isEqualTo(FakeChatModel.MODEL);
             assertThat(options.getMaxTokens()).isEqualTo(FakeChatModel.MAX_TOKENS);
+            assertThat(options.getThinking().isAdaptive()).isTrue();
             assertThat(options.getDisableParallelToolUse()).isTrue();
             assertThat(options.getToolCallbacks()).extracting(tool -> tool.getToolDefinition().name())
                     .containsExactly("get_trip");
@@ -521,6 +528,127 @@ class AssistantLoopTest {
 
         assertThat(result.stopReason()).isEqualTo("refusal");
         assertThat(result.text()).isEqualTo(AssistantLoop.REFUSAL_VI);
+    }
+
+    /**
+     * Spring AI gửi lại một tin theo thứ tự chữ, suy nghĩ, gọi công cụ, còn mô hình sinh suy nghĩ trước: API trả 400 vì
+     * khối suy nghĩ gắn với những gì đứng trước nó. Vì vậy tin có suy nghĩ và chữ được tách làm hai.
+     */
+    @Test
+    void thinkingWithTextAndAToolCallIsSentBackWithTheThinkingFirst() {
+        FakeTool getTrip = FakeTool.returning("get_trip", TRIP);
+        model.thinkingThenToolCall("Để mình xem.", "get_trip", "{}", 900, 60).reply("Chuyến đang chờ duyệt.", 950, 20);
+
+        LoopResult result = run(List.of(getTrip));
+
+        List<Message> history = model.prompts().get(1).getInstructions();
+        assertThat(history).hasSize(5);
+        AssistantMessage thinking = (AssistantMessage) history.get(2);
+        assertThat(thinking.getText()).isEmpty();
+        assertThat(thinking.getToolCalls()).isEmpty();
+        assertThat(thinking.getMetadata()).containsAllEntriesOf(FakeChatModel.THINKING);
+        AssistantMessage said = (AssistantMessage) history.get(3);
+        assertThat(said.getText()).isEqualTo("Để mình xem.");
+        assertThat(said.getToolCalls()).extracting(AssistantMessage.ToolCall::name).containsExactly("get_trip");
+        assertThat(said.getMetadata()).doesNotContainKey(ThinkingReplay.THINKING);
+        assertThat(history.get(4)).isInstanceOf(ToolResponseMessage.class);
+        assertThat(result.text()).isEqualTo("Chuyến đang chờ duyệt.");
+    }
+
+    @Test
+    void thinkingWithOnlyAToolCallIsSentBackAsOneMessage() {
+        FakeTool getTrip = FakeTool.returning("get_trip", TRIP);
+        model.thinkingThenToolCall("", "get_trip", "{}", 900, 60).reply("Chuyến đang chờ duyệt.", 950, 20);
+
+        run(List.of(getTrip));
+
+        List<Message> history = model.prompts().get(1).getInstructions();
+        assertThat(history).hasSize(4);
+        AssistantMessage sent = (AssistantMessage) history.get(2);
+        assertThat(sent.getToolCalls()).hasSize(1);
+        assertThat(sent.getMetadata()).containsAllEntriesOf(FakeChatModel.THINKING);
+    }
+
+    /** Khoá này là của riêng Spring AI: đổi tên khi nâng cấp thì khối suy nghĩ không còn được tách, test phải đỏ. */
+    @Test
+    void thinkingIsReadFromTheKeySpringAiWritesItTo() throws ReflectiveOperationException {
+        Field key = AnthropicChatModel.class.getDeclaredField("ANTHROPIC_THINKING_CONTENTS_PROPERTY");
+        key.setAccessible(true);
+
+        assertThat(key.get(null)).isEqualTo(ThinkingReplay.THINKING);
+    }
+
+    @Test
+    void lastMessageWithOnlyThinkingIsEmptyAndThePreambleIsNotTheAnswer() {
+        FakeTool getTrip = FakeTool.returning("get_trip", TRIP);
+        model.textThenToolCall("Để mình xem.", "get_trip", "{}", 900, 30).thinkingOnly("end_turn", 950, 40);
+
+        LoopResult result = run(List.of(getTrip));
+
+        assertThat(result.text()).isEmpty();
+        assertThat(result.stopReason()).isEqualTo("empty");
+        assertThat(meter.total()).isEqualTo(new TokenUsage(1850, 70));
+    }
+
+    @Test
+    void thinkingCutOffByMaxTokensKeepsItsStopReasonAndThePreambleIsNotTheAnswer() {
+        FakeTool getTrip = FakeTool.returning("get_trip", TRIP);
+        model.textThenToolCall("Để mình xem.", "get_trip", "{}", 900, 30).thinkingOnly("max_tokens", 950, 3000);
+
+        LoopResult result = run(List.of(getTrip));
+
+        assertThat(result.text()).isEmpty();
+        assertThat(result.stopReason()).isEqualTo("max_tokens");
+    }
+
+    @Test
+    void thinkingTheApiRejectsIsLeftOutAndTheRoundIsTriedOnceMore() {
+        FakeTool getTrip = FakeTool.returning("get_trip", TRIP);
+        model.thinkingThenToolCall("Để mình xem.", "get_trip", "{}", 900, 60).fail(badRequest())
+                .reply("Chuyến đang chờ duyệt.", 950, 20);
+
+        LoopResult result = run(List.of(getTrip));
+
+        assertThat(result.text()).isEqualTo("Chuyến đang chờ duyệt.");
+        assertThat(getTrip.calls()).hasSize(1);
+        assertThat(model.calls()).isEqualTo(3);
+        List<Message> history = model.prompts().get(2).getInstructions();
+        assertThat(history).hasSize(4).noneMatch(message -> message.getMetadata().containsKey(ThinkingReplay.THINKING));
+        AssistantMessage said = (AssistantMessage) history.get(2);
+        assertThat(said.getText()).isEqualTo("Để mình xem.");
+        assertThat(said.getToolCalls()).hasSize(1);
+        assertThat(meter.total()).isEqualTo(new TokenUsage(1850, 80));
+    }
+
+    @Test
+    void aSecondRejectionIsUnavailable() {
+        model.thinkingThenToolCall("", "get_trip", "{}", 900, 60).fail(badRequest()).fail(badRequest());
+
+        assertThatThrownBy(() -> run(List.of(FakeTool.returning("get_trip", TRIP))))
+                .extracting(e -> ((AppException) e).getErrorCode()).isEqualTo(ErrorCode.ASSISTANT_UNAVAILABLE);
+        assertThat(model.calls()).isEqualTo(3);
+    }
+
+    @Test
+    void badRequestWithoutThinkingInTheHistoryIsNotTriedAgain() {
+        model.toolCall("get_trip", "{}", 500, 20).fail(badRequest());
+
+        assertThatThrownBy(() -> run(List.of(FakeTool.returning("get_trip", TRIP))))
+                .extracting(e -> ((AppException) e).getErrorCode()).isEqualTo(ErrorCode.ASSISTANT_UNAVAILABLE);
+        assertThat(model.calls()).isEqualTo(2);
+    }
+
+    @Test
+    void otherFailuresWithThinkingInTheHistoryAreNotTriedAgain() {
+        model.thinkingThenToolCall("", "get_trip", "{}", 900, 60).fail(new RuntimeException("connect timed out"));
+
+        assertThatThrownBy(() -> run(List.of(FakeTool.returning("get_trip", TRIP))))
+                .extracting(e -> ((AppException) e).getErrorCode()).isEqualTo(ErrorCode.ASSISTANT_UNAVAILABLE);
+        assertThat(model.calls()).isEqualTo(2);
+    }
+
+    private static RuntimeException badRequest() {
+        return BadRequestException.builder().headers(Headers.builder().build()).body(JsonValue.from(Map.of())).build();
     }
 
     @Test

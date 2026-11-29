@@ -55,7 +55,8 @@ import java.util.Set;
  * khối nội dung nào (thường ngay sau {@code suggest_link}): đó là tin rỗng kết thúc lượt, không phải lỗi, với lý do
  * dừng {@code empty} (không phải {@code end_turn}, nên lượt không được đệm). Câu dẫn trước công cụ khác không được
  * nâng thành câu trả lời chỉ vì vòng cuối rỗng: không còn chữ nào thì kết quả rỗng và nơi gọi báo lỗi. Tin có khối
- * nội dung mà chữ trống thì vẫn giữ câu dẫn cuối.
+ * nội dung mà chữ trống thì vẫn giữ câu dẫn cuối, trừ tin chỉ có khối suy nghĩ: đó cũng là tin rỗng. Khối suy nghĩ của
+ * vòng trước được gửi lại ở vòng sau ({@link ThinkingReplay}); lượt sau của hội thoại chỉ có chữ, không có suy nghĩ.
  *
  * <p>Lỗi mạng, hết giờ, lỗi API đều thành {@code ASSISTANT_UNAVAILABLE}; cả lượt chạy quá {@code turnTimeoutSeconds}
  * thì không mở vòng mới. Công cụ lỗi không làm hỏng lượt: mô hình nhận {@code {"error":"<mã>"}} — mã của
@@ -67,6 +68,7 @@ public class AssistantLoop {
 
     public static final String REFUSAL = "refusal";
     static final String TOOL_USE = "tool_use";
+    private static final String END_TURN = "end_turn";
     /** Lý do dừng của tin không có khối nội dung nào: không phải lý do của Anthropic, nên không bị nhầm với {@code end_turn}. */
     public static final String EMPTY = "empty";
     static final String TOOL_FAILED = ToolResults.TOOL_FAILED;
@@ -115,8 +117,24 @@ public class AssistantLoop {
                 throw new AppException(ErrorCode.ASSISTANT_UNAVAILABLE);
             }
             boolean lastRound = !withTools || round >= maxRounds;
-            Prompt request = withTools ? new Prompt(List.copyOf(history), options(model, tools, lastRound)) : prompt;
-            Step step = call(model, request);
+            Step step;
+            if (withTools) {
+                AnthropicChatOptions options = options(model, tools, lastRound);
+                ChatResponse response;
+                try {
+                    response = model.call(new Prompt(List.copyOf(history), options));
+                } catch (RuntimeException e) {
+                    if (!ThinkingReplay.maybeRejected(e, history)) {
+                        throw unavailable(e);
+                    }
+                    log.warn("API từ chối lịch sử có khối suy nghĩ: bỏ suy nghĩ của các vòng trước và gọi lại một lần");
+                    history = ThinkingReplay.without(history);
+                    response = call(model, new Prompt(List.copyOf(history), options));
+                }
+                step = step(response);
+            } else {
+                step = step(call(model, prompt));
+            }
             meter.add(step.usage());
             spent = spent.plus(step.usage());
 
@@ -140,10 +158,10 @@ public class AssistantLoop {
             }
             answeredWithLink = linksOnly && !openFailed && ((wrote && !linkFailed) || answeredWithLink);
             if (done) {
-                return new LoopResult(answer(said, EMPTY.equals(step.stopReason())), spent, step.stopReason(),
-                        step.model());
+                boolean endedEmpty = EMPTY.equals(step.stopReason()) || ThinkingReplay.only(output);
+                return new LoopResult(answer(said, endedEmpty), spent, step.stopReason(), step.model());
             }
-            history.add(output);
+            history.addAll(ThinkingReplay.messages(output));
             history.add(results);
         }
     }
@@ -220,15 +238,21 @@ public class AssistantLoop {
         return builder.build();
     }
 
-    private static Step call(ChatModel model, Prompt request) {
-        ChatResponse response;
+    private static ChatResponse call(ChatModel model, Prompt request) {
         try {
-            response = model.call(request);
+            return model.call(request);
         } catch (RuntimeException e) {
-            // Không ghi prompt hay chữ người dùng vào log
-            log.warn("Gọi mô hình của trợ lý thất bại: {}", e.getClass().getSimpleName());
-            throw new AppException(ErrorCode.ASSISTANT_UNAVAILABLE);
+            throw unavailable(e);
         }
+    }
+
+    private static AppException unavailable(RuntimeException error) {
+        // Không ghi prompt hay chữ người dùng vào log
+        log.warn("Gọi mô hình của trợ lý thất bại: {}", error.getClass().getSimpleName());
+        return new AppException(ErrorCode.ASSISTANT_UNAVAILABLE);
+    }
+
+    private static Step step(ChatResponse response) {
         if (response == null) {
             throw new AppException(ErrorCode.ASSISTANT_UNAVAILABLE);
         }
@@ -241,9 +265,13 @@ public class AssistantLoop {
             log.debug("Mô hình kết thúc bằng tin không có nội dung");
             return new Step(new AssistantMessage(""), usageOf(response), EMPTY, modelName);
         }
-        String stopReason = result.getMetadata() == null ? null : result.getMetadata().getFinishReason();
-        return new Step(result.getOutput(), usageOf(response),
-                stopReason == null ? null : stopReason.toLowerCase(Locale.ROOT), modelName);
+        String finish = result.getMetadata() == null ? null : result.getMetadata().getFinishReason();
+        String stopReason = finish == null ? null : finish.toLowerCase(Locale.ROOT);
+        // Chỉ suy nghĩ mà không viết gì cũng là tin rỗng (lượt không được đệm); bị cắt vì max_tokens thì giữ lý do đó
+        if (END_TURN.equals(stopReason) && ThinkingReplay.only(result.getOutput())) {
+            stopReason = EMPTY;
+        }
+        return new Step(result.getOutput(), usageOf(response), stopReason, modelName);
     }
 
     private static ToolResponseMessage runTools(List<AssistantMessage.ToolCall> calls, Map<String, ToolCallback> byName) {

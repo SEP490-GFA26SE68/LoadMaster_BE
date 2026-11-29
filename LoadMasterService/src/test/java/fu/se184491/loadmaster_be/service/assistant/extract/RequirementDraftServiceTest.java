@@ -128,9 +128,10 @@ class RequirementDraftServiceTest {
         AnthropicChatOptions options = (AnthropicChatOptions) prompt.getOptions();
         assertThat(options.getOutputSchema()).isNotBlank();
         assertThat(options.getOutputConfig().format()).isPresent();
-        // Giữ tuỳ chọn của bean mô hình, chỉ đổi max_tokens
+        // Giữ tuỳ chọn của bean mô hình, chỉ đổi max_tokens và tắt suy nghĩ
         assertThat(options.getModel()).isEqualTo(FakeChatModel.MODEL);
         assertThat(options.getMaxTokens()).isEqualTo(1234);
+        assertThat(options.getThinking().isDisabled()).isTrue();
         assertThat(options.getToolCallbacks()).isNullOrEmpty();
 
         List<Message> messages = prompt.getInstructions();

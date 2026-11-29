@@ -77,13 +77,21 @@ spring:
 assistant:
   enabled: ${ASSISTANT_ENABLED:false}
   model: ${ASSISTANT_MODEL:claude-haiku-5-5}
-  max-output-tokens: 800
+  # Trần chữ của một lần gọi mô hình trong chat, gồm cả token suy nghĩ; bản tin "Tóm tắt hôm nay" có trần riêng
+  max-output-tokens: 3000
+  briefing-max-output-tokens: 800
   extract-max-output-tokens: 1200
   max-tool-rounds: 5
   history-messages: 12
   guest-per-hour: 20
   user-per-hour: 60
-  daily-token-budget: ${ASSISTANT_DAILY_TOKEN_BUDGET:2000000}
+  daily-token-budget: ${ASSISTANT_DAILY_TOKEN_BUDGET:10000000}
+  # adaptive: mô hình tự quyết định có suy nghĩ trước khi trả lời không; disabled: tắt. effort: low, medium hoặc high.
+  thinking: ${ASSISTANT_THINKING:adaptive}
+  effort: ${ASSISTANT_EFFORT:low}
+  # Giới hạn một lần gọi mô hình và cả lượt (nhiều vòng công cụ). Frontend chờ lâu hơn tổng hai số này.
+  call-timeout-seconds: ${ASSISTANT_CALL_TIMEOUT_SECONDS:30}
+  turn-timeout-seconds: ${ASSISTANT_TURN_TIMEOUT_SECONDS:60}
   # Kỹ năng E: độ dài nội dung dán vào ô bản nháp yêu cầu giao và max_tokens của lượt đọc đó
   max-draft-chars: 4000
   draft-max-output-tokens: 1500

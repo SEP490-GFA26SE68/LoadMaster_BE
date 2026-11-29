@@ -186,14 +186,15 @@ public class BriefingService {
 
     /**
      * Tuỳ chọn ở mức prompt thay hẳn tuỳ chọn mặc định của mô hình, nên dựng từ tuỳ chọn của chính bean (giữ model,
-     * thinking, effort, bộ đệm) rồi thêm schema đầu ra.
+     * effort, bộ đệm) rồi tắt suy nghĩ (đầu ra là JSON theo schema, max_tokens nhỏ), thêm schema đầu ra.
      */
     private AnthropicChatOptions options(ChatModel model) {
         AnthropicChatOptions.Builder builder = model.getOptions() instanceof AnthropicChatOptions defaults
                 ? defaults.mutate()
                 : AnthropicChatOptions.builder();
         builder.outputSchema(schema);
-        builder.maxTokens(properties.getMaxOutputTokens());
+        builder.thinkingDisabled();
+        builder.maxTokens(properties.getBriefingMaxOutputTokens());
         return builder.build();
     }
 

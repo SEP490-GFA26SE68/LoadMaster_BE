@@ -149,13 +149,15 @@ public class RequirementDraftService {
 
     /**
      * Tuỳ chọn ở mức prompt thay hẳn tuỳ chọn mặc định của mô hình, nên dựng từ tuỳ chọn của chính bean (giữ model,
-     * thinking, effort, bộ đệm) rồi thêm schema đầu ra và max_tokens riêng của lượt đọc bản nháp.
+     * effort, bộ đệm) rồi tắt suy nghĩ (đầu ra là JSON theo schema, max_tokens nhỏ), thêm schema đầu ra và max_tokens
+     * riêng của lượt đọc bản nháp.
      */
     private AnthropicChatOptions options(ChatModel model) {
         AnthropicChatOptions.Builder builder = model.getOptions() instanceof AnthropicChatOptions defaults
                 ? defaults.mutate()
                 : AnthropicChatOptions.builder();
         builder.outputSchema(schema);
+        builder.thinkingDisabled();
         builder.maxTokens(properties.getDraftMaxOutputTokens());
         return builder.build();
     }
