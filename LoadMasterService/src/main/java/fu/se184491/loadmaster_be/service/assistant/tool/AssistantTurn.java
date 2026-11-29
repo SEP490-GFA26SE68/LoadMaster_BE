@@ -10,10 +10,12 @@ import org.springframework.ai.chat.model.ToolContext;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 
 /**
@@ -40,6 +42,9 @@ public final class AssistantTurn {
     /** Ký hiệu yêu cầu giao trong lượt ({@code R1}, {@code R2}…) và mã yêu cầu của nó; chỉ sống hết lượt này. */
     private final Map<String, Long> requirementsByRef = new LinkedHashMap<>();
     private final Map<Long, String> refsByRequirement = new HashMap<>();
+    /** Tên khách của từng ký hiệu đã cấp ({@code null}: yêu cầu không có tên) và mọi tên khách, điểm đến đã đưa cho mô hình. */
+    private final Map<String, String> customersByRef = new LinkedHashMap<>();
+    private final Set<String> shownTexts = new LinkedHashSet<>();
     /** Màn lượt này mở ngay khi câu trả lời hiện ra; {@code null}: không mở. */
     private AssistantLink navigate;
     /** Thẻ đề xuất lượt này đã soạn; {@code null}: chưa có. */
@@ -217,13 +222,32 @@ public final class AssistantTurn {
      * không bao giờ thấy mã số nội bộ: nó chỉ nói lại ký hiệu, và máy chủ đổi về mã bằng {@link #requirementOf}. Cùng
      * yêu cầu luôn cùng ký hiệu trong lượt, dù bộ lọc hay thứ tự gọi ra sao.
      */
-    public String refFor(Long requirementId) {
+    public String refFor(Long requirementId, String customerName) {
+        return refFor(requirementId, customerName, null);
+    }
+
+    /**
+     * Như {@link #refFor(Long, String)}, kèm điểm đến của yêu cầu. Tên khách để đổi ký hiệu mô hình lỡ viết về tên (trống
+     * thì dùng chữ chung "yêu cầu giao"); tên khách và điểm đến của mọi dòng đã cấp ký hiệu còn để biết ký hiệu nào đã nằm
+     * sẵn trong chữ thật ({@code Kho R1}) mà không được đụng tới.
+     */
+    public String refFor(Long requirementId, String customerName, String destination) {
         Objects.requireNonNull(requirementId, "requirementId");
-        return refsByRequirement.computeIfAbsent(requirementId, id -> {
-            String ref = "R" + (requirementsByRef.size() + 1);
-            requirementsByRef.put(ref, id);
-            return ref;
+        String ref = refsByRequirement.computeIfAbsent(requirementId, id -> {
+            String issued = "R" + (requirementsByRef.size() + 1);
+            requirementsByRef.put(issued, id);
+            return issued;
         });
+        if (customerName != null && !customerName.isBlank()) {
+            customersByRef.put(ref, customerName.strip());
+            shownTexts.add(customerName);
+        } else {
+            customersByRef.putIfAbsent(ref, null);
+        }
+        if (destination != null && !destination.isBlank()) {
+            shownTexts.add(destination);
+        }
+        return ref;
     }
 
     /** Mã yêu cầu của một ký hiệu do lượt này đưa ra; trống với ký hiệu lạ, của lượt khác hay {@code null}. */
@@ -232,13 +256,19 @@ public final class AssistantTurn {
     }
 
     /**
-     * Câu trả lời đã bỏ các ký hiệu do chính lượt này đưa ra mà mô hình lỡ viết cho người dùng ({@code (R7)},
-     * {@code (R1, khẩn)}, {@code R1 Siêu thị…}, {@code R1 (Siêu thị…)}); chỉ các dạng đó, không viết lại câu nào. Ký hiệu
-     * chưa đưa ra trong lượt ({@code R9}, {@code QR1}, {@code PK-R1}) không bao giờ bị đụng. Lượt chưa đưa ký hiệu nào thì
-     * trả đúng chuỗi đã nhận; bỏ xong mà không còn chữ hay số nào thì trả chuỗi rỗng.
+     * Câu trả lời đã bỏ các ký hiệu do chính lượt này đưa ra mà mô hình lỡ viết cho người dùng. Bốn dạng đứng cạnh tên
+     * khách hay trong ngoặc ({@code (R7)}, {@code (R1, khẩn)}, {@code R1 Siêu thị…}, {@code R1 (Siêu thị…)}) thì bỏ hẳn;
+     * ký hiệu đã cấp còn sót ở chỗ khác ({@code R1 và R2 đã đủ kiện}, {@code ref R3}) được thay bằng tên khách của yêu
+     * cầu đó, hay "yêu cầu giao" khi yêu cầu không có tên. Ký hiệu chưa đưa ra trong lượt ({@code R9}, {@code QR1},
+     * {@code PK-R1}) và ký hiệu đã nằm sẵn trong tên khách hay điểm đến ({@code Kho R1}) không bao giờ bị đụng. Lượt chưa
+     * đưa ký hiệu nào thì trả đúng chuỗi đã nhận; bỏ xong mà không còn chữ hay số nào thì trả chuỗi rỗng.
      */
     public String withoutIssuedRefs(String text) {
-        return requirementsByRef.isEmpty() ? text : RefScrubber.strip(text, requirementsByRef.keySet());
+        if (requirementsByRef.isEmpty()) {
+            return text;
+        }
+        String fallback = "en".equals(locale) ? "the delivery requirement" : "yêu cầu giao";
+        return RefScrubber.strip(text, customersByRef, shownTexts, fallback);
     }
 
     /** Lượt này hỏi người dùng có muốn chuyển cho nhân viên không. */

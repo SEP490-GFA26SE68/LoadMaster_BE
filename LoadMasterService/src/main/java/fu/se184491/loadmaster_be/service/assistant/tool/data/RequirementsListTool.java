@@ -123,7 +123,8 @@ public class RequirementsListTool implements AssistantTool {
         boolean waiting = requirement.getStatus() == DeliveryRequirementStatus.PENDING
                 && requirement.getTripCode() == null;
         String ref = refTurn != null && waiting && requirement.getId() != null
-                ? refTurn.refFor(requirement.getId()) : null;
+                ? refTurn.refFor(requirement.getId(), requirement.getCustomerName(), requirement.getDestination())
+                : null;
         return new Requirement(ref, requirement.getCustomerName(), requirement.getDestination(),
                 requirement.getDeadline(), requirement.getPriority(),
                 partial ? "PARTIAL" : requirement.getStatus() == null ? null : requirement.getStatus().name(),

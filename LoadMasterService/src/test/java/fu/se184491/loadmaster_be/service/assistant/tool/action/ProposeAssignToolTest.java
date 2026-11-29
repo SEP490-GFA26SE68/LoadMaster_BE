@@ -87,7 +87,7 @@ class ProposeAssignToolTest {
     private static AssistantTurn turnListing(Long... requirementIds) {
         AssistantTurn turn = turn();
         for (Long id : requirementIds) {
-            turn.refFor(id);
+            turn.refFor(id, null);
         }
         return turn;
     }
@@ -237,7 +237,7 @@ class ProposeAssignToolTest {
     void noTripCodeAndNoTripOnTheScreenIsTripNotFound() {
         when(trips.requireTrip(null, COMPANY)).thenThrow(new AppException(ErrorCode.TRIP_NOT_FOUND));
         AssistantTurn turn = turn(null);
-        turn.refFor(90417L);
+        turn.refFor(90417L, null);
 
         assertThat(tool.propose(List.of("R1"), null, context(turn)).status()).isEqualTo("TRIP_NOT_FOUND");
         assertThat(tool.propose(List.of("R1"), "  ", context(turn)).status()).isEqualTo("TRIP_NOT_FOUND");

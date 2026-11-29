@@ -274,6 +274,58 @@ class RequirementsListToolTest {
         assertThat(turn.requirementOf("R2")).isEmpty();
     }
 
+    /** Ký hiệu mô hình lỡ viết cho người dùng được đổi về tên khách mà chính công cụ này đã đưa ra cùng ký hiệu đó. */
+    @Test
+    void aRefTheModelLeaksIsTurnedIntoTheCustomerNameOfThatRowAndNothingElse() {
+        listing(requirement(90417L, "Thế Giới Di Động", DeliveryRequirementStatus.PENDING),
+                requirement(90418L, "Điện máy Xanh", DeliveryRequirementStatus.PENDING),
+                requirement(90419L, "Nhà sách Thủ Đức", DeliveryRequirementStatus.ASSIGNED));
+        AssistantTurn turn = turn(DISPATCHER_WITH_CARDS);
+        rowsOf(turn);
+
+        assertThat(turn.withoutIssuedRefs("R1 và R2 đã đủ kiện, còn R3 thì sao?"))
+                .isEqualTo("Thế Giới Di Động và Điện máy Xanh đã đủ kiện, còn R3 thì sao?");
+        assertThat(turn.withoutIssuedRefs("ref R2: điện máy xanh đã đủ")).isEqualTo("Điện máy Xanh đã đủ");
+    }
+
+    /** Dòng chưa có tên khách thì ký hiệu thành "yêu cầu giao" (hay "the delivery requirement" với lượt tiếng Anh). */
+    @Test
+    void aRowWithoutACustomerNameBecomesThePlainWordForIt() {
+        listing(requirement(90417L, null, DeliveryRequirementStatus.PENDING));
+        AssistantTurn vietnamese = turn(DISPATCHER_WITH_CARDS);
+        AssistantTurn english = new AssistantTurn(DISPATCHER_WITH_CARDS, "en", null, false, null, List.of());
+        rowsOf(vietnamese);
+        rowsOf(english);
+
+        assertThat(vietnamese.withoutIssuedRefs("R1 đã đủ kiện")).isEqualTo("yêu cầu giao đã đủ kiện");
+        assertThat(english.withoutIssuedRefs("R1 is complete")).isEqualTo("the delivery requirement is complete");
+    }
+
+    /** Điểm đến của dòng cũng là chữ thật: ký hiệu nằm sẵn trong đó ("Kho R1") không bị đổi thành tên. */
+    @Test
+    void aRefInsideADestinationOfAListedRowIsLeftAlone() {
+        DeliveryRequirementResponse first = DeliveryRequirementResponse.builder().id(90417L)
+                .customerName("Thế Giới Di Động").destination("Kho R1")
+                .status(DeliveryRequirementStatus.PENDING).droppedPackageCount(0).build();
+        listing(first, requirement(90418L, "Điện máy Xanh", DeliveryRequirementStatus.PENDING));
+        AssistantTurn turn = turn(DISPATCHER_WITH_CARDS);
+        rowsOf(turn);
+
+        assertThat(turn.withoutIssuedRefs("Giao Kho R1 cho R2"))
+                .isEqualTo("Giao Kho R1 cho Điện máy Xanh");
+    }
+
+    /** Quản lý và ứng dụng cũ không nhận ký hiệu nên lượt không có gì để đổi: câu của mô hình giữ nguyên. */
+    @Test
+    void aTurnWithoutIssuedRefsNeverRewritesTheAnswer() {
+        listing(requirement(90417L, "Thế Giới Di Động", DeliveryRequirementStatus.PENDING));
+        AssistantTurn manager = turn(ToolScope.of(UserRole.MANAGER).withProposals());
+        rowsOf(manager);
+        String text = "Mã R1 là của kiện khác, R1 và R2 giữ nguyên";
+
+        assertThat(manager.withoutIssuedRefs(text)).isSameAs(text);
+    }
+
     @Test
     void sameRequirementKeepsItsRefInTheTurn() {
         AssistantTurn turn = turn(DISPATCHER_WITH_CARDS);
@@ -289,8 +341,8 @@ class RequirementsListToolTest {
         assertThat(other.get(0).get("ref").asString()).as("yêu cầu mới, bộ lọc khác").isEqualTo("R2");
         assertThat(other.get(1).get("ref").asString()).as("thứ tự khác vẫn là R1").isEqualTo("R1");
 
-        assertThat(turn.refFor(90417L)).isEqualTo("R1");
-        assertThat(turn.refFor(90421L)).isEqualTo("R2");
+        assertThat(turn.refFor(90417L, "Thế Giới Di Động")).isEqualTo("R1");
+        assertThat(turn.refFor(90421L, "FPT Shop")).isEqualTo("R2");
         assertThat(turn.requirementOf("R1")).contains(90417L);
         assertThat(turn.requirementOf("R2")).contains(90421L);
     }

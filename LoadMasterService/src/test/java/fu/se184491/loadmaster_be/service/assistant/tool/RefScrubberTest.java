@@ -8,7 +8,10 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Duration;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -16,16 +19,33 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 /**
- * Bỏ ký hiệu yêu cầu giao do chính lượt này cấp mà mô hình lỡ viết cho người dùng. Chỉ bốn dạng: ký hiệu trong ngoặc
- * (một mình hay cùng mục khác), ký hiệu đứng đầu tên khách, và ký hiệu đứng ngay trước ngoặc mở đầu bằng chữ hoa. Mọi
- * thứ khác giữ nguyên, kể cả "R1 và R2".
+ * Ký hiệu yêu cầu giao do chính lượt này cấp mà mô hình lỡ viết cho người dùng. Bốn dạng đứng cạnh tên khách hay trong
+ * ngoặc (ký hiệu trong ngoặc một mình hay cùng mục khác, ký hiệu đứng đầu tên khách, ký hiệu đứng ngay trước ngoặc mở đầu
+ * bằng chữ hoa) thì bỏ hẳn. Ký hiệu đã cấp còn sót ở chỗ khác ("R1 và R2 đã đủ kiện", "ref R3", "**R1:** Siêu thị") được
+ * thay bằng tên khách của yêu cầu đó. Ký hiệu chưa cấp, dính chữ hay nằm sẵn trong tên khách thì không đụng.
  */
 class RefScrubberTest {
 
-    private static final Set<String> ISSUED = Set.of("R1", "R2", "R7");
+    private static final String FALLBACK = "yêu cầu giao";
+    /** Ba yêu cầu đã cấp ký hiệu trong lượt và tên khách của chúng. */
+    private static final Map<String, String> CUSTOMERS = customers("R1", "Siêu thị Co.op", "R2", "Điện máy Xanh", "R7",
+            "Chợ đầu mối Cái Răng");
+
+    /** Đôi một: ký hiệu rồi tên khách ({@code null}: yêu cầu không có tên), theo thứ tự cấp. */
+    private static Map<String, String> customers(String... pairs) {
+        Map<String, String> out = new LinkedHashMap<>();
+        for (int i = 0; i < pairs.length; i += 2) {
+            out.put(pairs[i], pairs[i + 1]);
+        }
+        return out;
+    }
 
     private static String strip(String text) {
-        return RefScrubber.strip(text, ISSUED);
+        return RefScrubber.strip(text, CUSTOMERS, List.of(), FALLBACK);
+    }
+
+    private static String strip(String text, Map<String, String> customers, Collection<String> shownTexts) {
+        return RefScrubber.strip(text, customers, shownTexts, FALLBACK);
     }
 
     /** Dạng 1: {@code (R7)} đứng riêng trong ngoặc; bỏ cả khoảng trắng đứng trước, kể cả trong ký hiệu markdown. */
@@ -115,21 +135,86 @@ class RefScrubberTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource({"aloneInParentheses", "withOtherItemsInParentheses", "atTheStartOfAName",
             "beforeAParenthesisThatStartsWithACapital"})
-    void theIssuedRefsAreRemovedOnlyInTheFourNarrowForms(String text, String expected) {
+    void theIssuedRefsAreRemovedInTheFourNarrowForms(String text, String expected) {
+        assertThat(strip(text)).isEqualTo(expected);
+    }
+
+    /**
+     * Bước cuối: ký hiệu đã cấp còn sót sau bốn dạng trên, đứng nguyên chữ (không dính chữ, số, gạch nối, gạch dưới hai
+     * bên) được thay bằng tên khách của yêu cầu đó. Câu quanh nó không bị viết lại.
+     */
+    static Stream<Arguments> remainingIssuedRefs() {
+        return Stream.of(
+                // Nối bằng "và", sau dấu phẩy, giữa câu, cuối câu, đứng một mình
+                Arguments.of("R1 và R2 đã đủ kiện", "Siêu thị Co.op và Điện máy Xanh đã đủ kiện"),
+                Arguments.of("Mình soạn R1 và R2 vào chuyến.", "Mình soạn Siêu thị Co.op và Điện máy Xanh vào chuyến."),
+                Arguments.of("Gồm R1, R2 và R7.", "Gồm Siêu thị Co.op, Điện máy Xanh và Chợ đầu mối Cái Răng."),
+                Arguments.of("Yêu cầu R1", "Yêu cầu Siêu thị Co.op"),
+                Arguments.of("Xong, R1.", "Xong, Siêu thị Co.op."),
+                Arguments.of("Đã soạn R7. Mình mời bạn kiểm thẻ.", "Đã soạn Chợ đầu mối Cái Răng. Mình mời bạn kiểm thẻ."),
+                Arguments.of("R1", "Siêu thị Co.op"),
+                Arguments.of("Gồm R1/R2", "Gồm Siêu thị Co.op/Điện máy Xanh"),
+                Arguments.of("(R1 và R2)", "(Siêu thị Co.op và Điện máy Xanh)"),
+                // Sau ký hiệu không phải chữ hoa, hay xuống dòng mới tới chữ hoa
+                Arguments.of("R1 siêu thị khác", "Siêu thị Co.op siêu thị khác"),
+                Arguments.of("R1\nSiêu thị Co.op", "Siêu thị Co.op\nSiêu thị Co.op"),
+                Arguments.of("R1 123", "Siêu thị Co.op 123"),
+                Arguments.of("R1:", "Siêu thị Co.op:"),
+                Arguments.of("Co.op (R1", "Co.op (Siêu thị Co.op"),
+                Arguments.of("Co.op R1)", "Co.op Siêu thị Co.op)"),
+                // Dấu chấm không phải chỗ ngăn tên khi ký hiệu không mở đầu dòng
+                Arguments.of("Đã chọn R1. Siêu thị Co.op được ưu tiên.",
+                        "Đã chọn Siêu thị Co.op. Siêu thị Co.op được ưu tiên."),
+                // Ngoặc đứng sau mà không phải dạng bốn: ký hiệu vẫn được thay, ngoặc giữ nguyên
+                Arguments.of("R1 (khẩn)", "Siêu thị Co.op (khẩn)"),
+                Arguments.of("Xem R1 (khẩn) nhé", "Xem Siêu thị Co.op (khẩn) nhé"),
+                Arguments.of("R1 (12 kiện)", "Siêu thị Co.op (12 kiện)"),
+                Arguments.of("R1 ( Siêu thị Co.op)", "Siêu thị Co.op ( Siêu thị Co.op)"),
+                Arguments.of("R1 (", "Siêu thị Co.op ("),
+                Arguments.of("R1\n(Siêu thị Co.op)", "Siêu thị Co.op\n(Siêu thị Co.op)"),
+                Arguments.of("R1 **(Siêu thị)**", "Siêu thị Co.op **(Siêu thị)**"),
+                // "ref", "Ref", "ký hiệu" đứng ngay trước ký hiệu bị bỏ cùng
+                Arguments.of("ref R2", "Điện máy Xanh"),
+                Arguments.of("Ref R2 đã đủ kiện", "Điện máy Xanh đã đủ kiện"),
+                Arguments.of("Đã đưa ref R1 và ref R2 vào thẻ", "Đã đưa Siêu thị Co.op và Điện máy Xanh vào thẻ"),
+                Arguments.of("ký hiệu R2 đã đủ kiện", "Điện máy Xanh đã đủ kiện"),
+                Arguments.of("Ký hiệu R2 đã đủ kiện", "Điện máy Xanh đã đủ kiện"),
+                Arguments.of("(ref R2)", "(Điện máy Xanh)"),
+                Arguments.of("ref   R2", "Điện máy Xanh"),
+                Arguments.of("ref\tR2", "Điện máy Xanh"),
+                // "ref" dính vào chữ khác thì không phải nhãn; chữ khác trước ký hiệu giữ nguyên
+                Arguments.of("pref R2", "pref Điện máy Xanh"),
+                Arguments.of("preference R2", "preference Điện máy Xanh"),
+                Arguments.of("ref: R2", "ref: Điện máy Xanh"),
+                Arguments.of("yêu cầu R2", "yêu cầu Điện máy Xanh"),
+                // Tên khách đứng ngay sau, cách bằng dấu phân cách: giữ một lần, không còn dấu đậm lẻ
+                Arguments.of("**R1:** Siêu thị Co.op", "**Siêu thị Co.op**"),
+                Arguments.of("**R1:** siêu thị co.op", "**Siêu thị Co.op**"),
+                Arguments.of("**R1**: siêu thị co.op", "**Siêu thị Co.op**"),
+                Arguments.of("R1:** siêu thị co.op", "Siêu thị Co.op"),
+                Arguments.of("**R1 siêu thị co.op**", "**Siêu thị Co.op**"),
+                Arguments.of("R1 siêu thị co.op", "Siêu thị Co.op"),
+                Arguments.of("R1: siêu thị CO.OP đã đủ kiện", "Siêu thị Co.op đã đủ kiện"),
+                Arguments.of("- R1. siêu thị co.op\n- R2. điện máy xanh", "- Siêu thị Co.op\n- Điện máy Xanh"),
+                Arguments.of("R1 – siêu thị co.op", "Siêu thị Co.op"),
+                Arguments.of("ref R1: siêu thị co.op", "Siêu thị Co.op"),
+                // Tên chỉ giống một phần thì không phải tên lặp
+                Arguments.of("**R1:** siêu thị co.opmart", "**Siêu thị Co.op:** siêu thị co.opmart"),
+                Arguments.of("R1: siêu thị khác", "Siêu thị Co.op: siêu thị khác"),
+                // Dấu đậm bọc ký hiệu mà không có tên lặp: giữ nguyên dấu đậm quanh tên
+                Arguments.of("**R1** xong", "**Siêu thị Co.op** xong"),
+                Arguments.of("Đã đưa **R1** và *R2* vào chuyến", "Đã đưa **Siêu thị Co.op** và *Điện máy Xanh* vào chuyến"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("remainingIssuedRefs")
+    void anIssuedRefLeftOverIsReplacedByTheCustomerName(String text, String expected) {
         assertThat(strip(text)).isEqualTo(expected);
     }
 
     /** Mọi thứ còn lại giữ nguyên, và trả đúng chính chuỗi đã nhận (không dựng chuỗi mới). */
     static Stream<String> leftAsItIs() {
         return Stream.of(
-                // Không viết lại câu: ký hiệu giữa câu, nối bằng "và", sau dấu phẩy, cuối câu
-                "R1 và R2",
-                "Mình soạn R1 và R2 vào chuyến.",
-                "Gồm R1, R2 và R7.",
-                "Yêu cầu R1",
-                "Xong, R1.",
-                "Đã soạn R7. Mình mời bạn kiểm thẻ.",
-                "R1",
                 // Ký hiệu chưa cấp trong lượt này
                 "Chợ đầu mối (R9)",
                 "R9 Siêu thị Co.op",
@@ -148,30 +233,24 @@ class RefScrubberTest {
                 // Viết thường không phải ký hiệu
                 "r1 Siêu thị Co.op",
                 "(r1)",
-                // Sau ký hiệu không phải chữ hoa, hay xuống dòng mới tới chữ hoa
-                "R1 siêu thị",
-                "R1\nSiêu thị Co.op",
-                "R1 123",
-                "R1:",
-                // Dấu chấm chỉ tính khi ký hiệu mở đầu một dòng hay một mục liệt kê
-                "Đã chọn R1. Siêu thị Co.op được ưu tiên.",
-                // Dạng 4 chỉ khi trong ngoặc mở đầu bằng chữ hoa, đứng liền sau ký hiệu đã cấp
-                "R1 (khẩn)",
-                "Xem R1 (khẩn) nhé",
-                "R1 (12 kiện)",
-                "R1 ( Siêu thị Co.op)",
-                "R1 (",
-                "R1\n(Siêu thị Co.op)",
+                "r1 (Siêu thị Co.op)",
+                // Dính chữ, số, gạch nối hay gạch dưới ở bên phải, và "R1.5" là số thập phân
+                "R1-x",
+                "R1_x",
+                "R15",
+                "R1a",
+                "R1.5 là hệ số",
+                "Hệ số R1.5",
+                "R1.50",
                 "R9 (Siêu thị Co.op)",
                 "R15 (Siêu thị Co.op)",
                 "QR1 (Siêu thị Co.op)",
                 "PK-R1 (Siêu thị Co.op)",
-                "r1 (Siêu thị Co.op)",
-                // Ngoặc không chứa ký hiệu hay không phải ngoặc kín
+                // Ngoặc không chứa ký hiệu
                 "Co.op (khẩn)",
-                "Co.op (R1",
-                "Co.op R1)",
-                "Giá (1,5 tấn)");
+                "Giá (1,5 tấn)",
+                // Không có ký hiệu nào
+                "Chào bạn, mình có thể giúp gì?");
     }
 
     @ParameterizedTest(name = "{0}")
@@ -184,15 +263,78 @@ class RefScrubberTest {
     void aTurnThatIssuedNoRefTouchesNothing() {
         String text = "Co.op (R1, khẩn) và R2 Điện máy Xanh";
 
-        assertThat(RefScrubber.strip(text, Set.of())).isSameAs(text);
-        assertThat(RefScrubber.strip("", ISSUED)).isEmpty();
-        assertThat(RefScrubber.strip(null, ISSUED)).isNull();
+        assertThat(RefScrubber.strip(text, Map.of(), List.of(), FALLBACK)).isSameAs(text);
+        assertThat(RefScrubber.strip("", CUSTOMERS, List.of(), FALLBACK)).isEmpty();
+        assertThat(RefScrubber.strip(null, CUSTOMERS, List.of(), FALLBACK)).isNull();
     }
 
     @Test
-    void onlyTheRefsOfThisTurnAreRemoved() {
-        assertThat(RefScrubber.strip("Co.op (R1) và Điện máy (R2)", Set.of("R1"))).isEqualTo("Co.op và Điện máy (R2)");
-        assertThat(RefScrubber.strip("Co.op (R2, khẩn)", Set.of("R1"))).isEqualTo("Co.op (R2, khẩn)");
+    void onlyTheRefsOfThisTurnAreTouched() {
+        Map<String, String> onlyFirst = customers("R1", "Siêu thị Co.op");
+
+        assertThat(strip("Co.op (R1) và Điện máy (R2)", onlyFirst, List.of())).isEqualTo("Co.op và Điện máy (R2)");
+        assertThat(strip("Co.op (R2, khẩn)", onlyFirst, List.of())).isEqualTo("Co.op (R2, khẩn)");
+        assertThat(strip("R1 và R2 đã đủ kiện", onlyFirst, List.of())).isEqualTo("Siêu thị Co.op và R2 đã đủ kiện");
+        assertThat(strip("R2 và R3", onlyFirst, List.of())).isEqualTo("R2 và R3");
+    }
+
+    /** Yêu cầu không có tên khách (trống, toàn khoảng trắng) thì ký hiệu thành chữ chung của lượt, theo ngôn ngữ. */
+    @Test
+    void aRequirementWithoutACustomerNameBecomesThePlainWordForIt() {
+        Map<String, String> unnamed = customers("R1", null, "R2", "   ", "R3", "Điện máy Xanh");
+
+        assertThat(strip("R1 và R2 đã đủ kiện, còn R3 thì chưa", unnamed, List.of()))
+                .isEqualTo("yêu cầu giao và yêu cầu giao đã đủ kiện, còn Điện máy Xanh thì chưa");
+        assertThat(strip("ref R1", unnamed, List.of())).isEqualTo("yêu cầu giao");
+        assertThat(RefScrubber.strip("R1 is full", unnamed, List.of(), "the delivery requirement"))
+                .isEqualTo("the delivery requirement is full");
+    }
+
+    /** Tên khách có {@code $} hay {@code \} được chép nguyên văn, không bị hiểu là nhóm hay ký tự thoát của regex. */
+    @Test
+    void aCustomerNameWithDollarOrBackslashIsInsertedVerbatim() {
+        Map<String, String> tricky = customers("R1", "Kho $1 \\ ${name} Hà Nội", "R2", "A$&B\\\\C");
+
+        assertThat(strip("Đã đủ R1 và R2.", tricky, List.of()))
+                .isEqualTo("Đã đủ Kho $1 \\ ${name} Hà Nội và A$&B\\\\C.");
+    }
+
+    /** Tên khách nhiều dòng hay nhiều khoảng trắng thành một dòng gọn, không làm vỡ câu của mô hình. */
+    @Test
+    void aCustomerNameIsInsertedOnOneLine() {
+        Map<String, String> spread = customers("R1", "  Siêu thị\n  Co.op  ");
+
+        assertThat(strip("Đã đủ R1.", spread, List.of())).isEqualTo("Đã đủ Siêu thị Co.op.");
+    }
+
+    /**
+     * Ký hiệu đã nằm sẵn trong tên khách hay điểm đến của một dòng đã cấp ký hiệu ("Kho R1") là chữ thật: thay nó sẽ
+     * làm hỏng chính cái tên mô hình viết lại. Ký hiệu đó giữ nguyên ở bước này; ký hiệu khác vẫn được thay.
+     */
+    @Test
+    void aRefThatIsPartOfAShownNameOrDestinationIsLeftAlone() {
+        Map<String, String> khoR1 = customers("R1", "Siêu thị Co.op", "R2", "Kho R1");
+
+        assertThat(strip("Giao Kho R1 và R2 đủ kiện", khoR1, List.of("Siêu thị Co.op", "Kho R1")))
+                .isEqualTo("Giao Kho R1 và Kho R1 đủ kiện");
+        // Điểm đến của dòng khác cũng tính, và ký hiệu nằm trong chữ khác của tên thì không
+        Map<String, String> byDestination = customers("R1", "Siêu thị Co.op", "R2", "Điện máy Xanh");
+        assertThat(strip("R1 và R2", byDestination, List.of("Siêu thị Co.op", "Điện máy Xanh", "Kho R1 Bình Dương")))
+                .isEqualTo("R1 và Điện máy Xanh");
+        assertThat(strip("R1 và R2", byDestination, List.of("Siêu thị Co.op", "Điện máy Xanh", "Kho QR1 Bình Dương",
+                "Kho R15", "Kho R1.5")))
+                .isEqualTo("Siêu thị Co.op và Điện máy Xanh");
+        // Bốn dạng đầu vẫn chạy như cũ với ký hiệu đó: chỉ bước thay tên bị chặn
+        assertThat(strip("Siêu thị Co.op (R1) và Điện máy Xanh (R2)", byDestination,
+                List.of("Kho R1 Bình Dương"))).isEqualTo("Siêu thị Co.op và Điện máy Xanh");
+    }
+
+    /** Một ký hiệu có thể là tên của chính nó ("R1" là tên khách): không thay, để khỏi lặp vô nghĩa. */
+    @Test
+    void aCustomerCalledLikeItsOwnRefIsLeftAlone() {
+        Map<String, String> selfNamed = customers("R1", "R1", "R2", "Điện máy Xanh");
+
+        assertThat(strip("R1 và R2", selfNamed, List.of("R1", "Điện máy Xanh"))).isEqualTo("R1 và Điện máy Xanh");
     }
 
     /** Còn lại toàn dấu câu sau khi bỏ ký hiệu thì coi như trống, để chỗ gọi dùng câu thay thế. */
@@ -220,12 +362,30 @@ class RefScrubberTest {
         String group = "Co.op" + spaces + "(R1)";
         String tabbedGroup = "Co.op" + tabs + "(R1)";
         String afterRef = "R1" + spaces + "xong";
+        String beforeRef = "ref" + spaces + "R1";
 
         assertTimeoutPreemptively(Duration.ofSeconds(2), () -> {
             assertThat(strip(noGroup)).isSameAs(noGroup);
             assertThat(strip(group)).isEqualTo("Co.op");
             assertThat(strip(tabbedGroup)).isEqualTo("Co.op");
-            assertThat(strip(afterRef)).isSameAs(afterRef);
+            assertThat(strip(afterRef)).isEqualTo("Siêu thị Co.op" + spaces + "xong");
+            assertThat(strip(beforeRef)).isEqualTo("Siêu thị Co.op");
+        });
+    }
+
+    /** Nhiều ký hiệu trong một chữ dài, và tên khách dài gần khớp lặp đi lặp lại, vẫn tuyến tính theo độ dài chữ. */
+    @Test
+    void manyRefsAndANearMatchingLongNameAreScannedInLinearTime() {
+        String many = "xin R1, R2 và R7. ".repeat(10_000);
+        String longName = "a".repeat(250);
+        Map<String, String> nearMatch = customers("R1", longName);
+        String nearMiss = ("R1 " + "a".repeat(249) + "b ").repeat(2_000);
+
+        assertTimeoutPreemptively(Duration.ofSeconds(2), () -> {
+            assertThat(strip(many)).startsWith("xin Siêu thị Co.op, Điện máy Xanh và Chợ đầu mối Cái Răng. xin ")
+                    .doesNotContain("R1").doesNotContain("R2").doesNotContain("R7");
+            assertThat(strip(nearMiss, nearMatch, List.of(longName))).startsWith(longName + " " + "a".repeat(249) + "b ")
+                    .doesNotContain("R1");
         });
     }
 
@@ -237,9 +397,48 @@ class RefScrubberTest {
 
         assertThat(turn.withoutIssuedRefs(before)).as("chưa cấp ký hiệu nào").isSameAs(before);
 
-        assertThat(turn.refFor(90417L)).isEqualTo("R1");
+        assertThat(turn.refFor(90417L, "Siêu thị Co.op")).isEqualTo("R1");
 
         assertThat(turn.withoutIssuedRefs(before)).isEqualTo("Co.op và Điện máy (R2)");
         assertThat(turn.withoutIssuedRefs("Không có ký hiệu nào")).isEqualTo("Không có ký hiệu nào");
+    }
+
+    @Test
+    void theTurnReplacesTheRefsItIssuedByTheCustomerNameOfThatRequirement() {
+        AssistantTurn turn = new AssistantTurn(ToolScope.of(UserRole.DISPATCHER).withProposals(), "vi", null, false,
+                null, List.of());
+        turn.refFor(90417L, "Siêu thị Co.op", "Biên Hoà");
+        turn.refFor(90418L, "Điện máy Xanh", "Thủ Đức");
+        turn.refFor(90419L, "  ", "Dĩ An");
+
+        assertThat(turn.withoutIssuedRefs("R1 và R2 đã đủ kiện, R3 còn thiếu, R4 không có."))
+                .isEqualTo("Siêu thị Co.op và Điện máy Xanh đã đủ kiện, yêu cầu giao còn thiếu, R4 không có.");
+        assertThat(turn.withoutIssuedRefs("**R1:** Siêu thị Co.op (R2)")).isEqualTo("**Siêu thị Co.op**");
+        // Gọi lại một yêu cầu đã có ký hiệu không đổi ký hiệu, và tên khách có sau thì được ghi nhận
+        assertThat(turn.refFor(90419L, "Nhà sách Thủ Đức")).isEqualTo("R3");
+        assertThat(turn.withoutIssuedRefs("R3 còn thiếu")).isEqualTo("Nhà sách Thủ Đức còn thiếu");
+        // Tên đã có không bị tên trống ghi đè
+        assertThat(turn.refFor(90419L, null)).isEqualTo("R3");
+        assertThat(turn.withoutIssuedRefs("R3 còn thiếu")).isEqualTo("Nhà sách Thủ Đức còn thiếu");
+    }
+
+    @Test
+    void theTurnSpeaksTheLanguageOfTheTurnWhenARequirementHasNoName() {
+        AssistantTurn english = new AssistantTurn(ToolScope.of(UserRole.DISPATCHER).withProposals(), "en", null, false,
+                null, List.of());
+        english.refFor(90417L, null);
+
+        assertThat(english.withoutIssuedRefs("R1 is complete")).isEqualTo("the delivery requirement is complete");
+    }
+
+    /** Ký hiệu nằm sẵn trong tên khách hay điểm đến của một dòng của lượt (kể cả dòng khác) thì giữ nguyên. */
+    @Test
+    void theTurnLeavesARefThatIsPartOfAShownNameOrDestination() {
+        AssistantTurn turn = new AssistantTurn(ToolScope.of(UserRole.DISPATCHER).withProposals(), "vi", null, false,
+                null, List.of());
+        turn.refFor(90417L, "Siêu thị Co.op", "Kho R1 Biên Hoà");
+        turn.refFor(90418L, "Kho R2", "Thủ Đức");
+
+        assertThat(turn.withoutIssuedRefs("R1 và R2 đã đủ kiện")).isEqualTo("R1 và R2 đã đủ kiện");
     }
 }
