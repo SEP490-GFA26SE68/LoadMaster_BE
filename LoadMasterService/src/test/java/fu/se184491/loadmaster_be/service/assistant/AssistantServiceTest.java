@@ -427,6 +427,21 @@ class AssistantServiceTest {
     }
 
     @Test
+    void tripThatCannotBeResolvedIsNotGivenToTheModelNeitherItsNumberNorTheViewerCode() {
+        CurrentTripResolver currentTrips = mock(CurrentTripResolver.class);
+        when(currentTrips.tripCode(any(), any(), any())).thenReturn(Optional.empty());
+        model.reply("Không thấy.", 10, 2);
+
+        serviceResolving(currentTrips).ask(new AssistantAskCommand(null, "Chuyến này thế nào?", "vi",
+                new PageContext("/chuyen/99", null), new ViewerContext("TRIP-OTHER-1", null, null), DISPATCHER, null,
+                "10.0.0.5", AssistantChannel.APP));
+
+        String context = model.prompts().getFirst().getInstructions().getLast().getText();
+        assertThat(context).contains("- Màn đang mở: /chuyen\n").doesNotContain("99")
+                .doesNotContain("TRIP-OTHER-1").doesNotContain("Mã chuyến đang xem");
+    }
+
+    @Test
     void tripIsNotLookedUpWhenTheBudgetIsExhausted() {
         CurrentTripResolver currentTrips = mock(CurrentTripResolver.class);
         budget.exhausted = true;

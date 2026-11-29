@@ -42,6 +42,22 @@ class AssistantPageTest {
         assertThat(page.pathFor(null)).isEqualTo("/chuyen/14/toi-uu");
     }
 
+    @Test
+    void pathWithoutTripCutsTheTripOutOfATripAddress() {
+        assertThat(AssistantPage.of(new PageContext("/chuyen/14/toi-uu", null)).pathWithoutTrip()).isEqualTo("/chuyen");
+        assertThat(AssistantPage.of(new PageContext("/chuyen/14", null)).pathWithoutTrip()).isEqualTo("/chuyen");
+        assertThat(AssistantPage.of(new PageContext("/chuyen/TRIP-1A2B/phuong-an?ver=3", null)).pathWithoutTrip())
+                .isEqualTo("/chuyen");
+    }
+
+    @Test
+    void pathWithoutTripKeepsEveryOtherAddress() {
+        for (String raw : List.of("/chuyen", "/chuyen/moi", "/giam-sat", "/kho/14", "/")) {
+            assertThat(AssistantPage.of(new PageContext(raw, null)).pathWithoutTrip()).as(raw).isEqualTo(raw);
+        }
+        assertThat(AssistantPage.of(null).pathWithoutTrip()).isNull();
+    }
+
     private static String path(String raw) {
         return AssistantPage.of(new PageContext(raw, null)).path();
     }
