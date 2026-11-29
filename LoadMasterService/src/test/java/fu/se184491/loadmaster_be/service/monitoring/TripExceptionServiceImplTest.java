@@ -62,8 +62,8 @@ class TripExceptionServiceImplTest {
         Company company = Company.builder().id(1L).build();
         trip = Trip.builder().id(10L).tripCode("TRIP-10").company(company).status(TripStatus.IN_TRANSIT).build();
         exception = TripException.builder().id(5L).trip(trip).status(TripExceptionStatus.ESCALATED)
-                .reportedAt(LocalDateTime.now().minusHours(1)).build();
-        oldDeadline = LocalDateTime.now().plusHours(1).withNano(0);
+                .reportedAt(MonitoringTime.now().minusHours(1)).build();
+        oldDeadline = MonitoringTime.now().plusHours(1).withNano(0);
         requirement = DeliveryRequirement.builder().id(30L).company(company).trip(trip).deadline(oldDeadline).build();
         when(tripLookupHelper.requireTrip("10", 1L)).thenReturn(trip);
         when(tripExceptionRepository.findByIdAndTripId(5L, 10L)).thenReturn(Optional.of(exception));
@@ -76,7 +76,7 @@ class TripExceptionServiceImplTest {
 
     @Test
     void renegotiatingUpdatesRequirementAndOpenStopsAndLogs() {
-        LocalDateTime newDeadline = LocalDateTime.now().plusHours(4).withNano(0);
+        LocalDateTime newDeadline = MonitoringTime.now().plusHours(4).withNano(0);
         DeliveryStop open = DeliveryStop.builder().id(40L).status(DeliveryStopStatus.PENDING)
                 .plannedArrival(oldDeadline).build();
         DeliveryStop done = DeliveryStop.builder().id(41L).status(DeliveryStopStatus.COMPLETED)
@@ -105,7 +105,7 @@ class TripExceptionServiceImplTest {
         exception.setStatus(TripExceptionStatus.OPEN);
 
         AppException error = assertThrows(AppException.class, () -> service.renegotiateDeadline(
-                "10", "5", 1L, request(LocalDateTime.now().plusHours(4), "Đã gọi khách"), null));
+                "10", "5", 1L, request(MonitoringTime.now().plusHours(4), "Đã gọi khách"), null));
 
         assertEquals(ErrorCode.EXCEPTION_STATUS_INVALID, error.getErrorCode());
         verify(auditLogRepository, never()).save(any());
@@ -114,7 +114,7 @@ class TripExceptionServiceImplTest {
     @Test
     void contactNoteIsRequired() {
         AppException error = assertThrows(AppException.class, () -> service.renegotiateDeadline(
-                "10", "5", 1L, request(LocalDateTime.now().plusHours(4), "   "), null));
+                "10", "5", 1L, request(MonitoringTime.now().plusHours(4), "   "), null));
 
         assertEquals(ErrorCode.CONTACT_NOTE_REQUIRED, error.getErrorCode());
         assertEquals(oldDeadline, requirement.getDeadline());
@@ -123,7 +123,7 @@ class TripExceptionServiceImplTest {
     @Test
     void pastDeadlineIsRejected() {
         AppException error = assertThrows(AppException.class, () -> service.renegotiateDeadline(
-                "10", "5", 1L, request(LocalDateTime.now().minusMinutes(5), "Đã gọi khách"), null));
+                "10", "5", 1L, request(MonitoringTime.now().minusMinutes(5), "Đã gọi khách"), null));
 
         assertEquals(ErrorCode.REQUIREMENT_DEADLINE_PAST, error.getErrorCode());
     }
@@ -133,7 +133,7 @@ class TripExceptionServiceImplTest {
         requirement.setTrip(Trip.builder().id(99L).build());
 
         AppException error = assertThrows(AppException.class, () -> service.renegotiateDeadline(
-                "10", "5", 1L, request(LocalDateTime.now().plusHours(4), "Đã gọi khách"), null));
+                "10", "5", 1L, request(MonitoringTime.now().plusHours(4), "Đã gọi khách"), null));
 
         assertEquals(ErrorCode.DELIVERY_REQUIREMENT_NOT_IN_TRIP, error.getErrorCode());
         assertEquals(oldDeadline, requirement.getDeadline());

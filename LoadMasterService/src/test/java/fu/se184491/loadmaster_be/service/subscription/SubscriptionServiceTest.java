@@ -29,6 +29,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -749,6 +751,29 @@ public class SubscriptionServiceTest {
         assertEquals("VNP_8_MONTHS", res.getTransactionId());
         verify(paymentGatewayService).createPayment(eq(company), eq(PaymentGateway.VNPAY), eq("SUBSCRIPTION_YEARLY"),
                 eq(2L), eq(new BigDecimal("8000000")), anyString(), any());
+    }
+
+    @ParameterizedTest(name = "{0} -> {1}: đã mua {2} tháng")
+    @CsvSource({
+            "2099-10-29T09:00:00, 2100-02-28T09:00:00, 4",  // mua một lần 4 tháng, ngày 29 kẹp về 28/2
+            "2099-12-31T09:00:00, 2100-04-28T09:00:00, 4",  // gia hạn từng tháng: 31/12, 31/1, 28/2, 28/3, 28/4
+            "2099-03-15T09:00:00, 2099-07-15T09:00:00, 4",
+            "2099-03-15T09:00:00, 2099-07-01T09:00:00, 3"
+    })
+    @DisplayName("subscribe - Số tháng đã mua không đổi theo ngày bắt đầu cuối tháng")
+    void testPurchasedMonthsDoNotDependOnTheDayOfMonth(LocalDateTime startedAt, LocalDateTime expiresAt, int purchased) {
+        proPlan.setBillingCycle(BillingCycle.MONTHLY);
+        CompanySubscription activeSub = CompanySubscription.builder().id(10L).company(company).plan(proPlan)
+                .status(SubscriptionStatus.ACTIVE).startedAt(startedAt).expiresAt(expiresAt).build();
+        when(companyRepository.findById(1L)).thenReturn(Optional.of(company));
+        when(companySubscriptionRepository.findByCompanyId(1L)).thenReturn(Optional.of(activeSub));
+        when(subscriptionPlanRepository.findById(2L)).thenReturn(Optional.of(proPlan));
+
+        subscriptionService.subscribe(1L, SubscribeRequest.builder().planId(2L).gateway(PaymentGateway.VNPAY)
+                .billingCycle(BillingCycle.YEARLY).build(), "127.0.0.1");
+
+        verify(paymentGatewayService).createPayment(eq(company), eq(PaymentGateway.VNPAY), eq("SUBSCRIPTION_YEARLY"),
+                eq(2L), eq(new BigDecimal(12 - purchased).multiply(new BigDecimal("1000000"))), anyString(), any());
     }
 
     @Test

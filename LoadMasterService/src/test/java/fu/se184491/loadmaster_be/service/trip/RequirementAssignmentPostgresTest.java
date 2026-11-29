@@ -61,6 +61,7 @@ class RequirementAssignmentPostgresTest {
         @Bean PlatformTransactionManager transactionManager(EntityManagerFactory f){return new JpaTransactionManager(f);}
         @Bean CurrentUserService principal(){return mock(CurrentUserService.class);}
         @Bean TripStatusService transitions(){return mock(TripStatusService.class);}
+        @Bean fu.se184491.loadmaster_be.service.planning.RequirementCargoPriority cargoPriority(){return mock(fu.se184491.loadmaster_be.service.planning.RequirementCargoPriority.class);}
         @Bean fu.se184491.loadmaster_be.service.qr.AesQrTokenService qr(){return mock(fu.se184491.loadmaster_be.service.qr.AesQrTokenService.class);}
     }
     @BeforeAll static void start(){
