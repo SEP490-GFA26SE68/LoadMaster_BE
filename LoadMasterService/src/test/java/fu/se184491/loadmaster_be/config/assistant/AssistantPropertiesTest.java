@@ -22,18 +22,19 @@ class AssistantPropertiesTest {
 
         assertThat(p.isEnabled()).isFalse();
         assertThat(p.getModel()).isEqualTo("claude-haiku-5-5");
-        assertThat(p.getMaxOutputTokens()).isEqualTo(800);
+        assertThat(p.getMaxOutputTokens()).isEqualTo(3000);
+        assertThat(p.getBriefingMaxOutputTokens()).isEqualTo(800);
         assertThat(p.getMaxToolRounds()).isEqualTo(5);
         assertThat(p.getHistoryMessages()).isEqualTo(12);
         assertThat(p.getGuestPerHour()).isEqualTo(20);
         assertThat(p.getUserPerHour()).isEqualTo(60);
-        assertThat(p.getDailyTokenBudget()).isEqualTo(2_000_000L);
+        assertThat(p.getDailyTokenBudget()).isEqualTo(10_000_000L);
         assertThat(p.getMaxMessageChars()).isEqualTo(1000);
         assertThat(p.getMaxDraftChars()).isEqualTo(4000);
-        assertThat(p.getThinking()).isEqualTo("disabled");
+        assertThat(p.getThinking()).isEqualTo("adaptive");
         assertThat(p.getEffort()).isEqualTo("low");
-        assertThat(p.getCallTimeoutSeconds()).isEqualTo(20);
-        assertThat(p.getTurnTimeoutSeconds()).isEqualTo(35);
+        assertThat(p.getCallTimeoutSeconds()).isEqualTo(30);
+        assertThat(p.getTurnTimeoutSeconds()).isEqualTo(60);
     }
 
     @Test

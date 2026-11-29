@@ -15,6 +15,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Supplier;
 
 /** Mô hình giả: trả lần lượt các câu đã xếp, ghi lại mọi prompt nhận được. Không gọi mạng. */
@@ -22,6 +23,8 @@ public final class FakeChatModel implements ChatModel {
 
     public static final String MODEL = "claude-haiku-5-5-fake";
     public static final int MAX_TOKENS = 800;
+    /** Nơi Spring AI để các khối suy nghĩ của một tin. */
+    public static final Map<String, Object> THINKING = Map.of("anthropicThinkingContents", List.of("khối suy nghĩ"));
 
     private final Deque<Supplier<ChatResponse>> replies = new ArrayDeque<>();
     private final List<Prompt> prompts = new ArrayList<>();
@@ -59,6 +62,22 @@ public final class FakeChatModel implements ChatModel {
                 .toolCalls(List.of(new AssistantMessage.ToolCall("toolu_" + (prompts.size() - 1), "function", tool,
                         arguments)))
                 .build(), "tool_use", inputTokens, outputTokens));
+        return this;
+    }
+
+    /** Mô hình suy nghĩ, viết chữ (có thể rỗng) rồi đòi gọi công cụ trong cùng một tin. */
+    public FakeChatModel thinkingThenToolCall(String text, String tool, String arguments, int inputTokens, int outputTokens) {
+        replies.addLast(() -> response(AssistantMessage.builder().content(text).properties(THINKING)
+                .toolCalls(List.of(new AssistantMessage.ToolCall("toolu_" + (prompts.size() - 1), "function", tool,
+                        arguments)))
+                .build(), "tool_use", inputTokens, outputTokens));
+        return this;
+    }
+
+    /** Mô hình kết thúc khi mới chỉ có khối suy nghĩ, chưa viết chữ nào và không gọi công cụ. */
+    public FakeChatModel thinkingOnly(String stopReason, int inputTokens, int outputTokens) {
+        replies.addLast(() -> response(AssistantMessage.builder().content("").properties(THINKING).build(), stopReason,
+                inputTokens, outputTokens));
         return this;
     }
 
@@ -100,7 +119,7 @@ public final class FakeChatModel implements ChatModel {
     /** Tuỳ chọn mặc định như bean thật: vòng gọi công cụ phải giữ chúng khi thêm công cụ. */
     @Override
     public ChatOptions getOptions() {
-        return AnthropicChatOptions.builder().model(MODEL).maxTokens(MAX_TOKENS).build();
+        return AnthropicChatOptions.builder().model(MODEL).maxTokens(MAX_TOKENS).thinkingAdaptive().build();
     }
 
     public List<Prompt> prompts() {

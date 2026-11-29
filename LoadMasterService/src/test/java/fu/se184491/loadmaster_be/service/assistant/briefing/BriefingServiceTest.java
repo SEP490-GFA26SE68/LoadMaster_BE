@@ -127,6 +127,8 @@ class BriefingServiceTest {
         AnthropicChatOptions options = (AnthropicChatOptions) prompt.getOptions();
         assertThat(options.getOutputSchema()).contains("\"bullets\"");
         assertThat(options.getModel()).isEqualTo(FakeChatModel.MODEL);
+        assertThat(options.getMaxTokens()).isEqualTo(800);
+        assertThat(options.getThinking().isDisabled()).isTrue();
         String turn = prompt.getInstructions().getLast().getText();
         assertThat(turn).startsWith("Ngôn ngữ: vi\n<SỰ KIỆN>\n").endsWith("\n</SỰ KIỆN>")
                 .contains("\"role\":\"DISPATCHER\"", "\"date\":\"2026-11-21\"", "\"tripsTodayTotal\":5",

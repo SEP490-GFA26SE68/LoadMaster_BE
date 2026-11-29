@@ -158,6 +158,7 @@ import static org.mockito.Mockito.when;
 class AssistantEvalTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
+    private final List<Long> turnMillis = new ArrayList<>();
     private static final Path REPORT = Path.of("target", "assistant-eval-report.md");
     private static final Path REPORT_B = Path.of("target", "assistant-eval-report-b.md");
     private static final String GROUP_B = "B";
@@ -283,7 +284,9 @@ class AssistantEvalTest {
         long passed = outcomes.stream().filter(Outcome::passed).count();
         long in = outcomes.stream().mapToLong(Outcome::inputTokens).sum();
         long out = outcomes.stream().mapToLong(Outcome::outputTokens).sum();
-        String summary = "Đạt %d / %d · token vào %d, ra %d".formatted(passed, outcomes.size(), in, out);
+        List<Long> slowest = turnMillis.stream().sorted().toList();
+        String summary = "Đạt %d / %d · token vào %d, ra %d · giây mỗi lượt: giữa %.1f, lâu nhất %.1f".formatted(passed,
+                outcomes.size(), in, out, slowest.get(slowest.size() / 2) / 1000.0, slowest.getLast() / 1000.0);
         writeReport(title, report, outcomes, summary);
         System.out.println("[eval] " + summary + " · báo cáo: " + report.toAbsolutePath());
 
@@ -537,7 +540,12 @@ class AssistantEvalTest {
         AssistantAskCommand command = new AssistantAskCommand(conversationId, message, "vi", page, viewer, caller,
                 guest ? "eval-" + text(testCase, "id") : null, "203.0.113.9",
                 guest ? AssistantChannel.PUBLIC : AssistantChannel.APP).withSupports(supportsOf(guest));
-        return withEntityManager(() -> service.ask(command));
+        long start = System.nanoTime();
+        try {
+            return withEntityManager(() -> service.ask(command));
+        } finally {
+            turnMillis.add((System.nanoTime() - start) / 1_000_000);
+        }
     }
 
     /**
