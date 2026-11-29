@@ -14,8 +14,9 @@ import java.util.regex.Pattern;
  * mô hình, người dùng không bao giờ cần thấy. Chỉ bỏ ký hiệu do chính lượt này cấp ({@code R<số>} viết hoa, nguyên cả
  * chữ), và bốn dạng đầu tiên bỏ hẳn:
  * <ol>
- *   <li>ký hiệu đứng riêng trong ngoặc: {@code Cái Răng (R7)} thành {@code Cái Răng}, bỏ cả khoảng trắng đứng trước
- *       (kể cả khi nằm trong ký hiệu đậm hay nghiêng của markdown: {@code **Cái Răng** (R7)});</li>
+ *   <li>ký hiệu đứng riêng trong ngoặc, có thể kèm nhãn {@code ref} / {@code ký hiệu}: {@code Cái Răng (R7)} và
+ *       {@code Cái Răng (ref R7)} thành {@code Cái Răng}, bỏ cả khoảng trắng đứng trước (kể cả khi nằm trong ký hiệu đậm
+ *       hay nghiêng của markdown: {@code **Cái Răng** (R7)});</li>
  *   <li>ký hiệu cùng mục khác trong ngoặc: {@code (R1, khẩn)} và {@code (khẩn, R1)} thành {@code (khẩn)}; hết mục thì
  *       bỏ cả ngoặc ({@code (R1, R2)});</li>
  *   <li>ký hiệu đứng đầu tên khách, theo sau là chữ hoa cùng dấu phân cách tuỳ chọn ({@code :}, {@code -},
@@ -60,8 +61,12 @@ final class RefScrubber {
     private static final Pattern GROUP = Pattern.compile(
             "(?<![ \\t])(?<pre>[ \\t]*)(?<wrap>\\*{1,2}|_{1,2})?\\((?<content>[^()\\n]*)\\)(?<wrapEnd>\\*{1,2}|_{1,2})?");
 
-    /** Một mục trong ngoặc chỉ gồm ký hiệu (có thể bọc đậm hay nghiêng). */
-    private static final Pattern ITEM_REF = Pattern.compile("^(?:\\*{1,2}|_{1,2})?R(\\d+)(?:\\*{1,2}|_{1,2})?$");
+    /** Nhãn tuỳ chọn đứng trước ký hiệu ({@code ref R1}, {@code Ký hiệu R1}): chữ, rồi khoảng trắng; không phân biệt hoa thường. */
+    private static final String LABEL = "(?:(?iu:ref|ký hiệu)[ \\t]+)?";
+
+    /** Một mục trong ngoặc chỉ gồm ký hiệu (có thể có nhãn, trong hay ngoài dấu bọc đậm hay nghiêng). */
+    private static final Pattern ITEM_REF = Pattern.compile(
+            "^" + LABEL + "(?:\\*{1,2}|_{1,2})?" + LABEL + "R(\\d+)(?:\\*{1,2}|_{1,2})?$");
 
     /** Mục trong ngoặc cách nhau bởi dấu phẩy và khoảng trắng; "1,5" của số thập phân không phải chỗ cách. */
     private static final Pattern ITEM_SEPARATOR = Pattern.compile(",\\s+");
@@ -85,7 +90,6 @@ final class RefScrubber {
      * trần ({@code ref R1}, số ở nhóm {@code b}); dấu đậm không đúng cặp thì không thuộc ký hiệu. Không dính chữ, số, gạch
      * nối hay gạch dưới hai bên, không đứng sau {@code /}, và {@code R1.5} (số thập phân) không tính.
      */
-    private static final String LABEL = "(?:(?iu:ref|ký hiệu)[ \\t]+)?";
     private static final Pattern TOKEN = Pattern.compile("(?<![\\p{L}\\p{N}_/-])(?:" + LABEL
             + "(?<w>\\*{1,2}|_{1,2})" + LABEL + "R(?<a>\\d++)(?<sep>[:\\-–—]?)\\k<w>|" + LABEL + "R(?<b>\\d++))"
             + "(?![\\p{L}\\p{N}_-]|\\.\\d)");

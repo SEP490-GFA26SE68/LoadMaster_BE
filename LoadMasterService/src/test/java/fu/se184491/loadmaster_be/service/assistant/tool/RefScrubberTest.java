@@ -68,7 +68,16 @@ class RefScrubberTest {
                 Arguments.of("- (R1) Siêu thị Co.op\n- (R2) Điện máy Xanh", "- Siêu thị Co.op\n- Điện máy Xanh"),
                 Arguments.of("Co.op (R1) và Điện máy (R2) xong", "Co.op và Điện máy xong"),
                 Arguments.of("(R1) (R2) Siêu thị Co.op", "Siêu thị Co.op"),
-                Arguments.of("Co.op (R1) (R2)", "Co.op"));
+                Arguments.of("Co.op (R1) (R2)", "Co.op"),
+                // Nhãn ref / ký hiệu trong ngoặc, trong hay ngoài dấu bọc, như (R1)
+                Arguments.of("Siêu thị Co.op (ref R1)", "Siêu thị Co.op"),
+                Arguments.of("Co.op (Ref R1) hạn 26/11", "Co.op hạn 26/11"),
+                Arguments.of("Co.op (ký hiệu R1)", "Co.op"),
+                Arguments.of("Co.op (ref   R1).", "Co.op."),
+                Arguments.of("Co.op (**ref R1**)", "Co.op"),
+                Arguments.of("Co.op (ref **R1**)", "Co.op"),
+                Arguments.of("**Co.op** (ref R1)", "**Co.op**"),
+                Arguments.of("(ref R1) Siêu thị Co.op", "Siêu thị Co.op"));
     }
 
     /** Dạng 2: ký hiệu cùng mục khác trong ngoặc: bỏ ký hiệu và dấu phẩy kèm theo; hết mục thì bỏ cả ngoặc. */
@@ -82,7 +91,14 @@ class RefScrubberTest {
                 Arguments.of("Co.op (R1, 1,5 tấn)", "Co.op (1,5 tấn)"),
                 Arguments.of("Co.op (**R1**, khẩn)", "Co.op (khẩn)"),
                 Arguments.of("Co.op (R1, R9)", "Co.op (R9)"),
-                Arguments.of("Co.op (R1, khẩn) và Điện máy (R2, thường)", "Co.op (khẩn) và Điện máy (thường)"));
+                Arguments.of("Co.op (R1, khẩn) và Điện máy (R2, thường)", "Co.op (khẩn) và Điện máy (thường)"),
+                Arguments.of("Co.op (ký hiệu R1, khẩn)", "Co.op (khẩn)"),
+                Arguments.of("Co.op (khẩn, ref R1)", "Co.op (khẩn)"),
+                Arguments.of("Co.op (R1, ref R2)", "Co.op"),
+                Arguments.of("Co.op (ref R1, ref R2)", "Co.op"),
+                Arguments.of("Co.op (ref R1, R9)", "Co.op (R9)"),
+                Arguments.of("Co.op (ref R1, 1,5 tấn)", "Co.op (1,5 tấn)"),
+                Arguments.of("Co.op (**ref R1**, khẩn)", "Co.op (khẩn)"));
     }
 
     /** Dạng 3: ký hiệu đứng đầu tên khách (theo sau là chữ hoa), kèm dấu phân cách. */
@@ -178,7 +194,8 @@ class RefScrubberTest {
                 Arguments.of("Đã đưa ref R1 và ref R2 vào thẻ", "Đã đưa Siêu thị Co.op và Điện máy Xanh vào thẻ"),
                 Arguments.of("ký hiệu R2 đã đủ kiện", "Điện máy Xanh đã đủ kiện"),
                 Arguments.of("Ký hiệu R2 đã đủ kiện", "Điện máy Xanh đã đủ kiện"),
-                Arguments.of("(ref R2)", "(Điện máy Xanh)"),
+                // Một mình trong ngoặc ("(ref R2)") là dạng 1 và bị bỏ hẳn; còn chữ khác trong ngoặc thì vẫn là thay tên
+                Arguments.of("(ref R2 đã đủ)", "(Điện máy Xanh đã đủ)"),
                 Arguments.of("ref   R2", "Điện máy Xanh"),
                 Arguments.of("ref\tR2", "Điện máy Xanh"),
                 // "ref" dính vào chữ khác thì không phải nhãn; chữ khác trước ký hiệu giữ nguyên
@@ -304,6 +321,11 @@ class RefScrubberTest {
                 "R15 Siêu thị Co.op",
                 "Chợ (R15)",
                 "Chợ (R10, khẩn)",
+                "Chợ (ref R9)",
+                "Chợ (ref R15, khẩn)",
+                // Nhãn mà không có ký hiệu, hay dính chữ, không phải mục ký hiệu
+                "Chợ (ref)",
+                "Chợ (pref R9)",
                 // Là một phần của chữ hay mã khác
                 "Mã QR1 của kiện",
                 "Kiện PK-R1 đã xếp",
@@ -456,7 +478,7 @@ class RefScrubberTest {
 
     /** Còn lại toàn dấu câu sau khi bỏ ký hiệu thì coi như trống, để chỗ gọi dùng câu thay thế. */
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = {"(R7).", "(R1, R2)!", "(R1), (R2).", "**(R7)**.", "(R7) 👍"})
+    @ValueSource(strings = {"(R7).", "(R1, R2)!", "(R1), (R2).", "**(R7)**.", "(R7) 👍", "(ref R7).", "(ref R1, ký hiệu R2)!"})
     void whatIsLeftWithoutAnyLetterOrDigitIsBlank(String text) {
         assertThat(strip(text)).isEmpty();
     }
