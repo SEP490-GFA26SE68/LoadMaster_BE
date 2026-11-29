@@ -28,8 +28,6 @@ import fu.se184491.loadmaster_be.service.assistant.tool.AssistantToolRegistry;
 import fu.se184491.loadmaster_be.service.assistant.tool.ToolCallLog;
 import fu.se184491.loadmaster_be.service.assistant.tool.ToolScope;
 import fu.se184491.loadmaster_be.service.assistant.tool.action.HandoffTool;
-import fu.se184491.loadmaster_be.service.assistant.tool.action.LinkTool;
-import fu.se184491.loadmaster_be.service.assistant.tool.action.OpenPageTool;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantLink;
 import fu.se184491.loadmaster_be.service.assistant.model.Handoff;
 import fu.se184491.loadmaster_be.constant.support.TicketCategory;
@@ -85,6 +83,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
+import static fu.se184491.loadmaster_be.service.assistant.support.LinkTools.linkTool;
+import static fu.se184491.loadmaster_be.service.assistant.support.LinkTools.openPageTool;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -108,6 +108,7 @@ class AssistantServiceTest {
     private static final String PROPOSE_BOTH = "{\"refs\":[\"R1\",\"R2\"],\"tripCode\":\"TRIP-1A2B3C4D-5E6\"}";
     /** Mã số chuyến của {@code cardTools()}: đủ lạ để không trùng chữ nào khác trong lời nhắn gửi mô hình. */
     private static final long CARD_TRIP_ID = 40914L;
+    private static final String CARD_TRIP_NAME = "Chuyến Bình Dương sáng 30/11";
     private static final AssistantCaller DISPATCHER =
             new AssistantCaller(8L, 1L, UserRole.DISPATCHER, "Vận tải Long Bình", "Pro");
 
@@ -426,6 +427,21 @@ class AssistantServiceTest {
     }
 
     @Test
+    void tripThatCannotBeResolvedIsNotGivenToTheModelNeitherItsNumberNorTheViewerCode() {
+        CurrentTripResolver currentTrips = mock(CurrentTripResolver.class);
+        when(currentTrips.tripCode(any(), any(), any())).thenReturn(Optional.empty());
+        model.reply("Không thấy.", 10, 2);
+
+        serviceResolving(currentTrips).ask(new AssistantAskCommand(null, "Chuyến này thế nào?", "vi",
+                new PageContext("/chuyen/99", null), new ViewerContext("TRIP-OTHER-1", null, null), DISPATCHER, null,
+                "10.0.0.5", AssistantChannel.APP));
+
+        String context = model.prompts().getFirst().getInstructions().getLast().getText();
+        assertThat(context).contains("- Màn đang mở: /chuyen\n").doesNotContain("99")
+                .doesNotContain("TRIP-OTHER-1").doesNotContain("Mã chuyến đang xem");
+    }
+
+    @Test
     void tripIsNotLookedUpWhenTheBudgetIsExhausted() {
         CurrentTripResolver currentTrips = mock(CurrentTripResolver.class);
         budget.exhausted = true;
@@ -492,7 +508,7 @@ class AssistantServiceTest {
     @Test
     void openPageIsOfferedOnlyWhenTheRequestSaysTheClientCanOpenScreens() {
         model.answerAlways("Bạn bấm vào liên kết dưới đây nhé.", 10, 2);
-        AssistantService service = service(model, new LinkTool(), new OpenPageTool());
+        AssistantService service = service(model, linkTool(), openPageTool());
 
         service.ask(user(DISPATCHER, null, "Mở danh sách chuyến"));
         service.ask(canOpenScreens(user(DISPATCHER, null, "Mở danh sách chuyến")));
@@ -509,7 +525,7 @@ class AssistantServiceTest {
     @Test
     void unknownNullOrEmptySupportsOfferNoOpenPage() {
         model.answerAlways("Bạn bấm vào liên kết dưới đây nhé.", 10, 2);
-        AssistantService service = service(model, new LinkTool(), new OpenPageTool());
+        AssistantService service = service(model, linkTool(), openPageTool());
         AssistantAskCommand base = user(DISPATCHER, null, "Mở danh sách chuyến");
 
         service.ask(base.withSupports((String[]) null));
@@ -577,7 +593,8 @@ class AssistantServiceTest {
         when(requirements.getById(1L, 90418L)).thenReturn(second);
         TripLookupHelper trips = mock(TripLookupHelper.class);
         when(trips.requireTrip("TRIP-1A2B3C4D-5E6", 1L)).thenReturn(
-                Trip.builder().id(CARD_TRIP_ID).tripCode("TRIP-1A2B3C4D-5E6").status(TripStatus.PLANNED).build());
+                Trip.builder().id(CARD_TRIP_ID).tripCode("TRIP-1A2B3C4D-5E6").tripName(CARD_TRIP_NAME)
+                        .status(TripStatus.PLANNED).build());
         return new AssistantTool[]{new RequirementsListTool(currentUser, requirements),
                 new ProposeAssignTool(currentUser, trips, requirements)};
     }
@@ -596,7 +613,7 @@ class AssistantServiceTest {
 
         assertThat(reply.reply()).isEqualTo("Mình đã soạn thẻ đưa 2 yêu cầu vào chuyến này, bạn kiểm lại nhé.");
         assertThat(reply.proposal()).isEqualTo(new ActionProposal(ActionProposal.ASSIGN_REQUIREMENTS, CARD_TRIP_ID,
-                "TRIP-1A2B3C4D-5E6", true, List.of(
+                "TRIP-1A2B3C4D-5E6", CARD_TRIP_NAME, true, List.of(
                 new ActionProposal.Item(90417L, "Thế Giới Di Động", "Dĩ An, Bình Dương",
                         LocalDateTime.of(2026, 11, 30, 17, 0), 12),
                 new ActionProposal.Item(90418L, "Điện máy Xanh", "Thủ Đức, TP.HCM",
@@ -607,7 +624,8 @@ class AssistantServiceTest {
         assertThat(model.prompts()).hasSize(4);
         for (int i = 0; i < model.prompts().size(); i++) {
             assertThat(everythingSentTo(model.prompts().get(i))).as("lần gọi mô hình thứ %d", i)
-                    .doesNotContain("90417").doesNotContain("90418").doesNotContain(String.valueOf(CARD_TRIP_ID));
+                    .doesNotContain("90417").doesNotContain("90418").doesNotContain(String.valueOf(CARD_TRIP_ID))
+                    .doesNotContain(CARD_TRIP_NAME);
         }
         // Hàm gom chữ có đọc kết quả công cụ và tham số lệnh gọi: ký hiệu, kết quả soạn thẻ, mã TRIP-… đều thấy trong đó
         assertThat(everythingSentTo(model.prompts().get(2))).contains("\"ref\":\"R1\"", "{\"status\":\"PROPOSED\"}",
@@ -617,6 +635,7 @@ class AssistantServiceTest {
         assertThat(proposal.get("type").asString()).isEqualTo("ASSIGN_REQUIREMENTS");
         assertThat(proposal.get("tripId").asLong()).isEqualTo(CARD_TRIP_ID);
         assertThat(proposal.get("tripCode").asString()).isEqualTo("TRIP-1A2B3C4D-5E6");
+        assertThat(proposal.get("tripName").asString()).isEqualTo(CARD_TRIP_NAME);
         assertThat(proposal.get("backToDraft").asBoolean()).isTrue();
         assertThat(proposal.get("items")).hasSize(2);
         assertThat(proposal.get("items").get(0).get("requirementId").asLong()).isEqualTo(90417L);
@@ -767,7 +786,7 @@ class AssistantServiceTest {
                 .toolCall(LIST_REQUIREMENTS, "{}", 900, 20).toolCall(PROPOSE, PROPOSE_BOTH, 950, 25)
                 .emptyReply(950, 2);
         AssistantTool[] cards = cardTools();
-        AssistantService service = service(model, new LinkTool(), new OpenPageTool(), cards[0], cards[1]);
+        AssistantService service = service(model, linkTool(), openPageTool(), cards[0], cards[1]);
 
         AssistantReply reply = service.ask(userAt("/giam-sat", DISPATCHER, null, "Mở yêu cầu giao và đưa hai yêu cầu vào chuyến")
                 .withSupports(AssistantAskCommand.OPEN_PAGE, "proposal"));
@@ -841,7 +860,7 @@ class AssistantServiceTest {
                 .toolCall("suggest_link", "{\"target\":\"BILLING\"}", 900, 20)
                 .reply("Mở Thiết lập tối ưu của TRIP-1.", 1000, 15);
 
-        AssistantReply reply = service(model, new LinkTool()).ask(user(DISPATCHER, null, "Chạy tối ưu TRIP-1 ở đâu?"));
+        AssistantReply reply = service(model, linkTool("TRIP-1")).ask(user(DISPATCHER, null, "Chạy tối ưu TRIP-1 ở đâu?"));
 
         assertThat(reply.links())
                 .containsExactly(new AssistantLink("Thiết lập tối ưu chuyến TRIP-1", "/chuyen/TRIP-1/toi-uu"));
@@ -854,7 +873,7 @@ class AssistantServiceTest {
                         "{\"target\":\"OPTIMIZATION_SETUP\",\"tripCode\":\"TRIP-1\"}", 900, 80)
                 .emptyReply(950, 2);
 
-        AssistantReply reply = service(model, new LinkTool()).ask(user(DISPATCHER, null, "Chạy tối ưu TRIP-1 ở đâu?"));
+        AssistantReply reply = service(model, linkTool("TRIP-1")).ask(user(DISPATCHER, null, "Chạy tối ưu TRIP-1 ở đâu?"));
 
         assertThat(reply.reply()).isEqualTo("Chuyến TRIP-1 thiết lập tối ưu ở màn bên dưới.");
         assertThat(reply.links())
@@ -873,7 +892,7 @@ class AssistantServiceTest {
         model.toolCall("open_page", "{\"target\":\"TRIPS\"}", 900, 20)
                 .reply("Mình đang mở màn Chuyến hàng.", 1000, 15)
                 .reply("Chào bạn.", 900, 10);
-        AssistantService service = service(model, new LinkTool(), new OpenPageTool());
+        AssistantService service = service(model, linkTool(), openPageTool());
 
         AssistantReply opened = service.ask(
                 canOpenScreens(userAt("/giam-sat", DISPATCHER, null, "Mở danh sách chuyến giúp tôi")));
@@ -893,7 +912,7 @@ class AssistantServiceTest {
                 .toolCall("suggest_link", "{\"target\":\"TRIPS\"}", 900, 20)
                 .reply("Bạn đang ở màn Chuyến hàng rồi.", 1000, 15);
 
-        AssistantReply reply = service(model, new LinkTool(), new OpenPageTool())
+        AssistantReply reply = service(model, linkTool(), openPageTool())
                 .ask(canOpenScreens(user(DISPATCHER, null, "Mở danh sách chuyến")));
 
         assertThat(lastToolResult(model.prompts().get(1))).isEqualTo("{\"status\":\"ALREADY_OPEN\",\"label\":\"Chuyến hàng\"}");
@@ -909,7 +928,7 @@ class AssistantServiceTest {
                         "{\"target\":\"TRIPS\"}", 900, 40)
                 .reply("Bạn đang ở đúng màn này.", 1000, 15);
 
-        AssistantReply reply = service(model, new LinkTool()).ask(user(DISPATCHER, null, "Màn này dùng để làm gì?"));
+        AssistantReply reply = service(model, linkTool()).ask(user(DISPATCHER, null, "Màn này dùng để làm gì?"));
 
         assertThat(lastToolResult(model.prompts().get(1)))
                 .isEqualTo("{\"status\":\"ALREADY_OPEN\",\"label\":\"Chuyến hàng\"}");
@@ -927,7 +946,7 @@ class AssistantServiceTest {
         model.toolCall("open_page", "{\"target\":\"PLANNER\"}", 900, 20)
                 .reply("Mình đang mở phương án của chuyến này.", 1000, 15);
 
-        AssistantReply reply = serviceResolving(currentTrips, new LinkTool(), new OpenPageTool()).ask(
+        AssistantReply reply = serviceResolving(currentTrips, linkTool(), openPageTool()).ask(
                 canOpenScreens(userAt("/chuyen/14", DISPATCHER, null, "Mở phương án xếp hàng của chuyến này")));
 
         assertThat(reply.navigate()).isEqualTo(new AssistantLink("Phương án xếp hàng chuyến TRIP-1A2B3C4D-5E6",
@@ -939,7 +958,7 @@ class AssistantServiceTest {
         model.textThenToolCall("Mình đang mở màn Bảng lương.", "open_page", "{\"target\":\"PAYROLL\"}", 900, 40)
                 .emptyReply(950, 2);
 
-        assertThatThrownBy(() -> service(model, new LinkTool(), new OpenPageTool())
+        assertThatThrownBy(() -> service(model, linkTool(), openPageTool())
                 .ask(canOpenScreens(user(DISPATCHER, null, "Mở bảng lương"))))
                 .extracting(e -> ((AppException) e).getErrorCode()).isEqualTo(ErrorCode.ASSISTANT_UNAVAILABLE);
         assertThat(budget.recorded).containsExactly(1892L);
@@ -952,7 +971,7 @@ class AssistantServiceTest {
     void openedScreenWithNothingWrittenSaysWhichScreenIsOpening() {
         model.toolCall("open_page", "{\"target\":\"TRIPS\"}", 900, 20).emptyReply(950, 2)
                 .toolCall("open_page", "{\"target\":\"TRIPS\"}", 900, 20).reply("  ", 950, 2);
-        AssistantService service = service(model, new LinkTool(), new OpenPageTool());
+        AssistantService service = service(model, linkTool(), openPageTool());
 
         AssistantReply empty = service.ask(canOpenScreens(userAt("/giam-sat", DISPATCHER, null, "Mở chuyến giúp tôi")));
         AssistantReply blank = service.ask(canOpenScreens(userAt("/giam-sat", DISPATCHER, null, "Mở chuyến giúp tôi")));
@@ -975,7 +994,7 @@ class AssistantServiceTest {
                 new PageContext("/giam-sat", null), null, DISPATCHER, null, "10.0.0.5", AssistantChannel.APP)
                 .withSupports(AssistantAskCommand.OPEN_PAGE);
 
-        AssistantReply reply = service(model, new LinkTool(), new OpenPageTool()).ask(english);
+        AssistantReply reply = service(model, linkTool(), openPageTool()).ask(english);
 
         assertThat(reply.reply()).isEqualTo("Opening Trips.");
         assertThat(reply.navigate()).isEqualTo(new AssistantLink("Trips", "/chuyen"));
@@ -985,7 +1004,7 @@ class AssistantServiceTest {
     void nothingWrittenAndNothingOpenedIsStillUnavailable() {
         model.toolCall("open_page", "{\"target\":\"PAYROLL\"}", 900, 20).emptyReply(950, 2);
 
-        assertThatThrownBy(() -> service(model, new LinkTool(), new OpenPageTool())
+        assertThatThrownBy(() -> service(model, linkTool(), openPageTool())
                 .ask(canOpenScreens(user(DISPATCHER, null, "Mở bảng lương"))))
                 .extracting(e -> ((AppException) e).getErrorCode()).isEqualTo(ErrorCode.ASSISTANT_UNAVAILABLE);
         assertThat(conversations.count()).isZero();
@@ -996,7 +1015,7 @@ class AssistantServiceTest {
     void refusalAfterAnOpeningHasNoScreenToOpenAndNoLinks() {
         model.toolCall("open_page", "{\"target\":\"TRIPS\"}", 900, 20).reply("", "refusal", 950, 2);
 
-        AssistantReply reply = service(model, new LinkTool(), new OpenPageTool())
+        AssistantReply reply = service(model, linkTool(), openPageTool())
                 .ask(canOpenScreens(userAt("/giam-sat", DISPATCHER, null, "Mở chuyến giúp tôi")));
 
         assertThat(reply.reply()).isEqualTo(
@@ -1014,7 +1033,7 @@ class AssistantServiceTest {
         model.toolCall("open_page", "{\"target\":\"PLANNER\"}", 900, 20)
                 .reply("Bạn đang ở đúng màn Phương án xếp hàng của chuyến này.", 1000, 15);
 
-        AssistantReply reply = serviceResolving(currentTrips, new LinkTool(), new OpenPageTool()).ask(
+        AssistantReply reply = serviceResolving(currentTrips, linkTool(), openPageTool()).ask(
                 canOpenScreens(userAt("/chuyen/14/phuong-an", DISPATCHER, null, "Mở phương án của chuyến này")));
 
         assertThat(lastToolResult(model.prompts().get(1))).isEqualTo(

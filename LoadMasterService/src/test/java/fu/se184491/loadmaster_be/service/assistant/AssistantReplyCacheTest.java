@@ -31,8 +31,6 @@ import fu.se184491.loadmaster_be.service.assistant.support.MutableClock;
 import fu.se184491.loadmaster_be.service.assistant.tool.AssistantTool;
 import fu.se184491.loadmaster_be.service.assistant.tool.AssistantToolRegistry;
 import fu.se184491.loadmaster_be.service.assistant.tool.AssistantTurn;
-import fu.se184491.loadmaster_be.service.assistant.tool.action.LinkTool;
-import fu.se184491.loadmaster_be.service.assistant.tool.action.OpenPageTool;
 import fu.se184491.loadmaster_be.service.assistant.tool.data.PricingPlansTool;
 import fu.se184491.loadmaster_be.service.subscription.SubscriptionPlanService;
 import org.junit.jupiter.api.BeforeEach;
@@ -56,6 +54,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static fu.se184491.loadmaster_be.service.assistant.support.LinkTools.linkTool;
+import static fu.se184491.loadmaster_be.service.assistant.support.LinkTools.openPageTool;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -154,7 +154,7 @@ class AssistantReplyCacheTest {
         model.toolCall("get_pricing_plans", "{}", 900, 20)
                 .textThenToolCall("Gói Basic 1.200.000 đ mỗi tháng.", "suggest_link", "{\"target\":\"PRICING\"}", 1000, 15)
                 .reply("", 1100, 5);
-        AssistantService service = service(pricingTool(), new LinkTool());
+        AssistantService service = service(pricingTool(), linkTool());
 
         AssistantReply first = service.ask(guest(null, QUESTION));
         budgetExhausted = true;
@@ -236,7 +236,7 @@ class AssistantReplyCacheTest {
                 .emptyReply(950, 2)
                 .textThenToolCall("Gói Basic 1.200.000 đ mỗi tháng.", "suggest_link", "{\"target\":\"PRICING\"}", 900, 20)
                 .emptyReply(950, 2);
-        AssistantService service = service(new LinkTool());
+        AssistantService service = service(linkTool());
 
         AssistantReply first = service.ask(guest(null, QUESTION));
         AssistantReply second = service.ask(guest(null, QUESTION));
@@ -253,7 +253,7 @@ class AssistantReplyCacheTest {
                 .reply("Mình đang mở Bảng giá cho bạn.", 1000, 15)
                 .toolCall("open_page", "{\"target\":\"PRICING\"}", 900, 20)
                 .reply("Mình đang mở Bảng giá cho bạn.", 1000, 15);
-        AssistantService service = service(new LinkTool(), new OpenPageTool());
+        AssistantService service = service(linkTool(), openPageTool());
 
         AssistantReply first = service.ask(canOpenScreens(guest(null, QUESTION)));
         AssistantReply second = service.ask(canOpenScreens(guest(null, QUESTION)));
@@ -268,7 +268,7 @@ class AssistantReplyCacheTest {
     void openedScreenWithNothingWrittenGetsTheOpeningSentenceAndIsNotCached() {
         model.toolCall("open_page", "{\"target\":\"PRICING\"}", 900, 20).emptyReply(950, 2)
                 .toolCall("open_page", "{\"target\":\"PRICING\"}", 900, 20).emptyReply(950, 2);
-        AssistantService service = service(new LinkTool(), new OpenPageTool());
+        AssistantService service = service(linkTool(), openPageTool());
 
         AssistantReply first = service.ask(canOpenScreens(guest(null, QUESTION)));
         AssistantReply second = service.ask(canOpenScreens(guest(null, QUESTION)));
@@ -285,7 +285,7 @@ class AssistantReplyCacheTest {
         model.toolCall("get_pricing_plans", "{}", 900, 20)
                 .textThenToolCall("Gói Basic 1.200.000 đ mỗi tháng.", "suggest_link", "{\"target\":\"PRICING\"}", 1000, 15)
                 .reply("", 1100, 5);
-        AssistantService service = service(pricingTool(), new LinkTool(), new OpenPageTool());
+        AssistantService service = service(pricingTool(), linkTool(), openPageTool());
 
         AssistantReply first = service.ask(guest(null, QUESTION));
         AssistantReply replayed = service.ask(guest(null, QUESTION));
@@ -306,7 +306,7 @@ class AssistantReplyCacheTest {
                 .textThenToolCall("Gói Basic 1.200.000 đ mỗi tháng, bạn xem ở Bảng giá.", "suggest_link",
                         "{\"target\":\"PRICING\"}", 1000, 15)
                 .reply("", 1100, 5);
-        AssistantService service = service(pricingTool(), new LinkTool(), new OpenPageTool());
+        AssistantService service = service(pricingTool(), linkTool(), openPageTool());
 
         AssistantReply first = service.ask(guest(null, QUESTION));
         AssistantReply forOpeningClient = service.ask(canOpenScreens(guest(null, QUESTION)));
@@ -417,7 +417,7 @@ class AssistantReplyCacheTest {
         @Tool(name = "prepare_card", description = "Soạn một thẻ đề xuất")
         public String prepareCard(ToolContext context) {
             AssistantTurn.of(context).propose(new ActionProposal(ActionProposal.ASSIGN_REQUIREMENTS, 14L,
-                    "TRIP-1", false, List.of(new ActionProposal.Item(1L, "Khách", "Kho", null, 2))));
+                    "TRIP-1", null, false, List.of(new ActionProposal.Item(1L, "Khách", "Kho", null, 2))));
             return "{\"status\":\"PROPOSED\"}";
         }
     }

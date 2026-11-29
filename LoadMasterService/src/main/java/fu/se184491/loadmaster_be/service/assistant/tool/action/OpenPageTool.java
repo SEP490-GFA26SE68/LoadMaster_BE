@@ -5,6 +5,7 @@ import fu.se184491.loadmaster_be.service.assistant.model.AssistantLink;
 import fu.se184491.loadmaster_be.service.assistant.output.LinkTarget;
 import fu.se184491.loadmaster_be.service.assistant.tool.AssistantTool;
 import fu.se184491.loadmaster_be.service.assistant.tool.AssistantTurn;
+import lombok.RequiredArgsConstructor;
 import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
@@ -25,9 +26,13 @@ import static fu.se184491.loadmaster_be.service.assistant.tool.action.LinkTool.O
  * chỉ có {@link LinkTool}. Đích, quyền và phép kiểm "đang ở màn đó" là của {@link LinkTool}; mỗi lượt mở một màn.
  */
 @Component
+@RequiredArgsConstructor
 public class OpenPageTool implements AssistantTool {
 
     public static final String NAME = "open_page";
+
+    /** Cùng bộ dựng liên kết với {@code suggest_link}: một quy tắc về mã chuyến cho cả hai công cụ. */
+    private final LinkTool links;
 
     @Override
     public Set<UserRole> roles() {
@@ -50,14 +55,14 @@ public class OpenPageTool implements AssistantTool {
             ở màn đó; người dùng chỉ hỏi màn đó để làm gì thì dùng suggest_link. Gọi trước khi viết câu trả lời. \
             Mỗi câu trả lời mở một màn, đúng màn người dùng đòi; không mở màn gần giống thay cho màn họ không có \
             quyền (phiếu lương không thay cho bảng lương). OPENING: màn sẽ mở, nói đang mở màn nào. ALREADY_OPEN: \
-            họ đang ở đúng màn đó, nói vậy. NOT_AVAILABLE: không mở được màn đó (hoặc thiếu mã chuyến), đừng nói \
-            đã mở và đừng đoán lý do. LIMIT_REACHED: lượt này đã mở một màn khác.""")
+            họ đang ở đúng màn đó, nói vậy. NOT_AVAILABLE: không mở được màn đó (thiếu mã chuyến, hoặc không có \
+            chuyến mang mã đó), đừng nói đã mở và đừng đoán lý do. LIMIT_REACHED: lượt này đã mở một màn khác.""")
     public LinkTool.Result openPage(
             @ToolParam(description = LinkTool.TARGET_PARAM) LinkTarget target,
             @ToolParam(required = false, description = LinkTool.TRIP_CODE_PARAM) String tripCode,
             ToolContext context) {
         AssistantTurn turn = AssistantTurn.of(context);
-        Optional<AssistantLink> link = LinkTool.resolve(target, tripCode, turn);
+        Optional<AssistantLink> link = links.resolve(target, tripCode, turn);
         if (link.isEmpty()) {
             return new LinkTool.Result(NOT_AVAILABLE, null);
         }

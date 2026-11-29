@@ -103,11 +103,12 @@ class AssistantPromptBuilderTest {
         assertThat(context).doesNotContain(INJECTION);
     }
 
+    /** Mã chuyến khung 3D gửi kèm chỉ vào prompt khi đã tra được trong công ty của người hỏi (bộ tra trả đúng mã đó). */
     @Test
     void validPathAndViewerFieldsAreKept() {
         String context = builder.turnContext(DISPATCHER,
-                new PageContext("/chuyen/TRIP-1A2B3C4D5E6F/phuong-an", "Planner"),
-                new ViewerContext("TRIP-1A2B3C4D5E6F", "42", "PK-0088"), "vi", NOW);
+                AssistantPage.of(new PageContext("/chuyen/TRIP-1A2B3C4D5E6F/phuong-an", "Planner")),
+                new ViewerContext("TRIP-1A2B3C4D5E6F", "42", "PK-0088"), "TRIP-1A2B3C4D5E6F", "vi", NOW);
 
         assertThat(context)
                 .contains("- Màn đang mở: /chuyen/TRIP-1A2B3C4D5E6F/phuong-an\n")
@@ -140,12 +141,39 @@ class AssistantPromptBuilderTest {
                 .contains("- Mã chuyến đang xem: TRIP-1A2B3C4D-5E6\n").doesNotContain("/chuyen/14");
     }
 
+    /**
+     * Không tra được chuyến (của công ty khác, không có): số trong địa chỉ và mã chuyến khung 3D gửi kèm đều không vào
+     * prompt. Màn đang mở chỉ còn phần không kèm chuyến.
+     */
     @Test
-    void unresolvedTripKeepsThePageAndTheViewerCode() {
-        String context = builder.turnContext(DISPATCHER, AssistantPage.of(new PageContext("/chuyen/14", null)),
-                new ViewerContext("TRIP-2026-1101", null, null), null, "vi", NOW);
+    void unresolvedTripKeepsNeitherTheNumberOnThePageNorTheViewerCode() {
+        String context = builder.turnContext(DISPATCHER, AssistantPage.of(new PageContext("/chuyen/99", null)),
+                new ViewerContext("TRIP-2026-1101", "42", null), null, "vi", NOW);
 
-        assertThat(context).contains("- Màn đang mở: /chuyen/14\n").contains("- Mã chuyến đang xem: TRIP-2026-1101\n");
+        assertThat(context).contains("- Màn đang mở: /chuyen\n").doesNotContain("99")
+                .doesNotContain("Mã chuyến đang xem").doesNotContain("TRIP-2026-1101");
+        // Phần còn lại của khung 3D vẫn như cũ
+        assertThat(context).contains("- Mã phương án đang xem: 42\n");
+    }
+
+    @Test
+    void unresolvedTripInTheAddressIsDroppedWhateverItsShape() {
+        for (String address : new String[]{"/chuyen/99/toi-uu", "/chuyen/TRIP-OTHER-9", "/chuyen/TRIP-OTHER-9/phuong-an"}) {
+            String context = builder.turnContext(DISPATCHER, AssistantPage.of(new PageContext(address, null)), null,
+                    null, "vi", NOW);
+
+            assertThat(context).as(address).contains("- Màn đang mở: /chuyen\n").doesNotContain("99")
+                    .doesNotContain("TRIP-OTHER-9").doesNotContain("toi-uu").doesNotContain("phuong-an");
+        }
+    }
+
+    @Test
+    void screensThatAreNotATripAddressAreKeptWhenNoTripIsResolved() {
+        for (String address : new String[]{"/chuyen", "/giam-sat", "/yeu-cau-giao"}) {
+            assertThat(builder.turnContext(DISPATCHER, AssistantPage.of(new PageContext(address, null)),
+                    new ViewerContext("TRIP-2026-1101", null, null), null, "vi", NOW))
+                    .as(address).contains("- Màn đang mở: " + address + "\n").doesNotContain("Mã chuyến đang xem");
+        }
     }
 
     @Test

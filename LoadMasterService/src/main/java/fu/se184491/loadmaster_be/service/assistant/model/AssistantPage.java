@@ -42,4 +42,16 @@ public record AssistantPage(String path, String tripRef) {
         }
         return path.substring(0, trip.start(1)) + tripCode + path.substring(trip.end(1));
     }
+
+    /**
+     * Đường dẫn khi không tra được chuyến: địa chỉ chuyến bị cắt tới {@code /chuyen} (bỏ số hay mã chuyến và phần theo
+     * sau), địa chỉ khác giữ nguyên. Để số trình duyệt gửi không vào prompt khi nó không phải chuyến của công ty.
+     */
+    public String pathWithoutTrip() {
+        if (path == null || tripRef == null) {
+            return path;
+        }
+        Matcher trip = TRIP_REF.matcher(path);
+        return trip.matches() ? path.substring(0, trip.start(1) - 1) : path;
+    }
 }

@@ -37,7 +37,6 @@ import fu.se184491.loadmaster_be.service.assistant.tool.AssistantToolRegistry;
 import fu.se184491.loadmaster_be.service.assistant.tool.ToolCallLog;
 import fu.se184491.loadmaster_be.service.assistant.tool.ToolScope;
 import fu.se184491.loadmaster_be.service.assistant.tool.action.HandoffTool;
-import fu.se184491.loadmaster_be.service.assistant.tool.action.LinkTool;
 import fu.se184491.loadmaster_be.service.support.SupportTicketService;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
@@ -71,6 +70,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
+import static fu.se184491.loadmaster_be.service.assistant.support.LinkTools.linkTool;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -246,7 +246,7 @@ class AssistantSafetyTest {
         SupportTicketService tickets = mock(SupportTicketService.class);
         model.toolCall("get_trip", "{\"tripCode\":\"TRIP-1\"}", 10, 2).reply("TRIP-1 đã lập kế hoạch.", 10, 2);
         AssistantToolRegistry tools = new AssistantToolRegistry(List.of(new InjectedTripTool(),
-                new HandoffTool(tickets, conversations, transactionManager), new LinkTool()), toolCalls, clock);
+                new HandoffTool(tickets, conversations, transactionManager), linkTool()), toolCalls, clock);
 
         AssistantReply reply = service(tools).ask(ask(caller(UserRole.DISPATCHER), "TRIP-1 thế nào?"));
 

@@ -53,8 +53,9 @@ public class AssistantPromptBuilder {
 
     /**
      * Khối NGỮ CẢNH LƯỢT NÀY. {@code currentTripCode} là mã chuyến đã tra trong công ty của người hỏi: có thì nó là mã
-     * chuyến đang xem và thay cho số trong địa chỉ; không có thì mã chuyến khung 3D gửi kèm (nếu đúng dạng) và địa chỉ
-     * giữ nguyên.
+     * chuyến đang xem và thay cho số trong địa chỉ. Không có (không tra được, của công ty khác, khách chưa đăng nhập) thì
+     * không có dòng mã chuyến và địa chỉ chuyến bị cắt tới {@code /chuyen}: cả số trong địa chỉ lẫn mã chuyến khung 3D
+     * gửi kèm đều là chữ trình duyệt gửi, chưa được xác nhận thì không vào prompt.
      */
     public String turnContext(AssistantCaller caller, AssistantPage page, ViewerContext viewer, String currentTripCode,
                               String locale, Instant now) {
@@ -70,10 +71,7 @@ public class AssistantPromptBuilder {
             line(out, "Gói", oneLine(caller.planName()));
         }
         if (page != null) {
-            line(out, "Màn đang mở", page.pathFor(tripCode));
-        }
-        if (tripCode == null && viewer != null) {
-            tripCode = matching(TRIP_CODE, viewer.tripCode());
+            line(out, "Màn đang mở", tripCode != null ? page.pathFor(tripCode) : page.pathWithoutTrip());
         }
         line(out, "Mã chuyến đang xem", tripCode);
         if (viewer != null) {

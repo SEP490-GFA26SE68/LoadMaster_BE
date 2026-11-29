@@ -10,7 +10,6 @@ import fu.se184491.loadmaster_be.service.assistant.tool.AssistantTool;
 import fu.se184491.loadmaster_be.service.assistant.tool.AssistantToolRegistry;
 import fu.se184491.loadmaster_be.service.assistant.tool.ToolCallLog;
 import fu.se184491.loadmaster_be.service.assistant.tool.ToolScope;
-import fu.se184491.loadmaster_be.service.assistant.tool.action.LinkTool;
 import fu.se184491.loadmaster_be.service.assistant.tool.action.ViewerActionTools;
 import fu.se184491.loadmaster_be.service.optimization.LoadPlanQueryService;
 import org.junit.jupiter.api.Test;
@@ -20,6 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import static fu.se184491.loadmaster_be.service.assistant.support.LinkTools.linkTool;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
@@ -93,7 +93,7 @@ class UiActionValidatorTest {
 
     @Test
     void viewerToolsExistOnlyWhenTheTurnComesFromThePlanner() {
-        List<AssistantTool> beans = List.of(new ViewerActionTools(mock(LoadPlanQueryService.class)), new LinkTool());
+        List<AssistantTool> beans = List.of(new ViewerActionTools(mock(LoadPlanQueryService.class)), linkTool());
         AssistantToolRegistry registry = new AssistantToolRegistry(beans, mock(AssistantToolCallRepository.class),
                 Clock.systemUTC());
 

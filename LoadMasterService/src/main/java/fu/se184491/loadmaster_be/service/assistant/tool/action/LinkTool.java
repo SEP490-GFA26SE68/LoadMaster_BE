@@ -2,17 +2,23 @@ package fu.se184491.loadmaster_be.service.assistant.tool.action;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import fu.se184491.loadmaster_be.constant.account.UserRole;
+import fu.se184491.loadmaster_be.entity.trip.Trip;
+import fu.se184491.loadmaster_be.exception.AppException;
+import fu.se184491.loadmaster_be.helpers.CurrentUserService;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantLink;
 import fu.se184491.loadmaster_be.service.assistant.output.LinkCatalog;
 import fu.se184491.loadmaster_be.service.assistant.output.LinkTarget;
 import fu.se184491.loadmaster_be.service.assistant.tool.AssistantTool;
 import fu.se184491.loadmaster_be.service.assistant.tool.AssistantTurn;
+import fu.se184491.loadmaster_be.service.monitoring.TripLookupHelper;
+import lombok.RequiredArgsConstructor;
 import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.stereotype.Component;
 
 import java.util.EnumSet;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 
@@ -24,6 +30,7 @@ import java.util.Set;
  * màn đó" ({@link #isOnScreen}) của lớp này.
  */
 @Component
+@RequiredArgsConstructor
 public class LinkTool implements AssistantTool {
 
     public static final String NAME = "suggest_link";
@@ -53,6 +60,9 @@ public class LinkTool implements AssistantTool {
             người dùng đang xem (dòng "Mã chuyến đang xem"); lấy từ kết quả công cụ hoặc ngữ cảnh lượt, không \
             tự đặt""";
 
+    private final CurrentUserService currentUser;
+    private final TripLookupHelper trips;
+
     /**
      * Kết quả của {@code suggest_link} và {@code open_page}: {@code ADDED} / {@code OPENING} kèm nhãn của màn;
      * {@code ALREADY_OPEN} (người hỏi đang ở đúng màn đó, kèm nhãn); {@code NOT_AVAILABLE}; {@code LIMIT_REACHED}.
@@ -75,7 +85,7 @@ public class LinkTool implements AssistantTool {
             Gắn một liên kết tới màn của ứng dụng (hoặc bảng giá, trang đăng ký) dưới câu trả lời; hệ thống dựng \
             đường dẫn và nhãn. Dùng khi người dùng cần mở một màn để xem hay làm việc. Không bao giờ tự viết URL \
             hay đường dẫn trong câu trả lời. ADDED: liên kết đã gắn, chỉ cần nhắc tên màn. NOT_AVAILABLE: người hỏi \
-            không mở được màn đó (hoặc thiếu mã chuyến), đừng nhắc tới liên kết. ALREADY_OPEN: người hỏi đang ở \
+            không mở được màn đó (thiếu mã chuyến, hoặc không có chuyến mang mã đó), đừng nhắc tới liên kết. ALREADY_OPEN: người hỏi đang ở \
             đúng màn đó, nói vậy. Tối đa 3 liên kết mỗi câu trả lời (LIMIT_REACHED).""")
     public Result suggestLink(
             @ToolParam(description = TARGET_PARAM) LinkTarget target,
@@ -92,10 +102,30 @@ public class LinkTool implements AssistantTool {
         return turn.addLink(link.get()) ? new Result(ADDED, link.get().label()) : new Result(LIMIT_REACHED, null);
     }
 
-    /** Mã chuyến trống là chuyến người dùng đang xem. Đích ngoài quyền hay thiếu mã chuyến thì không có liên kết. */
-    static Optional<AssistantLink> resolve(LinkTarget target, String tripCode, AssistantTurn turn) {
-        String code = tripCode == null || tripCode.isBlank() ? turn.currentTripCode() : tripCode;
-        return LinkCatalog.resolve(target, code, turn.scope(), turn.locale());
+    /**
+     * Mã chuyến trống là chuyến người dùng đang xem. Đích ngoài quyền, thiếu mã chuyến hay mã sai dạng thì không có liên
+     * kết. Mã mô hình nêu mà khác chuyến đang xem (đã tra trong công ty của người hỏi lúc dựng lượt) phải là chuyến có thật
+     * của công ty người hỏi: không có chuyến mang mã đó, hay của công ty khác, thì cũng không có liên kết; đường dẫn mang
+     * mã của chuyến tra được, không phải chữ mô hình gõ. Quyền và dạng kiểm bằng {@link LinkCatalog} trước, chỉ khi qua cả
+     * hai mới tra cơ sở dữ liệu: khách, vai trò nền tảng, đích không cần mã chuyến không bao giờ chạm tới nó.
+     */
+    Optional<AssistantLink> resolve(LinkTarget target, String tripCode, AssistantTurn turn) {
+        String named = tripCode == null || tripCode.isBlank() ? null : tripCode.strip();
+        String current = turn.currentTripCode();
+        if (named == null || named.equalsIgnoreCase(current)) {
+            return LinkCatalog.resolve(target, current, turn.scope(), turn.locale());
+        }
+        Optional<AssistantLink> link = LinkCatalog.resolve(target, named, turn.scope(), turn.locale());
+        if (link.isEmpty() || !LinkCatalog.needsTrip(target)) {
+            return link;
+        }
+        try {
+            Trip trip = trips.requireTrip(named.toUpperCase(Locale.ROOT), currentUser.getCurrentCompanyId());
+            return trip == null ? Optional.empty()
+                    : LinkCatalog.resolve(target, trip.getTripCode(), turn.scope(), turn.locale());
+        } catch (AppException e) {
+            return Optional.empty();
+        }
     }
 
     /**

@@ -29,7 +29,8 @@ import java.util.Set;
 
 /**
  * Danh sách yêu cầu giao của công ty, như màn {@code /yeu-cau-giao}: cùng hàm của {@code GET /api/delivery-requirements}
- * ({@code DELIVERY_READ} — điều phối viên và quản lý công ty), lọc theo trạng thái, ưu tiên và khoảng hạn, hạn gần
+ * ({@code DELIVERY_READ} — điều phối viên và quản lý công ty), lọc theo trạng thái, ưu tiên, khoảng hạn và chữ tìm
+ * ({@code search}: tên khách, điểm đến, ghi chú, mã chuyến; chữ tìm của màn, chỉ trong công ty của người hỏi), hạn gần
  * nhất trước. Không trả mã số nội bộ, toạ độ hay mã kiện. Với điều phối viên dùng ứng dụng vẽ được thẻ đề xuất, dòng
  * chờ xếp chuyến mang thêm {@code ref}: ký hiệu của yêu cầu trong lượt, để máy chủ đổi về mã khi dựng thẻ.
  */
@@ -39,6 +40,9 @@ public class RequirementsListTool implements AssistantTool {
 
     /** Trạng thái lọc được: {@code PARTIAL} là giao thiếu (suy lúc đọc, như màn). */
     static final Set<String> STATUSES = Set.of("PENDING", "ASSIGNED", "IN_TRIP", "PARTIAL");
+
+    /** Độ dài tối đa của chữ tìm (sau khi bỏ khoảng trắng hai đầu); dài hơn là {@code INVALID_FILTER}. */
+    static final int MAX_SEARCH_LENGTH = 100;
 
     private final CurrentUserService currentUser;
     private final DeliveryRequirementService requirements;
@@ -66,7 +70,8 @@ public class RequirementsListTool implements AssistantTool {
             PARTIAL giao thiếu vì kho bỏ bớt kiện), số kiện đã nhận / dự kiến, số kiện bị bỏ và mã chuyến. ref là \
             ký hiệu của yêu cầu trong lượt này, chỉ để đưa vào propose_assign_requirements; không viết ref cho \
             người dùng. Bộ lọc sai giá trị trả lỗi INVALID_FILTER. Dùng khi hỏi còn bao nhiêu yêu cầu chờ, yêu cầu \
-            nào sắp tới hạn hay yêu cầu khẩn.""")
+            nào sắp tới hạn hay yêu cầu khẩn. Khi total lớn hơn số dòng trả về, muốn tìm một khách hay một chuyến \
+            cụ thể thì tìm bằng search thay vì đọc hết danh sách.""")
     public Object listDeliveryRequirements(
             @ToolParam(required = false, description = "Trạng thái: PENDING, ASSIGNED, IN_TRIP hoặc PARTIAL; bỏ trống là mọi trạng thái")
             String status,
@@ -76,10 +81,16 @@ public class RequirementsListTool implements AssistantTool {
             String deadlineFrom,
             @ToolParam(required = false, description = "Hạn tới ngày (yyyy-MM-dd, tính cả ngày đó)")
             String deadlineTo,
+            @ToolParam(required = false, description = "Chữ cần tìm: tên khách, điểm đến, ghi chú hay mã chuyến, không cần dấu; bỏ trống là mọi yêu cầu")
+            String search,
             ToolContext context) {
         AssistantTurn turn = AssistantTurn.of(context);
         String statusCode = code(status);
         String priorityCode = code(priority);
+        String text = search == null || search.isBlank() ? null : search.strip();
+        if (text != null && text.length() > MAX_SEARCH_LENGTH) {
+            return ToolResults.error(ToolResults.INVALID_FILTER);
+        }
         LocalDateTime from;
         LocalDateTime to;
         try {
@@ -94,7 +105,7 @@ public class RequirementsListTool implements AssistantTool {
                 || (from != null && to != null && !from.isBefore(to))) {
             return ToolResults.error(ToolResults.INVALID_FILTER);
         }
-        Page<DeliveryRequirementResponse> page = requirements.search(currentUser.getCurrentCompanyId(), null,
+        Page<DeliveryRequirementResponse> page = requirements.search(currentUser.getCurrentCompanyId(), text,
                 statusCode, priorityCode, from, to, true,
                 PageRequest.of(0, ToolResults.LIST_ROWS, Sort.by("deadline")));
         // Ký hiệu chỉ cho điều phối viên trên ứng dụng vẽ được thẻ; quản lý và ứng dụng cũ nhận đúng kết quả cũ
@@ -111,8 +122,13 @@ public class RequirementsListTool implements AssistantTool {
         // Chờ xếp chuyến là PENDING chưa có chuyến, như điều kiện của API gán; cờ giao thiếu chỉ là cách màn gọi tên nó
         boolean waiting = requirement.getStatus() == DeliveryRequirementStatus.PENDING
                 && requirement.getTripCode() == null;
+        if (refTurn != null) {
+            // Mọi dòng đã đưa cho mô hình, không chỉ dòng có ký hiệu: ký hiệu nằm sẵn trong chữ thật của chúng không bị thay
+            refTurn.noteShown(requirement.getCustomerName(), requirement.getDestination());
+        }
         String ref = refTurn != null && waiting && requirement.getId() != null
-                ? refTurn.refFor(requirement.getId()) : null;
+                ? refTurn.refFor(requirement.getId(), requirement.getCustomerName(), requirement.getDestination())
+                : null;
         return new Requirement(ref, requirement.getCustomerName(), requirement.getDestination(),
                 requirement.getDeadline(), requirement.getPriority(),
                 partial ? "PARTIAL" : requirement.getStatus() == null ? null : requirement.getStatus().name(),

@@ -13,6 +13,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.ai.chat.model.ToolContext;
+import org.springframework.ai.tool.annotation.Tool;
+import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -20,6 +22,7 @@ import org.springframework.data.domain.Sort;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -32,6 +35,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -75,7 +79,7 @@ class RequirementsListToolTest {
     }
 
     private JsonNode rowsOf(AssistantTurn turn) {
-        return JSON.readTree(ToolResults.json(tool.listDeliveryRequirements(null, null, null, null, context(turn))))
+        return JSON.readTree(ToolResults.json(tool.listDeliveryRequirements(null, null, null, null, null, context(turn))))
                 .get("rows");
     }
 
@@ -89,7 +93,7 @@ class RequirementsListToolTest {
         when(service.search(any(), any(), any(), any(), any(), any(), anyBoolean(), any()))
                 .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 30), 0));
 
-        tool.listDeliveryRequirements(" pending ", "urgent", "2026-11-24", "2026-11-25",
+        tool.listDeliveryRequirements(" pending ", "urgent", "2026-11-24", "2026-11-25", null,
                 context(turn(DISPATCHER_WITH_CARDS)));
 
         ArgumentCaptor<Pageable> window = ArgumentCaptor.forClass(Pageable.class);
@@ -98,6 +102,70 @@ class RequirementsListToolTest {
                 window.capture());
         assertThat(window.getValue().getPageSize()).isEqualTo(ToolResults.LIST_ROWS);
         assertThat(window.getValue().getSort()).isEqualTo(Sort.by("deadline"));
+    }
+
+    @Test
+    void searchTextGoesToTheScreensOwnSearchStrippedAndScopedToTheCallersCompany() {
+        listing();
+
+        tool.listDeliveryRequirements(null, null, null, null, "  Siêu thị Co.op  ", context(turn(DISPATCHER_WITH_CARDS)));
+
+        verify(service).search(eq(COMPANY), eq("Siêu thị Co.op"), isNull(), isNull(), isNull(), isNull(), eq(true),
+                any(Pageable.class));
+    }
+
+    @Test
+    void blankSearchMeansEveryRequirement() {
+        listing();
+        ToolContext context = context(turn(DISPATCHER_WITH_CARDS));
+
+        tool.listDeliveryRequirements(null, null, null, null, null, context);
+        tool.listDeliveryRequirements(null, null, null, null, "", context);
+        tool.listDeliveryRequirements(null, null, null, null, " \t ", context);
+
+        verify(service, times(3)).search(eq(COMPANY), isNull(), isNull(), isNull(), isNull(), isNull(), eq(true),
+                any(Pageable.class));
+    }
+
+    @Test
+    void searchAlsoCombinesWithTheOtherFilters() {
+        listing();
+
+        tool.listDeliveryRequirements("pending", null, null, null, "TRIP-AST-1", context(turn(DISPATCHER_WITH_CARDS)));
+
+        verify(service).search(eq(COMPANY), eq("TRIP-AST-1"), eq("PENDING"), isNull(), isNull(), isNull(), eq(true),
+                any(Pageable.class));
+    }
+
+    @Test
+    void searchOfAHundredCharactersIsKeptAndLongerIsInvalidWithoutReadingAnything() {
+        listing();
+        ToolContext context = context(turn(DISPATCHER_WITH_CARDS));
+        String hundred = "a".repeat(100);
+
+        tool.listDeliveryRequirements(null, null, null, null, hundred, context);
+        verify(service).search(eq(COMPANY), eq(hundred), isNull(), isNull(), isNull(), isNull(), eq(true),
+                any(Pageable.class));
+
+        Object tooLong = tool.listDeliveryRequirements(null, null, null, null, "a".repeat(101), context);
+        assertThat(tooLong).isEqualTo(ToolResults.error(ToolResults.INVALID_FILTER));
+        // 100 ký tự sau khi bỏ khoảng trắng hai đầu vẫn hợp lệ: độ dài tính trên chữ đã strip
+        tool.listDeliveryRequirements(null, null, null, null, " " + hundred + " ", context);
+        verify(service, times(2)).search(eq(COMPANY), eq(hundred), isNull(), isNull(), isNull(), isNull(), eq(true),
+                any(Pageable.class));
+    }
+
+    @Test
+    void theToolSaysWhenToSearchInsteadOfPagingThroughTheList() throws NoSuchMethodException {
+        Method method = RequirementsListTool.class.getMethod("listDeliveryRequirements", String.class, String.class,
+                String.class, String.class, String.class, ToolContext.class);
+
+        assertThat(method.getAnnotation(Tool.class).description())
+                .contains("total lớn hơn số dòng").contains("search");
+        ToolParam search = method.getParameters()[4].getAnnotation(ToolParam.class);
+        assertThat(search.required()).isFalse();
+        assertThat(search.description()).contains("tên khách").contains("điểm đến").contains("ghi chú")
+                .contains("mã chuyến").contains("không cần dấu").contains("bỏ trống");
     }
 
     @Test
@@ -115,7 +183,7 @@ class RequirementsListToolTest {
                 .thenReturn(new PageImpl<>(List.of(partial, pending), PageRequest.of(0, 30), 47));
 
         String json = ToolResults.json(
-                tool.listDeliveryRequirements(null, null, null, null, context(turn(DISPATCHER_WITH_CARDS))));
+                tool.listDeliveryRequirements(null, null, null, null, null, context(turn(DISPATCHER_WITH_CARDS))));
         JsonNode out = JSON.readTree(json);
 
         assertThat(out.get("total").asInt()).isEqualTo(47);
@@ -133,10 +201,10 @@ class RequirementsListToolTest {
 
         ToolContext context = context(turn(DISPATCHER_WITH_CARDS));
 
-        assertThat(tool.listDeliveryRequirements("DELIVERED", null, null, null, context)).isEqualTo(invalid);
-        assertThat(tool.listDeliveryRequirements(null, "CRITICAL", null, null, context)).isEqualTo(invalid);
-        assertThat(tool.listDeliveryRequirements(null, null, "24/11/2026", null, context)).isEqualTo(invalid);
-        assertThat(tool.listDeliveryRequirements(null, null, "2026-11-25", "2026-11-23", context)).isEqualTo(invalid);
+        assertThat(tool.listDeliveryRequirements("DELIVERED", null, null, null, null, context)).isEqualTo(invalid);
+        assertThat(tool.listDeliveryRequirements(null, "CRITICAL", null, null, null, context)).isEqualTo(invalid);
+        assertThat(tool.listDeliveryRequirements(null, null, "24/11/2026", null, null, context)).isEqualTo(invalid);
+        assertThat(tool.listDeliveryRequirements(null, null, "2026-11-25", "2026-11-23", null, context)).isEqualTo(invalid);
         verifyNoInteractions(service);
     }
 
@@ -206,6 +274,77 @@ class RequirementsListToolTest {
         assertThat(turn.requirementOf("R2")).isEmpty();
     }
 
+    /** Ký hiệu mô hình lỡ viết cho người dùng được đổi về tên khách mà chính công cụ này đã đưa ra cùng ký hiệu đó. */
+    @Test
+    void aRefTheModelLeaksIsTurnedIntoTheCustomerNameOfThatRowAndNothingElse() {
+        listing(requirement(90417L, "Thế Giới Di Động", DeliveryRequirementStatus.PENDING),
+                requirement(90418L, "Điện máy Xanh", DeliveryRequirementStatus.PENDING),
+                requirement(90419L, "Nhà sách Thủ Đức", DeliveryRequirementStatus.ASSIGNED));
+        AssistantTurn turn = turn(DISPATCHER_WITH_CARDS);
+        rowsOf(turn);
+
+        assertThat(turn.withoutIssuedRefs("R1 và R2 đã đủ kiện, còn R3 thì sao?"))
+                .isEqualTo("Thế Giới Di Động và Điện máy Xanh đã đủ kiện, còn R3 thì sao?");
+        assertThat(turn.withoutIssuedRefs("ref R2: điện máy xanh đã đủ")).isEqualTo("điện máy xanh đã đủ");
+    }
+
+    /** Dòng chưa có tên khách thì ký hiệu thành "yêu cầu giao" (hay "the delivery requirement" với lượt tiếng Anh). */
+    @Test
+    void aRowWithoutACustomerNameBecomesThePlainWordForIt() {
+        listing(requirement(90417L, null, DeliveryRequirementStatus.PENDING));
+        AssistantTurn vietnamese = turn(DISPATCHER_WITH_CARDS);
+        AssistantTurn english = new AssistantTurn(DISPATCHER_WITH_CARDS, "en", null, false, null, List.of());
+        rowsOf(vietnamese);
+        rowsOf(english);
+
+        assertThat(vietnamese.withoutIssuedRefs("R1 đã đủ kiện")).isEqualTo("yêu cầu giao đã đủ kiện");
+        assertThat(english.withoutIssuedRefs("R1 is complete")).isEqualTo("the delivery requirement is complete");
+    }
+
+    /** Điểm đến của dòng cũng là chữ thật: ký hiệu nằm sẵn trong đó ("Kho R1") không bị đổi thành tên. */
+    @Test
+    void aRefInsideADestinationOfAListedRowIsLeftAlone() {
+        DeliveryRequirementResponse first = DeliveryRequirementResponse.builder().id(90417L)
+                .customerName("Thế Giới Di Động").destination("Kho R1")
+                .status(DeliveryRequirementStatus.PENDING).droppedPackageCount(0).build();
+        listing(first, requirement(90418L, "Điện máy Xanh", DeliveryRequirementStatus.PENDING));
+        AssistantTurn turn = turn(DISPATCHER_WITH_CARDS);
+        rowsOf(turn);
+
+        assertThat(turn.withoutIssuedRefs("Giao Kho R1 cho R2"))
+                .isEqualTo("Giao Kho R1 cho Điện máy Xanh");
+    }
+
+    /**
+     * Dòng không có ký hiệu (đã có chuyến) cũng là chữ thật đã đưa cho mô hình: điểm đến "Kho R2" của nó không bị đổi thành
+     * tên khách của yêu cầu mang ký hiệu R2.
+     */
+    @Test
+    void aRefInsideTheDestinationOfAListedRowWithoutARefIsLeftAlone() {
+        DeliveryRequirementResponse inATrip = DeliveryRequirementResponse.builder().id(90419L)
+                .customerName("Nhà sách Thủ Đức").destination("Kho R2").status(DeliveryRequirementStatus.PENDING)
+                .tripCode("TRIP-AST-1").droppedPackageCount(0).build();
+        listing(requirement(90417L, "Thế Giới Di Động", DeliveryRequirementStatus.PENDING),
+                requirement(90418L, "Điện máy Xanh", DeliveryRequirementStatus.PENDING), inATrip);
+        AssistantTurn turn = turn(DISPATCHER_WITH_CARDS);
+        JsonNode rows = rowsOf(turn);
+
+        assertThat(rows.get(2).has("ref")).isFalse();
+        assertThat(turn.withoutIssuedRefs("Kho R2 đã vào chuyến")).isEqualTo("Kho R2 đã vào chuyến");
+        assertThat(turn.withoutIssuedRefs("R1 đã đủ")).isEqualTo("Thế Giới Di Động đã đủ");
+    }
+
+    /** Quản lý và ứng dụng cũ không nhận ký hiệu nên lượt không có gì để đổi: câu của mô hình giữ nguyên. */
+    @Test
+    void aTurnWithoutIssuedRefsNeverRewritesTheAnswer() {
+        listing(requirement(90417L, "Thế Giới Di Động", DeliveryRequirementStatus.PENDING));
+        AssistantTurn manager = turn(ToolScope.of(UserRole.MANAGER).withProposals());
+        rowsOf(manager);
+        String text = "Mã R1 là của kiện khác, R1 và R2 giữ nguyên";
+
+        assertThat(manager.withoutIssuedRefs(text)).isSameAs(text);
+    }
+
     @Test
     void sameRequirementKeepsItsRefInTheTurn() {
         AssistantTurn turn = turn(DISPATCHER_WITH_CARDS);
@@ -221,8 +360,8 @@ class RequirementsListToolTest {
         assertThat(other.get(0).get("ref").asString()).as("yêu cầu mới, bộ lọc khác").isEqualTo("R2");
         assertThat(other.get(1).get("ref").asString()).as("thứ tự khác vẫn là R1").isEqualTo("R1");
 
-        assertThat(turn.refFor(90417L)).isEqualTo("R1");
-        assertThat(turn.refFor(90421L)).isEqualTo("R2");
+        assertThat(turn.refFor(90417L, "Thế Giới Di Động")).isEqualTo("R1");
+        assertThat(turn.refFor(90421L, "FPT Shop")).isEqualTo("R2");
         assertThat(turn.requirementOf("R1")).contains(90417L);
         assertThat(turn.requirementOf("R2")).contains(90421L);
     }
