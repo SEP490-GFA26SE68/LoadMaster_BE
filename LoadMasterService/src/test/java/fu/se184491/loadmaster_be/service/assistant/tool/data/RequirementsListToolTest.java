@@ -13,6 +13,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.ai.chat.model.ToolContext;
+import org.springframework.ai.tool.annotation.Tool;
+import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -20,6 +22,7 @@ import org.springframework.data.domain.Sort;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -32,6 +35,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -75,7 +79,7 @@ class RequirementsListToolTest {
     }
 
     private JsonNode rowsOf(AssistantTurn turn) {
-        return JSON.readTree(ToolResults.json(tool.listDeliveryRequirements(null, null, null, null, context(turn))))
+        return JSON.readTree(ToolResults.json(tool.listDeliveryRequirements(null, null, null, null, null, context(turn))))
                 .get("rows");
     }
 
@@ -89,7 +93,7 @@ class RequirementsListToolTest {
         when(service.search(any(), any(), any(), any(), any(), any(), anyBoolean(), any()))
                 .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 30), 0));
 
-        tool.listDeliveryRequirements(" pending ", "urgent", "2026-11-24", "2026-11-25",
+        tool.listDeliveryRequirements(" pending ", "urgent", "2026-11-24", "2026-11-25", null,
                 context(turn(DISPATCHER_WITH_CARDS)));
 
         ArgumentCaptor<Pageable> window = ArgumentCaptor.forClass(Pageable.class);
@@ -98,6 +102,70 @@ class RequirementsListToolTest {
                 window.capture());
         assertThat(window.getValue().getPageSize()).isEqualTo(ToolResults.LIST_ROWS);
         assertThat(window.getValue().getSort()).isEqualTo(Sort.by("deadline"));
+    }
+
+    @Test
+    void searchTextGoesToTheScreensOwnSearchStrippedAndScopedToTheCallersCompany() {
+        listing();
+
+        tool.listDeliveryRequirements(null, null, null, null, "  Siêu thị Co.op  ", context(turn(DISPATCHER_WITH_CARDS)));
+
+        verify(service).search(eq(COMPANY), eq("Siêu thị Co.op"), isNull(), isNull(), isNull(), isNull(), eq(true),
+                any(Pageable.class));
+    }
+
+    @Test
+    void blankSearchMeansEveryRequirement() {
+        listing();
+        ToolContext context = context(turn(DISPATCHER_WITH_CARDS));
+
+        tool.listDeliveryRequirements(null, null, null, null, null, context);
+        tool.listDeliveryRequirements(null, null, null, null, "", context);
+        tool.listDeliveryRequirements(null, null, null, null, " \t ", context);
+
+        verify(service, times(3)).search(eq(COMPANY), isNull(), isNull(), isNull(), isNull(), isNull(), eq(true),
+                any(Pageable.class));
+    }
+
+    @Test
+    void searchAlsoCombinesWithTheOtherFilters() {
+        listing();
+
+        tool.listDeliveryRequirements("pending", null, null, null, "TRIP-AST-1", context(turn(DISPATCHER_WITH_CARDS)));
+
+        verify(service).search(eq(COMPANY), eq("TRIP-AST-1"), eq("PENDING"), isNull(), isNull(), isNull(), eq(true),
+                any(Pageable.class));
+    }
+
+    @Test
+    void searchOfAHundredCharactersIsKeptAndLongerIsInvalidWithoutReadingAnything() {
+        listing();
+        ToolContext context = context(turn(DISPATCHER_WITH_CARDS));
+        String hundred = "a".repeat(100);
+
+        tool.listDeliveryRequirements(null, null, null, null, hundred, context);
+        verify(service).search(eq(COMPANY), eq(hundred), isNull(), isNull(), isNull(), isNull(), eq(true),
+                any(Pageable.class));
+
+        Object tooLong = tool.listDeliveryRequirements(null, null, null, null, "a".repeat(101), context);
+        assertThat(tooLong).isEqualTo(ToolResults.error(ToolResults.INVALID_FILTER));
+        // 100 ký tự sau khi bỏ khoảng trắng hai đầu vẫn hợp lệ: độ dài tính trên chữ đã strip
+        tool.listDeliveryRequirements(null, null, null, null, " " + hundred + " ", context);
+        verify(service, times(2)).search(eq(COMPANY), eq(hundred), isNull(), isNull(), isNull(), isNull(), eq(true),
+                any(Pageable.class));
+    }
+
+    @Test
+    void theToolSaysWhenToSearchInsteadOfPagingThroughTheList() throws NoSuchMethodException {
+        Method method = RequirementsListTool.class.getMethod("listDeliveryRequirements", String.class, String.class,
+                String.class, String.class, String.class, ToolContext.class);
+
+        assertThat(method.getAnnotation(Tool.class).description())
+                .contains("total lớn hơn số dòng").contains("search");
+        ToolParam search = method.getParameters()[4].getAnnotation(ToolParam.class);
+        assertThat(search.required()).isFalse();
+        assertThat(search.description()).contains("tên khách").contains("điểm đến").contains("ghi chú")
+                .contains("mã chuyến").contains("không cần dấu").contains("bỏ trống");
     }
 
     @Test
@@ -115,7 +183,7 @@ class RequirementsListToolTest {
                 .thenReturn(new PageImpl<>(List.of(partial, pending), PageRequest.of(0, 30), 47));
 
         String json = ToolResults.json(
-                tool.listDeliveryRequirements(null, null, null, null, context(turn(DISPATCHER_WITH_CARDS))));
+                tool.listDeliveryRequirements(null, null, null, null, null, context(turn(DISPATCHER_WITH_CARDS))));
         JsonNode out = JSON.readTree(json);
 
         assertThat(out.get("total").asInt()).isEqualTo(47);
@@ -133,10 +201,10 @@ class RequirementsListToolTest {
 
         ToolContext context = context(turn(DISPATCHER_WITH_CARDS));
 
-        assertThat(tool.listDeliveryRequirements("DELIVERED", null, null, null, context)).isEqualTo(invalid);
-        assertThat(tool.listDeliveryRequirements(null, "CRITICAL", null, null, context)).isEqualTo(invalid);
-        assertThat(tool.listDeliveryRequirements(null, null, "24/11/2026", null, context)).isEqualTo(invalid);
-        assertThat(tool.listDeliveryRequirements(null, null, "2026-11-25", "2026-11-23", context)).isEqualTo(invalid);
+        assertThat(tool.listDeliveryRequirements("DELIVERED", null, null, null, null, context)).isEqualTo(invalid);
+        assertThat(tool.listDeliveryRequirements(null, "CRITICAL", null, null, null, context)).isEqualTo(invalid);
+        assertThat(tool.listDeliveryRequirements(null, null, "24/11/2026", null, null, context)).isEqualTo(invalid);
+        assertThat(tool.listDeliveryRequirements(null, null, "2026-11-25", "2026-11-23", null, context)).isEqualTo(invalid);
         verifyNoInteractions(service);
     }
 
