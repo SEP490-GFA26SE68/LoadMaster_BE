@@ -123,7 +123,7 @@ class AssistantEvalChecksTest {
         assertThat(proposeFailures(none, replyWithCard(1))).containsExactly("có thẻ 1 dòng, không được có thẻ");
         // Thẻ rỗng vẫn là thẻ: 0 dòng không đủ để coi như không có thẻ
         AssistantReply emptyCard = replyOf(new ActionProposal(ActionProposal.ASSIGN_REQUIREMENTS, 14L,
-                "TRIP-2026-1101", false, List.of()));
+                "TRIP-2026-1101", null, false, List.of()));
         assertThat(proposeFailures(none, emptyCard)).containsExactly("có thẻ 0 dòng, không được có thẻ");
     }
 
@@ -252,7 +252,7 @@ class AssistantEvalChecksTest {
         }
         List<ActionProposal.Item> items = IntStream.rangeClosed(1, rows).mapToObj(i -> new ActionProposal.Item(
                 100L + i, "Khách " + i, "Điểm đến " + i, LocalDateTime.of(2026, 11, 28, 15, 0), 2)).toList();
-        return replyOf(new ActionProposal(ActionProposal.ASSIGN_REQUIREMENTS, 14L, "TRIP-2026-1101", true, items));
+        return replyOf(new ActionProposal(ActionProposal.ASSIGN_REQUIREMENTS, 14L, "TRIP-2026-1101", null, true, items));
     }
 
     private static List<String> failuresOf(JsonNode testCase, AssistantLink navigate) {

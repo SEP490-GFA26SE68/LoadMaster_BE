@@ -10,6 +10,9 @@ import java.util.List;
  * không bao giờ trong kết quả công cụ đưa cho mô hình.
  *
  * @param type        loại thao tác; hiện chỉ {@link #ASSIGN_REQUIREMENTS}
+ * @param tripName    tên chuyến ({@code Trip.tripName}, thứ màn danh sách chuyến hiển thị) để người dùng nhận ra chuyến
+ *                    trên thẻ; {@code null} khi chuyến chưa đặt tên (JSON vẫn giữ khoá). Chỉ nằm trên thẻ gửi ứng dụng,
+ *                    không đi vào kết quả công cụ đưa cho mô hình
  * @param backToDraft chuyến đang Đã lập kế hoạch. Xác nhận một dòng (đúng {@code assignRequirementToTrip}) làm mất công
  *                    của lần lập kế hoạch: bỏ tuyến đã tối ưu (kèm giờ đến dự kiến của các điểm giao), đưa mọi phương án
  *                    xếp của chuyến thành lỗi thời và thôi là bản duyệt ({@code markStaleByTripId}), rồi đưa chuyến về
@@ -17,7 +20,8 @@ import java.util.List;
  *                    (và tuyến, nếu có, cũng bị bỏ), chỉ không có bước về Nháp.
  * @param items       các dòng của thẻ, tối đa {@value #MAX_ITEMS}
  */
-public record ActionProposal(String type, Long tripId, String tripCode, boolean backToDraft, List<Item> items) {
+public record ActionProposal(String type, Long tripId, String tripCode, String tripName, boolean backToDraft,
+                             List<Item> items) {
 
     /** Đưa các yêu cầu giao vào chuyến: mỗi dòng ứng với một lần {@code POST /api/trips/{tripId}/delivery-requirements/{requirementId}}. */
     public static final String ASSIGN_REQUIREMENTS = "ASSIGN_REQUIREMENTS";

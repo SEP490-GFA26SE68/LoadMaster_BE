@@ -417,7 +417,7 @@ class AssistantReplyCacheTest {
         @Tool(name = "prepare_card", description = "Soạn một thẻ đề xuất")
         public String prepareCard(ToolContext context) {
             AssistantTurn.of(context).propose(new ActionProposal(ActionProposal.ASSIGN_REQUIREMENTS, 14L,
-                    "TRIP-1", false, List.of(new ActionProposal.Item(1L, "Khách", "Kho", null, 2))));
+                    "TRIP-1", null, false, List.of(new ActionProposal.Item(1L, "Khách", "Kho", null, 2))));
             return "{\"status\":\"PROPOSED\"}";
         }
     }

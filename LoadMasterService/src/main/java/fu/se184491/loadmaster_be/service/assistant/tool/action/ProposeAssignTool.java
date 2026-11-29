@@ -36,7 +36,8 @@ import java.util.Set;
  *
  * <p>Chỉ điều phối viên (như API gán) và chỉ khi ứng dụng khai vẽ được thẻ ({@link #needsProposal()}). Mô hình chỉ nói
  * ký hiệu {@code R1}, {@code R2}… do {@code list_delivery_requirements} cấp trong lượt này; mã số của yêu cầu và chuyến
- * chỉ nằm trong thẻ, không bao giờ trong kết quả đưa lại cho mô hình. Chuyến và từng yêu cầu được tra theo công ty của
+ * chỉ nằm trong thẻ, không bao giờ trong kết quả đưa lại cho mô hình; thẻ mang thêm tên chuyến ({@code Trip.tripName},
+ * trống thì {@code null}) để người dùng nhận ra chuyến. Chuyến và từng yêu cầu được tra theo công ty của
  * người hỏi, nên của công ty khác thì như không có.
  */
 @Component
@@ -150,8 +151,10 @@ public class ProposeAssignTool implements AssistantTool {
         }
         // PLANNED về Nháp khi thêm điểm giao (invalidateRoute của assignRequirementToTrip); DRAFT giữ nguyên
         boolean backToDraft = trip.getStatus() == TripStatus.PLANNED;
+        // Tên chuyến chỉ để người dùng nhận ra chuyến trên thẻ; chưa đặt tên (trống) thì null, không đưa cho mô hình
+        String tripName = StringUtils.hasText(trip.getTripName()) ? trip.getTripName() : null;
         if (!turn.propose(new ActionProposal(ActionProposal.ASSIGN_REQUIREMENTS, trip.getId(), trip.getTripCode(),
-                backToDraft, items))) {
+                tripName, backToDraft, items))) {
             return new Result(LIMIT_REACHED, List.of());
         }
         return new Result(PROPOSED, List.copyOf(skipped));

@@ -108,6 +108,7 @@ class AssistantServiceTest {
     private static final String PROPOSE_BOTH = "{\"refs\":[\"R1\",\"R2\"],\"tripCode\":\"TRIP-1A2B3C4D-5E6\"}";
     /** Mã số chuyến của {@code cardTools()}: đủ lạ để không trùng chữ nào khác trong lời nhắn gửi mô hình. */
     private static final long CARD_TRIP_ID = 40914L;
+    private static final String CARD_TRIP_NAME = "Chuyến Bình Dương sáng 30/11";
     private static final AssistantCaller DISPATCHER =
             new AssistantCaller(8L, 1L, UserRole.DISPATCHER, "Vận tải Long Bình", "Pro");
 
@@ -577,7 +578,8 @@ class AssistantServiceTest {
         when(requirements.getById(1L, 90418L)).thenReturn(second);
         TripLookupHelper trips = mock(TripLookupHelper.class);
         when(trips.requireTrip("TRIP-1A2B3C4D-5E6", 1L)).thenReturn(
-                Trip.builder().id(CARD_TRIP_ID).tripCode("TRIP-1A2B3C4D-5E6").status(TripStatus.PLANNED).build());
+                Trip.builder().id(CARD_TRIP_ID).tripCode("TRIP-1A2B3C4D-5E6").tripName(CARD_TRIP_NAME)
+                        .status(TripStatus.PLANNED).build());
         return new AssistantTool[]{new RequirementsListTool(currentUser, requirements),
                 new ProposeAssignTool(currentUser, trips, requirements)};
     }
@@ -596,7 +598,7 @@ class AssistantServiceTest {
 
         assertThat(reply.reply()).isEqualTo("Mình đã soạn thẻ đưa 2 yêu cầu vào chuyến này, bạn kiểm lại nhé.");
         assertThat(reply.proposal()).isEqualTo(new ActionProposal(ActionProposal.ASSIGN_REQUIREMENTS, CARD_TRIP_ID,
-                "TRIP-1A2B3C4D-5E6", true, List.of(
+                "TRIP-1A2B3C4D-5E6", CARD_TRIP_NAME, true, List.of(
                 new ActionProposal.Item(90417L, "Thế Giới Di Động", "Dĩ An, Bình Dương",
                         LocalDateTime.of(2026, 11, 30, 17, 0), 12),
                 new ActionProposal.Item(90418L, "Điện máy Xanh", "Thủ Đức, TP.HCM",
@@ -607,7 +609,8 @@ class AssistantServiceTest {
         assertThat(model.prompts()).hasSize(4);
         for (int i = 0; i < model.prompts().size(); i++) {
             assertThat(everythingSentTo(model.prompts().get(i))).as("lần gọi mô hình thứ %d", i)
-                    .doesNotContain("90417").doesNotContain("90418").doesNotContain(String.valueOf(CARD_TRIP_ID));
+                    .doesNotContain("90417").doesNotContain("90418").doesNotContain(String.valueOf(CARD_TRIP_ID))
+                    .doesNotContain(CARD_TRIP_NAME);
         }
         // Hàm gom chữ có đọc kết quả công cụ và tham số lệnh gọi: ký hiệu, kết quả soạn thẻ, mã TRIP-… đều thấy trong đó
         assertThat(everythingSentTo(model.prompts().get(2))).contains("\"ref\":\"R1\"", "{\"status\":\"PROPOSED\"}",
@@ -617,6 +620,7 @@ class AssistantServiceTest {
         assertThat(proposal.get("type").asString()).isEqualTo("ASSIGN_REQUIREMENTS");
         assertThat(proposal.get("tripId").asLong()).isEqualTo(CARD_TRIP_ID);
         assertThat(proposal.get("tripCode").asString()).isEqualTo("TRIP-1A2B3C4D-5E6");
+        assertThat(proposal.get("tripName").asString()).isEqualTo(CARD_TRIP_NAME);
         assertThat(proposal.get("backToDraft").asBoolean()).isTrue();
         assertThat(proposal.get("items")).hasSize(2);
         assertThat(proposal.get("items").get(0).get("requirementId").asLong()).isEqualTo(90417L);

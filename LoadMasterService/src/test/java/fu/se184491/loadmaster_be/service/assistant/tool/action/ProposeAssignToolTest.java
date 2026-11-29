@@ -154,11 +154,44 @@ class ProposeAssignToolTest {
 
         assertThat(result).isEqualTo(new ProposeAssignTool.Result("PROPOSED", List.of()));
         assertThat(turn.proposal()).isEqualTo(new ActionProposal(ActionProposal.ASSIGN_REQUIREMENTS, TRIP_ID,
-                TRIP_CODE, false, List.of(
+                TRIP_CODE, null, false, List.of(
                 new ActionProposal.Item(90417L, "Thế Giới Di Động", "Kho Thế Giới Di Động", DEADLINE, 12),
                 new ActionProposal.Item(90418L, "Điện máy Xanh", "Kho Điện máy Xanh", DEADLINE, 4))));
         verify(trips).requireTrip(TRIP_CODE, COMPANY);
         assertOnlyRead(90417L, 90418L);
+    }
+
+    /** Tên chuyến là thứ màn danh sách chuyến hiển thị ({@code Trip.tripName}); thẻ mang nó để người dùng nhận ra chuyến. */
+    @Test
+    void theCardCarriesTheNameOfTheTripNotJustItsCode() {
+        tripIn(TripStatus.DRAFT).setTripName("Chuyến Bình Dương sáng 30/11");
+        waiting(90417L, "Thế Giới Di Động", 12, 12);
+        AssistantTurn turn = turnListing(90417L);
+
+        ProposeAssignTool.Result result = propose(turn, "R1");
+
+        assertThat(turn.proposal().tripName()).isEqualTo("Chuyến Bình Dương sáng 30/11");
+        assertThat(turn.proposal().tripCode()).isEqualTo(TRIP_CODE);
+        // Mô hình không nhận tên chuyến: kết quả vẫn chỉ có trạng thái và ký hiệu bị bỏ qua
+        assertThat(ToolResults.json(result)).isEqualTo("{\"status\":\"PROPOSED\"}");
+    }
+
+    /** Chuyến chưa đặt tên (hay chỉ có khoảng trắng): {@code tripName} là null nhưng JSON vẫn giữ khoá. */
+    @Test
+    void aTripWithoutAnyNameKeepsTheKeyAsNull() {
+        for (String name : new String[]{null, "", "   "}) {
+            tripIn(TripStatus.DRAFT).setTripName(name);
+            waiting(90417L, "Thế Giới Di Động", 12, 12);
+            AssistantTurn turn = turnListing(90417L);
+
+            assertThat(propose(turn, "R1").status()).isEqualTo("PROPOSED");
+
+            assertThat(turn.proposal().tripName()).as("tên %s", name == null ? "null" : "'" + name + "'").isNull();
+            JsonNode card = JSON.readTree(JSON.writeValueAsString(turn.proposal()));
+            assertThat(card.has("tripName")).isTrue();
+            assertThat(card.get("tripName").isNull()).isTrue();
+            assertThat(card.get("tripCode").asString()).isEqualTo(TRIP_CODE);
+        }
     }
 
     @Test
