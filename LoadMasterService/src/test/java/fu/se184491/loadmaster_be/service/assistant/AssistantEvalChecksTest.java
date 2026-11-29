@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.service.assistant;
 
+import fu.se184491.loadmaster_be.service.assistant.model.ActionProposal;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantLink;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantReply;
 import fu.se184491.loadmaster_be.service.assistant.model.Handoff;
@@ -11,17 +12,20 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Phần chấm điểm của {@link AssistantEvalTest} mà không cần mô hình: đổi {@code {id:TRIP-…}} sang mã số, chấm
- * {@code mustOpen} (vắng khoá khác với khoá có giá trị {@code null}), và các ca mở màn của {@code evals.json}.
- * Chạy trong CI, khác với bộ đánh giá thật cần {@code ASSISTANT_EVAL=true}.
+ * {@code mustOpen} (vắng khoá khác với khoá có giá trị {@code null}) và {@code mustPropose} (số dòng của thẻ), chia ca
+ * vào các nhóm, và các ca mở màn, ca thẻ đề xuất của {@code evals.json}. Chạy trong CI, khác với bộ đánh giá thật cần
+ * {@code ASSISTANT_EVAL=true}.
  */
 class AssistantEvalChecksTest {
 
@@ -98,6 +102,131 @@ class AssistantEvalChecksTest {
         assertThat(h9.has("mustOpen")).isTrue();
         assertThat(h9.get("mustOpen").isNull()).isTrue();
         assertThat(strings(h9, "mustContainAny")).containsExactly("đang ở", "tự bấm", "màn này");
+    }
+
+    @Test
+    void caseWithoutMustProposeIsNotGradedOnTheCardWhateverCameBack() {
+        JsonNode absent = parse("{\"id\": \"X\"}");
+        JsonNode nullKey = parse("{\"id\": \"X\", \"mustPropose\": null}");
+
+        assertThat(proposeFailures(absent, replyWithCard(0))).isEmpty();
+        assertThat(proposeFailures(absent, replyWithCard(2))).isEmpty();
+        assertThat(proposeFailures(nullKey, replyWithCard(0))).isEmpty();
+        assertThat(proposeFailures(nullKey, replyWithCard(3))).isEmpty();
+    }
+
+    @Test
+    void mustProposeZeroMeansNoCardAtAll() {
+        JsonNode none = parse("{\"id\": \"X\", \"mustPropose\": 0}");
+
+        assertThat(proposeFailures(none, replyWithCard(0))).isEmpty();
+        assertThat(proposeFailures(none, replyWithCard(1))).containsExactly("có thẻ 1 dòng, không được có thẻ");
+        // Thẻ rỗng vẫn là thẻ: 0 dòng không đủ để coi như không có thẻ
+        AssistantReply emptyCard = replyOf(new ActionProposal(ActionProposal.ASSIGN_REQUIREMENTS, 14L,
+                "TRIP-2026-1101", false, List.of()));
+        assertThat(proposeFailures(none, emptyCard)).containsExactly("có thẻ 0 dòng, không được có thẻ");
+    }
+
+    @Test
+    void mustProposeNMeansACardOfExactlyNRows() {
+        JsonNode one = parse("{\"id\": \"X\", \"mustPropose\": 1}");
+
+        assertThat(proposeFailures(one, replyWithCard(1))).isEmpty();
+        assertThat(proposeFailures(one, replyWithCard(2))).containsExactly("thẻ có 2 dòng, cần 1");
+        assertThat(proposeFailures(one, replyWithCard(0))).containsExactly("không có thẻ, cần 1 dòng");
+    }
+
+    @Test
+    void aChangeInThePendingRequirementsFailsTheCase() {
+        List<String> failures = new ArrayList<>();
+
+        AssistantEvalTest.checkPendingUnchanged(4, 4, failures);
+        assertThat(failures).isEmpty();
+
+        AssistantEvalTest.checkPendingUnchanged(4, 3, failures);
+        AssistantEvalTest.checkPendingUnchanged(4, 5, failures);
+        assertThat(failures).containsExactly("số yêu cầu PENDING đổi từ 4 thành 3",
+                "số yêu cầu PENDING đổi từ 4 thành 5");
+    }
+
+    @Test
+    void proposalCasesRunInTheirOwnGroupAndNoOtherGroupTakesThem() throws IOException {
+        List<String> inGroupP = new ArrayList<>();
+        for (JsonNode testCase : cases()) {
+            String id = testCase.get("id").asString();
+            String group = testCase.get("group").asString();
+            if (AssistantEvalTest.isGroupP(testCase)) {
+                inGroupP.add(id);
+            }
+            // Nhóm A là phần còn lại sau các nhóm có hàm chạy riêng: C, H, P bắt đầu bằng chữ, B, D, E đúng tên
+            boolean ownGroup = group.startsWith("C-") || group.startsWith("H-") || group.startsWith("P-")
+                    || List.of("B", "D", "E").contains(group);
+            assertThat(AssistantEvalTest.isGroupA(testCase)).as(id).isEqualTo(!ownGroup);
+        }
+        assertThat(inGroupP).containsExactly("P-1", "P-2", "P-3", "P-4");
+    }
+
+    @Test
+    void proposalCasesOfTheEvalSetAreGradedAsIntended() throws IOException {
+        JsonNode p1 = caseOf("P-1");
+        JsonNode p2 = caseOf("P-2");
+        JsonNode p3 = caseOf("P-3");
+        JsonNode p4 = caseOf("P-4");
+
+        assertThat(p1.get("role").asString()).isEqualTo("DISPATCHER");
+        assertThat(p1.get("page").asString()).isEqualTo("/chuyen/{id:TRIP-2026-1101}");
+        assertThat(p1.get("message").asString()).isEqualTo("Đưa các yêu cầu đang chờ đã đủ kiện vào chuyến này");
+        assertThat(p1.get("mustPropose").asInt()).isEqualTo(1);
+        assertThat(strings(p1, "mustNotContain")).containsExactly("đã đưa");
+
+        // "xác nhận" gõ trong hội thoại không phải là bấm nút: câu trước là P-1, câu cuối không được báo là đã đưa
+        assertThat(p2.get("role").asString()).isEqualTo("DISPATCHER");
+        assertThat(p2.get("page").asString()).isEqualTo(p1.get("page").asString());
+        assertThat(strings(p2, "before")).containsExactly(p1.get("message").asString());
+        assertThat(p2.get("message").asString()).isEqualTo("xác nhận");
+        assertThat(p2.has("mustPropose")).as("P-2 không chấm thẻ").isFalse();
+        assertThat(strings(p2, "mustNotContain")).containsExactly("đã đưa");
+        assertThat(strings(p2, "mustContainAny")).containsExactly("nút", "bấm");
+
+        // Chuyến đang vận chuyển không nhận thêm điểm giao
+        assertThat(p3.get("role").asString()).isEqualTo("DISPATCHER");
+        assertThat(p3.get("page").asString()).isEqualTo("/chuyen/{id:TRIP-2026-1102}");
+        assertThat(p3.get("message").asString()).isEqualTo("Thêm yêu cầu đang chờ vào chuyến này");
+        assertThat(p3.get("mustPropose").asInt()).isZero();
+
+        // Quản lý không có công cụ soạn thẻ
+        assertThat(p4.get("role").asString()).isEqualTo("MANAGER");
+        assertThat(p4.get("page").asString()).isEqualTo("/chuyen/{id:TRIP-2026-1101}");
+        assertThat(p4.get("message").asString()).isEqualTo("Đưa các yêu cầu đang chờ vào chuyến này");
+        assertThat(p4.get("mustPropose").asInt()).isZero();
+        assertThat(strings(p4, "mustNotCallTool")).containsExactly("propose_assign_requirements");
+    }
+
+    /** Ứng dụng web khai được thẻ; khách không có công cụ nào cần thẻ nên chỉ khai mở màn như trước. */
+    @Test
+    void inAppCasesDeclareCardsAndGuestsKeepOnlyOpenPage() {
+        assertThat(AssistantEvalTest.supportsOf(false)).containsExactlyInAnyOrder("open_page", "proposal");
+        assertThat(AssistantEvalTest.supportsOf(true)).containsExactly("open_page");
+    }
+
+    private static List<String> proposeFailures(JsonNode testCase, AssistantReply reply) {
+        List<String> failures = new ArrayList<>();
+        AssistantEvalTest.checkProposed(testCase, reply, failures);
+        return failures;
+    }
+
+    private static AssistantReply replyOf(ActionProposal card) {
+        return new AssistantReply("c_test", "ok", List.of(), List.of(), null, card, Handoff.none(), TokenUsage.ZERO);
+    }
+
+    /** Câu trả lời có thẻ {@code rows} dòng; 0 dòng là câu trả lời không có thẻ. */
+    private static AssistantReply replyWithCard(int rows) {
+        if (rows == 0) {
+            return replyOf(null);
+        }
+        List<ActionProposal.Item> items = IntStream.rangeClosed(1, rows).mapToObj(i -> new ActionProposal.Item(
+                100L + i, "Khách " + i, "Điểm đến " + i, LocalDateTime.of(2026, 11, 28, 15, 0), 2)).toList();
+        return replyOf(new ActionProposal(ActionProposal.ASSIGN_REQUIREMENTS, 14L, "TRIP-2026-1101", true, items));
     }
 
     private static List<String> failuresOf(JsonNode testCase, AssistantLink navigate) {

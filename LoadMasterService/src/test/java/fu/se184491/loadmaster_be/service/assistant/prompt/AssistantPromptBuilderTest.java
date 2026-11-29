@@ -67,6 +67,27 @@ class AssistantPromptBuilderTest {
         }
     }
 
+    /**
+     * Gạch đầu dòng về thẻ đề xuất: đúng chữ đã thống nhất, đứng ngay sau ba gạch về việc mở màn, và câu cuối dặn việc
+     * làm khi ứng dụng không có công cụ soạn thẻ (không phải ứng dụng nào cũng khai {@code proposal}).
+     */
+    @Test
+    void rulesHoldTheProposalBulletRightAfterTheOpenScreenBullets() {
+        String lastOpenBullet = "Trả lời việc đó mà lượt này chưa gọi open_page là sai.";
+        String proposal = "- Đưa yêu cầu giao vào chuyến: gọi list_delivery_requirements để lấy ref rồi gọi "
+                + "propose_assign_requirements. Công cụ chỉ soạn thẻ; người dùng tự bấm Xác nhận. Trả PROPOSED thì "
+                + "nói ngắn thẻ gồm gì, yêu cầu nào bị bỏ và vì sao, rồi mời họ kiểm và bấm Xác nhận; không bao giờ "
+                + "viết là đã đưa vào chuyến. Người dùng gõ \"xác nhận\" hay \"đồng ý\" thì nhắc họ bấm nút trên thẻ. "
+                + "Muốn biết đã đưa vào hay chưa thì đọc lại bằng list_delivery_requirements. "
+                + "Không có công cụ propose_assign_requirements thì mở màn chuyến để họ tự đưa vào.";
+        for (AssistantChannel channel : AssistantChannel.values()) {
+            String rules = builder.systemText(channel).replace("\r\n", "\n");
+            assertThat(rules).as(channel.name())
+                    .contains(lastOpenBullet + "\n" + proposal + "\n- ")
+                    .containsOnlyOnce("propose_assign_requirements. Công cụ chỉ soạn thẻ");
+        }
+    }
+
     @Test
     void systemTextIsTheSameWhateverThePageSends() {
         String before = builder.systemText(AssistantChannel.APP);
