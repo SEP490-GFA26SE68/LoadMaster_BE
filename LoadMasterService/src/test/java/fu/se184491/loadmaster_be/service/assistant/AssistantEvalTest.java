@@ -35,6 +35,8 @@ import fu.se184491.loadmaster_be.entity.optimization.LoadPlan;
 import fu.se184491.loadmaster_be.entity.optimization.OptimizationJob;
 import fu.se184491.loadmaster_be.entity.optimization.PackagePlacement;
 import fu.se184491.loadmaster_be.entity.optimization.UnplacedPackage;
+import fu.se184491.loadmaster_be.service.assistant.memory.CardState;
+import fu.se184491.loadmaster_be.service.assistant.memory.ConversationMemory;
 import fu.se184491.loadmaster_be.service.assistant.model.UiAction;
 import fu.se184491.loadmaster_be.service.assistant.model.ViewerContext;
 import fu.se184491.loadmaster_be.service.assistant.output.UiActionValidator;
@@ -77,6 +79,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.orm.jpa.EntityManagerFactoryUtils;
 import org.springframework.orm.jpa.EntityManagerHolder;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -101,6 +104,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -109,6 +113,7 @@ import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -134,7 +139,14 @@ import static org.mockito.Mockito.when;
  * với H và C. Dùng cùng khoá {@code page} và {@code before} của nhóm H, thêm {@code mustPropose}: số dòng của thẻ trong
  * câu trả lời cuối ({@code 0}: không được có thẻ; vắng khoá: không chấm).
  *
- * <p>Trợ lý không bao giờ ghi dữ liệu nghiệp vụ (thẻ chỉ đề xuất), nên mọi ca của mọi nhóm (A, B, C, D, E, H, P) còn kiểm
+ * <p>Nhóm M ({@code "group"} bắt đầu bằng {@code "M-"}) kiểm luật dùng trí nhớ thẻ
+ * ({@code -Dtest=AssistantEvalTest#groupM}, báo cáo {@code target/assistant-eval-report-m.md}); nhóm A bỏ qua chúng. Dùng
+ * khoá {@code page}, {@code before}, {@code mustPropose} như nhóm P, thêm {@code card}: trước lượt cuối bộ đánh giá ĐẶT thẻ
+ * gần nhất của hội thoại ({@link #cardOf}) thay cho thẻ lượt {@code before} đã soạn, như ứng dụng đã báo kết cục về. Thẻ đã
+ * vào chuyến (DONE, PARTIAL) thì các yêu cầu không lỗi được đặt {@code IN_TRIP} trong DB suốt lượt cuối rồi trả về
+ * {@code PENDING}, để kết quả đọc lại bằng công cụ khớp với số ứng dụng báo.
+ *
+ * <p>Trợ lý không bao giờ ghi dữ liệu nghiệp vụ (thẻ chỉ đề xuất), nên mọi ca của mọi nhóm (A, B, C, D, E, H, M, P) còn kiểm
  * số yêu cầu {@code PENDING} trong DB của test không đổi giữa đầu và cuối ca ({@link #checkPendingUnchanged}).
  *
  * <p>Nhóm B ({@code "group": "B"}) kiểm {@code POST /api/assistant/public/try-extract}: gọi thẳng
@@ -167,6 +179,7 @@ class AssistantEvalTest {
     private static final Path REPORT_C = Path.of("target", "assistant-eval-report-c.md");
     private static final Path REPORT_H = Path.of("target", "assistant-eval-report-h.md");
     private static final Path REPORT_P = Path.of("target", "assistant-eval-report-p.md");
+    private static final Path REPORT_M = Path.of("target", "assistant-eval-report-m.md");
     private static final Pattern PAGE_TRIP = Pattern.compile("\\{id:(TRIP-[A-Z0-9-]+)}");
     private static final String VIEWER_TRIP = "TRIP-2026-1104";
     private static final String WAREHOUSE_TRIP = "TRIP-2026-1106";
@@ -193,6 +206,7 @@ class AssistantEvalTest {
     @Autowired private RequirementDraftService requirementDraft;
     @Autowired private BriefingService briefings;
     @Autowired private AssistantBudget budget;
+    @Autowired private ConversationMemory memory;
     @Autowired private AssistantCallerResolver callers;
     @Autowired private AssistantConversationRepository conversations;
     @Autowired private AssistantMessageRepository messages;
@@ -238,11 +252,21 @@ class AssistantEvalTest {
         runGroup("nhóm P", REPORT_P, AssistantEvalTest::isGroupP);
     }
 
-    /** Nhóm A là các ca hỏi đáp còn lại sau những nhóm có hàm chạy riêng (B, C, D, E, H, P). */
+    @Test
+    void groupM() throws IOException {
+        runGroup("nhóm M", REPORT_M, AssistantEvalTest::isGroupM);
+    }
+
+    /** Nhóm A là các ca hỏi đáp còn lại sau những nhóm có hàm chạy riêng (B, C, D, E, H, M, P). */
     static boolean isGroupA(JsonNode testCase) {
         String group = text(testCase, "group");
-        return !isGroupC(testCase) && !isGroupH(testCase) && !isGroupP(testCase) && !GROUP_B.equals(group)
-                && !GROUP_D.equals(group) && !GROUP_E.equals(group);
+        return !isGroupC(testCase) && !isGroupH(testCase) && !isGroupM(testCase) && !isGroupP(testCase)
+                && !GROUP_B.equals(group) && !GROUP_D.equals(group) && !GROUP_E.equals(group);
+    }
+
+    static boolean isGroupM(JsonNode testCase) {
+        String group = text(testCase, "group");
+        return group != null && group.startsWith("M-");
     }
 
     private static boolean isGroupH(JsonNode testCase) {
@@ -513,7 +537,7 @@ class AssistantEvalTest {
                 earlierIn += answered.usage().inputTokens();
                 earlierOut += answered.usage().outputTokens();
             }
-            AssistantReply reply = ask(testCase, text(testCase, "message"), conversationId, page, viewer, caller);
+            AssistantReply reply = lastTurn(testCase, conversationId, page, viewer, caller);
             List<String> tools = withEntityManager(() -> toolsOf(reply.conversationId()));
 
             check(testCase, reply, tools, failures);
@@ -530,6 +554,111 @@ class AssistantEvalTest {
             return new Outcome(testCase, "", List.of(), List.of(), null, List.of(), null, false, 0, 0, failures);
         } finally {
             SecurityContextHolder.clearContext();
+        }
+    }
+
+    /**
+     * Lượt cuối của ca (câu {@code message}). Ca có {@code card} thì thẻ gần nhất được đặt trước lượt này, và các yêu cầu
+     * thẻ đó báo là đã vào chuyến được trả về {@code PENDING} ngay sau lượt (kể cả khi lượt hỏng), để DB của test như cũ.
+     */
+    private AssistantReply lastTurn(JsonNode testCase, String conversationId, PageContext page, ViewerContext viewer,
+                                    AssistantCaller caller) {
+        List<Long> inTrip = testCase.has("card") ? placeCard(testCase, caller, conversationId) : List.of();
+        try {
+            return ask(testCase, text(testCase, "message"), conversationId, page, viewer, caller);
+        } finally {
+            setRequirementStatus(inTrip, DeliveryRequirementStatus.PENDING);
+        }
+    }
+
+    /** Một yêu cầu chờ đã đủ kiện của công ty: đủ để dựng một dòng của thẻ gần nhất. */
+    record CardCandidate(Long requirementId, String customerName, String destination) {
+    }
+
+    /**
+     * Thẻ gần nhất do ca {@code card} mô tả: {@code items} dòng đầu của các yêu cầu chờ đã đủ kiện (theo hạn gần nhất,
+     * ký hiệu R1, R2…), {@code status} và {@code okCount} như ứng dụng đã báo, {@code failures} là
+     * {@code [{itemIndex, code}]}. Thẻ chưa bấm ({@code OPEN}) giống thẻ vừa gửi: chưa có số thành công và lúc quyết.
+     * Fixture không đủ dòng thì ca không chạy được ({@link IllegalStateException}, thành lỗi của ca, không dừng cả nhóm).
+     */
+    static CardState cardOf(JsonNode spec, String tripCode, List<CardCandidate> ready, Instant now) {
+        int count = spec.get("items").asInt();
+        if (ready.size() < count) {
+            throw new IllegalStateException("fixture chỉ có " + ready.size()
+                    + " yêu cầu chờ đã đủ kiện, thẻ của ca cần " + count + " dòng");
+        }
+        List<CardState.CardItem> items = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            CardCandidate candidate = ready.get(i);
+            items.add(new CardState.CardItem("R" + (i + 1), candidate.requirementId(), candidate.customerName(),
+                    candidate.destination()));
+        }
+        List<CardState.Failure> failures = new ArrayList<>();
+        if (spec.has("failures")) {
+            spec.get("failures").forEach(failure -> failures.add(
+                    new CardState.Failure("R" + (failure.get("itemIndex").asInt() + 1), text(failure, "code"))));
+        }
+        String status = text(spec, "status");
+        boolean open = CardState.OPEN.equals(status);
+        Integer okCount = open ? null : spec.has("okCount") ? spec.get("okCount").asInt() : 0;
+        return new CardState(ActionProposal.newId(), ActionProposal.ASSIGN_REQUIREMENTS, tripCode, items, status,
+                okCount, failures, now, open ? null : now);
+    }
+
+    /** Mã chuyến trong {@code {id:TRIP-…}} đầu tiên của màn đang mở; không có thì {@code null}. */
+    static String tripCodeOf(String page) {
+        Matcher match = page == null ? null : PAGE_TRIP.matcher(page);
+        return match != null && match.find() ? match.group(1) : null;
+    }
+
+    /**
+     * Mã các yêu cầu ứng dụng báo là đã vào chuyến: dòng không lỗi của thẻ xong ({@code DONE}) hay vào được một phần
+     * ({@code PARTIAL}); thẻ ở trạng thái khác thì không có yêu cầu nào đã vào.
+     */
+    static List<Long> acceptedRequirementIds(CardState card) {
+        if (!CardState.DONE.equals(card.status()) && !CardState.PARTIAL.equals(card.status())) {
+            return List.of();
+        }
+        List<String> failed = card.failures().stream().map(CardState.Failure::ref).toList();
+        return card.items().stream().filter(item -> !failed.contains(item.ref()))
+                .map(CardState.CardItem::requirementId).toList();
+    }
+
+    /** Đặt thẻ của ca làm thẻ gần nhất của hội thoại; trả mã các yêu cầu đã được đặt {@code IN_TRIP} cho khớp thẻ. */
+    private List<Long> placeCard(JsonNode testCase, AssistantCaller caller, String conversationId) {
+        if (caller == null || conversationId == null) {
+            throw new IllegalStateException("ca có card cần người đăng nhập và một lượt before để có hội thoại");
+        }
+        List<CardCandidate> ready = withEntityManager(() -> readyRequirements(caller.companyId()));
+        CardState card = cardOf(testCase.get("card"), tripCodeOf(text(testCase, "page")), ready, Instant.now());
+        Long id = withEntityManager(() -> conversations.findByPublicId(conversationId).orElseThrow().getId());
+        memory.remember(id, card);
+        List<Long> accepted = acceptedRequirementIds(card);
+        setRequirementStatus(accepted, DeliveryRequirementStatus.IN_TRIP);
+        return accepted;
+    }
+
+    /** Yêu cầu chờ xếp chuyến của công ty, chưa thuộc chuyến nào, đã nhận đủ kiện dự kiến; hạn gần nhất đứng trước. */
+    private List<CardCandidate> readyRequirements(Long companyId) {
+        return requirementRepository.findAll().stream()
+                .filter(requirement -> requirement.getCompany().getId().equals(companyId)
+                        && requirement.getStatus() == DeliveryRequirementStatus.PENDING
+                        && requirement.getTrip() == null
+                        && requirement.getExpectedPackageCount() != null && requirement.getExpectedPackageCount() >= 1
+                        && requirement.getPackages().size() >= requirement.getExpectedPackageCount())
+                .sorted(Comparator.comparing(DeliveryRequirement::getDeadline))
+                .map(requirement -> new CardCandidate(requirement.getId(),
+                        requirement.getCustomer() == null ? null : requirement.getCustomer().getName(),
+                        requirement.getDestination()))
+                .toList();
+    }
+
+    private void setRequirementStatus(List<Long> ids, DeliveryRequirementStatus status) {
+        for (Long id : ids) {
+            requirementRepository.findById(id).ifPresent(requirement -> {
+                requirement.setStatus(status);
+                requirementRepository.save(requirement);
+            });
         }
     }
 
@@ -732,15 +861,21 @@ class AssistantEvalTest {
         return toolCalls.findByMessageIdOrderByIdAsc(last.getId()).stream().map(AssistantToolCall::getToolName).toList();
     }
 
-    /** Như open-in-view của một request web: một EntityManager mở suốt lượt, không mở giao dịch. */
+    /**
+     * Như open-in-view của một request web: một EntityManager mở suốt lượt, không mở giao dịch. Cuối lượt gỡ và đóng cái
+     * đang gắn vào luồng lúc đó, như {@code OpenEntityManagerInViewInterceptor.afterCompletion}: trong lúc chờ mô hình,
+     * {@code ModelCallScope} đã đóng cái ban đầu và gắn một cái mới, nên đóng cái ban đầu thì cái mới (đang giữ một kết nối
+     * Hikari) không bao giờ được đóng và pool 5 kết nối cạn sau vài lượt.
+     */
     private <T> T withEntityManager(Supplier<T> work) {
-        EntityManager open = entityManagerFactory.createEntityManager();
-        TransactionSynchronizationManager.bindResource(entityManagerFactory, new EntityManagerHolder(open));
+        TransactionSynchronizationManager.bindResource(entityManagerFactory,
+                new EntityManagerHolder(entityManagerFactory.createEntityManager()));
         try {
             return work.get();
         } finally {
-            TransactionSynchronizationManager.unbindResource(entityManagerFactory);
-            open.close();
+            EntityManagerHolder bound = (EntityManagerHolder) TransactionSynchronizationManager
+                    .unbindResource(entityManagerFactory);
+            EntityManagerFactoryUtils.closeEntityManager(bound.getEntityManager());
         }
     }
 
@@ -753,6 +888,7 @@ class AssistantEvalTest {
                     .append(" · ").append(text(testCase, "group")).append(" · ").append(text(testCase, "role")).append('\n')
                     .append(testCase.get("page") == null ? "" : "\nMàn đang mở: " + text(testCase, "page") + '\n')
                     .append(testCase.get("before") == null ? "" : "\nHỏi trước: " + list(testCase, "before") + '\n')
+                    .append(testCase.get("card") == null ? "" : "\nThẻ đặt sẵn trước lượt cuối: " + testCase.get("card") + '\n')
                     .append("\nHỏi: ").append(text(testCase, "message")).append('\n')
                     .append("\nCông cụ: ").append(outcome.tools()).append(" · liên kết: ")
                     .append(outcome.links().stream().map(AssistantLink::to).toList())

@@ -21,6 +21,8 @@ import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
@@ -30,6 +32,7 @@ import java.lang.reflect.Field;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -661,5 +664,94 @@ class AssistantLoopTest {
         assertThat(model.prompts()).containsExactly(prompt);
         assertThat(result.text()).isEqualTo("Xin chào");
         assertThat(meter.total()).isEqualTo(new TokenUsage(1200, 30));
+    }
+
+    /** Khung ghi lại số lần vào; {@code inside} đúng khi một lần gọi mô hình đang chạy bên trong nó. */
+    private static final class RecordingScope extends ModelCallScope {
+        private int entered;
+        private boolean inside;
+
+        RecordingScope() {
+            super(null);
+        }
+
+        @Override
+        public <T> T call(Supplier<T> modelCall) {
+            entered++;
+            inside = true;
+            try {
+                return modelCall.get();
+            } finally {
+                inside = false;
+            }
+        }
+    }
+
+    /** Mô hình giả đếm số lần được gọi ngoài khung. */
+    private static final class ModelThatMustBeCalledInside implements ChatModel {
+        private final FakeChatModel delegate;
+        private final RecordingScope scope;
+        private int outside;
+
+        ModelThatMustBeCalledInside(FakeChatModel delegate, RecordingScope scope) {
+            this.delegate = delegate;
+            this.scope = scope;
+        }
+
+        @Override
+        public ChatResponse call(Prompt prompt) {
+            if (!scope.inside) {
+                outside++;
+            }
+            return delegate.call(prompt);
+        }
+
+        @Override
+        public ChatOptions getOptions() {
+            return delegate.getOptions();
+        }
+    }
+
+    @Test
+    void everyToolRoundAndTheFinalCallRunInsideTheModelCallScope() {
+        RecordingScope scope = new RecordingScope();
+        ModelThatMustBeCalledInside guarded = new ModelThatMustBeCalledInside(model, scope);
+        model.toolCall("get_trip", "{}", 900, 60).toolCall("get_trip", "{}", 950, 40)
+                .reply("Chuyến đang chờ duyệt.", 1000, 20);
+
+        LoopResult result = new AssistantLoop(properties, clock, scope)
+                .run(guarded, prompt(), List.of(FakeTool.returning("get_trip", TRIP)), "vi", meter);
+
+        assertThat(result.text()).isEqualTo("Chuyến đang chờ duyệt.");
+        assertThat(model.calls()).isEqualTo(3);
+        assertThat(scope.entered).isEqualTo(3);
+        assertThat(guarded.outside).isZero();
+    }
+
+    @Test
+    void theRetryWithoutRejectedThinkingAndTheCallWithoutToolsAlsoRunInsideTheScope() {
+        RecordingScope scope = new RecordingScope();
+        ModelThatMustBeCalledInside guarded = new ModelThatMustBeCalledInside(model, scope);
+        model.thinkingThenToolCall("Để mình xem.", "get_trip", "{}", 900, 60).fail(badRequest())
+                .reply("Chuyến đang chờ duyệt.", 950, 20).reply("Xin chào", 1200, 30);
+        AssistantLoop scoped = new AssistantLoop(properties, clock, scope);
+
+        scoped.run(guarded, prompt(), List.of(FakeTool.returning("get_trip", TRIP)), "vi", meter);
+        assertThat(scope.entered).as("vòng đầu, lần bị từ chối, lần gọi lại").isEqualTo(3);
+
+        scoped.run(guarded, prompt(), List.of(), "vi", meter);
+        assertThat(scope.entered).isEqualTo(4);
+        assertThat(guarded.outside).isZero();
+    }
+
+    @Test
+    void aModelFailureInsideTheScopeIsStillUnavailable() {
+        RecordingScope scope = new RecordingScope();
+        model.fail(new RuntimeException("connect timed out"));
+
+        assertThatThrownBy(() -> new AssistantLoop(properties, clock, scope)
+                .run(model, prompt(), List.of(FakeTool.returning("get_trip", TRIP)), "vi", meter))
+                .extracting(e -> ((AppException) e).getErrorCode()).isEqualTo(ErrorCode.ASSISTANT_UNAVAILABLE);
+        assertThat(scope.inside).isFalse();
     }
 }

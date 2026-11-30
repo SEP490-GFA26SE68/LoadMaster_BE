@@ -57,6 +57,7 @@ import java.util.Set;
  * nâng thành câu trả lời chỉ vì vòng cuối rỗng: không còn chữ nào thì kết quả rỗng và nơi gọi báo lỗi. Tin có khối
  * nội dung mà chữ trống thì vẫn giữ câu dẫn cuối, trừ tin chỉ có khối suy nghĩ: đó cũng là tin rỗng. Khối suy nghĩ của
  * vòng trước được gửi lại ở vòng sau ({@link ThinkingReplay}); lượt sau của hội thoại chỉ có chữ, không có suy nghĩ.
+ * Mỗi lần gọi mô hình chạy trong {@link ModelCallScope}: request không giữ kết nối DB suốt lúc chờ (tới một phút).
  *
  * <p>Lỗi mạng, hết giờ, lỗi API đều thành {@code ASSISTANT_UNAVAILABLE}; cả lượt chạy quá {@code turnTimeoutSeconds}
  * thì không mở vòng mới. Công cụ lỗi không làm hỏng lượt: mô hình nhận {@code {"error":"<mã>"}} — mã của
@@ -86,15 +87,22 @@ public class AssistantLoop {
 
     private final AssistantProperties properties;
     private final Clock clock;
+    /** Khung của mọi lần gọi mô hình; test dựng tay dùng {@link ModelCallScope#DIRECT} (gọi thẳng, không nhả kết nối). */
+    private final ModelCallScope modelCalls;
 
     @Autowired
-    public AssistantLoop(AssistantProperties properties) {
-        this(properties, Clock.systemUTC());
+    public AssistantLoop(AssistantProperties properties, ModelCallScope modelCalls) {
+        this(properties, Clock.systemUTC(), modelCalls);
     }
 
     AssistantLoop(AssistantProperties properties, Clock clock) {
+        this(properties, clock, ModelCallScope.DIRECT);
+    }
+
+    AssistantLoop(AssistantProperties properties, Clock clock, ModelCallScope modelCalls) {
         this.properties = properties;
         this.clock = clock;
+        this.modelCalls = modelCalls;
     }
 
     /**
@@ -122,7 +130,7 @@ public class AssistantLoop {
                 AnthropicChatOptions options = options(model, tools, lastRound);
                 ChatResponse response;
                 try {
-                    response = model.call(new Prompt(List.copyOf(history), options));
+                    response = invoke(model, new Prompt(List.copyOf(history), options));
                 } catch (RuntimeException e) {
                     if (!ThinkingReplay.maybeRejected(e, history)) {
                         throw unavailable(e);
@@ -238,12 +246,17 @@ public class AssistantLoop {
         return builder.build();
     }
 
-    private static ChatResponse call(ChatModel model, Prompt request) {
+    private ChatResponse call(ChatModel model, Prompt request) {
         try {
-            return model.call(request);
+            return invoke(model, request);
         } catch (RuntimeException e) {
             throw unavailable(e);
         }
+    }
+
+    /** Mọi lần gọi mô hình của vòng đi qua đây: trong lúc chờ, request không giữ kết nối DB ({@link ModelCallScope}). */
+    private ChatResponse invoke(ChatModel model, Prompt request) {
+        return modelCalls.call(() -> model.call(request));
     }
 
     private static AppException unavailable(RuntimeException error) {

@@ -153,12 +153,73 @@ class ProposeAssignToolTest {
         ProposeAssignTool.Result result = propose(turn, "R1", "R2");
 
         assertThat(result).isEqualTo(new ProposeAssignTool.Result("PROPOSED", List.of()));
-        assertThat(turn.proposal()).isEqualTo(new ActionProposal(ActionProposal.ASSIGN_REQUIREMENTS, TRIP_ID,
-                TRIP_CODE, null, false, List.of(
+        // Mã thẻ là chuỗi ngẫu nhiên do máy chủ cấp: so phần còn lại bằng chính mã đó
+        assertThat(turn.proposal().id()).matches(ActionProposal.ID_FORMAT);
+        assertThat(turn.proposal()).isEqualTo(new ActionProposal(turn.proposal().id(),
+                ActionProposal.ASSIGN_REQUIREMENTS, TRIP_ID, TRIP_CODE, null, false, List.of(
                 new ActionProposal.Item(90417L, "Thế Giới Di Động", "Kho Thế Giới Di Động", DEADLINE, 12),
                 new ActionProposal.Item(90418L, "Điện máy Xanh", "Kho Điện máy Xanh", DEADLINE, 4))));
         verify(trips).requireTrip(TRIP_CODE, COMPANY);
         assertOnlyRead(90417L, 90418L);
+    }
+
+    @Test
+    void everyCardGetsItsOwnId() {
+        tripIn(TripStatus.DRAFT);
+        waiting(90417L, "Thế Giới Di Động", 12, 12);
+        AssistantTurn first = turnListing(90417L);
+        AssistantTurn second = turnListing(90417L);
+
+        propose(first, "R1");
+        propose(second, "R1");
+
+        assertThat(first.proposal().id()).isNotEqualTo(second.proposal().id());
+    }
+
+    /** Ký hiệu nạp từ thẻ gần nhất của hội thoại dùng được ngay, không cần đọc lại danh sách; mọi tra cứu vẫn theo công ty. */
+    @Test
+    void aRefSeededFromTheLastCardCanBeProposedAgainWithoutListingFirst() {
+        tripIn(TripStatus.DRAFT);
+        waiting(90418L, "Điện máy Xanh", 4, 4);
+        AssistantTurn turn = turn();
+        turn.seedRef("R1", 90417L, "Thế Giới Di Động", null);
+        turn.seedRef("R2", 90418L, "Điện máy Xanh", "Kho Điện máy Xanh");
+
+        ProposeAssignTool.Result result = propose(turn, "R2");
+
+        assertThat(result.status()).isEqualTo("PROPOSED");
+        assertThat(turn.proposal().items()).extracting(ActionProposal.Item::requirementId).containsExactly(90418L);
+        assertOnlyRead(90418L);
+    }
+
+    /** Ký hiệu không phải của thẻ cuối hay của lượt này vẫn là lạ: không tra gì. */
+    @Test
+    void aRefThatIsNeitherOnTheLastCardNorIssuedThisTurnIsStillUnknown() {
+        AssistantTurn turn = turn();
+        turn.seedRef("R1", 90417L, "Thế Giới Di Động", null);
+
+        ProposeAssignTool.Result result = propose(turn, "R1", "R2");
+
+        assertThat(result).isEqualTo(new ProposeAssignTool.Result("UNKNOWN_REF", List.of()));
+        assertThat(turn.proposal()).isNull();
+        verifyNoInteractions(requirements, trips);
+    }
+
+    /** Yêu cầu trên thẻ cũ đã vào chuyến: ký hiệu còn dùng được nhưng yêu cầu không còn chờ nên bị bỏ qua, không soạn lại. */
+    @Test
+    void aSeededRequirementThatIsNoLongerPendingIsSkippedNotProposedAgain() {
+        tripIn(TripStatus.DRAFT);
+        stored(DeliveryRequirementResponse.builder().id(90417L).customerName("Thế Giới Di Động")
+                .status(DeliveryRequirementStatus.ASSIGNED).tripId(12L).tripCode("TRIP-OLD")
+                .expectedPackageCount(12).receivedPackageCount(12).build());
+        AssistantTurn turn = turn();
+        turn.seedRef("R1", 90417L, "Thế Giới Di Động", null);
+
+        ProposeAssignTool.Result result = propose(turn, "R1");
+
+        assertThat(result).isEqualTo(new ProposeAssignTool.Result("NOTHING_TO_ASSIGN",
+                List.of(new ProposeAssignTool.Skipped("R1", "NOT_PENDING"))));
+        assertThat(turn.proposal()).isNull();
     }
 
     /** Tên chuyến là thứ màn danh sách chuyến hiển thị ({@code Trip.tripName}); thẻ mang nó để người dùng nhận ra chuyến. */
@@ -598,7 +659,8 @@ class ProposeAssignToolTest {
         assertThat(callback.getToolDefinition().name()).isEqualTo("propose_assign_requirements");
         assertThat(callback.getToolDefinition().description()).isEqualTo(
                 "Soạn một thẻ đề xuất đưa yêu cầu giao vào chuyến; không ghi gì. Người dùng tự kiểm thẻ và bấm Xác nhận. "
-                        + "refs lấy từ list_delivery_requirements (status PENDING) trong lượt này, tối đa 5. Chuyến bỏ "
+                        + "refs lấy từ list_delivery_requirements (status PENDING) trong lượt này, hoặc từ dòng \"Yêu cầu "
+                        + "trên thẻ\" của thẻ gần nhất trong ngữ cảnh, tối đa 5. Chuyến bỏ "
                         + "trống là chuyến đang xem. PROPOSED: thẻ đã soạn; skipped là các yêu cầu không đưa vào được "
                         + "(NOT_PENDING không còn chờ, PACKAGES_INCOMPLETE chưa nhận đủ kiện). TOO_MANY: quá 5, gọi lại "
                         + "với 5 yêu cầu có hạn gần nhất và nói còn bao nhiêu yêu cầu chưa vào thẻ. NOTHING_TO_ASSIGN: "
@@ -606,7 +668,8 @@ class ProposeAssignToolTest {
                         + "hay Đã lập kế hoạch. TRIP_NOT_FOUND, UNKNOWN_REF: không có thẻ. LIMIT_REACHED: lượt này đã có "
                         + "một thẻ và thẻ đó vẫn còn; yêu cầu còn lại để lượt sau.");
         String schema = callback.getToolDefinition().inputSchema();
-        assertThat(schema).contains("\"refs\"").contains("\"tripCode\"")
+        // Ký hiệu có thể lấy từ thẻ gần nhất trong ngữ cảnh (trí nhớ), không chỉ từ lần đọc danh sách trong lượt này
+        assertThat(schema).contains("\"refs\"").contains("\"tripCode\"").contains("Yêu cầu trên thẻ")
                 .doesNotContain("requirementId").doesNotContain("tripId").doesNotContain("ToolContext")
                 .doesNotContain("\"context\"");
         assertThat(callback.getToolDefinition().description()).doesNotContain("requirementId");
