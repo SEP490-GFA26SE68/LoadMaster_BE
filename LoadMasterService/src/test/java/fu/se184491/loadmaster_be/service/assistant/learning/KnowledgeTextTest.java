@@ -214,6 +214,73 @@ class KnowledgeTextTest {
         assertThat(KnowledgeText.mask("ﷺ".repeat(limit)).length()).isLessThanOrEqualTo(limit);
     }
 
+    /** Email viết dính nhau (dấu chấm, cộng, phần trăm, ba chấm ở giữa): cái nào cũng bị che. */
+    @Test
+    void emailsGluedTogetherAreAllMasked() {
+        for (String text : new String[] {"a@b.vn+c@d.vn", "a@b.vn%c@d.vn", "a@b.vn%2Cc@d.vn", "a@b.vn..c@d.vn", "a@b.vn…c@d.vn",
+                "a@b.vn+c@d.vn+e@f.vn"}) {
+            assertThat(KnowledgeText.mask(text)).as(text).matches("(<email>)+");
+        }
+        assertThat(KnowledgeText.mask("a@b+c@d.vn")).isEqualTo("a@<email>");
+        assertThat(KnowledgeText.mask("an@lb.vn, binh@lb.vn; chi@lb.vn.")).isEqualTo("<email>, <email>; <email>.");
+    }
+
+    /** Nhãn chữ dính trước số 00 không tắt việc che; mã chuyến có đoạn 00 thì vẫn nguyên và số sau nó vẫn bị che. */
+    @Test
+    void aLabelGluedToADoubleZeroNumberDoesNotHideIt() {
+        for (String label : new String[] {"Tel-", "SĐT.", "ĐT/", "Zalo-", "x."}) {
+            for (String number : new String[] {"0084912345678", "00 84 912 345 678", "0084-912-345-678", "00.84.912.345.678"}) {
+                assertThat(KnowledgeText.mask(label + number)).as(label + number).isEqualTo(label + "<sdt>");
+            }
+        }
+        assertThat(KnowledgeText.mask("CH-2611-0042 0912345678")).isEqualTo("CH-2611-0042 <sdt>");
+    }
+
+    /** Ngày có năm hai chữ số là ngày, nên không kéo theo nửa đầu của số điện thoại đứng sau; số viết kiểu ngày vẫn là số. */
+    @Test
+    void datesWithATwoDigitYearStayAndThePhoneAfterThemIsWhollyMasked() {
+        for (String date : new String[] {"26/11/26", "01/11/26", "01-11-26", "1.2.26", "09/12/25"}) {
+            assertThat(KnowledgeText.mask(date)).isEqualTo(date);
+            for (String phone : new String[] {"0912345678", "0912 345 678", "09 12 34 56 78", "+84 912 345 678", "84 912 345 678"}) {
+                assertThat(KnowledgeText.mask(date + " " + phone)).as(date + " " + phone).isEqualTo(date + " <sdt>");
+            }
+        }
+        for (String phone : new String[] {"09.12.34 56 78", "09/12/34 56 78", "09-12-34 567 8", "09.12.25 678 9"}) {
+            assertThat(KnowledgeText.mask(phone)).as(phone).isEqualTo("<sdt>");
+        }
+    }
+
+    /** Số điện thoại bị một dãy số khác đứng trước "ăn" mất nửa đầu thì nửa sau cũng không được lộ. */
+    @Test
+    void aPhoneSwallowedByTheNumbersBeforeItLeavesNothingBehind() {
+        for (String text : new String[] {"01 02 2026 0912 345 678", "Đơn 02 0912 345 678", "01 2026 0912.345.678"}) {
+            assertThat(KnowledgeText.mask(text)).as(text).contains("<sdt>").doesNotContain("345").doesNotContain("678");
+        }
+        assertThat(KnowledgeText.mask("0912345678 12 kiện ngày 26/11/2026")).isEqualTo("<sdt> 12 kiện ngày 26/11/2026");
+    }
+
+    /** Tên miền hàng nghìn đoạn không được làm tràn ngăn xếp của luồng (phần lặp phải chạy bằng vòng lặp). */
+    @Test
+    void aDomainWithThousandsOfLabelsDoesNotOverflowASmallStack() throws Exception {
+        String[] texts = {"a@a" + ".a".repeat(3998), "a@" + "a.".repeat(3998), "a@" + "㏂".repeat(1000), "1" + ".000".repeat(1999),
+                "0" + " 1".repeat(3999), "a@a.a+".repeat(1333)};
+        Throwable[] error = new Throwable[1];
+        Thread small = new Thread(null, () -> {
+            try {
+                for (String text : texts) {
+                    KnowledgeText.mask(text);
+                    KnowledgeText.maskStored(text, 1000);
+                }
+            } catch (Throwable e) {
+                error[0] = e;
+            }
+        }, "ngăn xếp nhỏ", 128 * 1024);
+        small.start();
+        small.join(20_000);
+        assertThat(small.isAlive()).isFalse();
+        assertThat(error[0]).isNull();
+    }
+
     // ---- Chữ chờ người viết ----
 
     @Test

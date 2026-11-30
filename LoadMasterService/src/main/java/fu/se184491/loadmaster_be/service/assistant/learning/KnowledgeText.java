@@ -41,18 +41,26 @@ public final class KnowledgeText {
 
     /**
      * Ký tự của phần tên và tên miền email; {@code \w} theo Unicode nên có cả chữ có dấu tiếng Việt. Chỉ bắt đầu ở đầu một dãy
-     * ký tự và không lùi lại, nên dãy dài không dấu cách vẫn quét một lần.
+     * ký tự (hay ngay sau email vừa che, khi hai email viết dính nhau) và không lùi lại, nên dãy dài không dấu cách vẫn quét
+     * một lần; phần lặp của tên miền không lùi để chạy bằng vòng lặp, không bằng đệ quy.
      */
-    private static final String EMAIL_NAME = "(?<![\\w.+%\\-])[\\w.+%\\-]++@";
-    private static final Pattern EMAIL = Pattern.compile(EMAIL_NAME + "[\\w\\-]++(?:\\.[\\w\\-]++)+",
+    private static final String EMAIL_NAME = "(?:\\G|(?<![\\w.+%\\-]))[\\w.+%\\-]++@";
+    private static final Pattern EMAIL = Pattern.compile(EMAIL_NAME + "[\\w\\-]++(?:\\.[\\w\\-]++)++",
             Pattern.UNICODE_CHARACTER_CLASS);
 
     /** Con số được giữ phải đứng trọn: trước và sau nó không còn chữ số nào nối bằng chấm, gạch hay gạch chéo. */
     private static final String NUMBER_START = "(?<![0-9][./\\-]?)";
     private static final String NUMBER_END = "(?![./\\-]?[0-9])";
-    /** Ngày {@code dd/mm/yyyy} có thật: giữ nguyên, không để số điện thoại "ăn" vào ngày hoặc con số đứng sau nó. */
+    /** Dãy chữ số từ đây (kể cả qua dấu ngăn) đúng bằng một số điện thoại đầu 0: {@code 09.12.34 56 78}. */
+    private static final String WHOLE_PHONE = "0" + NEXT_DIGIT + "{8,10}(?!" + SEP + "{0,3}[0-9])";
+    /**
+     * Ngày {@code dd/mm/yyyy} hay {@code dd/mm/yy} có thật: giữ nguyên, không để số điện thoại "ăn" vào ngày hoặc con số đứng
+     * sau nó. Năm hai chữ số thì cả dãy không được là một số điện thoại.
+     */
     private static final String DATE = NUMBER_START + "(?:0?[1-9]|[12][0-9]|3[01])[/.\\-](?:0?[1-9]|1[0-2])[/.\\-]"
-            + "(?:19|20)[0-9]{2}" + NUMBER_END;
+            + "(?:19|20)[0-9]{2}" + NUMBER_END
+            + "|" + NUMBER_START + "(?!" + WHOLE_PHONE + ")(?:0?[1-9]|[12][0-9]|3[01])[/.\\-](?:0?[1-9]|1[0-2])[/.\\-][0-9]{2}"
+            + NUMBER_END;
     /**
      * Số tiền / khối lượng có chấm ngăn nghìn ({@code 12.000.000}, {@code 3.500}): giữ nguyên. Chữ số đầu khác 0; dãy 10 đến 12
      * chữ số bắt đầu bằng 84 thì coi là số điện thoại (che dư còn hơn lộ số).
@@ -60,10 +68,14 @@ public final class KnowledgeText {
     private static final String THOUSANDS = NUMBER_START + "(?!84(?:\\.?[0-9]){8,10}" + NUMBER_END + ")"
             + "[1-9][0-9]{0,2}(?:\\.[0-9]{3})+(?:,[0-9]+)?" + NUMBER_END;
     /** {@code +NN} hay {@code 00NN} rồi 7 đến 12 chữ số nữa (mã quốc gia 1 đến 3 chữ số, tổng tối đa 15 như E.164). */
-    private static final String INTERNATIONAL = "(?:\\+[0-9]{1,3}|(?<![0-9])(?<!\\w[./\\-])00" + SEP + "?[1-9][0-9]{0,2})" + NEXT_DIGIT
+    private static final String INTERNATIONAL = "(?:\\+[0-9]{1,3}|(?<![0-9])(?<![0-9][./\\-])00" + SEP + "?[1-9][0-9]{0,2})" + NEXT_DIGIT
             + "{7,12}(?![0-9])";
-    /** Đầu số {@code 0} hay {@code 84} (ngoặc quanh nó được), rồi 8 đến 10 chữ số nữa; không bắt đầu giữa một dãy số dài hơn. */
-    private static final String NATIONAL = "(?<![0-9])\\(?(?:0|84)\\)?" + NEXT_DIGIT + "{8,10}(?![0-9])";
+    /**
+     * Đầu số {@code 0} hay {@code 84} (ngoặc quanh nó được), rồi 8 đến 10 chữ số nữa; không bắt đầu giữa một dãy số dài hơn. Các
+     * nhóm từ 3 chữ số nối tiếp cũng bị che: con số đứng trước có thể đã "ăn" mất nửa đầu của số điện thoại thật.
+     */
+    private static final String NATIONAL = "(?<![0-9])\\(?(?:0|84)\\)?" + NEXT_DIGIT + "{8,10}(?![0-9])(?:" + SEP
+            + "{1,3}+[0-9]{3,}+)*+";
     private static final Pattern NUMBERS = Pattern.compile("(?<keep>" + DATE + "|" + THOUSANDS + ")|(?<phone>" + INTERNATIONAL
             + "|" + NATIONAL + ")", Pattern.UNICODE_CHARACTER_CLASS);
 
