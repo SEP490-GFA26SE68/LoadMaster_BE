@@ -79,10 +79,14 @@ class JdbcLearningStoreTest {
         logs.start();
         storeLogger = (Logger) LoggerFactory.getLogger(JdbcLearningStore.class);
         storeLogger.addAppender(logs);
+        // Log của kho chỉ vào đây, không chảy ra console của lần chạy test (stack của lỗi cố ý gây cũng vậy)
+        storeLogger.setAdditive(false);
     }
 
     @AfterEach
     void detachLogs() {
+        storeLogger.setAdditive(true);
+        storeLogger.setLevel(null);
         storeLogger.detachAppender(logs);
     }
 
@@ -340,6 +344,39 @@ class JdbcLearningStoreTest {
         assertThat(jdbc.queryForObject("select count(*) from assistant_turn_failures", Integer.class)).isEqualTo(1);
         assertThat(only("select * from assistant_cards")).containsEntry("status", "DONE");
         assertThat(only("select * from assistant_feedback")).containsEntry("rating", "UP");
+    }
+
+    /** Lần kiểm bảng chạy ở request đang giữ một kết nối: nó cũng không được treo quá ba giây (như một lần ghi). */
+    @Test
+    void theProbeInTheNewTransactionHasAThreeSecondLimitToo() {
+        RecordingTransactions recording = new RecordingTransactions(transactionManager);
+        JdbcLearningStore timed = new JdbcLearningStore(jdbc, recording, clock);
+
+        assertThat(timed.available()).as("chưa có bảng").isFalse();
+
+        assertThat(recording.definitions).singleElement().satisfies(definition -> {
+            assertThat(definition.getPropagationBehavior()).isEqualTo(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            assertThat(definition.getTimeout()).isEqualTo(3);
+        });
+    }
+
+    /** WARN chỉ có tên lớp lỗi; stack của lỗi bị nuốt nằm ở một dòng DEBUG riêng cho người cần dò. */
+    @Test
+    void theStackOfASwallowedFailureIsLoggedOnlyAtDebug() {
+        storeLogger.setLevel(Level.DEBUG);
+        // Chưa có bảng: lần kiểm hỏng
+        assertThat(store.available()).isFalse();
+        applyV63();
+        clock.set(T0.plus(JdbcLearningStore.RECHECK));
+        // Tin 999 không có: khoá ngoại không cho ghi
+        assertThat(store.feedback(999, Rating.DOWN, Reason.OTHER, "Ghi chú riêng tư", T0)).isFalse();
+
+        assertThat(logs.list).filteredOn(event -> event.getLevel() == Level.WARN)
+                .allSatisfy(event -> assertThat(event.getThrowableProxy()).isNull());
+        List<ILoggingEvent> debugs = logs.list.stream().filter(event -> event.getLevel() == Level.DEBUG).toList();
+        assertThat(debugs).hasSize(2).allSatisfy(event -> assertThat(event.getThrowableProxy()).isNotNull());
+        assertThat(debugs.get(0).getThrowableProxy().getClassName()).contains("BadSqlGrammarException");
+        assertThat(debugs.get(1).getThrowableProxy().getClassName()).contains("DataIntegrityViolationException");
     }
 
     @Test

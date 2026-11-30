@@ -18,6 +18,7 @@ import fu.se184491.loadmaster_be.repository.assistant.AssistantMessageRepository
 import fu.se184491.loadmaster_be.service.assistant.cache.GuestReplyCache;
 import fu.se184491.loadmaster_be.service.assistant.gate.AssistantBudget;
 import fu.se184491.loadmaster_be.service.assistant.gate.AssistantRateLimiter;
+import fu.se184491.loadmaster_be.service.assistant.learning.CauseChain;
 import fu.se184491.loadmaster_be.service.assistant.learning.LearningStore;
 import fu.se184491.loadmaster_be.service.assistant.loop.AssistantLoop;
 import fu.se184491.loadmaster_be.service.assistant.loop.LoopResult;
@@ -51,11 +52,15 @@ import org.springframework.ai.tool.ToolCallback;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.QueryTimeoutException;
+import org.springframework.dao.RecoverableDataAccessException;
+import org.springframework.dao.TransientDataAccessException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionException;
+import org.springframework.transaction.TransactionTimedOutException;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
@@ -296,8 +301,8 @@ public class AssistantService {
      * Ghi lượt hỏng cho người duyệt: ai hỏi, câu hỏi (kho cắt ở 1.000 ký tự), mã lỗi ({@code ErrorCode} của {@code AppException},
      * hay {@code UNEXPECTED}), thời gian và token đã tốn. {@code conversation} là {@code null} khi hội thoại chưa tồn tại: lượt
      * đầu bị hỏng thì không lưu gì. Không bao giờ ném lỗi: ngoại lệ gốc của lượt luôn được nơi gọi ném lại nguyên vẹn, dù
-     * kho hay chính hàm này có lỗi. Lượt hỏng vì chính DB (ngoại lệ DB hay giao dịch ở đâu đó trong chuỗi nguyên nhân) thì
-     * không ghi: cùng DB đó vừa hỏng, ghi tiếp chỉ thêm một lần chờ kết nối.
+     * kho hay chính hàm này có lỗi. Lượt hỏng vì DB không với tới / quá tải ({@link #causedByDatabase}) thì không ghi: cùng DB
+     * đó vừa hỏng, ghi tiếp chỉ thêm một lần chờ kết nối.
      */
     private void recordFailure(AssistantAskCommand command, AssistantConversation conversation, String question,
                                RuntimeException error, Instant startedAt, TokenMeter meter) {
@@ -313,21 +318,23 @@ public class AssistantService {
                     error instanceof AppException app ? app.getErrorCode().name() : "UNEXPECTED",
                     Duration.between(startedAt, now).toMillis(), meter.total().total(), now));
         } catch (RuntimeException bug) {
-            // Chỉ tên lớp lỗi: lỗi này có thể kèm chữ của câu hỏi
+            // WARN chỉ có tên lớp lỗi vì lỗi này có thể kèm chữ của câu hỏi; stack đầy đủ chỉ ở DEBUG (tắt trên máy chủ thật)
             log.warn("Không ghi được lượt hỏng của trợ lý, vẫn ném lại lỗi gốc của lượt hỏi: {}",
                     bug.getClass().getSimpleName());
+            log.debug("Chi tiết lỗi ghi lượt hỏng của trợ lý", bug);
         }
     }
 
-    /** {@code error} hay một nguyên nhân bên trong nó (dò tối đa 10 tầng) là lỗi truy cập DB hay lỗi giao dịch. */
+    /**
+     * {@code error} hay một nguyên nhân bên trong nó (dò tối đa 10 tầng) cho thấy DB không với tới hay đang nghẽn: hết kết
+     * nối, không mở được giao dịch, quá giờ, lỗi thoáng qua. Chỉ loại lỗi này mới bỏ qua việc ghi lượt hỏng; lỗi dữ liệu
+     * (vi phạm ràng buộc, SQL sai) thì DB vẫn với tới được và lượt hỏng đó đáng để người duyệt thấy.
+     */
     private static boolean causedByDatabase(Throwable error) {
-        Throwable current = error;
-        for (int depth = 0; current != null && depth < 10; depth++, current = current.getCause()) {
-            if (current instanceof DataAccessException || current instanceof TransactionException) {
-                return true;
-            }
-        }
-        return false;
+        return CauseChain.contains(error, DataAccessResourceFailureException.class,
+                TransientDataAccessException.class, RecoverableDataAccessException.class,
+                CannotCreateTransactionException.class, TransactionTimedOutException.class,
+                QueryTimeoutException.class);
     }
 
     /** Thẻ gần nhất của một hội thoại đã có của người đăng nhập, hoặc {@code null} (hội thoại mới, khách, chưa có thẻ). */
@@ -458,20 +465,19 @@ public class AssistantService {
         if (memory == null || cardId == null || !ActionProposal.ID_FORMAT.matcher(cardId).matches()) {
             throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
         }
-        CardState card = memory.lastCard(conversation.getId()).filter(last -> cardId.equals(last.cardId()))
-                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
-        if (outcome.okCount() > card.items().size()) {
-            throw new AppException(ErrorCode.INVALID_INPUT);
-        }
-        List<CardState.Failure> failures = failuresOf(outcome, card);
-        if (!memory.decide(conversation.getId(), cardId, outcome.status(), outcome.okCount(), failures)) {
-            throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
-        }
+        // Đọc thẻ gần nhất đúng một lần, ngay trong khoá của hội thoại: kiểm okCount, dựng dòng lỗi và ghi kết cục đều trên
+        // cùng bản thẻ đó (Redis chậm thì mỗi lần đọc thêm là một lần chờ thêm)
+        CardState card = memory.decide(conversation.getId(), cardId, outcome.status(), outcome.okCount(), latest -> {
+            if (outcome.okCount() > latest.items().size()) {
+                throw new AppException(ErrorCode.INVALID_INPUT);
+            }
+            return failuresOf(outcome, latest);
+        }).orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
         // Chỉ lần báo đầu mới đổi trạng thái thẻ nên chỉ lần đó vào bảng học; báo lại thì kết cục đầu được giữ. Hai lần báo
         // chạy song song cùng thấy thẻ chưa quyết thì bảng học vẫn chỉ nhận lần tới trước ("... where status = 'OPEN'")
         if (learning != null && !card.hasOutcome()) {
             learning.cardDecided(cardId, outcome.status(), outcome.okCount(),
-                    failures.stream().map(CardState.Failure::code).toList(), clock.instant());
+                    failuresOf(outcome, card).stream().map(CardState.Failure::code).toList(), clock.instant());
         }
     }
 

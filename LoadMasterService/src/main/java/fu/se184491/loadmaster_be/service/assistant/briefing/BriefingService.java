@@ -8,6 +8,7 @@ import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.service.assistant.gate.AssistantBudget;
 import fu.se184491.loadmaster_be.service.assistant.gate.AssistantRateLimiter;
+import fu.se184491.loadmaster_be.service.assistant.loop.ModelCallScope;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantCaller;
 import fu.se184491.loadmaster_be.service.assistant.prompt.AssistantPromptBuilder;
 import lombok.extern.slf4j.Slf4j;
@@ -73,6 +74,8 @@ public class BriefingService {
     private final AssistantBudget budget;
     private final BriefingFactsCollector collector;
     private final Clock clock;
+    /** {@code null}: gọi thẳng, không nhả kết nối (test dựng tay). */
+    private final ModelCallScope modelCalls;
     private final BriefingCache cache;
     private final String systemText;
     private final String schema;
@@ -80,19 +83,26 @@ public class BriefingService {
     @Autowired
     public BriefingService(@Qualifier(AssistantModelConfig.MODEL_BEAN) ObjectProvider<ChatModel> chatModels,
                            AssistantProperties properties, AssistantRateLimiter rateLimiter, AssistantBudget budget,
-                           BriefingFactsCollector collector) {
-        this(chatModels, properties, rateLimiter, budget, collector, Clock.systemUTC());
+                           BriefingFactsCollector collector, ModelCallScope modelCalls) {
+        this(chatModels, properties, rateLimiter, budget, collector, Clock.systemUTC(), modelCalls);
     }
 
     BriefingService(ObjectProvider<ChatModel> chatModels, AssistantProperties properties,
                     AssistantRateLimiter rateLimiter, AssistantBudget budget, BriefingFactsCollector collector,
                     Clock clock) {
+        this(chatModels, properties, rateLimiter, budget, collector, clock, null);
+    }
+
+    BriefingService(ObjectProvider<ChatModel> chatModels, AssistantProperties properties,
+                    AssistantRateLimiter rateLimiter, AssistantBudget budget, BriefingFactsCollector collector,
+                    Clock clock, ModelCallScope modelCalls) {
         this.chatModels = chatModels;
         this.properties = properties;
         this.rateLimiter = rateLimiter;
         this.budget = budget;
         this.collector = collector;
         this.clock = clock;
+        this.modelCalls = modelCalls;
         this.cache = new BriefingCache(CACHE_TTL, CACHE_ENTRIES, clock);
         this.systemText = read(SYSTEM_PROMPT);
         this.schema = read(SCHEMA);
@@ -131,7 +141,9 @@ public class BriefingService {
                 new UserMessage(userText(facts, role, language, today))), options(model));
         ChatResponse response;
         try {
-            response = model.call(prompt);
+            // Request giữ kết nối DB qua OSIV: nhả nó trong lúc chờ mô hình. Sau lần gọi chỉ còn dùng facts và caller, đều
+            // là record thường, không có thực thể JPA nào để thành detached
+            response = modelCalls == null ? model.call(prompt) : modelCalls.call(() -> model.call(prompt));
         } catch (RuntimeException e) {
             log.warn("Gọi mô hình để viết bản tin thất bại: {}", e.getClass().getSimpleName());
             throw new AppException(ErrorCode.ASSISTANT_UNAVAILABLE);

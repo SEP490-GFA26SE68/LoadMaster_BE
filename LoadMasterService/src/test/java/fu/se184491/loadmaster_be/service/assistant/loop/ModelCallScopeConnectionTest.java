@@ -264,7 +264,11 @@ class ModelCallScopeConnectionTest {
         AssistantReply first = service.ask(guestAsks(null, "Gói Pro giá bao nhiêu?"));
         endRequest();
         String publicId = first.conversationId();
-        Instant firstUpdate = updatedAt(jdbc, publicId);
+        // Lùi updated_at về quá khứ xa thay vì so với mốc của lượt đầu: hai lượt chạy gần như liền nhau nên đồng hồ thật có
+        // thể cho cùng một mốc và ca này chập chờn. Mốc cũ thế này thì chỉ một lần lưu của lượt sau mới đẩy nó lên được
+        jdbc.update("update assistant_conversations set updated_at = ? where public_id = ?",
+                java.sql.Timestamp.from(Instant.parse("2020-01-01T00:00:00Z")), publicId);
+        Instant backdated = updatedAt(jdbc, publicId);
         assertThat(probe.heldAtCall).containsExactly(0);
 
         // Công cụ chuyển nhân viên ghi mã phiếu vào hội thoại ngay trong lượt (bằng truy vấn, không qua entity đã đọc)
@@ -281,7 +285,7 @@ class ModelCallScopeConnectionTest {
         assertThat(jdbc.queryForList("select role from assistant_messages where conversation_id = "
                         + "(select id from assistant_conversations where public_id = ?) order by id", String.class, publicId))
                 .containsExactly("USER", "ASSISTANT", "USER", "ASSISTANT");
-        assertThat(updatedAt(jdbc, publicId)).isAfter(firstUpdate);
+        assertThat(updatedAt(jdbc, publicId)).as("lượt sau đã lưu lại hội thoại").isAfter(backdated);
         assertThat(jdbc.queryForObject("select handoff_ticket_code from assistant_conversations where public_id = ?",
                 String.class, publicId)).isEqualTo("TICKET-1");
     }

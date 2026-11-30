@@ -14,4 +14,8 @@ public interface ConversationMemoryStore {
 
     /** Ghi (thay) JSON của hội thoại; tự hết sau {@code ttl}. */
     void put(long conversationId, String json, Duration ttl);
+
+    /** Giải phóng tài nguyên nền (luồng, kết nối) khi ứng dụng tắt; mặc định không có gì để giải phóng. Không ném lỗi. */
+    default void close() {
+    }
 }

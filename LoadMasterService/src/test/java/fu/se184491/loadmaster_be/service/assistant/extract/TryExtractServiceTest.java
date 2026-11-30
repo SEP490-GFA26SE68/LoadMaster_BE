@@ -7,7 +7,9 @@ import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.service.assistant.gate.AssistantBudget;
 import fu.se184491.loadmaster_be.service.assistant.gate.AssistantRateLimiter;
+import fu.se184491.loadmaster_be.service.assistant.loop.ModelCallScope;
 import fu.se184491.loadmaster_be.service.assistant.support.FakeChatModel;
+import fu.se184491.loadmaster_be.service.assistant.support.RecordingModelCallScope;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.anthropic.AnthropicChatOptions;
@@ -52,10 +54,37 @@ class TryExtractServiceTest {
     }
 
     private TryExtractService service(ChatModel chatModel) {
+        return service(chatModel, null);
+    }
+
+    private TryExtractService service(ChatModel chatModel, ModelCallScope modelCalls) {
         StaticListableBeanFactory beans = new StaticListableBeanFactory(
                 chatModel == null ? Map.<String, Object>of() : Map.<String, Object>of("assistantChatModel", chatModel));
         ObjectProvider<ChatModel> provider = beans.getBeanProvider(ChatModel.class);
-        return new TryExtractService(provider, properties, limiter, budget);
+        return modelCalls == null ? new TryExtractService(provider, properties, limiter, budget)
+                : new TryExtractService(provider, properties, limiter, budget, modelCalls);
+    }
+
+    /** Request này giữ kết nối DB qua OSIV: lúc chờ mô hình phải đi qua {@link ModelCallScope} để nhả nó. */
+    @Test
+    void theModelCallRunsInsideTheModelCallScope() {
+        RecordingModelCallScope scope = new RecordingModelCallScope();
+        FakeChatModel model = new FakeChatModel().reply(VALID, 10, 10);
+
+        service(scope.guard(model), scope).extract(DESCRIPTION, "vi", IP);
+
+        assertThat(model.calls()).isEqualTo(1);
+        assertThat(scope.entered()).isEqualTo(1);
+        assertThat(scope.callsOutside()).isZero();
+    }
+
+    @Test
+    void aModelFailureInsideTheScopeIsStillUnavailable() {
+        RecordingModelCallScope scope = new RecordingModelCallScope();
+        FakeChatModel model = new FakeChatModel().fail(new RuntimeException("connect timed out"));
+
+        assertCode(() -> service(scope.guard(model), scope).extract(DESCRIPTION, "vi", IP),
+                ErrorCode.ASSISTANT_UNAVAILABLE);
     }
 
     private static void assertCode(Runnable call, ErrorCode code) {

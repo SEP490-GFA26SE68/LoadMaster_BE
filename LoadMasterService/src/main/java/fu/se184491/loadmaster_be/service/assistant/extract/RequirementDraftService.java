@@ -6,6 +6,7 @@ import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.service.assistant.gate.AssistantBudget;
 import fu.se184491.loadmaster_be.service.assistant.gate.AssistantRateLimiter;
+import fu.se184491.loadmaster_be.service.assistant.loop.ModelCallScope;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantCaller;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.anthropic.AnthropicChatOptions;
@@ -67,23 +68,32 @@ public class RequirementDraftService {
     private final AssistantRateLimiter rateLimiter;
     private final AssistantBudget budget;
     private final Clock clock;
+    /** {@code null}: gọi thẳng, không nhả kết nối (test dựng tay). */
+    private final ModelCallScope modelCalls;
     private final String systemText;
     private final String schema;
 
     @Autowired
     public RequirementDraftService(@Qualifier(AssistantModelConfig.MODEL_BEAN) ObjectProvider<ChatModel> chatModels,
                                    AssistantProperties properties, AssistantRateLimiter rateLimiter,
-                                   AssistantBudget budget) {
-        this(chatModels, properties, rateLimiter, budget, Clock.systemUTC());
+                                   AssistantBudget budget, ModelCallScope modelCalls) {
+        this(chatModels, properties, rateLimiter, budget, Clock.systemUTC(), modelCalls);
     }
 
     RequirementDraftService(ObjectProvider<ChatModel> chatModels, AssistantProperties properties,
                             AssistantRateLimiter rateLimiter, AssistantBudget budget, Clock clock) {
+        this(chatModels, properties, rateLimiter, budget, clock, null);
+    }
+
+    RequirementDraftService(ObjectProvider<ChatModel> chatModels, AssistantProperties properties,
+                            AssistantRateLimiter rateLimiter, AssistantBudget budget, Clock clock,
+                            ModelCallScope modelCalls) {
         this.chatModels = chatModels;
         this.properties = properties;
         this.rateLimiter = rateLimiter;
         this.budget = budget;
         this.clock = clock;
+        this.modelCalls = modelCalls;
         this.systemText = read(SYSTEM_PROMPT);
         this.schema = read(SCHEMA);
     }
@@ -110,7 +120,9 @@ public class RequirementDraftService {
                 options(model));
         ChatResponse response;
         try {
-            response = model.call(prompt);
+            // Request giữ kết nối DB qua OSIV: nhả nó trong lúc chờ mô hình. Sau lần gọi chỉ còn dùng chữ, số và mốc giờ,
+            // không có thực thể JPA nào để thành detached
+            response = modelCalls == null ? model.call(prompt) : modelCalls.call(() -> model.call(prompt));
         } catch (RuntimeException e) {
             // Không ghi prompt hay nội dung dán vào log
             log.warn("Gọi mô hình để đọc bản nháp yêu cầu giao thất bại: {}", e.getClass().getSimpleName());

@@ -58,6 +58,12 @@ final class RedisConversationMemoryStore implements ConversationMemoryStore {
         });
     }
 
+    /** Tắt luồng nền: lệnh đang chạy bị ngắt, lệnh mới bị từ chối như khi cả bốn luồng kẹt. */
+    @Override
+    public void close() {
+        workers.shutdownNow();
+    }
+
     private static String key(long conversationId) {
         return PREFIX + conversationId;
     }

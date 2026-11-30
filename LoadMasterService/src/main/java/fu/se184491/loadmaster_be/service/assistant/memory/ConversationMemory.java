@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.service.assistant.memory;
 
+import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,17 +16,19 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 
 /**
  * Trí nhớ của trợ lý giữa các lượt của một hội thoại: thẻ gần nhất và kết cục người dùng báo về ({@link CardState}). Gắn
  * với mã số hội thoại, nên ai đọc được là do bước kiểm chủ hội thoại của lượt hỏi và của API báo kết cục quyết định
  * trước khi tới đây. Giữ ở Redis (khoá {@code assistant:memory:<mã số hội thoại>}, 24 giờ); Redis vắng, lỗi hay quá chậm thì
  * dùng bộ nhớ trong tiến trình (tối đa {@value #LOCAL_MAX} hội thoại, cũ nhất ra trước) và không còn hỏi Redis trong
- * {@link #PAUSE}. Không hàm nào ném lỗi ra ngoài: mất trí nhớ chỉ làm lượt sau kém thông minh, không bao giờ làm hỏng
- * lượt hỏi. Redis lỗi được ghi một dòng WARN mỗi {@link #WARN_EVERY}, không kèm nội dung nào.
+ * {@link #PAUSE}; một lệnh trả lời được nhưng lâu hơn {@link #SLOW} cũng bắt đầu quãng nghỉ đó. Không hàm nào ném lỗi
+ * ra ngoài: mất trí nhớ chỉ làm lượt sau kém thông minh, không bao giờ làm hỏng lượt hỏi. Redis lỗi hay chậm được ghi
+ * một dòng WARN mỗi {@link #WARN_EVERY}, không kèm nội dung nào.
  *
- * <p>Bản trong tiến trình chỉ có khi một lần ghi không vào được Redis, nên nó luôn là bản mới hơn bản ở Redis và được đọc
- * trước; ghi thành công vào Redis thì bản đó bị bỏ. Một lần "báo kết cục" và một thẻ mới của cùng hội thoại được xếp
+ * <p>Bản trong tiến trình chỉ có khi một lần ghi không vào được Redis (hoặc vào được nhưng chậm), nên nó luôn là bản mới
+ * hơn hay bằng bản ở Redis và được đọc trước; ghi nhanh thành công vào Redis thì bản đó bị bỏ. Một lần "báo kết cục" và một thẻ mới của cùng hội thoại được xếp
  * hàng bằng khoá của hội thoại trong tiến trình (nhiều máy chủ cùng ghi một hội thoại cùng lúc thì bản ghi sau thắng).
  */
 @Slf4j
@@ -35,8 +38,14 @@ public class ConversationMemory {
     static final Duration TTL = Duration.ofHours(24);
     static final int LOCAL_MAX = 500;
     static final Duration WARN_EVERY = Duration.ofMinutes(10);
-    /** Sau một lần Redis lỗi, bỏ qua Redis chừng này để lượt hỏi không chịu thêm thời hạn chờ mỗi lần. */
+    /** Sau một lần Redis lỗi hay chậm, bỏ qua Redis chừng này để lượt hỏi không chịu thêm thời hạn chờ mỗi lần. */
     static final Duration PAUSE = Duration.ofSeconds(30);
+    /**
+     * Một lệnh Redis trả lời được nhưng lâu hơn chừng này cũng tính như lỗi để nghỉ: Redis chậm (chưa tới thời hạn
+     * {@link RedisConversationMemoryStore#TIMEOUT} nên không ném lỗi) sẽ làm mỗi lượt chờ hai lần, một lần đọc thẻ và một
+     * lần ghi thẻ; nghỉ ngay sau lần chậm đầu thì lượt đó chỉ chịu một lần.
+     */
+    static final Duration SLOW = Duration.ofMillis(300);
     private static final int LOCKS = 32;
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -95,18 +104,39 @@ public class ConversationMemory {
      */
     public boolean decide(Long conversationId, String cardId, String outcome, int okCount,
                           List<CardState.Failure> failures) {
+        return decide(conversationId, cardId, outcome, okCount, latest -> failures).isPresent();
+    }
+
+    /**
+     * Như {@link #decide(Long, String, String, int, List)} nhưng nơi gọi không cần đọc thẻ trước, nên một lần báo kết cục
+     * chỉ đọc thẻ một lần: {@code failuresOf} nhận thẻ gần nhất (đọc trong khoá của hội thoại) và trả dòng lỗi để ghi; nó
+     * cũng là chỗ kiểm kết cục có hợp lệ với thẻ không (ném lỗi thì không ghi gì). Nó được gọi cả khi thẻ đã có kết cục.
+     * Trả về thẻ như nó là TRƯỚC khi ghi ({@link CardState#hasOutcome()} cho biết đây có phải lần báo đầu), hoặc trống
+     * trong đúng những trường hợp bản kia trả {@code false}.
+     */
+    public Optional<CardState> decide(Long conversationId, String cardId, String outcome, int okCount,
+                                      Function<CardState, List<CardState.Failure>> failuresOf) {
         if (conversationId == null || cardId == null || !CardState.OUTCOMES.contains(outcome)) {
-            return false;
+            return Optional.empty();
         }
         synchronized (lockOf(conversationId)) {
             Optional<CardState> current = lastCard(conversationId).filter(card -> cardId.equals(card.cardId()));
             if (current.isEmpty()) {
-                return false;
+                return Optional.empty();
             }
+            List<CardState.Failure> failures = failuresOf.apply(current.get());
             if (!current.get().hasOutcome()) {
                 write(conversationId, current.get().decided(outcome, okCount, failures, clock.instant()));
             }
-            return true;
+            return current;
+        }
+    }
+
+    /** Đóng nơi lưu (luồng nền của lớp Redis) khi ứng dụng tắt. */
+    @PreDestroy
+    void shutdown() {
+        if (store != null) {
+            store.close();
         }
     }
 
@@ -150,22 +180,32 @@ public class ConversationMemory {
             return Optional.empty();
         }
         Optional<String> json;
+        Instant started = clock.instant();
         try {
             json = store.get(conversationId);
         } catch (RuntimeException e) {
             storeFailed(e);
             return Optional.empty();
         }
+        // Câu trả lời của lệnh chậm vẫn đúng nên vẫn dùng; chỉ lệnh sau mới bị bỏ qua
+        pauseIfSlow(started);
         return json.flatMap(this::parse);
     }
 
-    /** Ghi vào Redis rồi bỏ bản trong tiến trình; không ghi được thì giữ bản trong tiến trình. Gọi trong khoá của hội thoại. */
+    /**
+     * Ghi vào Redis rồi bỏ bản trong tiến trình; không ghi được thì giữ bản trong tiến trình. Ghi được nhưng chậm thì Redis
+     * nghỉ ngay, và bản trong tiến trình cũng được giữ để lượt sau, trong lúc nghỉ, vẫn đọc thấy thẻ vừa ghi (một lần ghi
+     * nhanh sau đó sẽ bỏ nó). Gọi trong khoá của hội thoại.
+     */
     private void write(Long conversationId, CardState card) {
         if (storeUsable()) {
+            Instant started = clock.instant();
             try {
                 store.put(conversationId, JSON.writeValueAsString(card), TTL);
-                dropLocal(conversationId);
-                return;
+                if (!pauseIfSlow(started)) {
+                    dropLocal(conversationId);
+                    return;
+                }
             } catch (RuntimeException e) {
                 storeFailed(e);
             }
@@ -178,7 +218,7 @@ public class ConversationMemory {
             CardState card = JSON.readValue(json, CardState.class);
             return card == null || card.cardId() == null ? Optional.empty() : Optional.of(card);
         } catch (JacksonException e) {
-            warn(e);
+            warn(e.getClass().getSimpleName());
             return Optional.empty();
         }
     }
@@ -189,11 +229,23 @@ public class ConversationMemory {
 
     private void storeFailed(RuntimeException e) {
         pausedUntil = clock.instant().plus(PAUSE);
-        warn(e);
+        warn(e.getClass().getSimpleName());
     }
 
-    /** Một dòng WARN mỗi {@link #WARN_EVERY}; chỉ tên loại lỗi, không nội dung. */
-    private void warn(RuntimeException e) {
+    /** Lệnh bắt đầu lúc {@code started} và vừa xong: lâu hơn {@link #SLOW} thì nghỉ Redis như khi lỗi. {@code true} nếu chậm. */
+    private boolean pauseIfSlow(Instant started) {
+        Instant now = clock.instant();
+        Duration took = Duration.between(started, now);
+        if (took.compareTo(SLOW) <= 0) {
+            return false;
+        }
+        pausedUntil = now.plus(PAUSE);
+        warn("Redis trả lời chậm hơn " + SLOW.toMillis() + " ms");
+        return true;
+    }
+
+    /** Một dòng WARN mỗi {@link #WARN_EVERY}; chỉ tên loại lỗi hay mô tả cố định, không nội dung. */
+    private void warn(String reason) {
         synchronized (this) {
             Instant now = clock.instant();
             if (lastWarnAt != null && now.isBefore(lastWarnAt.plus(WARN_EVERY))) {
@@ -201,8 +253,7 @@ public class ConversationMemory {
             }
             lastWarnAt = now;
         }
-        log.warn("Trí nhớ hội thoại của trợ lý gặp lỗi, lượt hỏi vẫn chạy (Redis lỗi thì tạm giữ trong bộ nhớ): {}",
-                e.getClass().getSimpleName());
+        log.warn("Trí nhớ hội thoại của trợ lý gặp lỗi, lượt hỏi vẫn chạy (Redis lỗi thì tạm giữ trong bộ nhớ): {}", reason);
     }
 
     private Object lockOf(Long conversationId) {

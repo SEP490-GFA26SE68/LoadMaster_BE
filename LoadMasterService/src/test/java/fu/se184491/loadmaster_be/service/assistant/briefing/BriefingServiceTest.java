@@ -8,10 +8,12 @@ import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.service.assistant.gate.AssistantBudget;
 import fu.se184491.loadmaster_be.service.assistant.gate.AssistantRateLimiter;
+import fu.se184491.loadmaster_be.service.assistant.loop.ModelCallScope;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantCaller;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantLink;
 import fu.se184491.loadmaster_be.service.assistant.support.FakeChatModel;
 import fu.se184491.loadmaster_be.service.assistant.support.MutableClock;
+import fu.se184491.loadmaster_be.service.assistant.support.RecordingModelCallScope;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.anthropic.AnthropicChatOptions;
@@ -79,11 +81,52 @@ class BriefingServiceTest {
     }
 
     private BriefingService service(ChatModel model) {
+        return service(model, null);
+    }
+
+    private BriefingService service(ChatModel model, ModelCallScope modelCalls) {
         StaticListableBeanFactory beans = new StaticListableBeanFactory(
                 model == null ? Map.<String, Object>of() : Map.<String, Object>of("assistantChatModel", model));
         ObjectProvider<ChatModel> provider = beans.getBeanProvider(ChatModel.class);
         AssistantRateLimiter limiter = (key, limit) -> rateKeys.add(key + "@" + limit);
-        return new BriefingService(provider, properties, limiter, budget, collector, clock);
+        return modelCalls == null ? new BriefingService(provider, properties, limiter, budget, collector, clock)
+                : new BriefingService(provider, properties, limiter, budget, collector, clock, modelCalls);
+    }
+
+    /** Request này giữ kết nối DB qua OSIV: lúc chờ mô hình phải đi qua {@link ModelCallScope} để nhả nó. */
+    @Test
+    void theModelCallRunsInsideTheModelCallScope() {
+        when(collector.collect(anyLong(), any(), any())).thenReturn(BUSY);
+        RecordingModelCallScope scope = new RecordingModelCallScope();
+        FakeChatModel model = new FakeChatModel().reply(bullets("2 điểm giao đã có cảnh báo nguy cơ trễ hạn."), 700, 90);
+
+        AssistantBriefingResponse briefing = service(scope.guard(model), scope).briefing(DISPATCHER, "vi");
+
+        assertThat(briefing.bullets()).hasSize(1);
+        assertThat(model.calls()).isEqualTo(1);
+        assertThat(scope.entered()).isEqualTo(1);
+        assertThat(scope.callsOutside()).isZero();
+    }
+
+    @Test
+    void aQuietDayNeverEntersTheScopeBecauseItNeverCallsTheModel() {
+        when(collector.collect(anyLong(), any(), any())).thenReturn(QUIET);
+        RecordingModelCallScope scope = new RecordingModelCallScope();
+
+        service(scope.guard(new FakeChatModel()), scope).briefing(DISPATCHER, "vi");
+
+        assertThat(scope.entered()).isZero();
+    }
+
+    @Test
+    void aModelFailureInsideTheScopeIsStillUnavailable() {
+        when(collector.collect(anyLong(), any(), any())).thenReturn(BUSY);
+        RecordingModelCallScope scope = new RecordingModelCallScope();
+        FakeChatModel model = new FakeChatModel().fail(new RuntimeException("connect timed out"));
+
+        assertThatThrownBy(() -> service(scope.guard(model), scope).briefing(DISPATCHER, "vi"))
+                .isInstanceOf(AppException.class)
+                .extracting(e -> ((AppException) e).getErrorCode()).isEqualTo(ErrorCode.ASSISTANT_UNAVAILABLE);
     }
 
     private static String bullets(String... lines) {

@@ -30,14 +30,16 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <p>Mọi thao tác chạy trong {@link TransactionTemplate} (cùng giao dịch của JPA): khi request đang giữ một EntityManager
  * mở sẵn (OSIV) thì giao dịch dùng lại đúng kết nối của nó, nên chỗ ghi không đòi thêm kết nối thứ hai từ pool trong lúc
  * kết nối thứ nhất còn bị giữ. Câu lệnh JDBC trần ngoài giao dịch thì có đòi. Riêng lần kiểm bảng chạy {@code REQUIRES_NEW}
- * để một câu lệnh hỏng (bảng không có) không làm hỏng giao dịch của nơi gọi.
+ * để một câu lệnh hỏng (bảng không có) không làm hỏng giao dịch của nơi gọi, và có hạn {@value #PROBE_TIMEOUT_SECONDS} giây
+ * như một lần ghi: nó chạy khi request còn giữ kết nối thứ nhất, nên không được treo thêm một kết nối nữa.
  *
  * <p>Ghi dùng {@code PROPAGATION_REQUIRED} với hạn {@value #WRITE_TIMEOUT_SECONDS} giây, nên chỉ được gọi NGOÀI giao dịch
  * (xem {@link LearningStore}): gọi giữa một giao dịch đang mở thì nhập vào nó, và một lần ghi lỗi sẽ đánh dấu cả giao dịch
  * ngoài là chỉ còn huỷ được.
  *
  * <p>Ghi không bao giờ ném lỗi ra ngoài (kể cả hết kết nối hay hỏng lúc commit): chỉ một dòng WARN với tên loại lỗi, không
- * kèm chữ nào của người dùng. {@link #feedback} báo kết quả bằng giá trị trả về để API không trả thành công khi chưa ghi.
+ * kèm chữ nào của người dùng; stack của lỗi bị nuốt nằm ở một dòng DEBUG riêng. {@link #feedback} báo kết quả bằng giá trị
+ * trả về để API không trả thành công khi chưa ghi.
  */
 @Slf4j
 @Component
@@ -49,6 +51,8 @@ public class JdbcLearningStore implements LearningStore {
     static final Duration RECHECK_UNREACHABLE = Duration.ofSeconds(30);
     /** Một lần ghi không được giữ kết nối quá chừng này (giây). */
     static final int WRITE_TIMEOUT_SECONDS = 3;
+    /** Một lần kiểm bảng cũng không được giữ kết nối quá chừng này (giây). */
+    static final int PROBE_TIMEOUT_SECONDS = 3;
     static final int QUESTION_MAX_CHARS = 1000;
     static final int NOTE_MAX_CHARS = 300;
     private static final int CODE_MAX_CHARS = 64;
@@ -103,6 +107,7 @@ public class JdbcLearningStore implements LearningStore {
         this.reads.setReadOnly(true);
         this.probes = new TransactionTemplate(transactionManager);
         this.probes.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.probes.setTimeout(PROBE_TIMEOUT_SECONDS);
     }
 
     // ---- Có bảng chưa ----
@@ -146,7 +151,7 @@ public class JdbcLearningStore implements LearningStore {
         }
         // Bảng thiếu thật thì chờ lâu; còn DB không với tới hay hết giờ chờ kết nối thì chưa biết bảng có hay không, và
         // nhớ nhầm là thiếu sẽ tắt tính năng học 10 phút chỉ vì một lúc DB nghẽn
-        boolean missing = causedBy(failure, BadSqlGrammarException.class);
+        boolean missing = CauseChain.contains(failure, BadSqlGrammarException.class);
         nextCheckAt = clock.instant().plus(missing ? RECHECK : RECHECK_UNREACHABLE);
         if (missing && !warnedMissing) {
             warnedMissing = true;
@@ -157,6 +162,8 @@ public class JdbcLearningStore implements LearningStore {
             log.warn("Chưa kiểm được các bảng học của trợ lý (DB không với tới hoặc hết kết nối): tính năng học tạm tắt,"
                     + " kiểm lại sau {} giây. Lỗi: {}", RECHECK_UNREACHABLE.toSeconds(), failure.getClass().getSimpleName());
         }
+        // Mỗi lần kiểm hỏng, không chỉ lần đầu như WARN: người dò lỗi cần stack của lần đang xét
+        log.debug("Chi tiết lần kiểm các bảng học của trợ lý không thành", failure);
         return false;
     }
 
@@ -169,17 +176,6 @@ public class JdbcLearningStore implements LearningStore {
         } catch (RuntimeException e) {
             return e;
         }
-    }
-
-    /** {@code error} hay một nguyên nhân bên trong nó (dò tối đa 10 tầng) thuộc loại {@code type}. */
-    private static boolean causedBy(Throwable error, Class<? extends Throwable> type) {
-        Throwable current = error;
-        for (int depth = 0; current != null && depth < 10; depth++, current = current.getCause()) {
-            if (type.isInstance(current)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     // ---- Ghi ----
@@ -254,6 +250,8 @@ public class JdbcLearningStore implements LearningStore {
 
     private static void writeFailed(RuntimeException e) {
         log.warn("Không ghi được tín hiệu học của trợ lý, lượt hỏi vẫn chạy: {}", e.getClass().getSimpleName());
+        // Stack có thể kèm chữ của người dùng (câu hỏi, ghi chú) nên chỉ ở DEBUG, tắt trên máy chủ thật
+        log.debug("Chi tiết lỗi ghi tín hiệu học của trợ lý", e);
     }
 
     // ---- Đọc ----

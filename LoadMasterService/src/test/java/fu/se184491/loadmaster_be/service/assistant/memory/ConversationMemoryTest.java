@@ -9,15 +9,29 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * Trí nhớ thẻ của hội thoại: lưu ở nơi lưu bền (Redis), dự phòng trong bộ nhớ khi nơi đó vắng hay lỗi, và không bao giờ
@@ -33,17 +47,21 @@ class ConversationMemoryTest {
     private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
     private final Logger logger = (Logger) LoggerFactory.getLogger(ConversationMemory.class);
 
-    /** Nơi lưu giả: giữ chuỗi JSON như Redis, ghi nhớ TTL, có thể giả lỗi. */
+    /** Nơi lưu giả: giữ chuỗi JSON như Redis, ghi nhớ TTL, có thể giả lỗi hay giả chậm (dời đồng hồ trong lúc được gọi). */
     static final class FakeStore implements ConversationMemoryStore {
         final Map<Long, String> data = new HashMap<>();
         final Map<Long, Duration> ttls = new HashMap<>();
         boolean down;
+        boolean closed;
         int gets;
         int puts;
+        /** Chạy ngay khi một lệnh bắt đầu: test dùng nó để dời đồng hồ, tức giả lệnh chạy chậm. */
+        Runnable whileCalling = () -> { };
 
         @Override
         public Optional<String> get(long conversationId) {
             gets++;
+            whileCalling.run();
             if (down) {
                 throw new IllegalStateException("redis down");
             }
@@ -53,11 +71,17 @@ class ConversationMemoryTest {
         @Override
         public void put(long conversationId, String json, Duration ttl) {
             puts++;
+            whileCalling.run();
             if (down) {
                 throw new IllegalStateException("redis down");
             }
             data.put(conversationId, json);
             ttls.put(conversationId, ttl);
+        }
+
+        @Override
+        public void close() {
+            closed = true;
         }
     }
 
@@ -215,6 +239,171 @@ class ConversationMemoryTest {
         memory.lastCard(CONVERSATION);
 
         assertThat(warnings()).isEqualTo(2);
+    }
+
+    // ---- Redis chậm (trả lời được nhưng chậm) ----
+
+    /** Mỗi lệnh của nơi lưu giả "chạy" {@code millis} ms: đồng hồ test dời đúng chừng đó trong lúc lệnh chạy. */
+    private void storeTakes(long millis) {
+        store.whileCalling = () -> clock.set(clock.instant().plusMillis(millis));
+    }
+
+    @Test
+    void aSlowReadStillAnswersButPausesTheStoreSoTheWriteOfTheSameTurnIsNotSlowedToo() {
+        ConversationMemory memory = memory();
+        CardState old = card("k_AAAAAAAAAAAAAAAAAAAAAA");
+        memory.remember(CONVERSATION, old);
+        storeTakes(400);
+
+        assertThat(memory.lastCard(CONVERSATION)).as("lệnh chậm vẫn trả lời đúng").contains(old);
+        CardState next = card("k_BBBBBBBBBBBBBBBBBBBBBB");
+        memory.remember(CONVERSATION, next);
+
+        assertThat(store.gets).isEqualTo(1);
+        assertThat(store.puts).as("lượt chỉ chịu chậm một lần: lần ghi sau đó không hỏi Redis").isEqualTo(1);
+        assertThat(memory.lastCard(CONVERSATION)).as("bản mới nằm trong tiến trình").contains(next);
+        assertThat(warnings()).isEqualTo(1);
+    }
+
+    @Test
+    void aCallSlowerThanThreeHundredMillisecondsPausesTheStoreButExactlyThreeHundredDoesNot() {
+        ConversationMemory memory = memory();
+        storeTakes(300);
+        memory.remember(CONVERSATION, card("k_AAAAAAAAAAAAAAAAAAAAAA"));
+        memory.remember(CONVERSATION, card("k_BBBBBBBBBBBBBBBBBBBBBB"));
+        assertThat(store.puts).as("300 ms chưa phải chậm").isEqualTo(2);
+        assertThat(warnings()).isZero();
+
+        storeTakes(301);
+        memory.remember(CONVERSATION, card("k_CCCCCCCCCCCCCCCCCCCCCC"));
+        memory.remember(CONVERSATION, card("k_DDDDDDDDDDDDDDDDDDDDDD"));
+
+        assertThat(store.puts).as("301 ms thì nghỉ ngay sau lệnh đó").isEqualTo(3);
+        assertThat(warnings()).isEqualTo(1);
+    }
+
+    @Test
+    void aSlowWriteIsStoredButTheCardAlsoStaysInTheProcessSoTheNextTurnFindsItWhileTheStoreRests() {
+        ConversationMemory memory = memory();
+        CardState card = card("k_AAAAAAAAAAAAAAAAAAAAAA");
+        storeTakes(400);
+
+        memory.remember(CONVERSATION, card);
+        store.whileCalling = () -> { };
+
+        assertThat(store.data).as("lần ghi chậm vẫn vào Redis").containsKey(CONVERSATION);
+        assertThat(memory.lastCard(CONVERSATION)).contains(card);
+        assertThat(store.gets).as("đang nghỉ, không hỏi Redis").isZero();
+
+        // Hết nghỉ, một lần ghi nhanh thành công thì bản trong tiến trình lại bỏ đi: chỉ còn Redis
+        clock.set(clock.instant().plusSeconds(31));
+        CardState newer = card("k_BBBBBBBBBBBBBBBBBBBBBB");
+        memory.remember(CONVERSATION, newer);
+        assertThat(new ConversationMemory(store, clock).lastCard(CONVERSATION)).contains(newer);
+        assertThat(memory.lastCard(CONVERSATION)).contains(newer);
+    }
+
+    @Test
+    void whenEveryRedisWorkerIsStuckTheTurnFallsBackToTheProcessAtOnceInsteadOfWaitingForTheTimeout() throws Exception {
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> values = mock(ValueOperations.class);
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        when(redis.opsForValue()).thenReturn(values);
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch stuck = new CountDownLatch(4);
+        when(values.get(anyString())).thenAnswer(call -> {
+            stuck.countDown();
+            release.await();
+            return null;
+        });
+        RedisConversationMemoryStore redisStore = new RedisConversationMemoryStore(redis, Duration.ofSeconds(30));
+        ConversationMemory memory = new ConversationMemory(redisStore, clock);
+        ExecutorService callers = Executors.newFixedThreadPool(4);
+        try {
+            // Bốn lệnh đọc treo giữ hết bốn luồng của lớp Redis
+            for (int i = 0; i < 4; i++) {
+                long conversation = i;
+                callers.submit(() -> redisStore.get(conversation));
+            }
+            assertThat(stuck.await(5, TimeUnit.SECONDS)).as("cả bốn lệnh đã vào Redis").isTrue();
+            CardState card = card("k_AAAAAAAAAAAAAAAAAAAAAA");
+            long started = System.nanoTime();
+
+            // Lệnh thứ năm bị từ chối ngay (không chờ hết 30 giây), thẻ rơi về bộ nhớ trong tiến trình
+            memory.remember(CONVERSATION, card);
+
+            assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(2));
+            verify(values, never()).set(anyString(), anyString(), any(Duration.class));
+            assertThat(memory.lastCard(CONVERSATION)).contains(card);
+            assertThat(warnings()).isEqualTo(1);
+        } finally {
+            release.countDown();
+            callers.shutdownNow();
+            memory.shutdown();
+        }
+    }
+
+    @Test
+    void shuttingDownClosesTheStoreAndIsHarmlessWithoutOne() {
+        memory().shutdown();
+
+        assertThat(store.closed).isTrue();
+        new ConversationMemory(null, clock).shutdown();
+    }
+
+    // ---- Ghi kết cục ----
+
+    @Test
+    void decideWithAFunctionReadsTheStoreOnceAndHandsTheLatestCardToIt() {
+        ConversationMemory memory = memory();
+        CardState card = card("k_AAAAAAAAAAAAAAAAAAAAAA");
+        memory.remember(CONVERSATION, card);
+        store.gets = 0;
+        List<CardState.Failure> failures = List.of(new CardState.Failure("R2", "TRIP_NOT_EDITABLE"));
+        List<CardState> seen = new ArrayList<>();
+
+        Optional<CardState> before = memory.decide(CONVERSATION, card.cardId(), CardState.PARTIAL, 1, latest -> {
+            seen.add(latest);
+            return failures;
+        });
+
+        assertThat(before).as("thẻ như nó là trước khi ghi kết cục").contains(card);
+        assertThat(seen).containsExactly(card);
+        assertThat(store.gets).as("một lần đọc, không phải hai").isEqualTo(1);
+        CardState decided = memory.lastCard(CONVERSATION).orElseThrow();
+        assertThat(decided.status()).isEqualTo(CardState.PARTIAL);
+        assertThat(decided.failures()).isEqualTo(failures);
+        // Báo lại: thẻ đã có kết cục thì trả về đúng thẻ đó và không ghi thêm
+        int writes = store.puts;
+        assertThat(memory.decide(CONVERSATION, card.cardId(), CardState.DONE, 2, latest -> List.of()))
+                .get().extracting(CardState::status).isEqualTo(CardState.PARTIAL);
+        assertThat(store.puts).isEqualTo(writes);
+    }
+
+    @Test
+    void decideWithAFunctionIsRefusedWithoutCallingItForAnotherCardAndWritesNothingWhenItThrows() {
+        ConversationMemory memory = memory();
+        CardState card = card("k_AAAAAAAAAAAAAAAAAAAAAA");
+        memory.remember(CONVERSATION, card);
+        int writes = store.puts;
+        List<CardState> seen = new ArrayList<>();
+
+        assertThat(memory.decide(CONVERSATION, "k_BBBBBBBBBBBBBBBBBBBBBB", CardState.DONE, 2, latest -> {
+            seen.add(latest);
+            return List.of();
+        })).isEmpty();
+        assertThat(memory.decide(CONVERSATION, card.cardId(), "WHATEVER", 0, latest -> {
+            seen.add(latest);
+            return List.of();
+        })).isEmpty();
+        assertThat(seen).isEmpty();
+
+        IllegalArgumentException rejected = new IllegalArgumentException("okCount quá lớn");
+        assertThatThrownBy(() -> memory.decide(CONVERSATION, card.cardId(), CardState.DONE, 9, latest -> {
+            throw rejected;
+        })).isSameAs(rejected);
+        assertThat(store.puts).isEqualTo(writes);
+        assertThat(memory.lastCard(CONVERSATION)).get().extracting(CardState::status).isEqualTo(CardState.OPEN);
     }
 
     @Test

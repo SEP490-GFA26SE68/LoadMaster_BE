@@ -1,5 +1,9 @@
 package fu.se184491.loadmaster_be.service.assistant;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import fu.se184491.loadmaster_be.config.assistant.AssistantProperties;
 import fu.se184491.loadmaster_be.constant.account.UserRole;
 import fu.se184491.loadmaster_be.constant.assistant.AssistantChannel;
@@ -27,6 +31,7 @@ import fu.se184491.loadmaster_be.service.assistant.learning.LearningStore.Reason
 import fu.se184491.loadmaster_be.service.assistant.learning.LearningStore.TurnFailure;
 import fu.se184491.loadmaster_be.service.assistant.loop.AssistantLoop;
 import fu.se184491.loadmaster_be.service.assistant.memory.ConversationMemory;
+import fu.se184491.loadmaster_be.service.assistant.memory.ConversationMemoryStore;
 import fu.se184491.loadmaster_be.service.assistant.model.ActionProposal;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantAskCommand;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantCaller;
@@ -47,6 +52,7 @@ import fu.se184491.loadmaster_be.service.monitoring.TripLookupHelper;
 import fu.se184491.loadmaster_be.service.planning.DeliveryRequirementService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.ChatOptions;
@@ -57,21 +63,30 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.QueryTimeoutException;
+import org.springframework.dao.RecoverableDataAccessException;
+import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionSystemException;
+import org.springframework.transaction.TransactionTimedOutException;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -250,6 +265,75 @@ class AssistantLearningTest {
     }
 
     @Test
+    void aTurnThatFailedBecauseOfOtherTransientDatabaseTroubleIsNotRecordedEither() {
+        for (RuntimeException dbError : List.of(
+                new QueryTimeoutException("quá giờ truy vấn"),
+                new TransientDataAccessResourceException("hết kết nối thoáng qua"),
+                new CannotAcquireLockException("tranh khoá"),
+                new RecoverableDataAccessException("kết nối đứt, thử lại được"),
+                new TransactionTimedOutException("giao dịch quá giờ"),
+                new IllegalStateException("bọc", new TransactionTimedOutException("giao dịch quá giờ")))) {
+            AssistantPromptBuilder broken = spy(promptBuilder);
+            doThrow(dbError).when(broken).systemText(any());
+
+            assertThatThrownBy(() -> build(model, broken, memory, learning).ask(user(DISPATCHER, null, "Xin chào")))
+                    .isSameAs(dbError);
+        }
+
+        assertThat(learning.failureCalls).isZero();
+    }
+
+    /** Lỗi dữ liệu (vi phạm ràng buộc, SQL sai) không nói DB hỏng: DB vẫn với tới được nên lượt hỏng vẫn đáng ghi. */
+    @Test
+    void aTurnThatFailedOnADataFaultOfTheDatabaseIsStillRecorded() {
+        List<RuntimeException> dataFaults = List.of(
+                new DataIntegrityViolationException("vi phạm ràng buộc"),
+                new IllegalStateException("bọc", new DataIntegrityViolationException("vi phạm ràng buộc, sâu")),
+                new TransactionSystemException("commit không thành"));
+        for (RuntimeException dataFault : dataFaults) {
+            AssistantPromptBuilder broken = spy(promptBuilder);
+            doThrow(dataFault).when(broken).systemText(any());
+
+            assertThatThrownBy(() -> build(model, broken, memory, learning).ask(user(DISPATCHER, null, "Xin chào")))
+                    .isSameAs(dataFault);
+        }
+
+        assertThat(learning.failures).hasSize(dataFaults.size())
+                .allSatisfy(failure -> assertThat(failure.errorCode()).isEqualTo("UNEXPECTED"));
+    }
+
+    @Test
+    void aBugInsideTheFailureRecordingIsOneWarnWithoutTheStackAndTheStackIsOnlyAtDebug() {
+        Logger logger = (Logger) LoggerFactory.getLogger(AssistantService.class);
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        logger.addAppender(logs);
+        logger.setLevel(Level.DEBUG);
+        logger.setAdditive(false);
+        try {
+            AssistantPromptBuilder broken = spy(promptBuilder);
+            doThrow(new IllegalStateException("lỗi gốc của lượt hỏi")).when(broken).systemText(any());
+            learning.failureError = new NullPointerException("lỗi lập trình trong kho tín hiệu");
+
+            assertThatThrownBy(() -> build(model, broken, memory, learning).ask(user(DISPATCHER, null, "Xin chào")))
+                    .isInstanceOf(IllegalStateException.class);
+        } finally {
+            logger.setAdditive(true);
+            logger.setLevel(null);
+            logger.detachAppender(logs);
+            logs.stop();
+        }
+
+        assertThat(logs.list).filteredOn(event -> event.getLevel() == Level.WARN).singleElement().satisfies(event -> {
+            assertThat(event.getFormattedMessage()).contains("NullPointerException").doesNotContain("lập trình");
+            assertThat(event.getThrowableProxy()).isNull();
+        });
+        assertThat(logs.list).filteredOn(event -> event.getLevel() == Level.DEBUG).singleElement()
+                .satisfies(event -> assertThat(event.getThrowableProxy().getClassName())
+                        .isEqualTo("java.lang.NullPointerException"));
+    }
+
+    @Test
     void aBugInsideTheFailureRecordingNeverReplacesTheOriginalError() {
         RuntimeException original = new IllegalStateException("lỗi gốc của lượt hỏi");
         AssistantPromptBuilder broken = spy(promptBuilder);
@@ -359,6 +443,38 @@ class AssistantLearningTest {
 
         assertThat(learning.decisions).containsExactly(
                 new Decision(cardId, "PARTIAL", 1, List.of("TRIP_NOT_EDITABLE"), T0));
+    }
+
+    /** Redis chậm thì mỗi lần đọc là một lần chờ: báo kết cục chỉ được đọc thẻ gần nhất một lần. */
+    @Test
+    void reportingAnOutcomeReadsTheRememberedCardFromTheStoreOnce() {
+        Map<Long, String> saved = new HashMap<>();
+        int[] reads = {0};
+        ConversationMemory inRedis = new ConversationMemory(new ConversationMemoryStore() {
+            @Override
+            public Optional<String> get(long conversationId) {
+                reads[0]++;
+                return Optional.ofNullable(saved.get(conversationId));
+            }
+
+            @Override
+            public void put(long conversationId, String json, Duration ttl) {
+                saved.put(conversationId, json);
+            }
+        }, clock);
+        AssistantService service = build(model, promptBuilder, inRedis, learning, cardTools());
+        AssistantReply reply = firstCardTurn(service);
+        reads[0] = 0;
+
+        service.recordCardOutcome(reply.conversationId(), reply.proposal().id(),
+                new CardOutcomeRequest("PARTIAL", 1, List.of(new CardOutcomeRequest.Failure(1, "TRIP_NOT_EDITABLE"))),
+                DISPATCHER);
+
+        assertThat(reads[0]).isEqualTo(1);
+        assertThat(learning.decisions).containsExactly(
+                new Decision(reply.proposal().id(), "PARTIAL", 1, List.of("TRIP_NOT_EDITABLE"), T0));
+        assertThat(inRedis.lastCard(conversations.findByPublicId(reply.conversationId()).orElseThrow().getId()))
+                .get().extracting(card -> card.status()).isEqualTo("PARTIAL");
     }
 
     @Test
