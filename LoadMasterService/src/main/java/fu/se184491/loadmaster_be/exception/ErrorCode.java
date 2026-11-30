@@ -24,6 +24,7 @@ public enum ErrorCode {
     UNAUTHENTICATED("Yêu cầu xác thực tài khoản", HttpStatus.UNAUTHORIZED),
     UNAUTHORIZED("Bạn không có quyền thực hiện hành động này", HttpStatus.FORBIDDEN),
     INVALID_CREDENTIALS("Email hoặc mật khẩu không chính xác", HttpStatus.BAD_REQUEST),
+    PASSWORD_INCORRECT("Mật khẩu hiện tại không đúng", HttpStatus.BAD_REQUEST),
 
     // Đặt lại mật khẩu qua OTP (/api/auth/password-reset/*). Giữ 400 như trước để client cũ vẫn chạy; client đọc `code`.
     OTP_RESEND_COOLDOWN("Vui lòng chờ trước khi yêu cầu mã OTP mới", HttpStatus.BAD_REQUEST),
