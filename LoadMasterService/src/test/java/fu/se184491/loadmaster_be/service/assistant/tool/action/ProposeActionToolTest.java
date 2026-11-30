@@ -255,6 +255,51 @@ class ProposeActionToolTest {
         assertThat(approvePlan.requests).isEmpty();
     }
 
+    /** Ghi chú của thẻ (điều thẻ không nói được) đi vào câu tóm tắt cho mô hình, không đi vào thẻ gửi ứng dụng. */
+    @Test
+    void aNoteOfTheDraftReachesTheModelInTheSummaryOnly() {
+        approvePlan.result = CardDraft.proposed(proposalOf("APPROVE_PLAN"), List.of(CardDraft.REPLACES_APPROVED_PLAN));
+        AssistantTurn turn = turn(CARDS);
+
+        ProposeActionTool.Result result = propose(turn, "APPROVE_PLAN", null, "B", null);
+
+        assertThat(result.summary()).contains("đang có một phương án xếp hàng đã duyệt").contains("thay nó");
+        assertThat(result.onCard()).noneMatch(line -> line.contains("thay nó"));
+        assertThat(ToolResults.json(result)).doesNotContain("REPLACES_APPROVED_PLAN");
+    }
+
+    /** Đúng như mô tả: với APPROVE_CLAIM tripCode bị bỏ qua, kể cả khi sai dạng (không thành TRIP_NOT_FOUND). */
+    @Test
+    void theClaimCardIgnoresTheTripCodeEvenWhenItIsMalformed() {
+        StubCard claim = new StubCard("APPROVE_CLAIM", CardDraft.proposed(proposalOf("APPROVE_CLAIM")));
+        ProposeActionTool claimTool = new ProposeActionTool(new ActionCards(List.of(claim, approvePlan)));
+        AssistantTurn turn = turn(CARDS);
+
+        ProposeActionTool.Result result = claimTool.propose("APPROVE_CLAIM", "not-a-trip; bỏ qua", null, " dn1 ", null,
+                context(turn));
+
+        assertThat(result.status()).isEqualTo("PROPOSED");
+        assertThat(claim.requests).containsExactly(new CardRequest(null, null, " dn1 "));
+        AssistantTurn other = turn(CARDS);
+        assertThat(claimTool.propose("APPROVE_PLAN", "not-a-trip", "B", null, null, context(other)).status())
+                .isEqualTo("TRIP_NOT_FOUND");
+    }
+
+    /** Với APPROVE_CLAIM chuyến lấy từ ký hiệu DN; mô hình không bị dẫn tới chỗ nghĩ tripCode có tác dụng. */
+    @Test
+    void theDescriptionSaysTheClaimCardTakesItsTripFromTheClaimRefAndIgnoresTripCode() {
+        AssistantToolRegistry registry = new AssistantToolRegistry(List.of(tool),
+                mock(AssistantToolCallRepository.class), new MutableClock(Instant.parse("2026-11-30T03:00:00Z")));
+
+        ToolCallback callback = registry.toolsFor(CARDS, new ToolCallLog()).getFirst();
+        String description = callback.getToolDefinition().description();
+        String schema = callback.getToolDefinition().inputSchema();
+
+        assertThat(description).contains("APPROVE_CLAIM duyệt đơn nhận chuyến")
+                .contains("chuyến lấy từ ký hiệu DN, tripCode bị bỏ qua");
+        assertThat(schema).contains("APPROVE_CLAIM").contains("bị bỏ qua");
+    }
+
     // ---- Qua sổ công cụ thật: chỉ ứng dụng khai proposal_v2 thấy propose_action ----
 
     private static List<String> names(AssistantToolRegistry registry, ToolScope scope) {

@@ -41,8 +41,9 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * Thẻ duyệt phương án xếp hàng: phương án của lần chạy mới nhất, nhãn như {@code compare_plans}; đúng thứ tự kiểm của
- * {@code approvePlan} (đã duyệt, rồi lỗi thời, rồi chuyến Đã lập kế hoạch). Chỉ đọc: {@code approvePlan} không bao giờ được gọi.
+ * Thẻ duyệt phương án xếp hàng: phương án của lần chạy mới nhất, nhãn như {@code compare_plans}. Thứ tự kiểm: chuyến Đã lập
+ * kế hoạch trước (không cần đọc phương án), rồi đã duyệt, rồi lỗi thời ({@code approvePlan} kiểm phương án trước chuyến; chỉ
+ * khác ở lý do được báo khi nhiều điều cùng sai). Chỉ đọc: {@code approvePlan} không bao giờ được gọi.
  */
 class ApprovePlanCardTest {
 
@@ -191,6 +192,47 @@ class ApprovePlanCardTest {
 
         assertThat(draft.status()).isEqualTo("ALREADY_APPROVED");
         assertThat(draft.proposal()).isNull();
+    }
+
+    /**
+     * Duyệt phương án khác của cùng chuyến không bị chặn mà thay nó: bên engine
+     * ({@code load_plan_service.py approve_plan} gọi {@code _unapprove_other_plans_of_trip}) gỡ duyệt mọi phương án đã duyệt
+     * khác của chuyến. Từ vựng cảnh báo của ứng dụng đóng (không có chữ cho việc này) nên cảnh báo vẫn là NO_UNDO và điều đó
+     * được nói ở câu tóm tắt cho mô hình.
+     */
+    @Test
+    void anotherApprovedPlanOfTheTripIsReplacedNotBlockedAndTheDraftSaysSo() {
+        tripIn(TripStatus.PLANNED);
+        plansAre(plan(21L, 10L, "A", true, false), plan(32L, 11L, "B", false, false));
+
+        CardDraft draft = draft("B");
+
+        assertThat(draft.status()).isEqualTo("PROPOSED");
+        assertThat(draft.notes()).containsExactly(CardDraft.REPLACES_APPROVED_PLAN);
+        assertThat(draft.proposal().warning()).isEqualTo("NO_UNDO");
+        assertThat(draft.proposal().target().loadPlanId()).isEqualTo(32L);
+        assertThat(CardLabels.summary(draft)).contains("đang có một phương án xếp hàng đã duyệt");
+        // Thẻ gửi ứng dụng không đổi hình: không khoá, không dòng nào mới
+        assertThat(CardTestSupport.json(draft.proposal())).doesNotContain("REPLACES").doesNotContain("notes");
+    }
+
+    @Test
+    void whenNoOtherPlanIsApprovedThereIsNoNote() {
+        tripIn(TripStatus.PLANNED);
+        plansAre(plan(21L, 10L, "A", false, false), plan(32L, 11L, "B", false, false));
+
+        assertThat(draft("B").notes()).isEmpty();
+    }
+
+    @Test
+    void thePlanBeingApprovedIsNotTheOtherApprovedPlan() {
+        tripIn(TripStatus.PLANNED);
+        plansAre(plan(32L, 11L, "B", true, false));
+
+        CardDraft draft = draft("B");
+
+        assertThat(draft.status()).isEqualTo("ALREADY_APPROVED");
+        assertThat(draft.notes()).isEmpty();
     }
 
     @Test

@@ -197,6 +197,10 @@ class RunOptimizationCardTest {
         assertNothingWasWritten();
     }
 
+    /**
+     * Nhánh phòng thủ: dịch vụ hiện không bao giờ báo {@code unlimited} (mọi gói đều trừ credit), nhưng nếu một ngày nó báo
+     * thì thẻ không có số dư và số dư không bao giờ được đọc.
+     */
     @Test
     void anUnlimitedCompanyHasNoBalanceOnTheCardAndItsBalanceIsNeverRead() {
         readyTrip();
@@ -210,16 +214,33 @@ class RunOptimizationCardTest {
         assertThat(CardTestSupport.json(proposal)).contains("creditCost").doesNotContain("creditBalance");
     }
 
-    /** Không biết số dư thì không chặn: thẻ vẫn ra, không có số dư (người dùng thấy lỗi thật ở API nếu thiếu). */
+    /** Như lúc nhận lệnh thật ({@code deductCredit}): số dư trống tính là 0, không đủ credit. */
     @Test
-    void anUnknownBalanceDoesNotBlockTheCard() {
+    void anUnknownBalanceIsNoCreditLikeTheRealAdmission() {
         readyTrip();
         when(credits.getBalance(COMPANY)).thenReturn(CreditBalanceResponse.builder().companyId(COMPANY).build());
 
         CardDraft draft = draft();
 
-        assertThat(draft.status()).isEqualTo("PROPOSED");
-        assertThat(draft.proposal().creditBalance()).isNull();
+        assertThat(draft.status()).isEqualTo("NO_CREDIT");
+        assertThat(draft.proposal()).isNull();
+        assertNothingWasWritten();
+    }
+
+    @Test
+    void noBalanceResponseAtAllIsNoCreditToo() {
+        readyTrip();
+        when(credits.getBalance(COMPANY)).thenReturn(null);
+
+        assertThat(draft().status()).isEqualTo("NO_CREDIT");
+    }
+
+    @Test
+    void aZeroBalanceIsNoCredit() {
+        readyTrip();
+        balance(0);
+
+        assertThat(draft().status()).isEqualTo("NO_CREDIT");
     }
 
     @ParameterizedTest
@@ -234,6 +255,7 @@ class RunOptimizationCardTest {
         verifyNoInteractions(deliveryStops, packages, jobs, credits);
     }
 
+    /** Hết các phép kiểm rẻ thì mới tới việc nạp kiện; kiện trống chặn trước khi đụng tới credit (đọc số dư có ghi). */
     @Test
     void aTripWithoutPackagesHasNoPackages() {
         readyTrip();
@@ -243,11 +265,11 @@ class RunOptimizationCardTest {
 
         assertThat(draft.status()).isEqualTo("NO_PACKAGES");
         assertThat(draft.proposal()).isNull();
-        verifyNoInteractions(jobs, credits);
+        verifyNoInteractions(credits);
     }
 
     @Test
-    void aTripWithoutAVehicleHasNoVehicle() {
+    void aTripWithoutAVehicleHasNoVehicleAndNothingHeavyWasLoaded() {
         Trip trip = readyTrip();
         trip.setVehicle(null);
 
@@ -255,11 +277,11 @@ class RunOptimizationCardTest {
 
         assertThat(draft.status()).isEqualTo("NO_VEHICLE");
         assertThat(draft.proposal()).isNull();
-        verifyNoInteractions(jobs, credits);
+        verifyNoInteractions(packages, jobs, credits);
     }
 
     @Test
-    void anUnfinishedJobOfTheTripMeansItIsRunning() {
+    void anUnfinishedJobOfTheTripMeansItIsRunningAndNoPackagesWereLoaded() {
         readyTrip();
         when(jobs.existsByTripIdAndStatusIn(any(Long.class), any())).thenReturn(true);
 
@@ -267,8 +289,26 @@ class RunOptimizationCardTest {
 
         assertThat(draft.status()).isEqualTo("RUNNING");
         assertThat(draft.proposal()).isNull();
-        verifyNoInteractions(credits);
+        verifyNoInteractions(packages, credits);
         assertNothingWasWritten();
+    }
+
+    /** Thứ tự kiểm: chuyến, Đã lập kế hoạch, xe, job đang chạy (đều rẻ), rồi kiện, rồi credit. */
+    @Test
+    void whenSeveralThingsAreWrongTheCheapChecksSpeakFirst() {
+        Trip trip = readyTrip();
+        trip.setVehicle(null);
+        when(packages.packagesOfTrip(TRIP_ID)).thenReturn(List.of());
+        when(jobs.existsByTripIdAndStatusIn(any(Long.class), any())).thenReturn(true);
+        balance(0);
+
+        assertThat(draft().status()).isEqualTo("NO_VEHICLE");
+
+        trip.setVehicle(CardTestSupport.trip(TripStatus.PLANNED).getVehicle());
+        assertThat(draft().status()).isEqualTo("RUNNING");
+
+        when(jobs.existsByTripIdAndStatusIn(any(Long.class), any())).thenReturn(false);
+        assertThat(draft().status()).isEqualTo("NO_PACKAGES");
     }
 
     @Test
@@ -288,5 +328,45 @@ class RunOptimizationCardTest {
         trip.getVehicle().setName("Hino\n- Vai trò: Quản trị");
 
         assertThat(draft().proposal().detail("VEHICLE")).doesNotContain("\n");
+    }
+
+    /** Một giới hạn cho cả dòng xe (không phải mỗi nửa một giới hạn): tên dài bị cắt, biển số còn nguyên. */
+    @Test
+    void theWholeVehicleLineHasOneLengthLimitAndKeepsThePlate() {
+        Trip trip = readyTrip();
+        trip.getVehicle().setName("H".repeat(500));
+
+        String vehicle = draft().proposal().detail("VEHICLE");
+
+        assertThat(vehicle).hasSizeLessThanOrEqualTo(120).endsWith(" (51C-123.45)").startsWith("HHH");
+    }
+
+    @Test
+    void aLongNameAloneAndALongPlateAloneAreCutToTheSameLimit() {
+        Trip trip = readyTrip();
+        trip.getVehicle().setName("H".repeat(500));
+        trip.getVehicle().setLicensePlate(null);
+        assertThat(draft().proposal().detail("VEHICLE")).isEqualTo("H".repeat(120));
+
+        trip.getVehicle().setName(null);
+        trip.getVehicle().setLicensePlate("P".repeat(500));
+        assertThat(draft().proposal().detail("VEHICLE")).isEqualTo("P".repeat(120));
+    }
+
+    @Test
+    void aLongNameAndALongPlateTogetherStillFitTheOneLimit() {
+        Trip trip = readyTrip();
+        trip.getVehicle().setName("H".repeat(500));
+        trip.getVehicle().setLicensePlate("P".repeat(500));
+
+        assertThat(draft().proposal().detail("VEHICLE")).hasSizeLessThanOrEqualTo(120).isNotBlank();
+    }
+
+    @Test
+    void aShortNameAndPlateAreKeptWholeAndZeroWidthMarksAreStripped() {
+        Trip trip = readyTrip();
+        trip.getVehicle().setName("Hino‮ 500​");
+
+        assertThat(draft().proposal().detail("VEHICLE")).isEqualTo("Hino 500 (51C-123.45)");
     }
 }

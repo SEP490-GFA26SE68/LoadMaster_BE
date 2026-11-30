@@ -11,8 +11,10 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * Tên tiếng Việt của các loại thẻ, dùng ở hai nơi mô hình đọc: câu tóm tắt trong kết quả công cụ soạn thẻ và dòng "Thẻ
@@ -45,6 +47,14 @@ public final class CardLabels {
             ActionProposal.STALES_PLANS, "cảnh báo: duyệt tuyến này làm các phương án xếp hàng của chuyến thành lỗi thời",
             ActionProposal.BACK_TO_DRAFT, "cảnh báo: xác nhận xong chuyến quay về Nháp",
             ActionProposal.NO_UNDO, "cảnh báo: duyệt xong không hoàn tác được");
+
+    /**
+     * Điều mô hình nên nói thêm với người dùng mà thẻ không nói được ({@link CardDraft#notes}): từ vựng cảnh báo của ứng dụng
+     * là một tập đóng. Mã không có ở đây thì bị bỏ, không bao giờ vào chữ thô.
+     */
+    private static final Map<String, String> NOTE_TEXTS = Map.of(
+            CardDraft.REPLACES_APPROVED_PLAN, "chuyến đang có một phương án xếp hàng đã duyệt, bấm Xác nhận sẽ thay nó bằng "
+                    + "phương án này (kho và tài xế sẽ đọc phương án mới)");
 
     /**
      * Vì sao một thẻ không soạn được, đưa cho mô hình thay mã. Mô hình nói lại cho người dùng bằng lời của nó và đề nghị việc
@@ -124,7 +134,8 @@ public final class CardLabels {
 
     /**
      * Một câu cho mô hình biết kết quả của lần soạn: thẻ đã soạn (nói thẻ gì, cho chuyến nào, và người dùng còn phải bấm Xác
-     * nhận) hoặc lý do không soạn được. Không có mã số nội bộ nào; mã lạ thì chuỗi rỗng.
+     * nhận, kèm lưu ý nếu thẻ có {@link CardDraft#notes}) hoặc lý do không soạn được. Không có mã số nội bộ nào; mã lạ thì
+     * chuỗi rỗng.
      */
     public static String summary(CardDraft draft) {
         ActionProposal proposal = draft.proposal();
@@ -136,7 +147,10 @@ public final class CardLabels {
         String option = proposal.detail(ActionProposal.Detail.OPTION);
         String what = describe(proposal.type(), option != null && OPTION_LABEL.matcher(option).matches() ? option : null,
                 AssistantPromptBuilder.quoted(proposal.detail(ActionProposal.Detail.DRIVER)), trip);
-        return (what == null ? "đã soạn thẻ" : "đã soạn thẻ " + what) + ", chờ người dùng bấm Xác nhận";
+        String notes = draft.notes().stream().map(NOTE_TEXTS::get).filter(Objects::nonNull)
+                .collect(Collectors.joining("; "));
+        return (what == null ? "đã soạn thẻ" : "đã soạn thẻ " + what) + ", chờ người dùng bấm Xác nhận"
+                + (notes.isEmpty() ? "" : "; lưu ý: " + notes);
     }
 
     /**

@@ -668,6 +668,24 @@ class AssistantPromptBuilderTest {
                 .doesNotContain(code));
     }
 
+    /** Mã mà lần nhận lệnh chạy tối ưu (quyền gói, thuật toán, mã chống chạy trùng) và engine trả về. */
+    @Test
+    void theAdmissionAndEngineCodesOfAnOptimizationRunBecomeVietnameseText() {
+        Map<String, String> table = Map.of(
+                "OPTIMIZATION_ENTITLEMENT_REQUIRED", "gói của công ty chưa có hoặc đã hết hạn",
+                "OPTIMIZATION_TIER_INVALID", "cấu hình thuật toán của gói không hợp lệ",
+                "OPTIMIZATION_SERVICE_UNAVAILABLE", "dịch vụ tối ưu xếp hàng đang không khả dụng",
+                "OPTIMIZATION_IDEMPOTENCY_CONFLICT", "mã yêu cầu đã dùng cho một lần chạy khác",
+                "PACKING_PROFILE_ORIENTATION_INVALID", "cấu hình xoay kiện không hợp lệ nên lần tối ưu bị từ chối");
+        table.forEach((code, text) -> {
+            assertThat(contextWith(task(ActionProposal.RUN_OPTIMIZATION, CardState.FAILED, 0, code))).as(code)
+                    .contains("; ứng dụng báo: đã xác nhận, lần tối ưu không thành (lỗi: " + text + ")\n")
+                    .doesNotContain(code);
+            assertThat(contextWith(card(CardState.PARTIAL, 0, List.of(new CardState.Failure("R1", code)), A, B)))
+                    .as(code).contains("R1 \"Siêu thị A\" (lỗi: " + text + ")").doesNotContain(code);
+        });
+    }
+
     @Test
     void anOptimizationTimeoutMeansTheRunWentOverTime() {
         assertThat(contextWith(task(ActionProposal.RUN_OPTIMIZATION, CardState.FAILED, 0, "TIMEOUT")))
@@ -708,6 +726,41 @@ class AssistantPromptBuilderTest {
                 List.of("OPTIMIZE_ROUTE", "nope")))).doesNotContain("Các bước còn lại");
     }
 
+    /**
+     * Một chuỗi bước đã dừng là đã hết: thẻ bị bỏ qua, bị lỗi hay chỉ xong một phần thì web không tự đi tiếp
+     * ({@code assistant-chain.ts}: chỉ thẻ {@code DONE} mới gọi {@code continueChain}), nên lượt sau mô hình cũng không được
+     * thấy "các bước còn lại" mà tự soạn tiếp. Còn mở hay đã xong thì giữ.
+     */
+    @Test
+    void remainingStepsAreOnlyShownWhileTheChainIsAliveOpenOrDone() {
+        List<String> steps = List.of("APPROVE_ROUTE", "RUN_OPTIMIZATION");
+        for (String status : List.of(CardState.OPEN, CardState.DONE)) {
+            assertThat(contextWith(task(ActionProposal.OPTIMIZE_ROUTE, status, status.equals(CardState.DONE) ? 1 : null,
+                    List.of(), null, null, steps))).as(status).contains("- Các bước còn lại của kế hoạch: ");
+        }
+        for (String status : List.of(CardState.DISMISSED, CardState.FAILED, CardState.PARTIAL)) {
+            assertThat(contextWith(task(ActionProposal.OPTIMIZE_ROUTE, status, 0, List.of(), null, null, steps)))
+                    .as(status).contains("- Thẻ gần nhất: ").doesNotContain("Các bước còn lại");
+        }
+    }
+
+    @Test
+    void remainingStepsOfAnAssignCardFollowTheSameRule() {
+        for (String status : List.of(CardState.OPEN, CardState.DONE, CardState.PARTIAL, CardState.FAILED,
+                CardState.DISMISSED)) {
+            CardState assign = new CardState("k_AAAAAAAAAAAAAAAAAAAAAA", ActionProposal.ASSIGN_REQUIREMENTS,
+                    "TRIP-1A2B3C4D-5E6", List.of(A, B), status, 1, List.of(), PREPARED, null, null, null,
+                    List.of("OPTIMIZE_ROUTE"));
+            boolean alive = CardState.OPEN.equals(status) || CardState.DONE.equals(status);
+
+            if (alive) {
+                assertThat(contextWith(assign)).as(status).contains("- Các bước còn lại của kế hoạch: tối ưu tuyến\n");
+            } else {
+                assertThat(contextWith(assign)).as(status).doesNotContain("Các bước còn lại");
+            }
+        }
+    }
+
     @Test
     void anAssignCardCanCarryRemainingStepsToo() {
         CardState assign = new CardState("k_AAAAAAAAAAAAAAAAAAAAAA", ActionProposal.ASSIGN_REQUIREMENTS,
@@ -720,6 +773,23 @@ class AssistantPromptBuilderTest {
     }
 
     // ---- Tên đưa vào prompt cũng là tên nạp lại cho bộ lọc ký hiệu ----
+
+    /**
+     * Ký tự định dạng Unicode ({@code \p{Cf}}: đổi chiều chữ, độ rộng bằng không, dấu nối mềm, BOM) không thấy được nhưng đổi
+     * được cách chữ hiện ra hay lọt qua một phép so chuỗi: bỏ hẳn, không đổi thành khoảng trắng.
+     */
+    @Test
+    void invisibleFormatCharactersAreStrippedFromEveryShownName() {
+        assertThat(AssistantPromptBuilder.shownName("Kho‮ A​⁦B⁩﻿­"))
+                .isEqualTo("Kho AB");
+        assertThat(AssistantPromptBuilder.shownName("​‍‮")).isNull();
+        assertThat(AssistantPromptBuilder.quoted("Siêu​ thị")).isEqualTo("\"Siêu thị\"");
+        assertThat(contextWith(card(CardState.OPEN, null, List.of(), item("R1", "Siêu‮ thị​ A"))))
+                .contains("R1 \"Siêu thị A\"").doesNotContain("‮").doesNotContain("​");
+        AssistantCaller caller = new AssistantCaller(8L, 1L, UserRole.DISPATCHER, "Vận‮ tải​", "Pro​");
+        assertThat(builder.turnContext(caller, AssistantPage.of(new PageContext("/chuyen", null)), null, null, null,
+                "vi", NOW)).contains("- Công ty: Vận tải\n").contains("- Gói: Pro\n");
+    }
 
     @Test
     void shownNameIsTheSameFlatNameThePromptUses() {

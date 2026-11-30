@@ -45,6 +45,11 @@ public class AssistantPromptBuilder {
      * khi gộp một dòng. {@code \p{Cc}} chứ không phải {@code \p{Cntrl}}, vì {@code \p{Cntrl}} chỉ là ASCII.
      */
     private static final Pattern UNSAFE_CHARS = Pattern.compile("[\\p{Cc}\\p{Zl}\\p{Zp}<>]+");
+    /**
+     * Ký tự định dạng Unicode ({@code \p{Cf}}): đổi chiều chữ (U+202E, U+2066…), độ rộng bằng không (U+200B, U+200D), dấu nối
+     * mềm, BOM. Không thấy được nhưng đổi cách chữ hiện ra hay lọt qua phép so chuỗi: bỏ hẳn (không thành khoảng trắng).
+     */
+    private static final Pattern FORMAT_CHARS = Pattern.compile("\\p{Cf}+");
 
     /** Ứng dụng không biết lời gọi API đã tới nơi chưa (mất mạng, quá giờ): kết quả thật phải đọc lại bằng công cụ. */
     private static final String UNKNOWN_RESULT = "chưa rõ đã thực hiện chưa, cần đọc lại bằng công cụ";
@@ -82,7 +87,13 @@ public class AssistantPromptBuilder {
             Map.entry("PLAN_TRIP_NOT_PLANNED", "chuyến không còn ở trạng thái Đã lập kế hoạch"),
             Map.entry("TRIP_CLAIM_ALREADY_DECIDED", "đơn nhận chuyến đã được xử lý"),
             Map.entry("TRIP_CLAIM_TRIP_TAKEN", "chuyến đã có tài xế"),
-            Map.entry("TRIP_CLAIM_TRIP_NOT_OPEN", "chuyến không còn mở nhận tài xế"));
+            Map.entry("TRIP_CLAIM_TRIP_NOT_OPEN", "chuyến không còn mở nhận tài xế"),
+            // Nhận lệnh chạy tối ưu 3D (quyền gói, thuật toán, chống chạy trùng) và engine từ chối
+            Map.entry("OPTIMIZATION_ENTITLEMENT_REQUIRED", "gói của công ty chưa có hoặc đã hết hạn"),
+            Map.entry("OPTIMIZATION_TIER_INVALID", "cấu hình thuật toán của gói không hợp lệ"),
+            Map.entry("OPTIMIZATION_SERVICE_UNAVAILABLE", "dịch vụ tối ưu xếp hàng đang không khả dụng"),
+            Map.entry("OPTIMIZATION_IDEMPOTENCY_CONFLICT", "mã yêu cầu đã dùng cho một lần chạy khác"),
+            Map.entry("PACKING_PROFILE_ORIENTATION_INVALID", "cấu hình xoay kiện không hợp lệ nên lần tối ưu bị từ chối"));
     private static final String OTHER_ERROR = "lỗi khác";
 
     private final String publicSystemText;
@@ -170,7 +181,10 @@ public class AssistantPromptBuilder {
             line(out, "Yêu cầu trên thẻ", items.stream().map(item -> itemText(card, item, unknown))
                     .collect(Collectors.joining("; ")));
         }
-        List<String> remaining = CardLabels.nextSteps(card.nextSteps(), card.type());
+        // Chuỗi bước chỉ còn sống khi thẻ còn mở hoặc đã xong: web chỉ tự đi tiếp sau thẻ DONE (assistant-chain.ts), nên thẻ bị
+        // bỏ qua, lỗi hay chỉ xong một phần là chuỗi đã dừng, và "các bước còn lại" không còn là việc mô hình nên tự soạn tiếp
+        boolean chainAlive = CardState.OPEN.equals(card.status()) || CardState.DONE.equals(card.status());
+        List<String> remaining = chainAlive ? CardLabels.nextSteps(card.nextSteps(), card.type()) : List.of();
         if (!remaining.isEmpty()) {
             line(out, "Các bước còn lại của kế hoạch", remaining.stream().map(CardLabels::stepName)
                     .collect(Collectors.joining(", ")));
@@ -319,13 +333,14 @@ public class AssistantPromptBuilder {
 
     /**
      * Tên công ty, tên gói, tên khách: chữ người dùng nhập, nên gộp thành một dòng (ký tự điều khiển, dấu ngắt dòng và
-     * ngắt đoạn của Unicode, {@code <} {@code >} thành khoảng trắng) để không mở được dòng hay khối mới; dài quá 120 ký tự thì cắt.
+     * ngắt đoạn của Unicode, {@code <} {@code >} thành khoảng trắng; ký tự định dạng không thấy được bị bỏ hẳn) để không mở
+     * được dòng hay khối mới; dài quá 120 ký tự thì cắt.
      */
     private static String oneLine(String value) {
         if (value == null) {
             return null;
         }
-        String flat = UNSAFE_CHARS.matcher(value).replaceAll(" ").trim();
+        String flat = UNSAFE_CHARS.matcher(FORMAT_CHARS.matcher(value).replaceAll("")).replaceAll(" ").trim();
         return flat.length() > 120 ? flat.substring(0, 120) : flat;
     }
 

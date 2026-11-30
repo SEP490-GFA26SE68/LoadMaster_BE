@@ -146,6 +146,34 @@ class CardLabelsTest {
         assertThat(CardLabels.summary(CardDraft.of("SOMETHING_NEW"))).isEmpty();
     }
 
+    /**
+     * Điều thẻ không nói được (từ vựng cảnh báo của ứng dụng đóng) thì nằm ở câu tóm tắt cho mô hình, để mô hình nói với người
+     * dùng trước khi họ bấm; một ghi chú lạ không bao giờ vào chữ thô.
+     */
+    @Test
+    void aNoteOfTheDraftIsToldToTheModelInTheSummaryButNotListedAsSomethingOnTheCard() {
+        ActionProposal proposal = card("APPROVE_PLAN", "NO_UNDO", null, null, detail("OPTION", "B"));
+        CardDraft draft = CardDraft.proposed(proposal, List.of(CardDraft.REPLACES_APPROVED_PLAN, "SOMETHING_NEW"));
+
+        String summary = CardLabels.summary(draft);
+
+        assertThat(summary).startsWith("đã soạn thẻ duyệt phương án xếp hàng B cho chuyến TRIP-1, chờ người dùng bấm "
+                        + "Xác nhận; lưu ý: ")
+                .contains("đang có một phương án xếp hàng đã duyệt").contains("thay nó bằng phương án này")
+                .doesNotContain("REPLACES").doesNotContain("SOMETHING_NEW");
+        assertThat(CardLabels.onCard(proposal)).noneMatch(line -> line.contains("thay"));
+    }
+
+    @Test
+    void aProposedCardWithoutNotesHasTheUnchangedSummary() {
+        ActionProposal proposal = card("APPROVE_PLAN", "NO_UNDO", null, null, detail("OPTION", "B"));
+
+        assertThat(CardLabels.summary(CardDraft.proposed(proposal)))
+                .isEqualTo("đã soạn thẻ duyệt phương án xếp hàng B cho chuyến TRIP-1, chờ người dùng bấm Xác nhận");
+        assertThat(CardDraft.proposed(proposal).notes()).isEmpty();
+        assertThat(new CardDraft("PROPOSED", proposal).notes()).isEmpty();
+    }
+
     @Test
     void theModelNeverGetsAnInternalIdFromTheTextsItIsGiven() {
         ActionProposal proposal = card("APPROVE_PLAN", "NO_UNDO", null, null, detail("OPTION", "B"));

@@ -28,6 +28,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashSet;
@@ -746,15 +747,105 @@ class ProposeAssignToolTest {
         assertThat(turn.proposal().nextSteps()).isEmpty();
     }
 
-    @Test
-    void theSchemaOffersNextStepsAsAnOptionalList() {
-        AssistantToolRegistry registry = new AssistantToolRegistry(List.of(tool),
+    // ---- Hai bản của công cụ: ứng dụng không có proposal_v2 thấy đúng bản cũ (không nextSteps), có thì thấy bản có nextSteps ----
+
+    private static final ToolScope PROPOSAL_ONLY = ToolScope.of(UserRole.DISPATCHER).withProposals();
+    private static final ToolScope PROPOSAL_V2 = ToolScope.of(UserRole.DISPATCHER).withCards();
+
+    private AssistantToolRegistry bothVariants() {
+        return new AssistantToolRegistry(List.of(tool, new ProposeAssignWithStepsTool(tool)),
                 mock(AssistantToolCallRepository.class), Clock.systemUTC());
+    }
 
-        String schema = registry.toolsFor(DISPATCHER_WITH_CARDS, new ToolCallLog()).getFirst().getToolDefinition()
-                .inputSchema();
+    private static List<String> propertiesOf(ToolCallback callback) {
+        List<String> keys = new ArrayList<>();
+        JSON.readTree(callback.getToolDefinition().inputSchema()).get("properties").properties()
+                .forEach(entry -> keys.add(entry.getKey()));
+        return keys;
+    }
 
-        assertThat(schema).contains("\"nextSteps\"").doesNotContainPattern("\"required\":\\[[^\\]]*\"nextSteps\"");
+    private static List<String> requiredOf(ToolCallback callback) {
+        List<String> required = new ArrayList<>();
+        JSON.readTree(callback.getToolDefinition().inputSchema()).get("required")
+                .forEach(node -> required.add(node.asString()));
+        return required;
+    }
+
+    @Test
+    void theCardsVariantIsADispatcherToolOnlyForAppsThatDrawDispatchCards() {
+        ProposeAssignWithStepsTool withSteps = new ProposeAssignWithStepsTool(tool);
+
+        assertThat(withSteps.roles()).containsExactly(UserRole.DISPATCHER);
+        assertThat(withSteps.guest()).isFalse();
+        assertThat(withSteps.needsCards()).isTrue();
+        assertThat(tool.needsCards()).isFalse();
+        assertThat(tool.needsProposal()).isTrue();
+    }
+
+    @Test
+    void anAppWithoutProposalV2SeesExactlyTheOldToolDefinitionWithNoNextSteps() {
+        List<ToolCallback> tools = bothVariants().toolsFor(PROPOSAL_ONLY, new ToolCallLog());
+
+        assertThat(tools).hasSize(1);
+        ToolCallback callback = tools.getFirst();
+        assertThat(callback.getToolDefinition().name()).isEqualTo("propose_assign_requirements");
+        assertThat(propertiesOf(callback)).containsExactly("refs", "tripCode");
+        assertThat(requiredOf(callback)).containsExactly("refs");
+        assertThat(callback.getToolDefinition().inputSchema()).doesNotContain("nextSteps")
+                .doesNotContain("OPTIMIZE_ROUTE");
+        assertThat(callback.getToolDefinition().description()).startsWith("Soạn một thẻ đề xuất đưa yêu cầu giao vào chuyến; "
+                        + "không ghi gì.")
+                .endsWith("yêu cầu còn lại để lượt sau.").doesNotContain("nextSteps");
+    }
+
+    @Test
+    void anAppWithProposalV2SeesTheSameToolWithAnOptionalNextStepsListAndTheSameDescription() {
+        AssistantToolRegistry registry = bothVariants();
+        ToolCallback older = registry.toolsFor(PROPOSAL_ONLY, new ToolCallLog()).getFirst();
+
+        List<ToolCallback> tools = registry.toolsFor(PROPOSAL_V2, new ToolCallLog());
+
+        assertThat(tools).hasSize(1);
+        ToolCallback callback = tools.getFirst();
+        assertThat(callback.getToolDefinition().name()).isEqualTo("propose_assign_requirements");
+        assertThat(propertiesOf(callback)).containsExactly("refs", "tripCode", "nextSteps");
+        assertThat(requiredOf(callback)).containsExactly("refs");
+        assertThat(callback.getToolDefinition().description()).isEqualTo(older.getToolDefinition().description());
+        assertThat(callback.getToolDefinition().inputSchema()).doesNotContain("ToolContext").doesNotContain("\"context\"");
+        assertThat(names(registry, ToolScope.of(UserRole.DISPATCHER))).isEmpty();
+        assertThat(names(registry, ToolScope.of(UserRole.MANAGER).withCards())).isEmpty();
+    }
+
+    @Test
+    void calledThroughTheRegistryAnAppWithProposalV2SendsNextStepsIntoTheCard() {
+        tripIn(TripStatus.DRAFT);
+        waiting(90417L, "Thế Giới Di Động", 12, 12);
+        AssistantTurn turn = cardsTurnListing(90417L);
+        ToolCallLog log = new ToolCallLog();
+        ToolCallback callback = bothVariants().toolsFor(turn, log).getFirst();
+
+        String result = callback.call("{\"refs\":[\"R1\"],\"tripCode\":\"" + TRIP_CODE
+                + "\",\"nextSteps\":[\"optimize_route\",\"APPROVE_ROUTE\"]}");
+
+        assertThat(result).isEqualTo("{\"status\":\"PROPOSED\"}");
+        assertThat(turn.proposal().nextSteps()).containsExactly("OPTIMIZE_ROUTE", "APPROVE_ROUTE");
+        assertThat(log.entries()).singleElement().satisfies(entry -> {
+            assertThat(entry.toolName()).isEqualTo("propose_assign_requirements");
+            assertThat(entry.ok()).isTrue();
+        });
+    }
+
+    @Test
+    void calledThroughTheRegistryAnAppWithoutProposalV2GetsACardWithNoNextSteps() {
+        tripIn(TripStatus.DRAFT);
+        waiting(90417L, "Thế Giới Di Động", 12, 12);
+        AssistantTurn turn = turnListing(90417L);
+        ToolCallback callback = bothVariants().toolsFor(turn, new ToolCallLog()).getFirst();
+
+        String result = callback.call("{\"refs\":[\"R1\"],\"tripCode\":\"" + TRIP_CODE + "\"}");
+
+        assertThat(result).isEqualTo("{\"status\":\"PROPOSED\"}");
+        assertThat(turn.proposal().nextSteps()).isEmpty();
     }
 
     private static List<String> names(AssistantToolRegistry registry, ToolScope scope) {

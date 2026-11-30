@@ -70,7 +70,7 @@ public class ProposeActionTool implements AssistantTool {
             thành lỗi thời); RUN_OPTIMIZATION chạy tối ưu xếp hàng 3D (tốn credit; chuyến phải Đã lập kế hoạch, có kiện và \
             xe); APPROVE_PLAN duyệt phương án xếp hàng A/B/C của lần chạy mới nhất (cần option; duyệt xong không hoàn tác \
             được); APPROVE_CLAIM duyệt đơn nhận chuyến của tài xế (cần claimRef, ký hiệu DN… do công cụ đọc đơn nhận \
-            chuyến cấp trong lượt này). Chuyến bỏ trống là chuyến đang xem. Mỗi lượt chỉ một thẻ: việc tiếp theo của một \
+            chuyến cấp trong lượt này; chuyến lấy từ ký hiệu DN, tripCode bị bỏ qua). Chuyến bỏ trống là chuyến đang xem. Mỗi lượt chỉ một thẻ: việc tiếp theo của một \
             kế hoạch nhiều bước để lượt sau, và ghi các việc đó vào nextSteps. PROPOSED: thẻ đã soạn, summary nói thẻ gì \
             và onCard là những gì người dùng thấy trên thẻ; hãy nói đúng với đó và nhắc người dùng bấm Xác nhận, đừng nói \
             việc đã xong. Trạng thái khác: không có thẻ, summary nói lý do (NO_STOPS chuyến chưa có điểm giao, \
@@ -85,7 +85,8 @@ public class ProposeActionTool implements AssistantTool {
             String action,
             @ToolParam(required = false, description = """
                     Mã chuyến dạng TRIP-…; bỏ trống là chuyến người dùng đang xem (dòng "Mã chuyến đang xem"); lấy từ \
-                    kết quả công cụ hoặc ngữ cảnh lượt, không tự đặt""")
+                    kết quả công cụ hoặc ngữ cảnh lượt, không tự đặt. Với APPROVE_CLAIM bị bỏ qua: chuyến là chuyến của đơn \
+                    ghi ở claimRef""")
             String tripCode,
             @ToolParam(required = false, description = """
                     Phương án A, B hoặc C, cho APPROVE_ROUTE và APPROVE_PLAN; lấy từ get_route_options hoặc compare_plans \
@@ -111,8 +112,11 @@ public class ProposeActionTool implements AssistantTool {
             return refused(CardDraft.LIMIT_REACHED);
         }
         // Mã chuyến mô hình nói phải đúng dạng TRIP-…: sai dạng là không có chuyến, không tra gì và không lùi về chuyến đang
-        // xem (mô hình đã chủ ý chỉ một chuyến khác). Bỏ trống mới là chuyến đang xem.
-        String named = StringUtils.hasText(tripCode) ? tripCode.strip().toUpperCase(Locale.ROOT) : null;
+        // xem (mô hình đã chủ ý chỉ một chuyến khác). Bỏ trống mới là chuyến đang xem. Riêng APPROVE_CLAIM bỏ qua tripCode
+        // (chuyến là chuyến của đơn ở claimRef, như mô tả công cụ nói), kể cả khi nó sai dạng.
+        boolean ignoresTripCode = ActionProposal.APPROVE_CLAIM.equals(card.type());
+        String named = !ignoresTripCode && StringUtils.hasText(tripCode)
+                ? tripCode.strip().toUpperCase(Locale.ROOT) : null;
         if (named != null && !LinkCatalog.isTripCode(named)) {
             return refused(CardDraft.TRIP_NOT_FOUND);
         }

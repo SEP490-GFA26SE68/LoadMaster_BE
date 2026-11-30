@@ -23,10 +23,20 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Thẻ chạy tối ưu xếp hàng 3D ({@code POST /api/trips/{tripId}/optimize-loading}), việc tốn credit. Kiểm trước điều API sẽ
- * từ chối: chuyến Đã lập kế hoạch, có kiện, có xe, chưa có lần tối ưu nào đang chạy (job chờ hay đang chạy), và đủ credit.
- * Chỉ đọc: không giữ chỗ job, không trừ credit. Giá một lần chạy lấy từ nơi định nghĩa giá ({@code getPricing}), số dư từ
- * {@code getBalance}; hạng không giới hạn thì thẻ không có số dư và số dư không bao giờ được đọc.
+ * Thẻ chạy tối ưu xếp hàng 3D ({@code POST /api/trips/{tripId}/optimize-loading}), việc tốn credit. Kiểm trước khi bấm:
+ * chuyến Đã lập kế hoạch, có xe, chưa có lần tối ưu nào đang chạy (job chờ hay đang chạy), có kiện, và đủ credit, theo thứ tự
+ * đó (phép rẻ trước, nạp kiện sau, đọc số dư cuối cùng). Các phép kiểm này là chính sách của thẻ, chặt hơn đường nhận lệnh thật
+ * ({@code OptimizationAdmissionService.reserve} không kiểm trạng thái chuyến, kiện hay job đang chạy); quyền gói, hạng thuật
+ * toán, mã {@code Idempotency-Key} và công ty còn hoạt động chỉ được kiểm lúc bấm Xác nhận, không ở thẻ. Job chờ hay đang chạy
+ * không có hạn tuổi: một job treo vẫn chặn thẻ.
+ *
+ * <p><b>Không hoàn toàn chỉ đọc:</b> không giữ chỗ job, không trừ credit, nhưng {@code getBalance} (giao dịch riêng) có thể tạo
+ * dòng tài khoản credit của công ty và cấp credit tháng nếu đến hạn, đúng như {@code GET /api/credits/balance} và
+ * {@code BriefingFactsCollector}. Vì vậy số dư chỉ được đọc khi mọi phép kiểm rẻ hơn đã qua.
+ *
+ * <p>Giá một lần chạy lấy từ nơi định nghĩa giá ({@code getPricing}), số dư từ {@code getBalance}. Số dư trống tính là không
+ * đủ credit, như {@code deductCredit} (trống tính là 0). Nhánh "không giới hạn" là phòng thủ: dịch vụ hiện không bao giờ
+ * báo {@code unlimited}, nhưng nếu một ngày báo thì thẻ không có số dư và số dư không được đọc.
  */
 @Component
 public class RunOptimizationCard extends TripCard {
@@ -34,6 +44,9 @@ public class RunOptimizationCard extends TripCard {
     /** Job chưa kết thúc: ứng dụng nào bấm chạy thêm lúc này sẽ đụng lần chạy đang có. */
     private static final Set<OptimizationJobStatus> UNFINISHED =
             EnumSet.of(OptimizationJobStatus.PENDING, OptimizationJobStatus.RUNNING);
+
+    /** Độ dài tối đa của cả dòng xe (tên và biển số cùng nhau): bằng giới hạn của một tên một dòng trong prompt. */
+    private static final int MAX_VEHICLE_LENGTH = 120;
 
     private final DeliveryStopRepository deliveryStops;
     private final TripPackageResolver packages;
@@ -64,11 +77,7 @@ public class RunOptimizationCard extends TripCard {
         if (trip.getStatus() != TripStatus.PLANNED) {
             return CardDraft.of(CardDraft.NOT_PLANNED);
         }
-        long stops = deliveryStops.countByTripId(trip.getId());
-        int packageCount = packages.packagesOfTrip(trip.getId()).size();
-        if (packageCount == 0) {
-            return CardDraft.of(CardDraft.NO_PACKAGES);
-        }
+        // Phép kiểm rẻ trước (một trường của chuyến, một truy vấn tồn tại), rồi mới nạp kiện, rồi mới đọc credit
         Vehicle vehicle = trip.getVehicle();
         if (vehicle == null) {
             return CardDraft.of(CardDraft.NO_VEHICLE);
@@ -76,14 +85,20 @@ public class RunOptimizationCard extends TripCard {
         if (jobs.existsByTripIdAndStatusIn(trip.getId(), UNFINISHED)) {
             return CardDraft.of(CardDraft.RUNNING);
         }
+        long stops = deliveryStops.countByTripId(trip.getId());
+        int packageCount = packages.packagesOfTrip(trip.getId()).size();
+        if (packageCount == 0) {
+            return CardDraft.of(CardDraft.NO_PACKAGES);
+        }
         Long companyId = companyId();
         CreditPricingResponse pricing = credits.getPricing(companyId);
         int cost = pricing == null || pricing.getOptimizationCost() == null
                 ? CreditServiceImpl.INITIAL_OPTIMIZATION_CREDIT_COST : pricing.getOptimizationCost();
+        // Phòng thủ: dịch vụ hiện không bao giờ báo "không giới hạn" (mọi gói đều trừ credit)
         boolean unlimited = pricing != null && Boolean.TRUE.equals(pricing.getUnlimited());
         Integer balance = unlimited ? null : balanceOf(credits.getBalance(companyId));
-        // Không biết số dư thì không chặn: lỗi thật (nếu có) là của API khi người dùng bấm
-        if (balance != null && balance < cost) {
+        // Số dư trống là 0, như lúc nhận lệnh thật (deductCredit): không đủ credit
+        if (!unlimited && (balance == null || balance < cost)) {
             return CardDraft.of(CardDraft.NO_CREDIT);
         }
         List<ActionProposal.Detail> details = new ArrayList<>();
@@ -98,13 +113,30 @@ public class RunOptimizationCard extends TripCard {
         return balance == null ? null : balance.getBalance();
     }
 
-    /** Tên xe và biển số trên một dòng ({@code Hino 500 (51C-123.45)}); thiếu một trong hai thì chỉ có cái còn lại. */
+    /**
+     * Tên xe và biển số trên một dòng ({@code Hino 500 (51C-123.45)}); thiếu một trong hai thì chỉ có cái còn lại. Cả dòng có
+     * một giới hạn độ dài ({@link #MAX_VEHICLE_LENGTH}): quá thì tên nhường chỗ (biển số giữ nguyên), không phải mỗi nửa một
+     * giới hạn.
+     */
     private static String vehicleOf(Vehicle vehicle) {
         String name = shown(vehicle.getName());
         String plate = shown(vehicle.getLicensePlate());
-        if (name != null && plate != null) {
-            return name + " (" + plate + ")";
+        if (name == null || plate == null) {
+            return cut(name != null ? name : plate, MAX_VEHICLE_LENGTH);
         }
-        return name != null ? name : plate;
+        int roomForName = MAX_VEHICLE_LENGTH - plate.length() - " ()".length();
+        if (roomForName < 1) {
+            return cut(plate, MAX_VEHICLE_LENGTH);
+        }
+        return cut(name, roomForName) + " (" + plate + ")";
+    }
+
+    /** Cắt còn tối đa {@code max} ký tự (không để lại nửa cặp thay thế UTF-16, không để khoảng trắng cuối); {@code null} giữ nguyên. */
+    private static String cut(String value, int max) {
+        if (value == null || value.length() <= max) {
+            return value;
+        }
+        int end = Character.isHighSurrogate(value.charAt(max - 1)) ? max - 1 : max;
+        return value.substring(0, end).stripTrailing();
     }
 }

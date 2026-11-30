@@ -44,7 +44,9 @@ public interface AssistantTool {
     /**
      * Chỉ có khi ứng dụng khách khai vẽ được thẻ điều phối ({@link ToolScope#showsCards()}, {@code supports:
      * ["proposal_v2"]}): công cụ soạn thẻ tuyến, tối ưu 3D, duyệt phương án hay duyệt tài xế không được mời mô hình dùng khi
-     * ứng dụng không vẽ được các thẻ đó.
+     * ứng dụng không vẽ được các thẻ đó. Một công cụ cần thẻ điều phối có thể dùng chung tên với một công cụ không cần (bản
+     * cũ): ứng dụng có {@code proposal_v2} thấy bản cần thẻ, ứng dụng không có thấy bản cũ nguyên lược đồ
+     * ({@link AssistantToolRegistry}).
      */
     default boolean needsCards() {
         return false;

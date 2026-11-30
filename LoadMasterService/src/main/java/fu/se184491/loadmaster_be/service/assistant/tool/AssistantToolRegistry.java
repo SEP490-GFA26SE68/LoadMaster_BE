@@ -37,6 +37,10 @@ import java.util.regex.Pattern;
  * dạng, phương thức không public, bean không ai dùng được là lỗi khởi động). Mỗi lượt, {@link #toolsFor} chỉ trả công cụ
  * trong phạm vi người hỏi, bọc lớp ghi lại từng lần gọi vào {@link ToolCallLog}; {@link #save} lưu nhật ký đó cùng tin
  * trợ lý. Không bao giờ lưu kết quả công cụ.
+ *
+ * <p>Tên công cụ là duy nhất, trừ một cặp có chủ ý: cùng tên giữa một bản {@code needsCards()} (cho ứng dụng khai
+ * {@code proposal_v2}) và một bản không. Người hỏi dùng được cả hai thì chỉ thấy bản cần thẻ; không thì thấy bản dùng được.
+ * Nhờ vậy một công cụ có thể thêm tham số cho ứng dụng mới mà ứng dụng cũ vẫn thấy đúng lược đồ cũ.
  */
 @Component
 public class AssistantToolRegistry {
@@ -77,14 +81,28 @@ public class AssistantToolRegistry {
     }
 
     private List<ToolCallback> select(ToolScope scope, ToolCallLog log, ToolContext context) {
-        List<ToolCallback> out = new ArrayList<>();
+        List<Registered> allowed = new ArrayList<>();
         for (Registered tool : tools) {
-            boolean allowed = (scope.guest() ? tool.guest() : !Collections.disjoint(tool.roles(), scope.roles()))
+            boolean usable = (scope.guest() ? tool.guest() : !Collections.disjoint(tool.roles(), scope.roles()))
                     && (!tool.needsViewer() || scope.viewer())
                     && (!tool.needsOpenPage() || scope.opensPages())
                     && (!tool.needsProposal() || scope.showsProposals())
                     && (!tool.needsCards() || scope.showsCards());
-            if (allowed) {
+            if (usable) {
+                allowed.add(tool);
+            }
+        }
+        // Hai bản cùng tên (bản cũ và bản cần thẻ điều phối): nơi dùng được cả hai thì chỉ bản cần thẻ, để một ứng dụng không
+        // bao giờ thấy hai công cụ trùng tên; nơi chỉ dùng được bản cũ thì giữ bản cũ nguyên lược đồ.
+        Set<String> withCards = new HashSet<>();
+        for (Registered tool : allowed) {
+            if (tool.needsCards()) {
+                withCards.add(tool.name());
+            }
+        }
+        List<ToolCallback> out = new ArrayList<>();
+        for (Registered tool : allowed) {
+            if (tool.needsCards() || !withCards.contains(tool.name())) {
                 out.add(new Recording(tool.callback(), log, clock, context));
             }
         }
@@ -106,7 +124,6 @@ public class AssistantToolRegistry {
 
     private static List<Registered> register(List<AssistantTool> beans) {
         List<Registered> out = new ArrayList<>();
-        Set<String> names = new HashSet<>();
         for (AssistantTool bean : beans) {
             Class<?> type = AopUtils.getTargetClass(bean);
             Set<UserRole> roles = bean.roles() == null ? Set.of() : Set.copyOf(bean.roles());
@@ -124,7 +141,10 @@ public class AssistantToolRegistry {
                 if (!TOOL_NAME.matcher(name).matches()) {
                     throw new IllegalStateException("Tên công cụ phải là snake_case, tối đa 60 ký tự: " + name);
                 }
-                if (!names.add(name)) {
+                // Cùng tên chỉ được một lần, trừ một cặp: một bản cần thẻ điều phối và một bản không (bản cũ cho ứng dụng
+                // chưa có thẻ đó); ba bản, hay hai bản cùng loại, vẫn là lỗi khởi động
+                List<Registered> sameName = out.stream().filter(other -> other.name().equals(name)).toList();
+                if (!sameName.isEmpty() && (sameName.size() > 1 || sameName.getFirst().needsCards() == bean.needsCards())) {
                     throw new IllegalStateException("Trùng tên công cụ: " + name);
                 }
                 ToolCallback callback = MethodToolCallback.builder()
@@ -133,15 +153,15 @@ public class AssistantToolRegistry {
                         .toolObject(bean)
                         .toolCallResultConverter(ToolResults.CONVERTER)
                         .build();
-                out.add(new Registered(callback, roles, bean.guest(), bean.needsViewer(), bean.needsOpenPage(),
+                out.add(new Registered(name, callback, roles, bean.guest(), bean.needsViewer(), bean.needsOpenPage(),
                         bean.needsProposal(), bean.needsCards()));
             }
         }
         return List.copyOf(out);
     }
 
-    private record Registered(ToolCallback callback, Set<UserRole> roles, boolean guest, boolean needsViewer,
-                              boolean needsOpenPage, boolean needsProposal, boolean needsCards) {
+    private record Registered(String name, ToolCallback callback, Set<UserRole> roles, boolean guest,
+                              boolean needsViewer, boolean needsOpenPage, boolean needsProposal, boolean needsCards) {
     }
 
     /**
