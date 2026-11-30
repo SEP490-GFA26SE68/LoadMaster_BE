@@ -8,6 +8,7 @@ import fu.se184491.loadmaster_be.dto.response.planning.DeliveryRequirementRespon
 import fu.se184491.loadmaster_be.entity.trip.Trip;
 import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
+import fu.se184491.loadmaster_be.service.assistant.card.CardLabels;
 import fu.se184491.loadmaster_be.service.assistant.model.ActionProposal;
 import fu.se184491.loadmaster_be.service.assistant.output.LinkCatalog;
 import fu.se184491.loadmaster_be.service.assistant.tool.AssistantTool;
@@ -102,6 +103,10 @@ public class ProposeAssignTool implements AssistantTool {
                     Mã chuyến dạng TRIP-…; bỏ trống là chuyến người dùng đang xem (dòng "Mã chuyến đang xem"); lấy \
                     từ kết quả công cụ hoặc ngữ cảnh lượt, không tự đặt""")
             String tripCode,
+            @ToolParam(required = false, description = """
+                    Các việc còn lại của kế hoạch nhiều bước sau thẻ này, theo thứ tự, chỉ tên loại thẻ (OPTIMIZE_ROUTE, \
+                    APPROVE_ROUTE, RUN_OPTIMIZATION, APPROVE_PLAN, APPROVE_CLAIM); tối đa 4; ứng dụng hiện chúng dưới thẻ""")
+            List<String> nextSteps,
             ToolContext context) {
         AssistantTurn turn = AssistantTurn.of(context);
         if (turn.proposal() != null) {
@@ -155,11 +160,21 @@ public class ProposeAssignTool implements AssistantTool {
         boolean backToDraft = trip.getStatus() == TripStatus.PLANNED;
         // Tên chuyến chỉ để người dùng nhận ra chuyến trên thẻ; chưa đặt tên (trống) thì null, không đưa cho mô hình
         String tripName = StringUtils.hasText(trip.getTripName()) ? trip.getTripName() : null;
-        if (!turn.propose(new ActionProposal(ActionProposal.newId(), ActionProposal.ASSIGN_REQUIREMENTS, trip.getId(),
-                trip.getTripCode(), tripName, backToDraft, items))) {
+        ActionProposal proposal = new ActionProposal(ActionProposal.newId(), ActionProposal.ASSIGN_REQUIREMENTS,
+                trip.getId(), trip.getTripCode(), tripName, backToDraft, items);
+        // Bước tiếp chỉ có nghĩa khi ứng dụng vẽ được thẻ điều phối: nó hiện chúng dưới thẻ
+        if (turn.scope() != null && turn.scope().showsCards()) {
+            proposal = proposal.withNextSteps(CardLabels.nextSteps(nextSteps, ActionProposal.ASSIGN_REQUIREMENTS));
+        }
+        if (!turn.propose(proposal)) {
             return new Result(LIMIT_REACHED, List.of());
         }
         return new Result(PROPOSED, List.copyOf(skipped));
+    }
+
+    /** Như {@link #propose(List, String, List, ToolContext)} khi mô hình không nêu bước tiếp nào. */
+    public Result propose(List<String> refs, String tripCode, ToolContext context) {
+        return propose(refs, tripCode, null, context);
     }
 
     /** Ký hiệu đã bỏ khoảng trắng đầu cuối và viết hoa, theo thứ tự đưa vào; ký hiệu trùng tính một lần. */

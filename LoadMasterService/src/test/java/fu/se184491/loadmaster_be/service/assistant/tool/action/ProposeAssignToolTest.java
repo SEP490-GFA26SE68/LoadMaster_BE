@@ -700,6 +700,63 @@ class ProposeAssignToolTest {
         assertOnlyRead(90417L, 90418L);
     }
 
+    // ---- nextSteps: tên loại thẻ của kế hoạch nhiều bước, chỉ khi ứng dụng vẽ được thẻ điều phối ----
+
+    private static AssistantTurn cardsTurnListing(Long requirementId) {
+        AssistantTurn turn = new AssistantTurn(ToolScope.of(UserRole.DISPATCHER).withCards(), "vi", null, false, null,
+                List.of(), null, TRIP_CODE, null);
+        turn.refFor(requirementId, null);
+        return turn;
+    }
+
+    @Test
+    void nextStepsAreKeptAsCardTypeNamesWithoutThisCardsOwnTypeWhenTheAppDrawsDispatchCards() {
+        tripIn(TripStatus.DRAFT);
+        waiting(90417L, "Thế Giới Di Động", 12, 12);
+        AssistantTurn turn = cardsTurnListing(90417L);
+
+        ProposeAssignTool.Result result = tool.propose(List.of("R1"), null,
+                Arrays.asList("optimize_route", "TẠO FILE", "ASSIGN_REQUIREMENTS", "OPTIMIZE_ROUTE", "approve_route"),
+                context(turn));
+
+        assertThat(result.status()).isEqualTo("PROPOSED");
+        assertThat(turn.proposal().nextSteps()).containsExactly("OPTIMIZE_ROUTE", "APPROVE_ROUTE");
+        assertThat(ToolResults.json(result)).doesNotContain("OPTIMIZE_ROUTE");
+    }
+
+    @Test
+    void nextStepsDoNotGoIntoTheCardWhenTheAppOnlyDrawsProposalCards() {
+        tripIn(TripStatus.DRAFT);
+        waiting(90417L, "Thế Giới Di Động", 12, 12);
+        AssistantTurn turn = turnListing(90417L);
+
+        tool.propose(List.of("R1"), null, List.of("OPTIMIZE_ROUTE"), context(turn));
+
+        assertThat(turn.proposal().nextSteps()).isEmpty();
+    }
+
+    @Test
+    void noNextStepsLeavesTheListEmptyAndTheOldCallStillWorks() {
+        tripIn(TripStatus.DRAFT);
+        waiting(90417L, "Thế Giới Di Động", 12, 12);
+        AssistantTurn turn = cardsTurnListing(90417L);
+
+        tool.propose(List.of("R1"), null, context(turn));
+
+        assertThat(turn.proposal().nextSteps()).isEmpty();
+    }
+
+    @Test
+    void theSchemaOffersNextStepsAsAnOptionalList() {
+        AssistantToolRegistry registry = new AssistantToolRegistry(List.of(tool),
+                mock(AssistantToolCallRepository.class), Clock.systemUTC());
+
+        String schema = registry.toolsFor(DISPATCHER_WITH_CARDS, new ToolCallLog()).getFirst().getToolDefinition()
+                .inputSchema();
+
+        assertThat(schema).contains("\"nextSteps\"").doesNotContainPattern("\"required\":\\[[^\\]]*\"nextSteps\"");
+    }
+
     private static List<String> names(AssistantToolRegistry registry, ToolScope scope) {
         return registry.toolsFor(scope, new ToolCallLog()).stream().map(tool -> tool.getToolDefinition().name())
                 .toList();

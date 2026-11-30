@@ -13,6 +13,8 @@ import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.dto.request.assistant.AssistantFeedbackRequest;
 import fu.se184491.loadmaster_be.dto.request.assistant.AssistantPublicFeedbackRequest;
 import fu.se184491.loadmaster_be.dto.request.assistant.CardOutcomeRequest;
+import fu.se184491.loadmaster_be.dto.response.optimization.LoadPlanDetailResponse;
+import fu.se184491.loadmaster_be.dto.response.optimization.TripLoadPlansResponse;
 import fu.se184491.loadmaster_be.dto.response.planning.DeliveryRequirementResponse;
 import fu.se184491.loadmaster_be.entity.assistant.AssistantConversation;
 import fu.se184491.loadmaster_be.entity.assistant.AssistantMessage;
@@ -23,6 +25,8 @@ import fu.se184491.loadmaster_be.helpers.CurrentUserService;
 import fu.se184491.loadmaster_be.repository.assistant.AssistantConversationRepository;
 import fu.se184491.loadmaster_be.repository.assistant.AssistantMessageRepository;
 import fu.se184491.loadmaster_be.repository.assistant.AssistantToolCallRepository;
+import fu.se184491.loadmaster_be.service.assistant.card.ActionCards;
+import fu.se184491.loadmaster_be.service.assistant.card.ApprovePlanCard;
 import fu.se184491.loadmaster_be.service.assistant.gate.AssistantBudget;
 import fu.se184491.loadmaster_be.service.assistant.gate.AssistantRateLimiter;
 import fu.se184491.loadmaster_be.service.assistant.learning.LearningStore;
@@ -46,9 +50,11 @@ import fu.se184491.loadmaster_be.service.assistant.support.RecordingLearningStor
 import fu.se184491.loadmaster_be.service.assistant.support.RecordingLearningStore.Feedback;
 import fu.se184491.loadmaster_be.service.assistant.tool.AssistantTool;
 import fu.se184491.loadmaster_be.service.assistant.tool.AssistantToolRegistry;
+import fu.se184491.loadmaster_be.service.assistant.tool.action.ProposeActionTool;
 import fu.se184491.loadmaster_be.service.assistant.tool.action.ProposeAssignTool;
 import fu.se184491.loadmaster_be.service.assistant.tool.data.RequirementsListTool;
 import fu.se184491.loadmaster_be.service.monitoring.TripLookupHelper;
+import fu.se184491.loadmaster_be.service.optimization.LoadPlanQueryService;
 import fu.se184491.loadmaster_be.service.planning.DeliveryRequirementService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -445,6 +451,30 @@ class AssistantLearningTest {
                 new Decision(cardId, "PARTIAL", 1, List.of("TRIP_NOT_EDITABLE"), T0));
     }
 
+    /** Thẻ một việc không có dòng: bảng học ghi một "dòng", và kết cục của nó được đếm trên đúng một dòng đó. */
+    @Test
+    void aSingleTaskCardIsRecordedAsOneLineAndItsOutcomeIsCountedAgainstThatOneLine() {
+        AssistantService service = service(model, planCardTools());
+        model.toolCall("propose_action", "{\"action\":\"APPROVE_PLAN\",\"option\":\"B\",\"tripCode\":\"" + TRIP + "\"}",
+                950, 25).reply("Mình đã soạn thẻ duyệt phương án B, bạn kiểm lại nhé.", 1000, 15);
+
+        AssistantReply reply = service.ask(user(DISPATCHER, null, "Duyệt phương án B của chuyến " + TRIP)
+                .withSupports("proposal_v2"));
+        String cardId = reply.proposal().id();
+
+        assertThat(learning.cards).containsExactly(new Card(cardId, Long.parseLong(reply.replyId()),
+                ActionProposal.APPROVE_PLAN, TRIP, 1, T0));
+        assertThatThrownBy(() -> service.recordCardOutcome(reply.conversationId(), cardId,
+                new CardOutcomeRequest("DONE", 2, null), DISPATCHER))
+                .satisfies(e -> assertThat(codeOf(e)).isEqualTo(ErrorCode.INVALID_INPUT));
+        assertThat(learning.decisions).isEmpty();
+
+        service.recordCardOutcome(reply.conversationId(), cardId, new CardOutcomeRequest("FAILED", 0,
+                List.of(new CardOutcomeRequest.Failure(0, "PLAN_STALE"))), DISPATCHER);
+
+        assertThat(learning.decisions).containsExactly(new Decision(cardId, "FAILED", 0, List.of("PLAN_STALE"), T0));
+    }
+
     /** Redis chậm thì mỗi lần đọc là một lần chờ: báo kết cục chỉ được đọc thẻ gần nhất một lần. */
     @Test
     void reportingAnOutcomeReadsTheRememberedCardFromTheStoreOnce() {
@@ -655,6 +685,21 @@ class AssistantLearningTest {
                         .status(TripStatus.PLANNED).build());
         return new AssistantTool[]{new RequirementsListTool(currentUser, requirements),
                 new ProposeAssignTool(currentUser, trips, requirements)};
+    }
+
+    /** Công cụ soạn thẻ duyệt phương án xếp hàng: chuyến {@link #TRIP} Đã lập kế hoạch có phương án B chưa duyệt. */
+    private static AssistantTool[] planCardTools() {
+        CurrentUserService currentUser = mock(CurrentUserService.class);
+        when(currentUser.getCurrentCompanyId()).thenReturn(1L);
+        TripLookupHelper trips = mock(TripLookupHelper.class);
+        when(trips.requireTrip(TRIP, 1L)).thenReturn(Trip.builder().id(40914L).tripCode(TRIP)
+                .status(TripStatus.PLANNED).build());
+        LoadPlanQueryService loadPlans = mock(LoadPlanQueryService.class);
+        when(loadPlans.getTripLoadPlans(40914L)).thenReturn(TripLoadPlansResponse.builder().tripId(40914L)
+                .plans(List.of(LoadPlanDetailResponse.builder().id(3_200_456L).tripId(40914L).jobId(11L)
+                        .candidateLabel("B").approved(false).stale(false).build())).build());
+        return new AssistantTool[]{new ProposeActionTool(new ActionCards(List.of(
+                new ApprovePlanCard(currentUser, trips, loadPlans))))};
     }
 
     /** Công cụ giả của điều phối viên. */

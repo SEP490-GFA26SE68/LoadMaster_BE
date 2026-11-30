@@ -100,7 +100,8 @@ public class RouteOptionsTool implements AssistantTool {
         return Boolean.TRUE.equals(plan.getApproved());
     }
 
-    private static Option optionOf(RoutePlan plan) {
+    /** Một bản tuyến như {@code get_route_options} kể (km một chữ số lẻ, phút, số điểm trễ hạn); thẻ duyệt tuyến dùng lại đúng số này. */
+    public static Option optionOf(RoutePlan plan) {
         Integer meters = plan.getTotalDistanceMeters();
         Integer seconds = plan.getTotalDurationSeconds();
         return new Option(plan.getCandidateLabel(), plan.getObjective(),

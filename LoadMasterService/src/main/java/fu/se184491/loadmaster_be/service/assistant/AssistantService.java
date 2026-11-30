@@ -360,8 +360,9 @@ public class AssistantService {
             memory.remember(saved.conversation().getId(), CardState.opened(proposal, turn::refOf, now));
         }
         if (learning != null) {
+            // Thẻ một việc không có dòng: kết cục của cả thẻ là một "dòng" duy nhất
             learning.card(proposal.id(), saved.messageId(), proposal.type(), proposal.tripCode(),
-                    proposal.items().size(), now);
+                    ActionProposal.totalOf(proposal.type(), proposal.items().size()), now);
         }
     }
 
@@ -469,7 +470,7 @@ public class AssistantService {
         // Đọc thẻ gần nhất đúng một lần, ngay trong khoá của hội thoại: kiểm okCount, dựng dòng lỗi và ghi kết cục đều trên
         // cùng bản thẻ đó (Redis chậm thì mỗi lần đọc thêm là một lần chờ thêm)
         CardState card = memory.decide(conversation.getId(), cardId, outcome.status(), outcome.okCount(), latest -> {
-            if (outcome.okCount() > latest.items().size()) {
+            if (outcome.okCount() > latest.total()) {
                 throw new AppException(ErrorCode.INVALID_INPUT);
             }
             return failuresOf(outcome, latest);
@@ -538,8 +539,17 @@ public class AssistantService {
         }
     }
 
-    /** Dòng lỗi theo ký hiệu của yêu cầu trên thẻ: chỉ số ngoài thẻ bị bỏ, mỗi yêu cầu giữ lỗi đầu tiên. */
+    /**
+     * Dòng lỗi theo ký hiệu của yêu cầu trên thẻ: chỉ số ngoài thẻ bị bỏ, mỗi yêu cầu giữ lỗi đầu tiên. Thẻ một việc không có
+     * dòng: dòng lỗi chỉ số 0 là lỗi của cả thẻ (không có ký hiệu), chỉ số khác trỏ ra ngoài thẻ nên bị bỏ.
+     */
     private static List<CardState.Failure> failuresOf(CardOutcomeRequest outcome, CardState card) {
+        if (ActionProposal.isSingleTask(card.type())) {
+            return outcome.failures() == null ? List.of() : outcome.failures().stream()
+                    .filter(failure -> failure != null && Integer.valueOf(0).equals(failure.itemIndex()))
+                    .findFirst().map(failure -> List.of(new CardState.Failure(null, failure.code())))
+                    .orElse(List.of());
+        }
         Map<String, CardState.Failure> byRef = new LinkedHashMap<>();
         for (CardOutcomeRequest.Failure failure : outcome.failures() == null
                 ? List.<CardOutcomeRequest.Failure>of() : outcome.failures()) {
@@ -664,7 +674,9 @@ public class AssistantService {
                 currentTripCode, page.pathFor(currentTripCode));
         if (lastCard != null) {
             for (CardState.CardItem item : lastCard.items()) {
-                turn.seedRef(item.ref(), item.requirementId(), item.customerName(), item.destination());
+                // Đúng chữ prompt đã đưa cho mô hình (nháy kép bỏ, một dòng): bộ lọc ký hiệu so với chữ mô hình có thể chép
+                turn.seedRef(item.ref(), item.requirementId(), AssistantPromptBuilder.shownName(item.customerName()),
+                        AssistantPromptBuilder.shownName(item.destination()));
             }
         }
         return turn;
