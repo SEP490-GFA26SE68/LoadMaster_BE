@@ -31,6 +31,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 /**
@@ -92,10 +93,23 @@ public class GuestReplyCache {
     }
 
     /**
-     * Khoá đệm của lượt, hoặc rỗng khi lượt không được dùng đệm (đệm tắt, người đăng nhập, kênh ứng dụng, đã có hội
-     * thoại, có ngữ cảnh trang / khung 3D, câu hỏi chỉ có dấu câu). Đọc danh mục gói đang bán (một truy vấn).
+     * Như {@link #keyFor(AssistantAskCommand, String, String, Supplier)} với chữ system hiện tại của kênh công khai. Chỉ
+     * dùng khi nơi gọi không tự giữ chữ system của lượt (test); lượt hỏi thật luôn truyền chữ nó sẽ gửi cho mô hình.
      */
     public Optional<String> keyFor(AssistantAskCommand command, String question, String locale) {
+        return keyFor(command, question, locale, () -> promptBuilder.systemText(AssistantChannel.PUBLIC));
+    }
+
+    /**
+     * Khoá đệm của lượt, hoặc rỗng khi lượt không được dùng đệm (đệm tắt, người đăng nhập, kênh ứng dụng, đã có hội
+     * thoại, có ngữ cảnh trang / khung 3D, câu hỏi chỉ có dấu câu). Đọc danh mục gói đang bán (một truy vấn).
+     *
+     * <p>{@code systemText} cho đúng chữ system mà lượt này sẽ gửi cho mô hình (nơi gọi giữ nguyên một bản cho cả lượt): khoá
+     * và prompt cùng lấy từ MỘT bản chữ, nên khối kiến thức đổi giữa hai lần dựng không bao giờ làm câu trả lời của bản này
+     * nằm dưới khoá của bản kia. Chỉ được hỏi tới khi lượt thật sự dùng đệm; lượt không dùng đệm không đụng tới nó.
+     */
+    public Optional<String> keyFor(AssistantAskCommand command, String question, String locale,
+                                   Supplier<String> systemText) {
         if (!properties.getReplyCache().isEnabled() || command.channel() != AssistantChannel.PUBLIC
                 || command.caller() != null || command.page() != null || command.viewer() != null
                 || StringUtils.hasText(command.conversationId())) {
@@ -107,7 +121,7 @@ public class GuestReplyCache {
         }
         LocalDate today = LocalDate.now(clock.withZone(VIETNAM));
         return Optional.of(sha256(String.join("\n", "guest-reply-v1", properties.getReplyCache().getVersion(),
-                promptHash(), Objects.toString(properties.getModel(), ""), locale, today.toString(),
+                promptHash(systemText.get()), Objects.toString(properties.getModel(), ""), locale, today.toString(),
                 planFingerprint(), normalized)));
     }
 
@@ -151,8 +165,7 @@ public class GuestReplyCache {
      * ngừng dùng / sửa một mục công khai, là đệm cũ hết hiệu lực. Chữ chưa đổi thì dùng lại dấu đã tính (so chuỗi cùng một
      * đối tượng là so tức thì).
      */
-    private String promptHash() {
-        String text = promptBuilder.systemText(AssistantChannel.PUBLIC);
+    private String promptHash(String text) {
         PromptStamp stamp = promptStamp;
         if (stamp == null || !stamp.text().equals(text)) {
             stamp = new PromptStamp(text, sha256(text));

@@ -3,6 +3,7 @@ package fu.se184491.loadmaster_be.controller.assistant;
 import fu.se184491.loadmaster_be.constant.assistant.KnowledgeStatus;
 import fu.se184491.loadmaster_be.dto.ApiResponse;
 import fu.se184491.loadmaster_be.dto.request.assistant.KnowledgeRequest;
+import fu.se184491.loadmaster_be.dto.request.assistant.KnowledgeVersionRequest;
 import fu.se184491.loadmaster_be.dto.response.assistant.KnowledgeItemResponse;
 import fu.se184491.loadmaster_be.dto.response.assistant.LearningSignalsResponse;
 import fu.se184491.loadmaster_be.exception.AppException;
@@ -43,16 +44,11 @@ public class AssistantLearningController {
     private final CurrentUserService currentUserService;
 
     // GET /api/assistant/learning/signals?days=14
-    // days nhận chuỗi để chữ không phải số cũng là INVALID_INPUT (bộ xử lý lỗi chung trả 400 không mã cho sai kiểu).
+    // days nhận chuỗi để chữ không phải số cũng là INVALID_INPUT (bộ xử lý lỗi chung trả 400 không mã cho sai kiểu), và để
+    // chưa có bảng thì 503 đứng trước việc kiểm cửa sổ ngày: cả hai do service quyết định.
     @GetMapping("/signals")
     public ApiResponse<LearningSignalsResponse> signals(@RequestParam(defaultValue = DEFAULT_DAYS) String days) {
-        int window;
-        try {
-            window = Integer.parseInt(days.strip());
-        } catch (NumberFormatException notANumber) {
-            throw new AppException(ErrorCode.INVALID_INPUT);
-        }
-        return ApiResponse.success(knowledgeService.signals(window));
+        return ApiResponse.success(knowledgeService.signals(days));
     }
 
     // GET /api/assistant/learning/knowledge?status=DRAFT
@@ -67,16 +63,19 @@ public class AssistantLearningController {
         return ApiResponse.success(knowledgeService.create(request, currentUserId()));
     }
 
-    // PUT /api/assistant/learning/knowledge/{id}
+    // PUT /api/assistant/learning/knowledge/{id}  (thân như POST, thêm updatedAt của bản đã đọc)
     @PutMapping("/knowledge/{id}")
     public ApiResponse<KnowledgeItemResponse> update(@PathVariable String id, @Valid @RequestBody KnowledgeRequest request) {
         return ApiResponse.success(knowledgeService.update(idOf(id), request));
     }
 
-    // POST /api/assistant/learning/knowledge/{id}/approve
+    // POST /api/assistant/learning/knowledge/{id}/approve  { "updatedAt": "<chuỗi y nguyên của bản đã đọc>" }
+    // Thân có thể vắng (required = false) để thiếu thân cũng là INVALID_INPUT như thiếu / sai updatedAt, không phải 400 không mã.
     @PostMapping("/knowledge/{id}/approve")
-    public ApiResponse<KnowledgeItemResponse> approve(@PathVariable String id) {
-        return ApiResponse.success(knowledgeService.approve(idOf(id), currentUserId()));
+    public ApiResponse<KnowledgeItemResponse> approve(@PathVariable String id,
+                                                      @RequestBody(required = false) KnowledgeVersionRequest request) {
+        return ApiResponse.success(knowledgeService.approve(idOf(id), request == null ? null : request.updatedAt(),
+                currentUserId()));
     }
 
     // POST /api/assistant/learning/knowledge/{id}/reject

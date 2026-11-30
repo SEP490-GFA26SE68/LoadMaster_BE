@@ -52,6 +52,11 @@ class AssistantKnowledgeUnavailableControllerTest extends AssistantWebTestBase {
         var unavailable = jsonPath("$.code").value("ASSISTANT_LEARNING_UNAVAILABLE");
 
         mockMvc.perform(get(BASE + "/signals").with(support())).andExpect(status().isServiceUnavailable()).andExpect(unavailable);
+        // 503 đứng trước việc kiểm cửa sổ ngày, như mọi endpoint còn lại
+        for (String days : new String[] {"0", "-1", "91", "abc"}) {
+            mockMvc.perform(get(BASE + "/signals").param("days", days).with(support()))
+                    .andExpect(status().isServiceUnavailable()).andExpect(unavailable);
+        }
         mockMvc.perform(get(BASE + "/knowledge").with(support())).andExpect(status().isServiceUnavailable()).andExpect(unavailable);
         mockMvc.perform(post(BASE + "/knowledge").with(support()).contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isServiceUnavailable()).andExpect(unavailable);

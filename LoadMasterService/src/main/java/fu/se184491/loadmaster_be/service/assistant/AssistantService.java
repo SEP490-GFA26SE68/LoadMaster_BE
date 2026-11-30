@@ -78,6 +78,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 /**
@@ -213,8 +214,12 @@ public class AssistantService {
                     properties.getGuestPerHour());
         }
         String locale = AssistantPromptBuilder.normalizeLocale(command.locale());
+        // Chữ system của lượt được lấy MỘT lần (chậm, ở nơi đầu tiên cần tới): khoá đệm và prompt gửi mô hình cùng dùng bản
+        // này, nên khối kiến thức đổi giữa chừng không bao giờ làm câu trả lời của bản này nằm dưới khoá của bản kia. Lượt
+        // không dùng đệm thì lấy trong answer(), tức vẫn trong try của lượt hỏng như trước
+        OnceText systemText = new OnceText(() -> promptBuilder.systemText(command.channel()));
         Optional<String> cacheKey = replyCache == null ? Optional.empty()
-                : replyCache.keyFor(command, question, locale);
+                : replyCache.keyFor(command, question, locale, systemText);
         if (cacheKey.isPresent()) {
             Optional<GuestReplyCache.Entry> hit = replyCache.get(cacheKey.get());
             if (hit.isPresent()) {
@@ -230,7 +235,7 @@ public class AssistantService {
         Instant askedAt = clock.instant();
         TokenMeter meter = new TokenMeter();
         try {
-            return answer(command, model, question, locale, cacheKey, conversation, askedAt, meter);
+            return answer(command, model, question, locale, systemText, cacheKey, conversation, askedAt, meter);
         } catch (RuntimeException e) {
             // Lượt đã qua giới hạn lượt, ngân sách và kiểm chủ hội thoại mà vẫn hỏng (mô hình lỗi, hết giờ, trả lời rỗng, lỗi
             // bất ngờ): để lại một dòng cho người duyệt rồi ném lại đúng ngoại lệ đó. recordFailure không bao giờ ném lỗi
@@ -244,8 +249,8 @@ public class AssistantService {
      * kể cả khi lượt hỏng giữa chừng, để nơi gọi ghi số đó vào dòng lượt hỏng.
      */
     private AssistantReply answer(AssistantAskCommand command, ChatModel model, String question, String locale,
-                                  Optional<String> cacheKey, AssistantConversation conversation, Instant askedAt,
-                                  TokenMeter meter) {
+                                  OnceText systemText, Optional<String> cacheKey, AssistantConversation conversation,
+                                  Instant askedAt, TokenMeter meter) {
         AssistantCaller caller = command.caller();
         boolean guestTurn = caller == null && command.channel() == AssistantChannel.PUBLIC;
         List<AssistantMessage> latest = latestMessages(conversation);
@@ -254,8 +259,8 @@ public class AssistantService {
                 : currentTrips.tripCode(caller, page, command.viewer()).orElse(null);
         // Thẻ gần nhất của hội thoại này (chỉ người đăng nhập mới có thẻ): đọc trước khi gọi mô hình, một lần
         CardState lastCard = recalledCard(caller, conversation);
-        Prompt prompt = new Prompt(promptMessages(command, page, currentTripCode, lastCard, latest, question, locale,
-                askedAt));
+        Prompt prompt = new Prompt(promptMessages(command, systemText.get(), page, currentTripCode, lastCard, latest, question,
+                locale, askedAt));
         AssistantTurn turn = turnOf(caller, conversation, latest, question, locale, command.viewer(), page,
                 currentTripCode, lastCard, command.supportsOpenPage(), command.supportsProposal());
 
@@ -607,11 +612,11 @@ public class AssistantService {
         return conversation.getUserId() == null && Objects.equals(conversation.getGuestKey(), guestKey);
     }
 
-    private List<Message> promptMessages(AssistantAskCommand command, AssistantPage page, String currentTripCode,
-                                         CardState lastCard, List<AssistantMessage> latest, String question,
-                                         String locale, Instant askedAt) {
+    private List<Message> promptMessages(AssistantAskCommand command, String systemText, AssistantPage page,
+                                         String currentTripCode, CardState lastCard, List<AssistantMessage> latest,
+                                         String question, String locale, Instant askedAt) {
         List<Message> out = new ArrayList<>();
-        out.add(new SystemMessage(promptBuilder.systemText(command.channel())));
+        out.add(new SystemMessage(systemText));
         out.addAll(history(latest));
         String context = promptBuilder.turnContext(command.caller(), page, command.viewer(), currentTripCode, lastCard,
                 locale, askedAt);
@@ -690,6 +695,25 @@ public class AssistantService {
                     : new org.springframework.ai.chat.messages.AssistantMessage(message.getContent()));
         }
         return out;
+    }
+
+    /** Chữ system của một lượt: tính ở lần gọi đầu rồi giữ nguyên, để mọi nơi trong lượt thấy đúng một bản. */
+    private static final class OnceText implements Supplier<String> {
+
+        private final Supplier<String> source;
+        private String value;
+
+        OnceText(Supplier<String> source) {
+            this.source = source;
+        }
+
+        @Override
+        public String get() {
+            if (value == null) {
+                value = source.get();
+            }
+            return value;
+        }
     }
 
     /** Hội thoại đã lưu và mã số của tin trợ lý vừa lưu cho lượt này. */

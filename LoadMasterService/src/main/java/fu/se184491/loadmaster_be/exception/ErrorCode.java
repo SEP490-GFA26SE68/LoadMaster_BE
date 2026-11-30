@@ -405,8 +405,8 @@ public enum ErrorCode {
     ASSISTANT_UNAVAILABLE("Trợ lý AI tạm thời không khả dụng", HttpStatus.SERVICE_UNAVAILABLE),
     ASSISTANT_MESSAGE_TOO_LONG("Câu hỏi quá dài", HttpStatus.BAD_REQUEST),
     ASSISTANT_LEARNING_UNAVAILABLE("Tính năng học của trợ lý tạm thời chưa dùng được", HttpStatus.SERVICE_UNAVAILABLE),
-    ASSISTANT_KNOWLEDGE_FULL("Kho kiến thức đã đủ 40 mục đã duyệt cho đối tượng này. Hãy ngừng dùng một mục cũ trước khi duyệt thêm", HttpStatus.CONFLICT),
-    ASSISTANT_KNOWLEDGE_STATE("Mục kiến thức không ở trạng thái cho phép thao tác này", HttpStatus.CONFLICT);
+    ASSISTANT_KNOWLEDGE_FULL("Kho kiến thức đã đủ số mục hoặc độ dài cho phép của đối tượng này. Hãy ngừng dùng bớt một mục cũ trước khi duyệt thêm", HttpStatus.CONFLICT),
+    ASSISTANT_KNOWLEDGE_STATE("Mục kiến thức không ở trạng thái cho phép thao tác này, hoặc nội dung vừa bị đổi. Hãy đọc lại rồi làm lại", HttpStatus.CONFLICT);
 
     private final String message;
     private final HttpStatus httpStatus;

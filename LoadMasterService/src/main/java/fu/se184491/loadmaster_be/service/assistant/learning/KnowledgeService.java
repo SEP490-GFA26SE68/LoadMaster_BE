@@ -9,6 +9,7 @@ import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.service.assistant.learning.KnowledgeStore.Decision;
 import fu.se184491.loadmaster_be.service.assistant.learning.KnowledgeStore.Entry;
+import fu.se184491.loadmaster_be.service.assistant.learning.KnowledgeStore.Limits;
 import fu.se184491.loadmaster_be.service.assistant.learning.LearningStore.Activity;
 import fu.se184491.loadmaster_be.service.assistant.learning.LearningStore.Signals;
 import fu.se184491.loadmaster_be.service.assistant.learning.LearningStore.WeakKind;
@@ -19,6 +20,8 @@ import org.springframework.stereotype.Service;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -30,16 +33,18 @@ import java.util.Set;
  * {@link ApprovedKnowledge#invalidate()} sau khi ghi xong nên có hiệu lực ngay trên máy chủ này. Chưa có bảng V63 thì mọi
  * thao tác trả {@code ASSISTANT_LEARNING_UNAVAILABLE}.
  *
- * <p>Duyệt tối đa {@value ApprovedKnowledge#MAX_PER_AUDIENCE} mục cho mỗi audience: kiểm và ghi trong cùng một giao dịch, và
- * các lần duyệt trên MỘT máy chủ chạy nối đuôi nhau (khoá trong tiến trình) nên không vượt giới hạn. Nhiều máy chủ cùng duyệt
- * đúng lúc (hai người duyệt hai mục khác nhau trong cùng một chớp) có thể vượt một mục: không có khoá chung giữa các máy mà
- * không phụ thuộc loại DB, và khối trong prompt vẫn tự cắt ở {@value ApprovedKnowledge#MAX_PER_AUDIENCE} mục.
+ * <p>Duyệt và sửa phải mang đúng {@code updatedAt} của bản người dùng đã đọc (phiên bản của hàng): bản đã đổi thì không ghi
+ * (409), nên không ai duyệt nhầm chữ mà mình chưa đọc.
+ *
+ * <p>Duyệt tối đa {@value ApprovedKnowledge#MAX_PER_AUDIENCE} mục và {@value ApprovedKnowledge#MAX_BLOCK_CHARS} ký tự các dòng
+ * cho mỗi audience: kiểm và ghi trong cùng một giao dịch, và các lần duyệt trên MỘT máy chủ chạy nối đuôi nhau (khoá trong tiến
+ * trình) nên không vượt giới hạn. Nhiều máy chủ cùng duyệt đúng lúc (hai người duyệt hai mục khác nhau trong cùng một chớp) có
+ * thể vượt một chút: không có khoá chung giữa các máy mà không phụ thuộc loại DB, và khối trong prompt vẫn tự cắt đúng hai
+ * giới hạn đó.
  */
 @Service
 public class KnowledgeService {
 
-    /** Chữ mô hình soạn nháp để trống chỗ cần người điền; mục còn chữ này ở đầu nội dung thì chưa duyệt được. */
-    static final String PLACEHOLDER = "CẦN NGƯỜI VIẾT";
     static final int TITLE_CHARS = 120;
     static final int BODY_CHARS = 600;
     static final int EVAL_CHARS = 500;
@@ -49,6 +54,7 @@ public class KnowledgeService {
     static final int WEAK_LIMIT = 50;
     static final int WEAK_TEXT_CHARS = 500;
     private static final Set<String> REASONS = Set.of("WRONG", "MISSING", "UNCLEAR", "OTHER");
+    private static final Limits LIMITS = new Limits(ApprovedKnowledge.MAX_PER_AUDIENCE, ApprovedKnowledge.MAX_BLOCK_CHARS);
 
     private final LearningStore learning;
     private final KnowledgeStore store;
@@ -71,11 +77,22 @@ public class KnowledgeService {
 
     // ---- Tín hiệu ----
 
+    /** Như {@link #signals(int)} nhưng nhận cửa sổ ngày ở dạng chữ: chữ không phải số cũng là {@code INVALID_INPUT}. */
+    public LearningSignalsResponse signals(String days) {
+        requireAvailable();
+        try {
+            return signals(Integer.parseInt(days == null ? "" : days.strip()));
+        } catch (NumberFormatException notANumber) {
+            throw new AppException(ErrorCode.INVALID_INPUT);
+        }
+    }
+
     public LearningSignalsResponse signals(int days) {
+        // Chưa có bảng thì 503 trước, như mọi thao tác còn lại; sai cửa sổ ngày mới là 400
+        requireAvailable();
         if (days < MIN_DAYS || days > MAX_DAYS) {
             throw new AppException(ErrorCode.INVALID_INPUT);
         }
-        requireAvailable();
         Instant since = clock.instant().minus(Duration.ofDays(days));
         Signals counts = learning.signals(since);
         Activity activity = learning.activity(since);
@@ -90,15 +107,21 @@ public class KnowledgeService {
 
     /**
      * Chữ che email / số điện thoại rồi cắt 500 ký tự. Chỉ lý do người dùng chọn khi chấm {@code DOWN} mới ra ngoài; mã lỗi
-     * của lượt hỏng là chuyện nội bộ.
+     * của lượt hỏng là chuyện nội bộ. Câu trả lời của kênh {@code APP} không bao giờ ra (chữ của công ty khách không lên màn
+     * nền tảng, che số điện thoại cũng không đủ để biết nó có tên khách hay không); câu hỏi vẫn ra, đã che. Câu hỏi của lượt
+     * hỏng là chữ đã bị kho cắt ở {@value JdbcLearningStore#QUESTION_MAX_CHARS} ký tự nên che luôn phần đuôi bị cắt ngang.
      */
     private static LearningSignalsResponse.Weak weak(WeakQuestion question) {
         String reason = question.kind() == WeakKind.DOWN && question.reason() != null
                 && REASONS.contains(question.reason()) ? question.reason() : null;
-        String asked = KnowledgeText.maskAndCut(question.question(), WEAK_TEXT_CHARS);
-        return new LearningSignalsResponse.Weak(asked == null ? "" : asked,
-                KnowledgeText.maskAndCut(question.reply(), WEAK_TEXT_CHARS), question.kind().name(), reason, question.at(),
-                question.channel().name());
+        String asked = question.kind() == WeakKind.FAILURE
+                ? KnowledgeText.cut(KnowledgeText.maskStored(question.question(), JdbcLearningStore.QUESTION_MAX_CHARS),
+                WEAK_TEXT_CHARS)
+                : KnowledgeText.maskAndCut(question.question(), WEAK_TEXT_CHARS);
+        String reply = question.channel() == AssistantChannel.APP ? null
+                : KnowledgeText.maskAndCut(question.reply(), WEAK_TEXT_CHARS);
+        return new LearningSignalsResponse.Weak(asked == null ? "" : asked, reply, question.kind().name(), reason,
+                question.at(), question.channel().name());
     }
 
     // ---- Kho kiến thức ----
@@ -117,51 +140,62 @@ public class KnowledgeService {
                 clock.instant()));
     }
 
-    /** Sửa chữ của mục; mục ở trạng thái nào cũng về nháp (mục đang duyệt thì ra khỏi prompt ngay). */
+    /**
+     * Sửa chữ của mục; mục ở trạng thái nào cũng về nháp (mục đang duyệt thì ra khỏi prompt ngay). {@code request.updatedAt()}
+     * là chuỗi y nguyên của bản người sửa đã đọc: thiếu hay sai dạng là {@code INVALID_INPUT}, bản trong bảng đã đổi là
+     * {@code ASSISTANT_KNOWLEDGE_STATE}.
+     */
     public KnowledgeItemResponse update(long id, KnowledgeRequest request) {
         requireAvailable();
+        Instant version = versionOf(request.updatedAt());
         Text text = Text.of(request);
-        Entry edited = store.edit(id, text.audience(), text.title(), text.body(), text.evalQuestion(), text.evalExpect(),
-                clock.instant()).orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
-        approvedKnowledge.invalidate();
-        return item(edited);
+        return decided(store.edit(id, version, text.audience(), text.title(), text.body(), text.evalQuestion(),
+                text.evalExpect(), clock.instant()));
     }
 
-    public KnowledgeItemResponse approve(long id, long userId) {
+    /**
+     * Duyệt đúng bản người duyệt đã đọc ({@code updatedAt}: chuỗi y nguyên nhận được lúc đọc). Bản đã đổi thì không duyệt:
+     * {@code ASSISTANT_KNOWLEDGE_STATE}.
+     */
+    public KnowledgeItemResponse approve(long id, String updatedAt, long userId) {
         requireAvailable();
-        Entry current = store.find(id).orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
-        if (current.status() != KnowledgeStatus.DRAFT) {
-            throw new AppException(ErrorCode.ASSISTANT_KNOWLEDGE_STATE);
-        }
-        if (current.body().startsWith(PLACEHOLDER)) {
-            throw new AppException(ErrorCode.INVALID_INPUT);
-        }
+        Instant version = versionOf(updatedAt);
         Decision decision;
         synchronized (approveLock) {
-            decision = store.decide(id, KnowledgeStatus.DRAFT, KnowledgeStatus.APPROVED, userId,
-                    ApprovedKnowledge.MAX_PER_AUDIENCE, clock.instant());
+            decision = store.approve(id, version, userId, LIMITS, clock.instant());
         }
         return decided(decision);
     }
 
     public KnowledgeItemResponse reject(long id, long userId) {
         requireAvailable();
-        return decided(store.decide(id, KnowledgeStatus.DRAFT, KnowledgeStatus.REJECTED, userId, Integer.MAX_VALUE,
-                clock.instant()));
+        return decided(store.decide(id, KnowledgeStatus.DRAFT, KnowledgeStatus.REJECTED, userId, clock.instant()));
     }
 
     public KnowledgeItemResponse retire(long id, long userId) {
         requireAvailable();
-        return decided(store.decide(id, KnowledgeStatus.APPROVED, KnowledgeStatus.RETIRED, userId, Integer.MAX_VALUE,
-                clock.instant()));
+        return decided(store.decide(id, KnowledgeStatus.APPROVED, KnowledgeStatus.RETIRED, userId, clock.instant()));
     }
 
-    /** Kết quả chuyển trạng thái thành mục trả về hoặc lỗi; mục vừa vào hay ra khỏi trạng thái duyệt thì prompt đổi ngay. */
+    /** Phiên bản người dùng mang theo: chuỗi thời điểm ISO-8601 có múi giờ (đúng dạng đã trả cho họ); khác thì {@code INVALID_INPUT}. */
+    private static Instant versionOf(String updatedAt) {
+        if (updatedAt == null || updatedAt.isBlank()) {
+            throw new AppException(ErrorCode.INVALID_INPUT);
+        }
+        try {
+            return OffsetDateTime.parse(updatedAt).toInstant();
+        } catch (DateTimeParseException notATimestamp) {
+            throw new AppException(ErrorCode.INVALID_INPUT);
+        }
+    }
+
+    /** Kết quả ghi thành mục trả về hoặc lỗi; mục vừa vào, ra hay đổi chữ thì prompt đổi ngay. */
     private KnowledgeItemResponse decided(Decision decision) {
         return switch (decision.result()) {
             case NOT_FOUND -> throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
             case WRONG_STATE -> throw new AppException(ErrorCode.ASSISTANT_KNOWLEDGE_STATE);
             case FULL -> throw new AppException(ErrorCode.ASSISTANT_KNOWLEDGE_FULL);
+            case PLACEHOLDER -> throw new AppException(ErrorCode.INVALID_INPUT);
             case DONE -> {
                 approvedKnowledge.invalidate();
                 yield item(decision.entry());

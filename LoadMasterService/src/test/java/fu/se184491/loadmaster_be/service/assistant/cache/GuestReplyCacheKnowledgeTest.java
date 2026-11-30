@@ -80,6 +80,41 @@ class GuestReplyCacheKnowledgeTest {
     }
 
     @Test
+    void theKeyIsDerivedFromTheSystemTextTheCallerHoldsNotFromWhateverTheBlockIsNow() {
+        String question = "Giờ làm việc của LoadMaster?";
+        AssistantAskCommand command = new AssistantAskCommand(null, question, "vi", null, null, null, "guest-key-0123456789",
+                "203.0.113.7", AssistantChannel.PUBLIC);
+
+        String forV1 = cache.keyFor(command, question, "vi", () -> "prompt bản 1").orElseThrow();
+        approve(entry(1, AssistantChannel.PUBLIC, "Bản kiến thức đổi sau đó."));
+
+        assertThat(cache.keyFor(command, question, "vi", () -> "prompt bản 1").orElseThrow())
+                .as("cùng chữ nơi gọi giữ thì cùng khoá, dù khối kiến thức của kho đã đổi").isEqualTo(forV1);
+        assertThat(cache.keyFor(command, question, "vi", () -> "prompt bản 2").orElseThrow()).isNotEqualTo(forV1);
+    }
+
+    @Test
+    void aTurnThatCannotUseTheCacheNeverAsksForTheSystemText() {
+        String question = "Giờ làm việc của LoadMaster?";
+        AssistantAskCommand withConversation = new AssistantAskCommand("c_abcdefgh12", question, "vi", null, null, null,
+                "guest-key-0123456789", "203.0.113.7", AssistantChannel.PUBLIC);
+        AssistantAskCommand appChannel = new AssistantAskCommand(null, question, "vi", null, null, null,
+                "guest-key-0123456789", "203.0.113.7", AssistantChannel.APP);
+
+        for (AssistantAskCommand command : List.of(withConversation, appChannel)) {
+            assertThat(cache.keyFor(command, question, "vi", () -> {
+                throw new AssertionError("lượt không dùng đệm không được đụng tới chữ system");
+            })).isEmpty();
+        }
+        // Câu hỏi chỉ có dấu câu cũng không có khoá và không cần chữ system
+        AssistantAskCommand punctuation = new AssistantAskCommand(null, "?!", "vi", null, null, null, "guest-key-0123456789",
+                "203.0.113.7", AssistantChannel.PUBLIC);
+        assertThat(cache.keyFor(punctuation, "?!", "vi", () -> {
+            throw new AssertionError("không có khoá thì không cần chữ system");
+        })).isEmpty();
+    }
+
+    @Test
     void anEntryOnlyForTheAppDoesNotChangeTheGuestKey() {
         String before = key();
 
