@@ -68,7 +68,7 @@ public class RequirementDraftService {
     private final AssistantRateLimiter rateLimiter;
     private final AssistantBudget budget;
     private final Clock clock;
-    /** {@code null}: gọi thẳng, không nhả kết nối (test dựng tay). */
+    /** Khung của lần gọi mô hình; test dựng tay dùng {@link ModelCallScope#DIRECT} (gọi thẳng, không nhả kết nối). */
     private final ModelCallScope modelCalls;
     private final String systemText;
     private final String schema;
@@ -82,7 +82,7 @@ public class RequirementDraftService {
 
     RequirementDraftService(ObjectProvider<ChatModel> chatModels, AssistantProperties properties,
                             AssistantRateLimiter rateLimiter, AssistantBudget budget, Clock clock) {
-        this(chatModels, properties, rateLimiter, budget, clock, null);
+        this(chatModels, properties, rateLimiter, budget, clock, ModelCallScope.DIRECT);
     }
 
     RequirementDraftService(ObjectProvider<ChatModel> chatModels, AssistantProperties properties,
@@ -122,7 +122,7 @@ public class RequirementDraftService {
         try {
             // Request giữ kết nối DB qua OSIV: nhả nó trong lúc chờ mô hình. Sau lần gọi chỉ còn dùng chữ, số và mốc giờ,
             // không có thực thể JPA nào để thành detached
-            response = modelCalls == null ? model.call(prompt) : modelCalls.call(() -> model.call(prompt));
+            response = modelCalls.call(() -> model.call(prompt));
         } catch (RuntimeException e) {
             // Không ghi prompt hay nội dung dán vào log
             log.warn("Gọi mô hình để đọc bản nháp yêu cầu giao thất bại: {}", e.getClass().getSimpleName());

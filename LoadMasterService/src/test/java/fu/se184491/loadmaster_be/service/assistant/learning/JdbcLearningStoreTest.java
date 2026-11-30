@@ -360,9 +360,12 @@ class JdbcLearningStoreTest {
         });
     }
 
-    /** WARN chỉ có tên lớp lỗi; stack của lỗi bị nuốt nằm ở một dòng DEBUG riêng cho người cần dò. */
+    /**
+     * WARN chỉ có tên lớp lỗi. Lần kiểm bảng hỏng có stack ở DEBUG (câu kiểm không mang chữ nào của người dùng); lần ghi hỏng
+     * chỉ có chuỗi tên lớp lỗi ở DEBUG, không stack, không chữ trong lỗi.
+     */
     @Test
-    void theStackOfASwallowedFailureIsLoggedOnlyAtDebug() {
+    void aFailedProbeLogsItsStackAtDebugAndAFailedWriteOnlyTheChainOfExceptionClasses() {
         storeLogger.setLevel(Level.DEBUG);
         // Chưa có bảng: lần kiểm hỏng
         assertThat(store.available()).isFalse();
@@ -374,9 +377,43 @@ class JdbcLearningStoreTest {
         assertThat(logs.list).filteredOn(event -> event.getLevel() == Level.WARN)
                 .allSatisfy(event -> assertThat(event.getThrowableProxy()).isNull());
         List<ILoggingEvent> debugs = logs.list.stream().filter(event -> event.getLevel() == Level.DEBUG).toList();
-        assertThat(debugs).hasSize(2).allSatisfy(event -> assertThat(event.getThrowableProxy()).isNotNull());
+        assertThat(debugs).hasSize(2);
+        assertThat(debugs.get(0).getThrowableProxy()).isNotNull();
         assertThat(debugs.get(0).getThrowableProxy().getClassName()).contains("BadSqlGrammarException");
-        assertThat(debugs.get(1).getThrowableProxy().getClassName()).contains("DataIntegrityViolationException");
+        assertThat(debugs.get(1).getThrowableProxy()).as("lần ghi hỏng không kèm stack").isNull();
+        assertThat(debugs.get(1).getFormattedMessage()).contains("DataIntegrityViolationException >")
+                .doesNotContain("riêng tư").doesNotContain("999");
+    }
+
+    /**
+     * PostgreSQL ghi cả hàng vào thông điệp lỗi ({@code Failing row contains (…)}), nên thông điệp của một lần ghi hỏng không
+     * được lọt vào log ở bất kỳ mức nào, kể cả DEBUG, và cả khi nó nằm sâu trong chuỗi nguyên nhân.
+     */
+    @Test
+    void theMessageOfAFailedWriteNeverReachesTheLogNotEvenAtDebug() {
+        applyV63();
+        storeLogger.setLevel(Level.DEBUG);
+        RecordingTransactions recording = new RecordingTransactions(transactionManager);
+        JdbcLearningStore timed = new JdbcLearningStore(jdbc, recording, clock);
+        assertThat(timed.available()).isTrue();
+        String marker = "Failing row contains (CÂU-HỎI-RIÊNG-TƯ)";
+
+        recording.failNext(new CannotCreateTransactionException("bọc ngoài",
+                new IllegalStateException("giữa", new RuntimeException(marker))));
+        timed.failure(failure("Hỏi gì đó", "UNEXPECTED", T0));
+        recording.failNext(new CannotCreateTransactionException(marker));
+        assertThat(timed.feedback(1, Rating.DOWN, Reason.OTHER, marker, T0)).isFalse();
+
+        assertThat(logs.list).as("mỗi lần ghi hỏng có một WARN và một DEBUG").hasSize(4);
+        assertThat(logs.list).allSatisfy(event -> {
+            assertThat(event.getFormattedMessage()).doesNotContain("CÂU-HỎI-RIÊNG-TƯ").doesNotContain("Failing row");
+            assertThat(event.getThrowableProxy()).as("không stack: stack mang theo cả thông điệp").isNull();
+        });
+        List<String> debugs = logs.list.stream().filter(event -> event.getLevel() == Level.DEBUG)
+                .map(ILoggingEvent::getFormattedMessage).toList();
+        assertThat(debugs).hasSize(2);
+        assertThat(debugs.get(0)).contains("CannotCreateTransactionException > IllegalStateException > RuntimeException");
+        assertThat(debugs.get(1)).contains("CannotCreateTransactionException");
     }
 
     @Test

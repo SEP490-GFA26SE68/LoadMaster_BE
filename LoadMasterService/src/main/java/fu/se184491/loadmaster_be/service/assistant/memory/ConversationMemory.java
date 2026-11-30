@@ -23,13 +23,24 @@ import java.util.function.Function;
  * với mã số hội thoại, nên ai đọc được là do bước kiểm chủ hội thoại của lượt hỏi và của API báo kết cục quyết định
  * trước khi tới đây. Giữ ở Redis (khoá {@code assistant:memory:<mã số hội thoại>}, 24 giờ); Redis vắng, lỗi hay quá chậm thì
  * dùng bộ nhớ trong tiến trình (tối đa {@value #LOCAL_MAX} hội thoại, cũ nhất ra trước) và không còn hỏi Redis trong
- * {@link #PAUSE}; một lệnh trả lời được nhưng lâu hơn {@link #SLOW} cũng bắt đầu quãng nghỉ đó. Không hàm nào ném lỗi
- * ra ngoài: mất trí nhớ chỉ làm lượt sau kém thông minh, không bao giờ làm hỏng lượt hỏi. Redis lỗi hay chậm được ghi
- * một dòng WARN mỗi {@link #WARN_EVERY}, không kèm nội dung nào.
+ * {@link #PAUSE}; một lệnh trả lời được nhưng lâu hơn {@link #SLOW} cũng bắt đầu quãng nghỉ đó. Lỗi của chính trí nhớ
+ * (Redis hỏng, thẻ lưu hỏng) không bao giờ ném ra ngoài: mất trí nhớ chỉ làm lượt sau kém thông minh, không làm hỏng
+ * lượt hỏi. Chỉ có một ngoại lệ: hàm {@code failuresOf} do nơi gọi đưa vào {@code decide(…, Function)} ném gì thì đi qua
+ * nguyên vẹn (và khi đó không ghi gì). Redis lỗi hay chậm được ghi một dòng WARN mỗi {@link #WARN_EVERY}, không kèm nội
+ * dung nào.
  *
- * <p>Bản trong tiến trình chỉ có khi một lần ghi không vào được Redis (hoặc vào được nhưng chậm), nên nó luôn là bản mới
- * hơn hay bằng bản ở Redis và được đọc trước; ghi nhanh thành công vào Redis thì bản đó bị bỏ. Một lần "báo kết cục" và một thẻ mới của cùng hội thoại được xếp
- * hàng bằng khoá của hội thoại trong tiến trình (nhiều máy chủ cùng ghi một hội thoại cùng lúc thì bản ghi sau thắng).
+ * <p>Bản trong tiến trình chỉ có khi một lần ghi không vào được Redis hoặc vào được nhưng chậm, và hai trường hợp đó có
+ * thời hạn khác nhau:
+ * <ul>
+ *   <li>Ghi không vào được Redis (lỗi, hay đang nghỉ nên bị bỏ qua): bản trong tiến trình là bản DUY NHẤT, nên giữ đủ
+ *       {@link #TTL} và được đọc trước Redis.</li>
+ *   <li>Ghi vào được Redis nhưng chậm: Redis đã có thẻ. Bản trong tiến trình chỉ để lượt sau còn đọc thấy thẻ trong lúc
+ *       Redis nghỉ, nên hết hạn đúng lúc quãng nghỉ kết thúc; từ đó Redis là nguồn duy nhất. Giữ lâu hơn thì nó che mất
+ *       thẻ mới hơn do máy chủ khác ghi vào Redis, và một kết cục báo cho thẻ cũ đó sẽ đè lên thẻ mới.</li>
+ * </ul>
+ * Ghi nhanh thành công vào Redis thì bản trong tiến trình bị bỏ. Một lần "báo kết cục" và một thẻ mới của cùng hội thoại
+ * được xếp hàng bằng khoá của hội thoại trong tiến trình (nhiều máy chủ cùng ghi một hội thoại cùng lúc thì bản ghi sau
+ * thắng).
  */
 @Slf4j
 @Component
@@ -156,11 +167,12 @@ public class ConversationMemory {
         }
     }
 
-    private void putLocal(Long conversationId, CardState card) {
+    /** Giữ {@code card} trong tiến trình tới {@code expiresAt}: {@link #TTL} khi đây là bản duy nhất, hết quãng nghỉ khi Redis đã có thẻ. */
+    private void putLocal(Long conversationId, CardState card, Instant expiresAt) {
         synchronized (local) {
             // Ghi lại thì xếp về cuối: phần tử đầu luôn là bản lâu nhất chưa ai ghi
             local.remove(conversationId);
-            local.put(conversationId, new Local(card, clock.instant().plus(TTL)));
+            local.put(conversationId, new Local(card, expiresAt));
             while (local.size() > LOCAL_MAX) {
                 local.remove(local.keySet().iterator().next());
             }
@@ -193,9 +205,10 @@ public class ConversationMemory {
     }
 
     /**
-     * Ghi vào Redis rồi bỏ bản trong tiến trình; không ghi được thì giữ bản trong tiến trình. Ghi được nhưng chậm thì Redis
-     * nghỉ ngay, và bản trong tiến trình cũng được giữ để lượt sau, trong lúc nghỉ, vẫn đọc thấy thẻ vừa ghi (một lần ghi
-     * nhanh sau đó sẽ bỏ nó). Gọi trong khoá của hội thoại.
+     * Ghi vào Redis rồi bỏ bản trong tiến trình. Không ghi được (lỗi, hay Redis đang nghỉ) thì bản trong tiến trình là bản
+     * duy nhất và giữ đủ {@link #TTL}. Ghi được nhưng chậm thì Redis nghỉ ngay, và bản trong tiến trình được giữ để lượt sau,
+     * trong lúc nghỉ, vẫn đọc thấy thẻ vừa ghi; Redis đã có thẻ nên bản đó chỉ sống tới hết quãng nghỉ (một lần ghi nhanh
+     * sau đó cũng bỏ nó), để sau quãng nghỉ nó không che thẻ mới hơn mà máy chủ khác ghi vào Redis. Gọi trong khoá của hội thoại.
      */
     private void write(Long conversationId, CardState card) {
         if (storeUsable()) {
@@ -204,13 +217,15 @@ public class ConversationMemory {
                 store.put(conversationId, JSON.writeValueAsString(card), TTL);
                 if (!pauseIfSlow(started)) {
                     dropLocal(conversationId);
-                    return;
+                } else {
+                    putLocal(conversationId, card, pausedUntil);
                 }
+                return;
             } catch (RuntimeException e) {
                 storeFailed(e);
             }
         }
-        putLocal(conversationId, card);
+        putLocal(conversationId, card, clock.instant().plus(TTL));
     }
 
     private Optional<CardState> parse(String json) {

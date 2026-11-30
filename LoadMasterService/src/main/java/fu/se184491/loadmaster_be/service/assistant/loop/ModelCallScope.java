@@ -45,6 +45,17 @@ import java.util.function.Supplier;
 @Component
 public class ModelCallScope {
 
+    /**
+     * Khung "gọi thẳng": chạy lần gọi, không đụng EntityManager nào. Cho chỗ dựng tay không có OSIV (test, công cụ chạy
+     * ngoài request) để mã chạy thật không phải rẽ nhánh {@code null}: nó luôn có một khung để đi qua.
+     */
+    public static final ModelCallScope DIRECT = new ModelCallScope(null) {
+        @Override
+        public <T> T call(Supplier<T> modelCall) {
+            return modelCall.get();
+        }
+    };
+
     private final ObjectProvider<EntityManagerFactory> factories;
 
     public ModelCallScope(ObjectProvider<EntityManagerFactory> factories) {

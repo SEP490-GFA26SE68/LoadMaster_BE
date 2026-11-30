@@ -252,4 +252,20 @@ class ModelCallScopeTest {
 
         verify(requestEm, never()).close();
     }
+
+    /** Khung "gọi thẳng" cho test dựng tay: chạy đúng lần gọi, không đụng EntityManager nào, lỗi đi qua nguyên vẹn. */
+    @Test
+    void the_direct_scope_only_runs_the_call_and_touches_no_entity_manager() {
+        EntityManagerHolder holder = boundHolder(emf, requestEm);
+        IllegalStateException failure = new IllegalStateException("hết giờ");
+
+        assertThat(ModelCallScope.DIRECT.call(() -> "xong")).isEqualTo("xong");
+        assertThatThrownBy(() -> ModelCallScope.DIRECT.call(() -> {
+            throw failure;
+        })).isSameAs(failure);
+
+        verify(requestEm, never()).close();
+        verify(emf, never()).createEntityManager();
+        assertThat(TransactionSynchronizationManager.getResource(emf)).isSameAs(holder);
+    }
 }

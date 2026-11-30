@@ -11,7 +11,8 @@ import java.util.List;
  * không làm gì. Một lượt hỏi không bao giờ hỏng vì chỗ này.
  *
  * <p>Mọi hàm ghi mở giao dịch bằng {@code PROPAGATION_REQUIRED}, không phải {@code REQUIRES_NEW}: gọi ngoài giao dịch thì
- * đó là một giao dịch ngắn riêng (có hạn 3 giây, dùng lại kết nối của EntityManager mà request đang giữ); gọi GIỮA một
+ * đó là một giao dịch ngắn riêng (có hạn 3 giây cho thời gian chạy, không tính lúc chờ kết nối từ pool; dùng lại kết nối
+ * của EntityManager mà request đang giữ); gọi GIỮA một
  * giao dịch đang mở thì nó nhập vào giao dịch đó, và một lần ghi lỗi (bị nuốt ở đây) sẽ đánh dấu cả giao dịch ngoài là chỉ
  * còn huỷ được. Vì vậy chỉ gọi sau khi giao dịch chính của lượt hỏi (hay của lệnh gọi API) đã xong, không bao giờ trong nó.
  */

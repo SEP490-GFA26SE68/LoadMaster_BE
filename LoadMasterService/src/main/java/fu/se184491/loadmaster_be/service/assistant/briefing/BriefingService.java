@@ -74,7 +74,7 @@ public class BriefingService {
     private final AssistantBudget budget;
     private final BriefingFactsCollector collector;
     private final Clock clock;
-    /** {@code null}: gọi thẳng, không nhả kết nối (test dựng tay). */
+    /** Khung của lần gọi mô hình; test dựng tay dùng {@link ModelCallScope#DIRECT} (gọi thẳng, không nhả kết nối). */
     private final ModelCallScope modelCalls;
     private final BriefingCache cache;
     private final String systemText;
@@ -90,7 +90,7 @@ public class BriefingService {
     BriefingService(ObjectProvider<ChatModel> chatModels, AssistantProperties properties,
                     AssistantRateLimiter rateLimiter, AssistantBudget budget, BriefingFactsCollector collector,
                     Clock clock) {
-        this(chatModels, properties, rateLimiter, budget, collector, clock, null);
+        this(chatModels, properties, rateLimiter, budget, collector, clock, ModelCallScope.DIRECT);
     }
 
     BriefingService(ObjectProvider<ChatModel> chatModels, AssistantProperties properties,
@@ -143,7 +143,7 @@ public class BriefingService {
         try {
             // Request giữ kết nối DB qua OSIV: nhả nó trong lúc chờ mô hình. Sau lần gọi chỉ còn dùng facts và caller, đều
             // là record thường, không có thực thể JPA nào để thành detached
-            response = modelCalls == null ? model.call(prompt) : modelCalls.call(() -> model.call(prompt));
+            response = modelCalls.call(() -> model.call(prompt));
         } catch (RuntimeException e) {
             log.warn("Gọi mô hình để viết bản tin thất bại: {}", e.getClass().getSimpleName());
             throw new AppException(ErrorCode.ASSISTANT_UNAVAILABLE);

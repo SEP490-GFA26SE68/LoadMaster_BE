@@ -31,15 +31,22 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * mở sẵn (OSIV) thì giao dịch dùng lại đúng kết nối của nó, nên chỗ ghi không đòi thêm kết nối thứ hai từ pool trong lúc
  * kết nối thứ nhất còn bị giữ. Câu lệnh JDBC trần ngoài giao dịch thì có đòi. Riêng lần kiểm bảng chạy {@code REQUIRES_NEW}
  * để một câu lệnh hỏng (bảng không có) không làm hỏng giao dịch của nơi gọi, và có hạn {@value #PROBE_TIMEOUT_SECONDS} giây
- * như một lần ghi: nó chạy khi request còn giữ kết nối thứ nhất, nên không được treo thêm một kết nối nữa.
+ * như một lần ghi. Nó chạy khi request còn giữ kết nối thứ nhất nên cần thêm một kết nối nữa; hạn đó không bao trùm việc chờ
+ * kết nối này (xem dưới).
  *
- * <p>Ghi dùng {@code PROPAGATION_REQUIRED} với hạn {@value #WRITE_TIMEOUT_SECONDS} giây, nên chỉ được gọi NGOÀI giao dịch
- * (xem {@link LearningStore}): gọi giữa một giao dịch đang mở thì nhập vào nó, và một lần ghi lỗi sẽ đánh dấu cả giao dịch
- * ngoài là chỉ còn huỷ được.
+ * <p>Hạn của lần ghi và lần kiểm là hạn của giao dịch, kéo theo hạn của từng câu lệnh JDBC chạy trong nó: chúng chỉ tính
+ * thời gian CHẠY giao dịch và câu lệnh. Chờ lấy một kết nối từ pool nằm ngoài hạn đó, do Hikari chặn bằng
+ * {@code connectionTimeout} của nó; pool cạn thì lần ghi hay lần kiểm có thể chờ chừng ấy trước khi hỏng.
  *
- * <p>Ghi không bao giờ ném lỗi ra ngoài (kể cả hết kết nối hay hỏng lúc commit): chỉ một dòng WARN với tên loại lỗi, không
- * kèm chữ nào của người dùng; stack của lỗi bị nuốt nằm ở một dòng DEBUG riêng. {@link #feedback} báo kết quả bằng giá trị
- * trả về để API không trả thành công khi chưa ghi.
+ * <p>Ghi dùng {@code PROPAGATION_REQUIRED} với hạn {@value #WRITE_TIMEOUT_SECONDS} giây (thời gian chạy), nên chỉ được gọi
+ * NGOÀI giao dịch (xem {@link LearningStore}): gọi giữa một giao dịch đang mở thì nhập vào nó, và một lần ghi lỗi sẽ đánh
+ * dấu cả giao dịch ngoài là chỉ còn huỷ được.
+ *
+ * <p>Ghi không bao giờ ném lỗi ra ngoài (kể cả hết kết nối hay hỏng lúc commit): một dòng WARN với tên loại lỗi, không
+ * kèm chữ nào của người dùng, và một dòng DEBUG chỉ có chuỗi tên lớp của lỗi và các nguyên nhân của nó
+ * ({@link CauseChain#classNames}), không thông điệp và không stack: thông điệp lỗi của DB có thể mang cả hàng dữ liệu đang
+ * ghi (PostgreSQL: {@code Failing row contains (…)}). Stack chỉ có ở lần kiểm bảng hỏng, vì câu kiểm không mang chữ nào của
+ * người dùng. {@link #feedback} báo kết quả bằng giá trị trả về để API không trả thành công khi chưa ghi.
  */
 @Slf4j
 @Component
@@ -49,9 +56,12 @@ public class JdbcLearningStore implements LearningStore {
     static final Duration RECHECK = Duration.ofMinutes(10);
     /** Lần kiểm hỏng vì DB không với tới / pool hết kết nối chưa nói gì về bảng, nên kiểm lại sớm hơn nhiều. */
     static final Duration RECHECK_UNREACHABLE = Duration.ofSeconds(30);
-    /** Một lần ghi không được giữ kết nối quá chừng này (giây). */
+    /**
+     * Hạn của một lần ghi (giây): thời gian chạy giao dịch và câu lệnh, không tính lúc chờ lấy kết nối từ pool (Hikari
+     * {@code connectionTimeout} chặn việc đó).
+     */
     static final int WRITE_TIMEOUT_SECONDS = 3;
-    /** Một lần kiểm bảng cũng không được giữ kết nối quá chừng này (giây). */
+    /** Hạn của một lần kiểm bảng (giây), tính như {@link #WRITE_TIMEOUT_SECONDS}: chỉ thời gian chạy, không tính lúc chờ kết nối. */
     static final int PROBE_TIMEOUT_SECONDS = 3;
     static final int QUESTION_MAX_CHARS = 1000;
     static final int NOTE_MAX_CHARS = 300;
@@ -250,8 +260,9 @@ public class JdbcLearningStore implements LearningStore {
 
     private static void writeFailed(RuntimeException e) {
         log.warn("Không ghi được tín hiệu học của trợ lý, lượt hỏi vẫn chạy: {}", e.getClass().getSimpleName());
-        // Stack có thể kèm chữ của người dùng (câu hỏi, ghi chú) nên chỉ ở DEBUG, tắt trên máy chủ thật
-        log.debug("Chi tiết lỗi ghi tín hiệu học của trợ lý", e);
+        // Không đưa chính lỗi vào log, kể cả ở DEBUG: thông điệp (và stack mang theo nó) có thể chứa chữ của người dùng,
+        // PostgreSQL ghi cả hàng đang ghi vào đó ("Failing row contains (...)"). Chuỗi tên lớp đủ để dò loại lỗi.
+        log.debug("Chuỗi lỗi ghi tín hiệu học của trợ lý: {}", CauseChain.classNames(e));
     }
 
     // ---- Đọc ----

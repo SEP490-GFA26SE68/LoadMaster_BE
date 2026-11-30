@@ -52,4 +52,29 @@ class CauseChainTest {
 
         assertThat(CauseChain.contains(first, IllegalStateException.class)).isFalse();
     }
+
+    /** Chuỗi tên lớp là thứ duy nhất đủ an toàn để ghi log: thông điệp lỗi có thể mang chữ của người dùng. */
+    @Test
+    void theChainOfClassNamesListsOnlyClassesFromOutsideIn() {
+        RuntimeException error = new RuntimeException("CÂU-HỎI-RIÊNG-TƯ ngoài",
+                new IllegalArgumentException("CÂU-HỎI-RIÊNG-TƯ giữa", new IllegalStateException("CÂU-HỎI-RIÊNG-TƯ sâu")));
+
+        assertThat(CauseChain.classNames(error)).isEqualTo("RuntimeException > IllegalArgumentException > IllegalStateException");
+        assertThat(CauseChain.classNames(new IllegalStateException("x"))).isEqualTo("IllegalStateException");
+        assertThat(CauseChain.classNames(null)).isEmpty();
+    }
+
+    @Test
+    void theChainOfClassNamesAlsoStopsAtTenLevelsAndAtACycle() {
+        Throwable chain = new IllegalStateException("đáy");
+        for (int level = 0; level < 12; level++) {
+            chain = new RuntimeException("tầng " + level, chain);
+        }
+        assertThat(CauseChain.classNames(chain).split(" > ")).hasSize(CauseChain.MAX_DEPTH);
+
+        RuntimeException first = new RuntimeException("một");
+        RuntimeException second = new IllegalStateException("hai", first);
+        first.initCause(second);
+        assertThat(CauseChain.classNames(first).split(" > ")).hasSizeLessThanOrEqualTo(CauseChain.MAX_DEPTH);
+    }
 }

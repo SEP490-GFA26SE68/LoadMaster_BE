@@ -87,7 +87,7 @@ public class AssistantLoop {
 
     private final AssistantProperties properties;
     private final Clock clock;
-    /** {@code null}: gọi thẳng, không nhả kết nối (test dựng tay). */
+    /** Khung của mọi lần gọi mô hình; test dựng tay dùng {@link ModelCallScope#DIRECT} (gọi thẳng, không nhả kết nối). */
     private final ModelCallScope modelCalls;
 
     @Autowired
@@ -96,7 +96,7 @@ public class AssistantLoop {
     }
 
     AssistantLoop(AssistantProperties properties, Clock clock) {
-        this(properties, clock, null);
+        this(properties, clock, ModelCallScope.DIRECT);
     }
 
     AssistantLoop(AssistantProperties properties, Clock clock, ModelCallScope modelCalls) {
@@ -256,7 +256,7 @@ public class AssistantLoop {
 
     /** Mọi lần gọi mô hình của vòng đi qua đây: trong lúc chờ, request không giữ kết nối DB ({@link ModelCallScope}). */
     private ChatResponse invoke(ChatModel model, Prompt request) {
-        return modelCalls == null ? model.call(request) : modelCalls.call(() -> model.call(request));
+        return modelCalls.call(() -> model.call(request));
     }
 
     private static AppException unavailable(RuntimeException error) {

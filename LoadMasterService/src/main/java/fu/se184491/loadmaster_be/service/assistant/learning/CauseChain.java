@@ -26,4 +26,22 @@ public final class CauseChain {
         }
         return false;
     }
+
+    /**
+     * Chuỗi tên lớp của {@code error} và các nguyên nhân bên trong (từ ngoài vào, tối đa {@value #MAX_DEPTH} tầng), nối bằng
+     * {@code " > "}, ví dụ {@code "CannotCreateTransactionException > PSQLException"}. Chỉ có tên lớp, không thông điệp và không
+     * stack: đây là thứ duy nhất đủ an toàn để ghi log khi lỗi có thể mang chữ của người dùng (PostgreSQL ghi cả hàng vào
+     * thông điệp: {@code Failing row contains (…)}). Lỗi {@code null} cho chuỗi rỗng.
+     */
+    public static String classNames(Throwable error) {
+        StringBuilder names = new StringBuilder();
+        Throwable current = error;
+        for (int depth = 0; current != null && depth < MAX_DEPTH; depth++, current = current.getCause()) {
+            if (depth > 0) {
+                names.append(" > ");
+            }
+            names.append(current.getClass().getSimpleName());
+        }
+        return names.toString();
+    }
 }

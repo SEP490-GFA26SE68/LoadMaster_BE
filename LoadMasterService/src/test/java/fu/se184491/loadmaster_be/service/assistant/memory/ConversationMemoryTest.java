@@ -303,6 +303,48 @@ class ConversationMemoryTest {
         assertThat(memory.lastCard(CONVERSATION)).contains(newer);
     }
 
+    /**
+     * Bản trong tiến trình sau lần ghi chậm CHỈ che Redis trong lúc nghỉ: hết nghỉ là hết hạn. Nếu nó sống 24 giờ, thẻ cũ
+     * sẽ che thẻ mới do một máy chủ khác ghi vào Redis, và một kết cục báo cho thẻ cũ sẽ ghi đè thẻ mới.
+     */
+    @Test
+    void theProcessCopyAfterASlowWriteEndsWithThePauseSoANewerCardFromAnotherServerWinsAndAStaleOutcomeIsRefused() {
+        ConversationMemory serverA = memory();
+        ConversationMemory serverB = new ConversationMemory(store, clock);
+        CardState staleCard = card("k_AAAAAAAAAAAAAAAAAAAAAA");
+        CardState newerCard = card("k_BBBBBBBBBBBBBBBBBBBBBB");
+        storeTakes(400);
+        serverA.remember(CONVERSATION, staleCard);
+        store.whileCalling = () -> { };
+        serverB.remember(CONVERSATION, newerCard);
+
+        // Trong lúc nghỉ, A không hỏi Redis nên vẫn thấy bản của mình
+        assertThat(serverA.lastCard(CONVERSATION)).contains(staleCard);
+
+        clock.set(clock.instant().plus(ConversationMemory.PAUSE));
+        assertThat(serverA.lastCard(CONVERSATION)).as("hết nghỉ thì thấy thẻ mới trong Redis").contains(newerCard);
+        int writes = store.puts;
+        assertThat(serverA.decide(CONVERSATION, staleCard.cardId(), CardState.DONE, 2, List.of())).isFalse();
+        assertThat(serverA.decide(CONVERSATION, staleCard.cardId(), CardState.DONE, 2, latest -> List.of())).isEmpty();
+        assertThat(store.puts).as("kết cục của thẻ cũ không ghi gì").isEqualTo(writes);
+        assertThat(serverB.lastCard(CONVERSATION)).contains(newerCard);
+    }
+
+    @Test
+    void theProcessCopyAfterAFailedWriteKeepsItsFullDayAsBefore() {
+        store.down = true;
+        ConversationMemory memory = memory();
+        CardState card = card("k_AAAAAAAAAAAAAAAAAAAAAA");
+        memory.remember(CONVERSATION, card);
+        store.down = false;
+
+        clock.set(T0.plus(Duration.ofHours(23)));
+        assertThat(memory.lastCard(CONVERSATION)).as("ghi hỏng thì bản trong tiến trình vẫn sống tới 24 giờ").contains(card);
+
+        clock.set(T0.plus(Duration.ofHours(24)));
+        assertThat(memory.lastCard(CONVERSATION)).isEmpty();
+    }
+
     @Test
     void whenEveryRedisWorkerIsStuckTheTurnFallsBackToTheProcessAtOnceInsteadOfWaitingForTheTimeout() throws Exception {
         @SuppressWarnings("unchecked")

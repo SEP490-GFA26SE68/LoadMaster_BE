@@ -58,7 +58,7 @@ public class TryExtractService {
     private final AssistantProperties properties;
     private final AssistantRateLimiter rateLimiter;
     private final AssistantBudget budget;
-    /** {@code null}: gọi thẳng, không nhả kết nối (test dựng tay). */
+    /** Khung của lần gọi mô hình; test dựng tay dùng {@link ModelCallScope#DIRECT} (gọi thẳng, không nhả kết nối). */
     private final ModelCallScope modelCalls;
     private final String systemText;
     private final String schema;
@@ -78,7 +78,7 @@ public class TryExtractService {
 
     TryExtractService(ObjectProvider<ChatModel> chatModels, AssistantProperties properties,
                       AssistantRateLimiter rateLimiter, AssistantBudget budget) {
-        this(chatModels, properties, rateLimiter, budget, null);
+        this(chatModels, properties, rateLimiter, budget, ModelCallScope.DIRECT);
     }
 
     public TryExtractResult extract(String text, String locale, String clientIp) {
@@ -103,7 +103,7 @@ public class TryExtractService {
         try {
             // Request giữ kết nối DB qua OSIV: nhả nó trong lúc chờ mô hình. Sau lần gọi chỉ còn dùng chữ và số của lượt này,
             // không có thực thể JPA nào để thành detached
-            response = modelCalls == null ? model.call(prompt) : modelCalls.call(() -> model.call(prompt));
+            response = modelCalls.call(() -> model.call(prompt));
         } catch (RuntimeException e) {
             // Không ghi prompt hay mô tả của khách vào log
             log.warn("Gọi mô hình để đọc mô tả hàng thất bại: {}", e.getClass().getSimpleName());
