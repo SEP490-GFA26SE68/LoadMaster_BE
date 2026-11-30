@@ -177,6 +177,8 @@ public class AssistantService {
         }
         budget.ensureAvailable();
 
+        // Sau vòng gọi mô hình thực thể này là detached (ModelCallScope nhả EntityManager của request): chỉ còn dùng cho
+        // save, tức merge (hội thoại không có quan hệ lazy nào)
         AssistantConversation conversation = ownedConversation(command);
         Instant askedAt = clock.instant();
         List<AssistantMessage> latest = latestMessages(conversation);
