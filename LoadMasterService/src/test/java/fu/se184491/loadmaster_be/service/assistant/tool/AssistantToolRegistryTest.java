@@ -124,6 +124,53 @@ class AssistantToolRegistryTest {
         }
     }
 
+    /** Bản cũ của một công cụ: ứng dụng chỉ khai {@code proposal} thấy đúng lược đồ này, không hơn. */
+    public static class PairOlderTools implements AssistantTool {
+        @Override
+        public Set<UserRole> roles() {
+            return Set.of(UserRole.DISPATCHER);
+        }
+
+        @Override
+        public boolean needsProposal() {
+            return true;
+        }
+
+        @Tool(name = "propose_pair", description = "Soạn thẻ")
+        public String propose(@ToolParam(description = "Ký hiệu") String ref) {
+            return "{\"from\":\"older\"}";
+        }
+    }
+
+    /** Bản cùng tên có thêm tham số, chỉ cho ứng dụng khai {@code proposal_v2}. */
+    public static class PairCardsTools implements AssistantTool {
+        private final Set<UserRole> roles;
+
+        public PairCardsTools() {
+            this(Set.of(UserRole.DISPATCHER));
+        }
+
+        public PairCardsTools(Set<UserRole> roles) {
+            this.roles = roles;
+        }
+
+        @Override
+        public Set<UserRole> roles() {
+            return roles;
+        }
+
+        @Override
+        public boolean needsCards() {
+            return true;
+        }
+
+        @Tool(name = "propose_pair", description = "Soạn thẻ")
+        public String propose(@ToolParam(description = "Ký hiệu") String ref,
+                              @ToolParam(required = false, description = "Bước tiếp") List<String> nextSteps) {
+            return "{\"from\":\"cards\"}";
+        }
+    }
+
     public static class DuplicateTools implements AssistantTool {
         @Override
         public Set<UserRole> roles() {
@@ -324,5 +371,58 @@ class AssistantToolRegistryTest {
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("getTrip");
         assertThatThrownBy(() -> registry(new NobodyTools()))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("NobodyTools");
+    }
+
+    // ---- Cùng tên: bản cũ cho ứng dụng không có proposal_v2, bản mới (needsCards) cho ứng dụng có ----
+
+    private static String schemaOf(ToolCallback tool) {
+        return tool.getToolDefinition().inputSchema();
+    }
+
+    @Test
+    void aCardsVariantOfTheSameNameReplacesTheOlderToolOnlyForAppsThatDrawDispatchCards() {
+        AssistantToolRegistry registry = registry(new PairOlderTools(), new PairCardsTools());
+
+        List<ToolCallback> older = registry.toolsFor(ToolScope.of(UserRole.DISPATCHER).withProposals(), new ToolCallLog());
+        List<ToolCallback> cards = registry.toolsFor(ToolScope.of(UserRole.DISPATCHER).withCards(), new ToolCallLog());
+
+        assertThat(names(older)).containsExactly("propose_pair");
+        assertThat(schemaOf(older.getFirst())).contains("\"ref\"").doesNotContain("nextSteps");
+        assertThat(older.getFirst().call("{\"ref\":\"R1\"}")).contains("older");
+        assertThat(names(cards)).containsExactly("propose_pair");
+        assertThat(schemaOf(cards.getFirst())).contains("\"ref\"").contains("nextSteps");
+        assertThat(cards.getFirst().call("{\"ref\":\"R1\"}")).contains("cards");
+        assertThat(names(registry.toolsFor(ToolScope.of(UserRole.DISPATCHER), new ToolCallLog()))).isEmpty();
+    }
+
+    @Test
+    void theOrderOfTheTwoBeansDoesNotMatter() {
+        AssistantToolRegistry registry = registry(new PairCardsTools(), new PairOlderTools());
+
+        List<ToolCallback> cards = registry.toolsFor(ToolScope.of(UserRole.DISPATCHER).withCards(), new ToolCallLog());
+
+        assertThat(names(cards)).containsExactly("propose_pair");
+        assertThat(schemaOf(cards.getFirst())).contains("nextSteps");
+    }
+
+    /** Bản mới chỉ thay bản cũ khi chính nó dùng được: vai trò không khớp thì người hỏi vẫn có bản cũ. */
+    @Test
+    void theCardsVariantOnlyReplacesTheOlderToolWhenItIsAllowedItself() {
+        AssistantToolRegistry registry = registry(new PairOlderTools(), new PairCardsTools(Set.of(UserRole.MANAGER)));
+
+        List<ToolCallback> tools = registry.toolsFor(ToolScope.of(UserRole.DISPATCHER).withCards(), new ToolCallLog());
+
+        assertThat(names(tools)).containsExactly("propose_pair");
+        assertThat(schemaOf(tools.getFirst())).doesNotContain("nextSteps");
+    }
+
+    @Test
+    void onlyTheOlderAndTheCardsVariantMayShareANameAnyOtherPairFailsAtStartup() {
+        assertThatThrownBy(() -> registry(new PairOlderTools(), new PairOlderTools()))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("propose_pair");
+        assertThatThrownBy(() -> registry(new PairCardsTools(), new PairCardsTools()))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("propose_pair");
+        assertThatThrownBy(() -> registry(new ProposerTools(), new PairOlderTools(), new DispatcherTools(),
+                new DuplicateTools())).isInstanceOf(IllegalStateException.class).hasMessageContaining("get_trip");
     }
 }

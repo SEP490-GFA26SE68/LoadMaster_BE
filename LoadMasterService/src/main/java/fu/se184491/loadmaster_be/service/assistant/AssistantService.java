@@ -257,7 +257,8 @@ public class AssistantService {
         Prompt prompt = new Prompt(promptMessages(command, page, currentTripCode, lastCard, latest, question, locale,
                 askedAt));
         AssistantTurn turn = turnOf(caller, conversation, latest, question, locale, command.viewer(), page,
-                currentTripCode, lastCard, command.supportsOpenPage(), command.supportsProposal());
+                currentTripCode, lastCard, command.supportsOpenPage(), command.supportsProposal(),
+                command.supportsCards());
 
         // Token của mọi lần gọi mô hình tính vào hạn mức, kể cả khi lượt hỏng ở vòng sau
         ToolCallLog toolLog = new ToolCallLog();
@@ -359,8 +360,9 @@ public class AssistantService {
             memory.remember(saved.conversation().getId(), CardState.opened(proposal, turn::refOf, now));
         }
         if (learning != null) {
+            // Thẻ một việc không có dòng: kết cục của cả thẻ là một "dòng" duy nhất
             learning.card(proposal.id(), saved.messageId(), proposal.type(), proposal.tripCode(),
-                    proposal.items().size(), now);
+                    ActionProposal.totalOf(proposal.type(), proposal.items().size()), now);
         }
     }
 
@@ -468,7 +470,7 @@ public class AssistantService {
         // Đọc thẻ gần nhất đúng một lần, ngay trong khoá của hội thoại: kiểm okCount, dựng dòng lỗi và ghi kết cục đều trên
         // cùng bản thẻ đó (Redis chậm thì mỗi lần đọc thêm là một lần chờ thêm)
         CardState card = memory.decide(conversation.getId(), cardId, outcome.status(), outcome.okCount(), latest -> {
-            if (outcome.okCount() > latest.items().size()) {
+            if (outcome.okCount() > latest.total()) {
                 throw new AppException(ErrorCode.INVALID_INPUT);
             }
             return failuresOf(outcome, latest);
@@ -537,8 +539,17 @@ public class AssistantService {
         }
     }
 
-    /** Dòng lỗi theo ký hiệu của yêu cầu trên thẻ: chỉ số ngoài thẻ bị bỏ, mỗi yêu cầu giữ lỗi đầu tiên. */
+    /**
+     * Dòng lỗi theo ký hiệu của yêu cầu trên thẻ: chỉ số ngoài thẻ bị bỏ, mỗi yêu cầu giữ lỗi đầu tiên. Thẻ một việc không có
+     * dòng: dòng lỗi chỉ số 0 là lỗi của cả thẻ (không có ký hiệu), chỉ số khác trỏ ra ngoài thẻ nên bị bỏ.
+     */
     private static List<CardState.Failure> failuresOf(CardOutcomeRequest outcome, CardState card) {
+        if (ActionProposal.isSingleTask(card.type())) {
+            return outcome.failures() == null ? List.of() : outcome.failures().stream()
+                    .filter(failure -> failure != null && Integer.valueOf(0).equals(failure.itemIndex()))
+                    .findFirst().map(failure -> List.of(new CardState.Failure(null, failure.code())))
+                    .orElse(List.of());
+        }
         Map<String, CardState.Failure> byRef = new LinkedHashMap<>();
         for (CardOutcomeRequest.Failure failure : outcome.failures() == null
                 ? List.<CardOutcomeRequest.Failure>of() : outcome.failures()) {
@@ -635,13 +646,16 @@ public class AssistantService {
      * {@code handoff_offered}; các tin gần nhất cộng câu hỏi này đi vào mô tả của yêu cầu hỗ trợ. {@code opensPages}:
      * ứng dụng khách khai mở được màn, nên công cụ mở màn được mời mô hình dùng. {@code showsProposals}: ứng dụng khách
      * khai vẽ được thẻ đề xuất, nên kết quả công cụ có ký hiệu để dựng thẻ và công cụ soạn thẻ được mời điều phối viên dùng.
-     * {@code lastCard}: thẻ gần nhất của hội thoại (hoặc {@code null}); ký hiệu các dòng của nó được nạp lại để lượt này
-     * soạn lại được thẻ mà không phải đọc lại danh sách.
+     * {@code showsCards}: ứng dụng khai vẽ được thẻ điều phối ({@code proposal_v2}, kéo theo thẻ đề xuất), nên đơn nhận
+     * chuyến có ký hiệu {@code DN…} và công cụ soạn thẻ điều phối được mời điều phối viên dùng. {@code lastCard}: thẻ gần
+     * nhất của hội thoại (hoặc {@code null}); ký hiệu các dòng của nó được nạp lại để lượt này soạn lại được thẻ mà không
+     * phải đọc lại danh sách.
      */
     private static AssistantTurn turnOf(AssistantCaller caller, AssistantConversation conversation,
                                         List<AssistantMessage> latest, String question, String locale,
                                         ViewerContext viewer, AssistantPage page, String currentTripCode,
-                                        CardState lastCard, boolean opensPages, boolean showsProposals) {
+                                        CardState lastCard, boolean opensPages, boolean showsProposals,
+                                        boolean showsCards) {
         AssistantMessage previous = latest.isEmpty() ? null : latest.getLast();
         boolean invited = previous != null && previous.getRole() == AssistantMessageRole.ASSISTANT
                 && previous.isHandoffOffered();
@@ -654,12 +668,15 @@ public class AssistantService {
         ToolScope scope = viewerPlanId == null ? scopeOf(caller) : scopeOf(caller).withViewer();
         scope = opensPages ? scope.withOpenPages() : scope;
         scope = showsProposals ? scope.withProposals() : scope;
+        scope = showsCards ? scope.withCards() : scope;
         AssistantTurn turn = new AssistantTurn(scope, locale, conversation == null ? null : conversation.getId(), invited,
                 conversation == null ? null : conversation.getHandoffTicketCode(), recent, viewerPlanId,
                 currentTripCode, page.pathFor(currentTripCode));
         if (lastCard != null) {
             for (CardState.CardItem item : lastCard.items()) {
-                turn.seedRef(item.ref(), item.requirementId(), item.customerName(), item.destination());
+                // Đúng chữ prompt đã đưa cho mô hình (nháy kép bỏ, một dòng): bộ lọc ký hiệu so với chữ mô hình có thể chép
+                turn.seedRef(item.ref(), item.requirementId(), AssistantPromptBuilder.shownName(item.customerName()),
+                        AssistantPromptBuilder.shownName(item.destination()));
             }
         }
         return turn;

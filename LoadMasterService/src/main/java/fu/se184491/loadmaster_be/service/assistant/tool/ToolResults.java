@@ -78,17 +78,35 @@ public final class ToolResults {
         return JSON.writeValueAsString(Map.of("error", code));
     }
 
+    /**
+     * Số dòng đầu của trang mà {@link #json} thật sự gửi đi (bỏ dòng cuối tới khi vừa {@value #MAX_CHARS} ký tự). Công cụ cấp
+     * ký hiệu cho từng dòng dùng số này để chỉ cấp cho dòng mô hình nhìn thấy: ký hiệu của dòng bị bỏ là ký hiệu mô hình
+     * không bao giờ biết.
+     */
+    public static int fittingRows(ToolPage<?> page) {
+        return fit(page).kept();
+    }
+
     /** Bỏ dòng cuối tới khi vừa; số dòng đã gửi đổi theo. */
     private static String fitPage(ToolPage<?> page) {
+        Fit fit = fit(page);
+        return fit.json() != null ? fit.json() : partial(JSON.writeValueAsString(page));
+    }
+
+    /** Trang đã bỏ bớt dòng cho vừa: số dòng giữ lại và JSON của nó ({@code null} khi cả trang không dòng cũng không vừa). */
+    private static Fit fit(ToolPage<?> page) {
         List<?> rows = page.rows() == null ? List.of() : page.rows();
         for (int kept = rows.size(); kept >= 0; kept--) {
             boolean cut = page.truncated() || kept < rows.size();
             String out = JSON.writeValueAsString(new ToolPage<>(page.total(), kept, rows.subList(0, kept), cut));
             if (out.length() <= MAX_CHARS) {
-                return out;
+                return new Fit(kept, out);
             }
         }
-        return partial(JSON.writeValueAsString(page));
+        return new Fit(0, null);
+    }
+
+    private record Fit(int kept, String json) {
     }
 
     /** Phần đầu dài nhất của chuỗi còn vừa trong một đối tượng JSON; tìm nhị phân vì ký tự thoát làm chuỗi dài ra. */
