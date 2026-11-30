@@ -2,6 +2,7 @@ package fu.se184491.loadmaster_be.service.account.Impl;
 
 import fu.se184491.loadmaster_be.client.BrevoClient;
 import fu.se184491.loadmaster_be.client.KeycloakAdminClient;
+import fu.se184491.loadmaster_be.client.KeycloakPasswordVerifier;
 import fu.se184491.loadmaster_be.config.FrontendUrls;
 import fu.se184491.loadmaster_be.constant.account.UserRole;
 import fu.se184491.loadmaster_be.constant.account.UserStatus;
@@ -69,6 +70,7 @@ public class UserServiceImpl implements UserService {
     private final UserRepository userRepository;
     private final CompanyRepository companyRepository;
     private final KeycloakAdminClient keycloakAdminClient;
+    private final KeycloakPasswordVerifier keycloakPasswordVerifier;
     private final CurrentUserService currentUserService;
     private final TemporaryPasswordGenerator temporaryPasswordGenerator;
     private final CompanyAgreementRepository companyAgreementRepository;
@@ -173,11 +175,23 @@ public class UserServiceImpl implements UserService {
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
 
         try {
+            // Token chỉ nói người này đã đăng nhập, không nói người đang cầm máy biết mật khẩu
+            if (!keycloakPasswordVerifier.matches(keycloakUsername(jwt, user), request.currentPassword())) {
+                throw new AppException(ErrorCode.PASSWORD_INCORRECT);
+            }
             keycloakAdminClient.setPassword(keycloakId, request.newPassword(), false);
+        } catch (AppException ex) {
+            throw ex;
         } catch (Exception ex) {
             log.error("Failed to update password in Keycloak: {}", ex.getMessage(), ex);
             throw new AppException(ErrorCode.INTERNAL_SERVER_ERROR, "Không thể cập nhật mật khẩu, vui lòng thử lại sau.");
         }
+    }
+
+    /** Tên đăng nhập Keycloak của chính token; token không mang thì email trong DB (lúc tạo tài khoản hai giá trị là một). */
+    private static String keycloakUsername(Jwt jwt, User user) {
+        String username = jwt.getClaimAsString("preferred_username");
+        return username == null || username.isBlank() ? user.getEmail() : username;
     }
 
     @Transactional(readOnly = true)
