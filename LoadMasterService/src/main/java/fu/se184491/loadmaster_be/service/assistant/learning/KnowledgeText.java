@@ -33,26 +33,45 @@ public final class KnowledgeText {
     private static final String DIGIT = "[0-9]";
     private static final String NEXT_DIGIT = "(?:" + SEP + "{0,3}" + DIGIT + ")";
 
-    /** Ký tự của phần tên và tên miền email; {@code \w} theo Unicode nên có cả chữ có dấu tiếng Việt. */
-    private static final Pattern EMAIL = Pattern.compile("[\\w.+%\\-]+@[\\w\\-]+(?:\\.[\\w\\-]+)+",
+    /**
+     * Độ dài tối đa được quét (ký tự, đo lại sau khi chuẩn hoá vì NFKC có thể nở chữ). Lớn hơn nhiều mốc cắt của mọi nơi gọi
+     * nên chữ người duyệt thấy không đổi; phần vượt bị bỏ, đuôi ở mốc coi như bị cắt ngang.
+     */
+    static final int MAX_SCAN_CHARS = 8_000;
+
+    /**
+     * Ký tự của phần tên và tên miền email; {@code \w} theo Unicode nên có cả chữ có dấu tiếng Việt. Chỉ bắt đầu ở đầu một dãy
+     * ký tự và không lùi lại, nên dãy dài không dấu cách vẫn quét một lần.
+     */
+    private static final String EMAIL_NAME = "(?<![\\w.+%\\-])[\\w.+%\\-]++@";
+    private static final Pattern EMAIL = Pattern.compile(EMAIL_NAME + "[\\w\\-]++(?:\\.[\\w\\-]++)+",
             Pattern.UNICODE_CHARACTER_CLASS);
 
-    /** Ngày {@code dd/mm/yyyy}: giữ nguyên, không để số điện thoại "ăn" vào ngày hoặc con số đứng sau nó. */
-    private static final String DATE = "[0-9]{1,2}[/.\\-][0-9]{1,2}[/.\\-][0-9]{2,4}(?![0-9])";
-    /** Số tiền / khối lượng có chấm ngăn nghìn ({@code 12.000.000}, {@code 3.500}): giữ nguyên. Chữ số đầu khác 0. */
-    private static final String THOUSANDS = "[1-9][0-9]{0,2}(?:\\.[0-9]{3})+(?:,[0-9]+)?(?![0-9])";
-    /** {@code +NN} rồi 7 đến 12 chữ số nữa (mã quốc gia 1 đến 3 chữ số, tổng tối đa 15 như E.164). */
-    private static final String INTERNATIONAL = "\\+[0-9]{1,3}" + NEXT_DIGIT + "{7,12}(?![0-9])";
+    /** Con số được giữ phải đứng trọn: trước và sau nó không còn chữ số nào nối bằng chấm, gạch hay gạch chéo. */
+    private static final String NUMBER_START = "(?<![0-9][./\\-]?)";
+    private static final String NUMBER_END = "(?![./\\-]?[0-9])";
+    /** Ngày {@code dd/mm/yyyy} có thật: giữ nguyên, không để số điện thoại "ăn" vào ngày hoặc con số đứng sau nó. */
+    private static final String DATE = NUMBER_START + "(?:0?[1-9]|[12][0-9]|3[01])[/.\\-](?:0?[1-9]|1[0-2])[/.\\-]"
+            + "(?:19|20)[0-9]{2}" + NUMBER_END;
+    /**
+     * Số tiền / khối lượng có chấm ngăn nghìn ({@code 12.000.000}, {@code 3.500}): giữ nguyên. Chữ số đầu khác 0; dãy 10 đến 12
+     * chữ số bắt đầu bằng 84 thì coi là số điện thoại (che dư còn hơn lộ số).
+     */
+    private static final String THOUSANDS = NUMBER_START + "(?!84(?:\\.?[0-9]){8,10}" + NUMBER_END + ")"
+            + "[1-9][0-9]{0,2}(?:\\.[0-9]{3})+(?:,[0-9]+)?" + NUMBER_END;
+    /** {@code +NN} hay {@code 00NN} rồi 7 đến 12 chữ số nữa (mã quốc gia 1 đến 3 chữ số, tổng tối đa 15 như E.164). */
+    private static final String INTERNATIONAL = "(?:\\+[0-9]{1,3}|(?<![0-9])(?<!\\w[./\\-])00" + SEP + "?[1-9][0-9]{0,2})" + NEXT_DIGIT
+            + "{7,12}(?![0-9])";
     /** Đầu số {@code 0} hay {@code 84} (ngoặc quanh nó được), rồi 8 đến 10 chữ số nữa; không bắt đầu giữa một dãy số dài hơn. */
     private static final String NATIONAL = "(?<![0-9])\\(?(?:0|84)\\)?" + NEXT_DIGIT + "{8,10}(?![0-9])";
     private static final Pattern NUMBERS = Pattern.compile("(?<keep>" + DATE + "|" + THOUSANDS + ")|(?<phone>" + INTERNATIONAL
             + "|" + NATIONAL + ")", Pattern.UNICODE_CHARACTER_CLASS);
 
     /** Dãy chữ số (kèm dấu ngăn) nằm sát cuối chuỗi: nửa sau của một số bị cắt ngang. */
-    private static final Pattern TAIL_NUMBER = Pattern.compile("(?<![0-9])\\+?\\(?[0-9]" + NEXT_DIGIT + "{2,}" + SEP + "*\\z",
-            Pattern.UNICODE_CHARACTER_CLASS);
+    private static final Pattern TAIL_NUMBER = Pattern.compile("(?<![0-9]" + SEP + "{0,3})\\+?\\(?[0-9]" + NEXT_DIGIT
+            + "{2,}+" + SEP + "*+\\z", Pattern.UNICODE_CHARACTER_CLASS);
     /** Email viết dở ở cuối chuỗi: có phần tên và dấu {@code @} mà chưa có tên miền đầy đủ. */
-    private static final Pattern TAIL_EMAIL = Pattern.compile("[\\w.+%\\-]+@[\\w.\\-]*\\z", Pattern.UNICODE_CHARACTER_CLASS);
+    private static final Pattern TAIL_EMAIL = Pattern.compile(EMAIL_NAME + "[\\w.\\-]*+\\z", Pattern.UNICODE_CHARACTER_CLASS);
 
     private KnowledgeText() {
     }
@@ -108,9 +127,14 @@ public final class KnowledgeText {
         if (raw == null) {
             return null;
         }
-        String text = EMAIL.matcher(readable(raw)).replaceAll("<email>");
-        return NUMBERS.matcher(text).replaceAll(match ->
+        String head = cut(raw, MAX_SCAN_CHARS);
+        String readable = readable(head);
+        String scanned = cut(readable, MAX_SCAN_CHARS);
+        boolean dropped = head.length() < raw.length() || scanned.length() < readable.length();
+        String text = scanned.indexOf('@') < 0 ? scanned : EMAIL.matcher(scanned).replaceAll("<email>");
+        String masked = NUMBERS.matcher(text).replaceAll(match ->
                 Matcher.quoteReplacement(match.group("keep") != null ? match.group() : "<sdt>"));
+        return dropped ? maskTail(masked) : masked;
     }
 
     /**
@@ -123,8 +147,13 @@ public final class KnowledgeText {
         if (masked == null || raw.codePointCount(0, raw.length()) < storedChars) {
             return masked;
         }
-        String withoutPartialEmail = TAIL_EMAIL.matcher(masked).replaceFirst("<email>");
-        return TAIL_NUMBER.matcher(withoutPartialEmail).replaceFirst("<sdt>");
+        return maskTail(masked);
+    }
+
+    /** Che dãy chữ số và email viết dở ở cuối một chữ bị cắt ngang. */
+    private static String maskTail(String masked) {
+        String text = masked.indexOf('@') < 0 ? masked : TAIL_EMAIL.matcher(masked).replaceFirst("<email>");
+        return TAIL_NUMBER.matcher(text).replaceFirst("<sdt>");
     }
 
     /** {@link #mask} rồi cắt còn {@code maxChars} ký tự (che trước, để số điện thoại vắt qua mốc cắt không lộ một phần). */

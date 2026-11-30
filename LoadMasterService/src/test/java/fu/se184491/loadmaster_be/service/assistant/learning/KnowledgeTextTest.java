@@ -5,9 +5,11 @@ import fu.se184491.loadmaster_be.exception.ErrorCode;
 import org.junit.jupiter.api.Test;
 
 import java.text.Normalizer;
+import java.time.Duration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 /** Làm sạch chữ của mục kiến thức (một dòng, không thẻ giả, không dấu đầu dòng) và che thông tin riêng ở tín hiệu. */
 class KnowledgeTextTest {
@@ -164,6 +166,52 @@ class KnowledgeTextTest {
         assertThat(KnowledgeText.mask("Xe 51C-123.45 chở 3.500 kg ngày 26/11/2026, gọi 0912.345.678 nhé"))
                 .isEqualTo("Xe 51C-123.45 chở 3.500 kg ngày 26/11/2026, gọi <sdt> nhé");
         assertThat(KnowledgeText.mask("Hạn 01/12/2026 liên hệ 0912345678")).isEqualTo("Hạn 01/12/2026 liên hệ <sdt>");
+    }
+
+    /** Số viết theo nhóm giống ngày tháng hay số tiền vẫn là số điện thoại: phần "giữ nguyên" không được thắng một số dài hơn. */
+    @Test
+    void phoneNumbersGroupedLikeADateOrAnAmountAreStillMasked() {
+        for (String phone : new String[] {"09.12.34.56.78", "09-12-34-56-78", "09/12/34/56/78", "08.12.34.56.78",
+                "09.12.345.678", "09.12.2026.78", "84-91-234-5678", "84.91.234.5678", "84.912.345.678", "0084912345678",
+                "00 84 912 345 678", "00.84.912.345.678"}) {
+            assertThat(KnowledgeText.mask("Gọi " + phone + " ngay")).as(phone).isEqualTo("Gọi <sdt> ngay");
+            assertThat(KnowledgeText.mask(phone)).as(phone).isEqualTo("<sdt>");
+        }
+    }
+
+    @Test
+    void realDatesAndAmountsStayReadableEvenNextToAPhoneNumber() {
+        for (String text : new String[] {"26/11/2026", "26-11-2026", "26.11.2026", "2026-11-26", "26/11", "1/2/2026",
+                "12.000.000 đ", "12.000.000.000 đ", "84.000.000 đ", "3.500 kg", "1.250,5 kg", "51C-123.45", "CH-2611-0042",
+                "TRIP-20260312-ABC", "1900 6868"}) {
+            assertThat(KnowledgeText.mask(text)).as(text).isEqualTo(text);
+            assertThat(KnowledgeText.mask(text + " 0912345678")).as(text + " + số").isEqualTo(text + " <sdt>");
+        }
+    }
+
+    /** Che phải chạy tuyến tính: chữ khách gõ (và câu trả lời) có thể là một dãy rất dài không dấu cách. */
+    @Test
+    void maskingLongUnbrokenTextIsFast() {
+        String[] units = {"a", "1", "0", "@a", "a.", "a@", "1.000.", "1 ", "0 1 ", "+1(", "09/12/34/", "ﷺ", "a@a."};
+        assertTimeoutPreemptively(Duration.ofSeconds(2), () -> {
+            for (String unit : units) {
+                String text = unit.repeat(100_000 / unit.length());
+                KnowledgeText.mask(text);
+                KnowledgeText.maskStored(text, 1000);
+            }
+        });
+    }
+
+    /** Chữ dài hơn mốc quét bị cắt ở mốc đó; con số và email vắt qua mốc không lộ nửa đầu. */
+    @Test
+    void textBeyondTheScanLimitIsDroppedAndNothingLeaksAtTheCut() {
+        int limit = KnowledgeText.MAX_SCAN_CHARS;
+        assertThat(KnowledgeText.mask("x ".repeat(limit))).hasSize(limit);
+        assertThat(KnowledgeText.mask("x".repeat(limit - 6) + " 0912345678")).isEqualTo("x".repeat(limit - 6) + " <sdt>");
+        assertThat(KnowledgeText.mask("x".repeat(limit - 8) + " an.b@longbinh.vn"))
+                .isEqualTo("x".repeat(limit - 8) + " <email>");
+        // Ký tự nở ra khi chuẩn hoá cũng không vượt mốc
+        assertThat(KnowledgeText.mask("ﷺ".repeat(limit)).length()).isLessThanOrEqualTo(limit);
     }
 
     // ---- Chữ chờ người viết ----

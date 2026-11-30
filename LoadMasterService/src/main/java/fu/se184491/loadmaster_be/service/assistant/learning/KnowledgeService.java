@@ -80,11 +80,13 @@ public class KnowledgeService {
     /** Như {@link #signals(int)} nhưng nhận cửa sổ ngày ở dạng chữ: chữ không phải số cũng là {@code INVALID_INPUT}. */
     public LearningSignalsResponse signals(String days) {
         requireAvailable();
+        int window;
         try {
-            return signals(Integer.parseInt(days == null ? "" : days.strip()));
+            window = Integer.parseInt(days == null ? "" : days.strip());
         } catch (NumberFormatException notANumber) {
             throw new AppException(ErrorCode.INVALID_INPUT);
         }
+        return signals(window);
     }
 
     public LearningSignalsResponse signals(int days) {
