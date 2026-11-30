@@ -147,6 +147,34 @@ class AssistantFeedbackControllerTest extends AssistantWebTestBase {
     }
 
     @Test
+    void aRatingThatCouldNotBeWrittenAnswersUnavailableInsteadOfSuccess() throws Exception {
+        MvcResult reply = ask(null, "Chuyến nào đang chạy?");
+        String conversationId = read(reply, "$.data.conversationId");
+        String replyId = read(reply, "$.data.replyId");
+        MvcResult guest = askAsGuest("203.0.113.70", "Gói Pro giá bao nhiêu?");
+        // Ghi được thì vẫn 200 (đồng thời kho đã nhớ là bảng có sẵn)
+        rate(feedbackBody(conversationId, replyId, "UP", null, null)).andExpect(status().isOk());
+        assertThat(rows()).hasSize(1);
+
+        // Bảng có lúc khởi động rồi mất giữa chừng: ghi hỏng thì không được báo là thành công
+        jdbc.execute("drop table assistant_feedback");
+        try {
+            rate(feedbackBody(conversationId, replyId, "DOWN", "WRONG", null))
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.success").value(false))
+                    .andExpect(jsonPath("$.code").value("ASSISTANT_LEARNING_UNAVAILABLE"));
+            rateAsGuest("203.0.113.70", GUEST_KEY, feedbackBody(read(guest, "$.data.conversationId"),
+                    read(guest, "$.data.replyId"), "DOWN", "MISSING", null))
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.code").value("ASSISTANT_LEARNING_UNAVAILABLE"));
+        } finally {
+            new ResourceDatabasePopulator(new ClassPathResource("db/migration/V63__assistant_learning.sql"))
+                    .execute(dataSource);
+        }
+        assertThat(rows()).as("bảng dựng lại, chưa có đánh giá nào").isEmpty();
+    }
+
+    @Test
     void anotherUsersGuestsUserMessagesAndInventedIdsAreNotFoundAndNothingIsStored() throws Exception {
         MvcResult mine = ask(null, "Câu của tôi");
         String conversationId = read(mine, "$.data.conversationId");

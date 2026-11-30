@@ -19,10 +19,15 @@ import org.mockito.Mockito;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionStatus;
 
 import javax.sql.DataSource;
 import java.io.IOException;
@@ -30,9 +35,15 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -126,6 +137,7 @@ class JdbcLearningStoreTest {
             store.cardDecided("k_AAAAAAAAAAAAAAAAAAAAAA", "DONE", 2, List.of(), T0);
             store.feedback(1, Rating.UP, null, null, T0);
         }).doesNotThrowAnyException();
+        assertThat(store.feedback(1, Rating.UP, null, null, T0)).as("không có bảng thì không ghi").isFalse();
         assertThat(store.signals(T0.minusSeconds(60))).isEqualTo(Signals.NONE);
         assertThat(store.weakQuestions(T0.minusSeconds(60), 10)).isEmpty();
         // Thiếu bảng chỉ có đúng một dòng WARN (lúc phát hiện), không phải một dòng cho mỗi lần ghi
@@ -159,6 +171,76 @@ class JdbcLearningStoreTest {
 
         assertThat(logs.list).filteredOn(event -> event.getLevel() == Level.WARN).hasSize(1);
         assertThat(logs.list.getFirst().getFormattedMessage()).contains("V63");
+    }
+
+    @Test
+    void aThreadThatFindsAProbeRunningReturnsTheLastKnownAnswerAtOnceInsteadOfQueueingBehindIt() throws Exception {
+        applyV63();
+        CountDownLatch probing = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        JdbcTemplate slow = Mockito.spy(jdbc);
+        Mockito.doAnswer(call -> {
+            probing.countDown();
+            release.await();
+            return call.callRealMethod();
+        }).when(slow).queryForList(contains("assistant_feedback"));
+        JdbcLearningStore slowStore = new JdbcLearningStore(slow, transactionManager, clock);
+        ExecutorService threads = Executors.newFixedThreadPool(2);
+        try {
+            Future<Boolean> prober = threads.submit(slowStore::available);
+            assertThat(probing.await(5, TimeUnit.SECONDS)).as("lần kiểm đã bắt đầu và đang kẹt").isTrue();
+
+            Future<Boolean> bystander = threads.submit(slowStore::available);
+            assertThat(bystander.get(2, TimeUnit.SECONDS)).as("không xếp hàng chờ lần kiểm; chưa biết thì là false")
+                    .isFalse();
+
+            release.countDown();
+            assertThat(prober.get(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(slowStore.available()).isTrue();
+        } finally {
+            release.countDown();
+            threads.shutdownNow();
+        }
+    }
+
+    @Test
+    void aProbeThatFailsBecauseThePoolCannotLendAConnectionIsRecheckedAfterThirtySecondsNotTenMinutes() {
+        applyV63();
+        RecordingTransactions flaky = new RecordingTransactions(transactionManager);
+        flaky.failNext(new CannotCreateTransactionException("hết kết nối trong pool"));
+        JdbcLearningStore flakyStore = new JdbcLearningStore(jdbc, flaky, clock);
+
+        assertThat(flakyStore.available()).isFalse();
+        clock.set(T0.plusSeconds(29));
+        assertThat(flakyStore.available()).as("chưa tới lúc kiểm lại (nếu kiểm sớm thì đã thấy bảng)").isFalse();
+        clock.set(T0.plusSeconds(30));
+        assertThat(flakyStore.available()).as("DB không với tới không bị nhớ là thiếu bảng").isTrue();
+
+        assertThat(logs.list).filteredOn(event -> event.getLevel() == Level.WARN).hasSize(1)
+                .first().satisfies(event -> assertThat(event.getFormattedMessage()).contains("30 giây"));
+    }
+
+    @Test
+    void aProbeThatTimesOutIsRecheckedAfterThirtySecondsToo() {
+        applyV63();
+        JdbcTemplate timingOut = Mockito.spy(jdbc);
+        Mockito.doThrow(new QueryTimeoutException("hết giờ chờ DB")).doCallRealMethod().when(timingOut)
+                .queryForList(any(String.class));
+        JdbcLearningStore timingOutStore = new JdbcLearningStore(timingOut, transactionManager, clock);
+
+        assertThat(timingOutStore.available()).isFalse();
+        clock.set(T0.plusSeconds(31));
+
+        assertThat(timingOutStore.available()).isTrue();
+    }
+
+    @Test
+    void missingTablesStayRememberedAsMissingForTheFullTenMinutes() {
+        assertThat(store.available()).isFalse();
+        applyV63();
+
+        clock.set(T0.plusSeconds(31));
+        assertThat(store.available()).as("thiếu bảng không kiểm lại sau 30 giây").isFalse();
     }
 
     // ---- Lượt hỏng ----
@@ -209,6 +291,56 @@ class JdbcLearningStoreTest {
     }
 
     // ---- Đánh giá ----
+
+    @Test
+    void feedbackReportsWhetherTheRatingWasReallyStored() {
+        applyV63();
+        long reply = message(conversation(AssistantChannel.APP), "ASSISTANT", "Câu trả lời");
+
+        assertThat(store.feedback(reply, Rating.UP, null, null, T0)).as("ghi lần đầu").isTrue();
+        assertThat(store.feedback(reply, Rating.DOWN, Reason.WRONG, null, T0)).as("ghi đè").isTrue();
+        assertThat(store.feedback(999, Rating.DOWN, Reason.OTHER, "x", T0)).as("khoá ngoại không cho ghi").isFalse();
+        assertThat(jdbc.queryForObject("select count(*) from assistant_feedback", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void feedbackIsReportedNotStoredWhenTheDatabaseCannotStartTheWrite() {
+        applyV63();
+        long reply = message(conversation(AssistantChannel.APP), "ASSISTANT", "Câu trả lời");
+        RecordingTransactions broken = new RecordingTransactions(transactionManager);
+        JdbcLearningStore brokenStore = new JdbcLearningStore(jdbc, broken, clock);
+        assertThat(brokenStore.available()).isTrue();
+
+        broken.failNext(new CannotCreateTransactionException("hết kết nối"));
+        assertThat(brokenStore.feedback(reply, Rating.UP, null, null, T0)).isFalse();
+        assertThat(jdbc.queryForObject("select count(*) from assistant_feedback", Integer.class)).isZero();
+    }
+
+    @Test
+    void everyWriteRunsInAShortTransactionAndTheProbeInANewOne() {
+        applyV63();
+        long reply = message(conversation(AssistantChannel.APP), "ASSISTANT", "Câu trả lời");
+        RecordingTransactions recording = new RecordingTransactions(transactionManager);
+        JdbcLearningStore timed = new JdbcLearningStore(jdbc, recording, clock);
+
+        timed.failure(failure("Hỏi gì đó", "UNEXPECTED", T0));
+        timed.card("k_AAAAAAAAAAAAAAAAAAAAAA", reply, "ASSIGN_REQUIREMENTS", "TRIP-1", 1, T0);
+        timed.cardDecided("k_AAAAAAAAAAAAAAAAAAAAAA", "DONE", 1, List.of(), T0);
+        assertThat(timed.feedback(reply, Rating.UP, null, null, T0)).isTrue();
+
+        List<TransactionDefinition> definitions = recording.definitions;
+        assertThat(definitions).hasSize(5);
+        assertThat(definitions.getFirst().getPropagationBehavior())
+                .as("lần kiểm bảng").isEqualTo(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        assertThat(definitions.subList(1, 5)).allSatisfy(definition -> {
+            assertThat(definition.getPropagationBehavior()).isEqualTo(TransactionDefinition.PROPAGATION_REQUIRED);
+            assertThat(definition.getTimeout()).as("giới hạn thời gian của một lần ghi").isEqualTo(3);
+        });
+        // Giới hạn thời gian không làm hỏng việc ghi trên H2
+        assertThat(jdbc.queryForObject("select count(*) from assistant_turn_failures", Integer.class)).isEqualTo(1);
+        assertThat(only("select * from assistant_cards")).containsEntry("status", "DONE");
+        assertThat(only("select * from assistant_feedback")).containsEntry("rating", "UP");
+    }
 
     @Test
     void feedbackIsStoredAndRewritingItUpdatesTheSameRow() {
@@ -268,8 +400,8 @@ class JdbcLearningStoreTest {
                 .update(contains("update assistant_feedback"), any(), any(), any(), any(), any());
         JdbcLearningStore racingStore = new JdbcLearningStore(racing, transactionManager, clock);
 
-        assertThatCode(() -> racingStore.feedback(reply, Rating.DOWN, Reason.WRONG, "Sai", T0.plusSeconds(1)))
-                .doesNotThrowAnyException();
+        assertThat(racingStore.feedback(reply, Rating.DOWN, Reason.WRONG, "Sai", T0.plusSeconds(1)))
+                .as("thắng ở lần thử lại thì vẫn là đã ghi").isTrue();
 
         assertThat(only("select * from assistant_feedback")).containsEntry("rating", "DOWN")
                 .containsEntry("reason", "WRONG").containsEntry("note", "Sai");
@@ -402,5 +534,41 @@ class JdbcLearningStoreTest {
         store.feedback(reply, Rating.UP, null, null, T0.plusSeconds(1));
 
         assertThat(store.weakQuestions(T0, 10)).isEmpty();
+    }
+
+    /** Bọc bộ quản lý giao dịch thật: ghi lại cách mở từng giao dịch, và có thể làm lần mở kế tiếp hỏng một lần. */
+    private static final class RecordingTransactions implements PlatformTransactionManager {
+        final List<TransactionDefinition> definitions = new ArrayList<>();
+        private final PlatformTransactionManager inner;
+        private RuntimeException failNext;
+
+        RecordingTransactions(PlatformTransactionManager inner) {
+            this.inner = inner;
+        }
+
+        void failNext(RuntimeException error) {
+            this.failNext = error;
+        }
+
+        @Override
+        public TransactionStatus getTransaction(TransactionDefinition definition) {
+            definitions.add(definition);
+            if (failNext != null) {
+                RuntimeException error = failNext;
+                failNext = null;
+                throw error;
+            }
+            return inner.getTransaction(definition);
+        }
+
+        @Override
+        public void commit(TransactionStatus status) {
+            inner.commit(status);
+        }
+
+        @Override
+        public void rollback(TransactionStatus status) {
+            inner.rollback(status);
+        }
     }
 }

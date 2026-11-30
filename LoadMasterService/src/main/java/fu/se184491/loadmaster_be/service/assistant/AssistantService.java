@@ -41,6 +41,7 @@ import fu.se184491.loadmaster_be.service.assistant.tool.AssistantToolRegistry;
 import fu.se184491.loadmaster_be.service.assistant.tool.AssistantTurn;
 import fu.se184491.loadmaster_be.service.assistant.tool.ToolCallLog;
 import fu.se184491.loadmaster_be.service.assistant.tool.ToolScope;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
@@ -50,9 +51,11 @@ import org.springframework.ai.tool.ToolCallback;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
@@ -81,6 +84,7 @@ import java.util.regex.Pattern;
  * ngân sách, không gọi mô hình, vẫn mở hội thoại mới và lưu cặp hỏi / đáp. Lượt khách nào cũng được đếm vào
  * {@link RouteStatsService} ({@code MODEL} hoặc {@code CACHED}), không kèm gì nhận diện người hỏi.
  */
+@Slf4j
 @Service
 public class AssistantService {
 
@@ -224,7 +228,7 @@ public class AssistantService {
             return answer(command, model, question, locale, cacheKey, conversation, askedAt, meter);
         } catch (RuntimeException e) {
             // Lượt đã qua giới hạn lượt, ngân sách và kiểm chủ hội thoại mà vẫn hỏng (mô hình lỗi, hết giờ, trả lời rỗng, lỗi
-            // bất ngờ): để lại một dòng cho người duyệt rồi ném lại đúng ngoại lệ đó
+            // bất ngờ): để lại một dòng cho người duyệt rồi ném lại đúng ngoại lệ đó. recordFailure không bao giờ ném lỗi
             recordFailure(command, conversation, question, e, askedAt, meter);
             throw e;
         }
@@ -291,19 +295,39 @@ public class AssistantService {
     /**
      * Ghi lượt hỏng cho người duyệt: ai hỏi, câu hỏi (kho cắt ở 1.000 ký tự), mã lỗi ({@code ErrorCode} của {@code AppException},
      * hay {@code UNEXPECTED}), thời gian và token đã tốn. {@code conversation} là {@code null} khi hội thoại chưa tồn tại: lượt
-     * đầu bị hỏng thì không lưu gì. Kho tín hiệu không ném lỗi, nên ngoại lệ gốc luôn được ném lại nguyên vẹn.
+     * đầu bị hỏng thì không lưu gì. Không bao giờ ném lỗi: ngoại lệ gốc của lượt luôn được nơi gọi ném lại nguyên vẹn, dù
+     * kho hay chính hàm này có lỗi. Lượt hỏng vì chính DB (ngoại lệ DB hay giao dịch ở đâu đó trong chuỗi nguyên nhân) thì
+     * không ghi: cùng DB đó vừa hỏng, ghi tiếp chỉ thêm một lần chờ kết nối.
      */
     private void recordFailure(AssistantAskCommand command, AssistantConversation conversation, String question,
                                RuntimeException error, Instant startedAt, TokenMeter meter) {
-        if (learning == null) {
+        if (learning == null || causedByDatabase(error)) {
             return;
         }
-        AssistantCaller caller = command.caller();
-        Instant now = clock.instant();
-        learning.failure(new LearningStore.TurnFailure(conversation == null ? null : conversation.getId(),
-                caller == null ? null : caller.userId(), caller == null ? null : caller.companyId(), command.channel(),
-                question, error instanceof AppException app ? app.getErrorCode().name() : "UNEXPECTED",
-                Duration.between(startedAt, now).toMillis(), meter.total().total(), now));
+        try {
+            AssistantCaller caller = command.caller();
+            Instant now = clock.instant();
+            learning.failure(new LearningStore.TurnFailure(conversation == null ? null : conversation.getId(),
+                    caller == null ? null : caller.userId(), caller == null ? null : caller.companyId(),
+                    command.channel(), question,
+                    error instanceof AppException app ? app.getErrorCode().name() : "UNEXPECTED",
+                    Duration.between(startedAt, now).toMillis(), meter.total().total(), now));
+        } catch (RuntimeException bug) {
+            // Chỉ tên lớp lỗi: lỗi này có thể kèm chữ của câu hỏi
+            log.warn("Không ghi được lượt hỏng của trợ lý, vẫn ném lại lỗi gốc của lượt hỏi: {}",
+                    bug.getClass().getSimpleName());
+        }
+    }
+
+    /** {@code error} hay một nguyên nhân bên trong nó (dò tối đa 10 tầng) là lỗi truy cập DB hay lỗi giao dịch. */
+    private static boolean causedByDatabase(Throwable error) {
+        Throwable current = error;
+        for (int depth = 0; current != null && depth < 10; depth++, current = current.getCause()) {
+            if (current instanceof DataAccessException || current instanceof TransactionException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Thẻ gần nhất của một hội thoại đã có của người đăng nhập, hoặc {@code null} (hội thoại mới, khách, chưa có thẻ). */
@@ -454,7 +478,8 @@ public class AssistantService {
     /**
      * Người dùng trong ứng dụng chấm một câu trả lời của chính mình. Hội thoại phải là của người gọi, và {@code replyId} phải
      * là tin trợ lý của hội thoại đó: tin của hội thoại khác, tin của người dùng, tin không có đều là {@code RESOURCE_NOT_FOUND}.
-     * Chưa có bảng học thì {@code ASSISTANT_LEARNING_UNAVAILABLE}. Đã chấm rồi thì ghi đè.
+     * Chưa có bảng học, hoặc có mà lần ghi không thành, thì {@code ASSISTANT_LEARNING_UNAVAILABLE} (503): không báo thành
+     * công khi chưa lưu gì. Đã chấm rồi thì ghi đè.
      */
     public void recordFeedback(AssistantCaller caller, AssistantFeedbackRequest request) {
         requireLearning();
@@ -487,7 +512,11 @@ public class AssistantService {
         if (chosen == null) {
             throw new AppException(ErrorCode.INVALID_INPUT);
         }
-        learning.feedback(reply.getId(), chosen, enumOf(LearningStore.Reason.class, reason), note, clock.instant());
+        // Kho nuốt lỗi ghi; nó báo "không ghi được" bằng false, và khi đó không được trả thành công giả cho người dùng
+        if (!learning.feedback(reply.getId(), chosen, enumOf(LearningStore.Reason.class, reason), note,
+                clock.instant())) {
+            throw new AppException(ErrorCode.ASSISTANT_LEARNING_UNAVAILABLE);
+        }
     }
 
     /** {@code null} (không khai) là {@code null}; giá trị không thuộc enum là {@code INVALID_INPUT}. */

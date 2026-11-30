@@ -4,6 +4,7 @@ import fu.se184491.loadmaster_be.constant.assistant.AssistantChannel;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.BadSqlGrammarException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Component;
@@ -20,6 +21,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * {@link LearningStore} bằng JDBC trên các bảng của V63. Không có entity: DB dùng chung chạy {@code ddl-auto: validate} và
@@ -30,15 +32,23 @@ import java.util.List;
  * kết nối thứ nhất còn bị giữ. Câu lệnh JDBC trần ngoài giao dịch thì có đòi. Riêng lần kiểm bảng chạy {@code REQUIRES_NEW}
  * để một câu lệnh hỏng (bảng không có) không làm hỏng giao dịch của nơi gọi.
  *
+ * <p>Ghi dùng {@code PROPAGATION_REQUIRED} với hạn {@value #WRITE_TIMEOUT_SECONDS} giây, nên chỉ được gọi NGOÀI giao dịch
+ * (xem {@link LearningStore}): gọi giữa một giao dịch đang mở thì nhập vào nó, và một lần ghi lỗi sẽ đánh dấu cả giao dịch
+ * ngoài là chỉ còn huỷ được.
+ *
  * <p>Ghi không bao giờ ném lỗi ra ngoài (kể cả hết kết nối hay hỏng lúc commit): chỉ một dòng WARN với tên loại lỗi, không
- * kèm chữ nào của người dùng.
+ * kèm chữ nào của người dùng. {@link #feedback} báo kết quả bằng giá trị trả về để API không trả thành công khi chưa ghi.
  */
 @Slf4j
 @Component
 public class JdbcLearningStore implements LearningStore {
 
-    /** Chưa có bảng thì kiểm lại không quá thường xuyên chừng này. */
+    /** Bảng thiếu thật (chưa chạy V63) thì kiểm lại không quá thường xuyên chừng này. */
     static final Duration RECHECK = Duration.ofMinutes(10);
+    /** Lần kiểm hỏng vì DB không với tới / pool hết kết nối chưa nói gì về bảng, nên kiểm lại sớm hơn nhiều. */
+    static final Duration RECHECK_UNREACHABLE = Duration.ofSeconds(30);
+    /** Một lần ghi không được giữ kết nối quá chừng này (giây). */
+    static final int WRITE_TIMEOUT_SECONDS = 3;
     static final int QUESTION_MAX_CHARS = 1000;
     static final int NOTE_MAX_CHARS = 300;
     private static final int CODE_MAX_CHARS = 64;
@@ -70,12 +80,14 @@ public class JdbcLearningStore implements LearningStore {
     private final TransactionTemplate writes;
     private final TransactionTemplate reads;
     private final TransactionTemplate probes;
-    private final Object probeLock = new Object();
+    /** Có một luồng đang kiểm bảng: luồng khác không chờ mà trả ngay câu trả lời đã biết. */
+    private final AtomicBoolean probing = new AtomicBoolean();
     /** {@code true} thì nhớ mãi. */
     private volatile boolean present;
     private volatile Instant nextCheckAt = Instant.MIN;
-    /** Đã ghi WARN về việc thiếu bảng chưa; chỉ đọc ghi trong {@link #probeLock}. */
-    private boolean warned;
+    /** Đã ghi WARN về từng loại hỏng chưa; chỉ luồng đang kiểm ({@link #probing}) mới đổi. */
+    private volatile boolean warnedMissing;
+    private volatile boolean warnedUnreachable;
 
     @Autowired
     public JdbcLearningStore(JdbcTemplate jdbc, PlatformTransactionManager transactionManager) {
@@ -86,6 +98,7 @@ public class JdbcLearningStore implements LearningStore {
         this.jdbc = jdbc;
         this.clock = clock;
         this.writes = new TransactionTemplate(transactionManager);
+        this.writes.setTimeout(WRITE_TIMEOUT_SECONDS);
         this.reads = new TransactionTemplate(transactionManager);
         this.reads.setReadOnly(true);
         this.probes = new TransactionTemplate(transactionManager);
@@ -102,41 +115,71 @@ public class JdbcLearningStore implements LearningStore {
         if (clock.instant().isBefore(nextCheckAt)) {
             return false;
         }
-        synchronized (probeLock) {
+        // Một luồng kiểm, các luồng khác không xếp hàng chờ (mỗi luồng request đang giữ một kết nối, xếp hàng ở đây là
+        // giữ kết nối mà chờ): gặp lúc đang kiểm thì trả câu trả lời đã biết gần nhất, tức false vì chưa có bảng
+        if (!probing.compareAndSet(false, true)) {
+            return false;
+        }
+        try {
+            // Luồng kiểm trước có thể vừa xong ngay trước khi luồng này giành được quyền kiểm
             if (present) {
                 return true;
             }
-            Instant now = clock.instant();
-            if (now.isBefore(nextCheckAt)) {
+            if (clock.instant().isBefore(nextCheckAt)) {
                 return false;
             }
-            String problem = probe();
-            if (problem == null) {
-                present = true;
-                if (warned) {
-                    log.info("Các bảng học của trợ lý (V63) đã có: bật tính năng học");
-                }
-                return true;
-            }
-            nextCheckAt = now.plus(RECHECK);
-            if (!warned) {
-                warned = true;
-                log.warn("Chưa dùng được các bảng học của trợ lý (chưa chạy V63, hoặc không đọc được DB): tính năng học tạm tắt,"
-                        + " kiểm lại sau {} phút. Lỗi: {}", RECHECK.toMinutes(), problem);
-            }
-            return false;
+            return recheck();
+        } finally {
+            probing.set(false);
         }
     }
 
-    /** {@code null} khi đủ bảng; không thì tên loại lỗi. */
-    private String probe() {
+    /** Chạy một lần kiểm và nhớ kết quả; chỉ gọi khi đang giữ {@link #probing}. */
+    private boolean recheck() {
+        RuntimeException failure = probe();
+        if (failure == null) {
+            present = true;
+            if (warnedMissing || warnedUnreachable) {
+                log.info("Các bảng học của trợ lý (V63) đã có: bật tính năng học");
+            }
+            return true;
+        }
+        // Bảng thiếu thật thì chờ lâu; còn DB không với tới hay hết giờ chờ kết nối thì chưa biết bảng có hay không, và
+        // nhớ nhầm là thiếu sẽ tắt tính năng học 10 phút chỉ vì một lúc DB nghẽn
+        boolean missing = causedBy(failure, BadSqlGrammarException.class);
+        nextCheckAt = clock.instant().plus(missing ? RECHECK : RECHECK_UNREACHABLE);
+        if (missing && !warnedMissing) {
+            warnedMissing = true;
+            log.warn("Chưa dùng được các bảng học của trợ lý (chưa chạy V63): tính năng học tạm tắt, kiểm lại sau {} phút."
+                    + " Lỗi: {}", RECHECK.toMinutes(), failure.getClass().getSimpleName());
+        } else if (!missing && !warnedUnreachable) {
+            warnedUnreachable = true;
+            log.warn("Chưa kiểm được các bảng học của trợ lý (DB không với tới hoặc hết kết nối): tính năng học tạm tắt,"
+                    + " kiểm lại sau {} giây. Lỗi: {}", RECHECK_UNREACHABLE.toSeconds(), failure.getClass().getSimpleName());
+        }
+        return false;
+    }
+
+    /** {@code null} khi đủ bảng; không thì lỗi của lần kiểm. */
+    private RuntimeException probe() {
         try {
             probes.executeWithoutResult(status -> TABLES.forEach(
                     table -> jdbc.queryForList("select 1 from " + table + " where 1 = 0")));
             return null;
         } catch (RuntimeException e) {
-            return e.getClass().getSimpleName();
+            return e;
         }
+    }
+
+    /** {@code error} hay một nguyên nhân bên trong nó (dò tối đa 10 tầng) thuộc loại {@code type}. */
+    private static boolean causedBy(Throwable error, Class<? extends Throwable> type) {
+        Throwable current = error;
+        for (int depth = 0; current != null && depth < 10; depth++, current = current.getCause()) {
+            if (type.isInstance(current)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // ---- Ghi ----
@@ -166,9 +209,9 @@ public class JdbcLearningStore implements LearningStore {
     }
 
     @Override
-    public void feedback(long messageId, Rating rating, Reason reason, String note, Instant at) {
+    public boolean feedback(long messageId, Rating rating, Reason reason, String note, Instant at) {
         if (!available()) {
-            return;
+            return false;
         }
         try {
             String keptReason = rating == Rating.DOWN && reason != null ? reason.name() : null;
@@ -180,8 +223,10 @@ public class JdbcLearningStore implements LearningStore {
                 // Một yêu cầu khác vừa chèn dòng đầu tiên của tin này: giao dịch vừa rồi đã huỷ, giờ dòng đã có nên là cập nhật
                 writes.executeWithoutResult(status -> upsertFeedback(messageId, rating.name(), keptReason, keptNote, when));
             }
+            return true;
         } catch (RuntimeException e) {
             writeFailed(e);
+            return false;
         }
     }
 

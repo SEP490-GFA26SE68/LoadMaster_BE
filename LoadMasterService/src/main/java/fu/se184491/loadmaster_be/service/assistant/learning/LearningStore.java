@@ -10,7 +10,10 @@ import java.util.List;
  * "cố gắng": không hàm ghi nào ném lỗi ra ngoài, và khi chưa có bảng ({@link #available()} là {@code false}) thì ghi
  * không làm gì. Một lượt hỏi không bao giờ hỏng vì chỗ này.
  *
- * <p>Mọi hàm ghi chạy sau giao dịch chính của lượt hỏi, trong giao dịch riêng của chúng.
+ * <p>Mọi hàm ghi mở giao dịch bằng {@code PROPAGATION_REQUIRED}, không phải {@code REQUIRES_NEW}: gọi ngoài giao dịch thì
+ * đó là một giao dịch ngắn riêng (có hạn 3 giây, dùng lại kết nối của EntityManager mà request đang giữ); gọi GIỮA một
+ * giao dịch đang mở thì nó nhập vào giao dịch đó, và một lần ghi lỗi (bị nuốt ở đây) sẽ đánh dấu cả giao dịch ngoài là chỉ
+ * còn huỷ được. Vì vậy chỉ gọi sau khi giao dịch chính của lượt hỏi (hay của lệnh gọi API) đã xong, không bao giờ trong nó.
  */
 public interface LearningStore {
 
@@ -49,9 +52,11 @@ public interface LearningStore {
     }
 
     /**
-     * Các bảng của V63 đã có chưa. {@code true} thì nhớ mãi; {@code false} thì kiểm lại nhiều nhất mỗi 10 phút, và chỉ
-     * ghi một dòng WARN khi phát hiện thiếu. Gọi ngoài giao dịch: lần kiểm chạy trong giao dịch riêng, nên gọi giữa một
-     * giao dịch đang mở thì nó mượn thêm một kết nối từ pool.
+     * Các bảng của V63 đã có chưa. {@code true} thì nhớ mãi. {@code false} thì kiểm lại: nhiều nhất mỗi 10 phút khi bảng
+     * thiếu thật, sau chừng 30 giây khi lần kiểm hỏng vì DB không với tới hay pool hết kết nối; mỗi loại chỉ một dòng
+     * WARN. Chỉ một luồng chạy lần kiểm; luồng khác gặp lúc đó trả ngay câu trả lời đã biết gần nhất ({@code false} khi
+     * chưa biết), không xếp hàng chờ. Gọi ngoài giao dịch: lần kiểm chạy trong giao dịch riêng, nên gọi giữa một giao dịch
+     * đang mở thì nó mượn thêm một kết nối từ pool.
      */
     boolean available();
 
@@ -68,9 +73,10 @@ public interface LearningStore {
 
     /**
      * Đánh giá của người dùng cho tin trợ lý {@code messageId}; đã có thì ghi đè. {@link Rating#UP} bỏ {@code reason};
-     * {@code note} (≤ 300 ký tự, trống thì bỏ) giữ cho cả hai.
+     * {@code note} (≤ 300 ký tự, trống thì bỏ) giữ cho cả hai. Trả {@code true} chỉ khi dòng đánh giá đã được ghi (commit
+     * xong); {@code false} khi chưa có bảng hoặc ghi không thành (vẫn không ném lỗi), để nơi gọi không báo thành công giả.
      */
-    void feedback(long messageId, Rating rating, Reason reason, String note, Instant at);
+    boolean feedback(long messageId, Rating rating, Reason reason, String note, Instant at);
 
     /** Số đếm các tín hiệu từ mốc {@code since}; chưa có bảng thì toàn số 0. */
     Signals signals(Instant since);

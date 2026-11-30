@@ -57,10 +57,12 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -73,6 +75,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
@@ -227,6 +230,40 @@ class AssistantLearningTest {
                 .containsExactly(
                         tuple(mine.getId(), 8L, 1L, AssistantChannel.APP),
                         tuple(theirs.getId(), null, null, AssistantChannel.PUBLIC));
+    }
+
+    @Test
+    void aTurnThatFailedBecauseOfTheDatabaseIsNotRecordedBecauseTheSameDatabaseJustFailed() {
+        // Lỗi DB ở ngay lượt, hoặc nằm sâu trong chuỗi nguyên nhân (bị bọc một hai lớp)
+        for (RuntimeException dbError : List.of(
+                new DataAccessResourceFailureException("DB không với tới"),
+                new IllegalStateException("bọc", new CannotCreateTransactionException("hết kết nối")),
+                new IllegalStateException("bọc sâu", new RuntimeException("giữa", new DataAccessResourceFailureException("DB"))))) {
+            AssistantPromptBuilder broken = spy(promptBuilder);
+            doThrow(dbError).when(broken).systemText(any());
+
+            assertThatThrownBy(() -> build(model, broken, memory, learning).ask(user(DISPATCHER, null, "Xin chào")))
+                    .isSameAs(dbError);
+        }
+
+        assertThat(learning.failureCalls).as("không ghi, cũng không thử ghi").isZero();
+    }
+
+    @Test
+    void aBugInsideTheFailureRecordingNeverReplacesTheOriginalError() {
+        RuntimeException original = new IllegalStateException("lỗi gốc của lượt hỏi");
+        AssistantPromptBuilder broken = spy(promptBuilder);
+        doThrow(original).when(broken).systemText(any());
+        learning.failureError = new NullPointerException("lỗi lập trình trong kho tín hiệu");
+
+        assertThatThrownBy(() -> build(model, broken, memory, learning).ask(user(DISPATCHER, null, "Xin chào")))
+                .isSameAs(original);
+        // Lỗi trả về cho người dùng vẫn là lỗi cũ của lượt hỏng, không phải lỗi của kho
+        model.fail(new RuntimeException("mô hình hỏng"));
+        assertThatThrownBy(() -> service(model).ask(user(DISPATCHER, null, "Xin chào")))
+                .satisfies(e -> assertThat(codeOf(e)).isEqualTo(ErrorCode.ASSISTANT_UNAVAILABLE));
+
+        assertThat(learning.failureCalls).isEqualTo(2);
     }
 
     @Test
@@ -446,6 +483,27 @@ class AssistantLearningTest {
         model.reply("Vẫn trả lời.", 900, 10);
         assertThat(service.ask(user(DISPATCHER, appReply.conversationId(), "Hỏi tiếp")).reply())
                 .isEqualTo("Vẫn trả lời.");
+    }
+
+    @Test
+    void aFeedbackThatCouldNotBeStoredIsReportedAsUnavailableNotAsSuccess() {
+        AssistantService service = service(model);
+        model.reply("Xin chào.", 900, 10).reply("Chào bạn.", 900, 10);
+        AssistantReply appReply = service.ask(user(DISPATCHER, null, "Chào"));
+        AssistantReply guestReply = service.ask(guest(null, "Chào", GUEST_KEY));
+        AssistantFeedbackRequest appRequest = new AssistantFeedbackRequest(appReply.conversationId(),
+                appReply.replyId(), "UP", null, null);
+        learning.feedbackStored = false;
+
+        assertThatThrownBy(() -> service.recordFeedback(DISPATCHER, appRequest))
+                .satisfies(e -> assertThat(codeOf(e)).isEqualTo(ErrorCode.ASSISTANT_LEARNING_UNAVAILABLE));
+        assertThatThrownBy(() -> service.recordPublicFeedback(new AssistantPublicFeedbackRequest(
+                guestReply.conversationId(), GUEST_KEY, guestReply.replyId(), "UP", null, null)))
+                .satisfies(e -> assertThat(codeOf(e)).isEqualTo(ErrorCode.ASSISTANT_LEARNING_UNAVAILABLE));
+        assertThat(learning.feedbacks).as("kho thật sự được gọi, nó báo không ghi được").hasSize(2);
+
+        learning.feedbackStored = true;
+        assertThatCode(() -> service.recordFeedback(DISPATCHER, appRequest)).doesNotThrowAnyException();
     }
 
     // ---- Công cụ và mô hình giả ----
