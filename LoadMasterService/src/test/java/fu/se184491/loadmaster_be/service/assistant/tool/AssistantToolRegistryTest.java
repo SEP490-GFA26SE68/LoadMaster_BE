@@ -83,6 +83,47 @@ class AssistantToolRegistryTest {
         }
     }
 
+    /** Công cụ chỉ có khi ứng dụng khách khai mở được màn ({@code supports: ["open_page"]}). */
+    public static class OpenerTools implements AssistantTool {
+        @Override
+        public Set<UserRole> roles() {
+            return Set.of(UserRole.DISPATCHER);
+        }
+
+        @Override
+        public boolean guest() {
+            return true;
+        }
+
+        @Override
+        public boolean needsOpenPage() {
+            return true;
+        }
+
+        @Tool(name = "open_screen", description = "Mở một màn")
+        public String openScreen() {
+            return "{}";
+        }
+    }
+
+    /** Công cụ chỉ có khi ứng dụng khách khai vẽ được thẻ đề xuất ({@code supports: ["proposal"]}). */
+    public static class ProposerTools implements AssistantTool {
+        @Override
+        public Set<UserRole> roles() {
+            return Set.of(UserRole.DISPATCHER);
+        }
+
+        @Override
+        public boolean needsProposal() {
+            return true;
+        }
+
+        @Tool(name = "propose_card", description = "Soạn một thẻ")
+        public String proposeCard() {
+            return "{}";
+        }
+    }
+
     public static class DuplicateTools implements AssistantTool {
         @Override
         public Set<UserRole> roles() {
@@ -149,6 +190,51 @@ class AssistantToolRegistryTest {
         assertThat(names(registry.toolsFor(ToolScope.ofGuest(), new ToolCallLog())))
                 .containsExactly("pricing_plans");
         assertThat(names(registry.toolsFor(ToolScope.of(UserRole.MANAGER), new ToolCallLog()))).isEmpty();
+    }
+
+    @Test
+    void toolThatNeedsPageOpeningIsOfferedOnlyWhenTheClientCanOpenScreens() {
+        AssistantToolRegistry registry = registry(new DispatcherTools(), new PublicTools(), new OpenerTools());
+
+        assertThat(names(registry.toolsFor(ToolScope.of(UserRole.DISPATCHER), new ToolCallLog())))
+                .containsExactly("get_trip", "raw_json", "refuse");
+        assertThat(names(registry.toolsFor(ToolScope.of(UserRole.DISPATCHER).withOpenPages(), new ToolCallLog())))
+                .containsExactly("get_trip", "open_screen", "raw_json", "refuse");
+        assertThat(names(registry.toolsFor(ToolScope.ofGuest(), new ToolCallLog())))
+                .containsExactly("pricing_plans");
+        assertThat(names(registry.toolsFor(ToolScope.ofGuest().withOpenPages(), new ToolCallLog())))
+                .containsExactly("open_screen", "pricing_plans");
+    }
+
+    @Test
+    void openingPagesCombinesWithThe3dViewerAndNeverGrantsAToolOutsideTheRole() {
+        ToolScope both = ToolScope.of(UserRole.DISPATCHER).withViewer().withOpenPages();
+
+        assertThat(both.viewer()).isTrue();
+        assertThat(both.opensPages()).isTrue();
+        assertThat(ToolScope.of(UserRole.DISPATCHER).withOpenPages().withViewer().opensPages()).isTrue();
+        // Khai mở được màn không cho thêm công cụ nào ngoài vai trò: tài xế không có công cụ của điều phối viên
+        assertThat(names(registry(new DispatcherTools(), new OpenerTools())
+                .toolsFor(ToolScope.of(UserRole.DRIVER).withOpenPages(), new ToolCallLog()))).isEmpty();
+    }
+
+    @Test
+    void toolThatNeedsProposalsIsOfferedOnlyWhenTheClientDrawsCardsAndOnlyToItsRoles() {
+        AssistantToolRegistry registry = registry(new DispatcherTools(), new DriverTools(), new ProposerTools());
+
+        assertThat(names(registry.toolsFor(ToolScope.of(UserRole.DISPATCHER), new ToolCallLog())))
+                .containsExactly("get_trip", "raw_json", "refuse");
+        assertThat(names(registry.toolsFor(ToolScope.of(UserRole.DISPATCHER).withOpenPages(), new ToolCallLog())))
+                .containsExactly("get_trip", "raw_json", "refuse");
+        assertThat(names(registry.toolsFor(ToolScope.of(UserRole.DISPATCHER).withProposals(), new ToolCallLog())))
+                .containsExactly("get_trip", "propose_card", "raw_json", "refuse");
+        assertThat(names(registry.toolsFor(
+                ToolScope.of(UserRole.DISPATCHER).withViewer().withOpenPages().withProposals(), new ToolCallLog())))
+                .containsExactly("get_trip", "propose_card", "raw_json", "refuse");
+        // Khai vẽ được thẻ không cho thêm công cụ nào ngoài vai trò
+        assertThat(names(registry.toolsFor(ToolScope.of(UserRole.DRIVER).withProposals(), new ToolCallLog())))
+                .containsExactly("my_trips");
+        assertThat(names(registry.toolsFor(ToolScope.ofGuest().withProposals(), new ToolCallLog()))).isEmpty();
     }
 
     @Test

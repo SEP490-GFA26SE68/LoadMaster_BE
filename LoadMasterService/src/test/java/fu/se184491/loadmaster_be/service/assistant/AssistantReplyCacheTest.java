@@ -19,6 +19,7 @@ import fu.se184491.loadmaster_be.service.assistant.cache.GuestReplyCache;
 import fu.se184491.loadmaster_be.service.assistant.gate.AssistantBudget;
 import fu.se184491.loadmaster_be.service.assistant.gate.AssistantRateLimiter;
 import fu.se184491.loadmaster_be.service.assistant.loop.AssistantLoop;
+import fu.se184491.loadmaster_be.service.assistant.model.ActionProposal;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantAskCommand;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantLink;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantReply;
@@ -30,7 +31,6 @@ import fu.se184491.loadmaster_be.service.assistant.support.MutableClock;
 import fu.se184491.loadmaster_be.service.assistant.tool.AssistantTool;
 import fu.se184491.loadmaster_be.service.assistant.tool.AssistantToolRegistry;
 import fu.se184491.loadmaster_be.service.assistant.tool.AssistantTurn;
-import fu.se184491.loadmaster_be.service.assistant.tool.action.LinkTool;
 import fu.se184491.loadmaster_be.service.assistant.tool.data.PricingPlansTool;
 import fu.se184491.loadmaster_be.service.subscription.SubscriptionPlanService;
 import org.junit.jupiter.api.BeforeEach;
@@ -54,6 +54,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static fu.se184491.loadmaster_be.service.assistant.support.LinkTools.linkTool;
+import static fu.se184491.loadmaster_be.service.assistant.support.LinkTools.openPageTool;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -127,12 +129,18 @@ class AssistantReplyCacheTest {
         AssistantToolRegistry tools = new AssistantToolRegistry(List.of(extra), toolCalls, clock);
         GuestReplyCache cache = new GuestReplyCache(properties, planRepository, promptBuilder, clock);
         return new AssistantService(beans.getBeanProvider(ChatModel.class), properties, limiter, budget,
-                promptBuilder, loop, tools, conversations, messages, transactionManager, clock, cache, stats);
+                promptBuilder, loop, tools, conversations, messages, transactionManager, clock, cache, stats,
+                null);
     }
 
     private static AssistantAskCommand guest(String conversationId, String message) {
         return new AssistantAskCommand(conversationId, message, "vi", null, null, null, GUEST_KEY, "203.0.113.7",
                 AssistantChannel.PUBLIC);
+    }
+
+    /** Lượt do ứng dụng khách khai mở được màn ({@code supports: ["open_page"]}). */
+    private static AssistantAskCommand canOpenScreens(AssistantAskCommand command) {
+        return command.withSupports(AssistantAskCommand.OPEN_PAGE);
     }
 
     private static PricingPlansTool pricingTool() {
@@ -146,7 +154,7 @@ class AssistantReplyCacheTest {
         model.toolCall("get_pricing_plans", "{}", 900, 20)
                 .textThenToolCall("Gói Basic 1.200.000 đ mỗi tháng.", "suggest_link", "{\"target\":\"PRICING\"}", 1000, 15)
                 .reply("", 1100, 5);
-        AssistantService service = service(pricingTool(), new LinkTool());
+        AssistantService service = service(pricingTool(), linkTool());
 
         AssistantReply first = service.ask(guest(null, QUESTION));
         budgetExhausted = true;
@@ -223,6 +231,94 @@ class AssistantReplyCacheTest {
     }
 
     @Test
+    void turnThatEndsWithAnEmptyMessageIsNotCached() {
+        model.textThenToolCall("Gói Basic 1.200.000 đ mỗi tháng.", "suggest_link", "{\"target\":\"PRICING\"}", 900, 20)
+                .emptyReply(950, 2)
+                .textThenToolCall("Gói Basic 1.200.000 đ mỗi tháng.", "suggest_link", "{\"target\":\"PRICING\"}", 900, 20)
+                .emptyReply(950, 2);
+        AssistantService service = service(linkTool());
+
+        AssistantReply first = service.ask(guest(null, QUESTION));
+        AssistantReply second = service.ask(guest(null, QUESTION));
+
+        assertThat(first.reply()).isEqualTo("Gói Basic 1.200.000 đ mỗi tháng.");
+        assertThat(second.usage()).isNotEqualTo(TokenUsage.ZERO);
+        assertThat(model.calls()).isEqualTo(4);
+        assertThat(stats.stats(DAY, DAY).byRoute()).containsEntry("MODEL", 2L).containsEntry("CACHED", 0L);
+    }
+
+    @Test
+    void turnThatOpensAScreenIsNotCached() {
+        model.toolCall("open_page", "{\"target\":\"PRICING\"}", 900, 20)
+                .reply("Mình đang mở Bảng giá cho bạn.", 1000, 15)
+                .toolCall("open_page", "{\"target\":\"PRICING\"}", 900, 20)
+                .reply("Mình đang mở Bảng giá cho bạn.", 1000, 15);
+        AssistantService service = service(linkTool(), openPageTool());
+
+        AssistantReply first = service.ask(canOpenScreens(guest(null, QUESTION)));
+        AssistantReply second = service.ask(canOpenScreens(guest(null, QUESTION)));
+
+        assertThat(first.navigate()).isEqualTo(new AssistantLink("Bảng giá", "/bang-gia"));
+        assertThat(second.navigate()).isEqualTo(new AssistantLink("Bảng giá", "/bang-gia"));
+        assertThat(model.calls()).isEqualTo(4);
+        assertThat(stats.stats(DAY, DAY).byRoute()).containsEntry("MODEL", 2L).containsEntry("CACHED", 0L);
+    }
+
+    @Test
+    void openedScreenWithNothingWrittenGetsTheOpeningSentenceAndIsNotCached() {
+        model.toolCall("open_page", "{\"target\":\"PRICING\"}", 900, 20).emptyReply(950, 2)
+                .toolCall("open_page", "{\"target\":\"PRICING\"}", 900, 20).emptyReply(950, 2);
+        AssistantService service = service(linkTool(), openPageTool());
+
+        AssistantReply first = service.ask(canOpenScreens(guest(null, QUESTION)));
+        AssistantReply second = service.ask(canOpenScreens(guest(null, QUESTION)));
+
+        assertThat(first.reply()).isEqualTo("Mình đang mở màn Bảng giá.");
+        assertThat(first.navigate()).isEqualTo(new AssistantLink("Bảng giá", "/bang-gia"));
+        assertThat(second.reply()).isEqualTo("Mình đang mở màn Bảng giá.");
+        assertThat(model.calls()).isEqualTo(4);
+        assertThat(stats.stats(DAY, DAY).byRoute()).containsEntry("MODEL", 2L).containsEntry("CACHED", 0L);
+    }
+
+    @Test
+    void cachedReplayOfALinkedAnswerCarriesTheLinkAndNoScreenToOpen() {
+        model.toolCall("get_pricing_plans", "{}", 900, 20)
+                .textThenToolCall("Gói Basic 1.200.000 đ mỗi tháng.", "suggest_link", "{\"target\":\"PRICING\"}", 1000, 15)
+                .reply("", 1100, 5);
+        AssistantService service = service(pricingTool(), linkTool(), openPageTool());
+
+        AssistantReply first = service.ask(guest(null, QUESTION));
+        AssistantReply replayed = service.ask(guest(null, QUESTION));
+
+        assertThat(first.navigate()).isNull();
+        assertThat(replayed.usage()).isEqualTo(TokenUsage.ZERO);
+        assertThat(replayed.links()).containsExactly(new AssistantLink("Bảng giá", "/bang-gia"));
+        assertThat(replayed.navigate()).isNull();
+    }
+
+    /**
+     * Khoá đệm không chứa {@code supports}, và vẫn an toàn: lượt nào mở màn không bao giờ vào đệm, còn câu đã đệm
+     * không mang {@code navigate}, nên máy khách nào nhận lại cũng được một câu đúng (liên kết để bấm).
+     */
+    @Test
+    void aReplyCachedForAClientWithoutSupportsServesAClientThatCanOpenScreensWithoutAScreenToOpen() {
+        model.toolCall("get_pricing_plans", "{}", 900, 20)
+                .textThenToolCall("Gói Basic 1.200.000 đ mỗi tháng, bạn xem ở Bảng giá.", "suggest_link",
+                        "{\"target\":\"PRICING\"}", 1000, 15)
+                .reply("", 1100, 5);
+        AssistantService service = service(pricingTool(), linkTool(), openPageTool());
+
+        AssistantReply first = service.ask(guest(null, QUESTION));
+        AssistantReply forOpeningClient = service.ask(canOpenScreens(guest(null, QUESTION)));
+
+        assertThat(model.calls()).isEqualTo(3);
+        assertThat(forOpeningClient.usage()).isEqualTo(TokenUsage.ZERO);
+        assertThat(forOpeningClient.reply()).isEqualTo(first.reply());
+        assertThat(forOpeningClient.links()).containsExactly(new AssistantLink("Bảng giá", "/bang-gia"));
+        assertThat(forOpeningClient.navigate()).isNull();
+    }
+
+    @Test
     void handoffAndBrokenToolTurnsAreNotCached() {
         model.toolCall("offer_handoff", "{}", 900, 20).reply("Bạn muốn gặp nhân viên không?", 900, 20)
                 .toolCall("offer_handoff", "{}", 900, 20).reply("Bạn muốn gặp nhân viên không?", 900, 20)
@@ -237,6 +333,35 @@ class AssistantReplyCacheTest {
 
         assertThat(offered.handoff().offered()).isTrue();
         assertThat(model.calls()).isEqualTo(8);
+    }
+
+    /** Lượt có thẻ đề xuất không bao giờ vào đệm: thẻ của lượt này không được phát lại cho người hỏi khác. */
+    @Test
+    void turnThatPreparesACardIsNotCachedAndTheReplayCarriesNoCard() {
+        model.toolCall("prepare_card", "{}", 900, 20).reply("Mình đã soạn thẻ.", 1000, 15)
+                .toolCall("prepare_card", "{}", 900, 20).reply("Mình đã soạn thẻ.", 1000, 15);
+        AssistantService service = service(new GuestTools());
+
+        AssistantReply first = service.ask(guest(null, QUESTION));
+        AssistantReply second = service.ask(guest(null, QUESTION));
+
+        assertThat(first.proposal()).isNotNull();
+        assertThat(second.proposal()).isNotNull();
+        assertThat(model.calls()).isEqualTo(4);
+        assertThat(stats.stats(DAY, DAY).byRoute()).containsEntry("MODEL", 2L).containsEntry("CACHED", 0L);
+    }
+
+    @Test
+    void aReplayedTurnCarriesNoCard() {
+        model.reply("Gói Basic 1.200.000 đ mỗi tháng.", 900, 20);
+        AssistantService service = service();
+
+        AssistantReply first = service.ask(guest(null, QUESTION));
+        AssistantReply replayed = service.ask(guest(null, QUESTION));
+
+        assertThat(first.proposal()).isNull();
+        assertThat(replayed.usage()).isEqualTo(TokenUsage.ZERO);
+        assertThat(replayed.proposal()).isNull();
     }
 
     @Test
@@ -286,6 +411,14 @@ class AssistantReplyCacheTest {
         @Tool(name = "broken_lookup", description = "Tra cứu luôn lỗi")
         public String brokenLookup() {
             throw new IllegalStateException("hỏng");
+        }
+
+        /** Công cụ thật của thẻ đề xuất không dành cho khách; giả đây chỉ để thử rằng lượt có thẻ không vào đệm. */
+        @Tool(name = "prepare_card", description = "Soạn một thẻ đề xuất")
+        public String prepareCard(ToolContext context) {
+            AssistantTurn.of(context).propose(new ActionProposal(ActionProposal.ASSIGN_REQUIREMENTS, 14L,
+                    "TRIP-1", null, false, List.of(new ActionProposal.Item(1L, "Khách", "Kho", null, 2))));
+            return "{\"status\":\"PROPOSED\"}";
         }
     }
 }

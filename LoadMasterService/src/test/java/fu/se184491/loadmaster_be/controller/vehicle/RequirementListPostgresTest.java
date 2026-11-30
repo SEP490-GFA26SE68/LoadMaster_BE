@@ -89,6 +89,7 @@ class RequirementListPostgresTest {
   @Bean fu.se184491.loadmaster_be.repository.route.RoutePlanRepository routes(){return mock(fu.se184491.loadmaster_be.repository.route.RoutePlanRepository.class);}
   @Bean fu.se184491.loadmaster_be.repository.optimization.LoadPlanRepository plans(){return mock(fu.se184491.loadmaster_be.repository.optimization.LoadPlanRepository.class);}
   @Bean fu.se184491.loadmaster_be.service.trip.TripStatusService transitions(){return mock(fu.se184491.loadmaster_be.service.trip.TripStatusService.class);}
+  @Bean fu.se184491.loadmaster_be.service.planning.RequirementCargoPriority cargoPriority(){return mock(fu.se184491.loadmaster_be.service.planning.RequirementCargoPriority.class);}
   @Bean fu.se184491.loadmaster_be.service.trip.TripLifecycleService lifecycle(){return mock(fu.se184491.loadmaster_be.service.trip.TripLifecycleService.class);}
   @Bean fu.se184491.loadmaster_be.service.trip.TripVehicleChoiceService choices(){return mock(fu.se184491.loadmaster_be.service.trip.TripVehicleChoiceService.class);}
   @Bean CurrentUserService principal(){

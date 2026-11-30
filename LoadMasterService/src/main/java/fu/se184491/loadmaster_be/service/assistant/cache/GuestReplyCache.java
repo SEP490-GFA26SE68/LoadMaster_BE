@@ -38,6 +38,10 @@ import java.util.regex.Pattern;
  * không có hội thoại cũ, không ngữ cảnh trang hay khung 3D mới dùng đệm: câu trả lời của nó chỉ phụ thuộc câu hỏi,
  * ngôn ngữ, ngày (prompt mang "Hôm nay"), danh mục gói đang bán và kiến thức trong prompt — đúng những thứ nằm trong
  * khoá. Đổi giá gói hay chữ của prompt thì khoá đổi, mục cũ không bao giờ khớp lại và tự rơi khỏi đệm theo TTL / LRU.
+ *
+ * <p>{@code supports} của yêu cầu (ứng dụng khách mở được màn hay không) không nằm trong khoá, và không cần: lượt nào
+ * mở màn không bao giờ được đệm, còn câu đã đệm không mang {@code navigate}, nên máy khách nào nhận lại cũng được một câu
+ * đúng — chữ không hứa mở màn, liên kết (nếu có) để bấm.
  */
 @Component
 public class GuestReplyCache {

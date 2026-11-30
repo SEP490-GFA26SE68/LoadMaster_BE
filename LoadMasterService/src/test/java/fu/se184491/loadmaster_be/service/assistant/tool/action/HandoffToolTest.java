@@ -31,6 +31,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.IntStream;
 
+import static fu.se184491.loadmaster_be.service.assistant.support.LinkTools.linkTool;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -173,7 +174,7 @@ class HandoffToolTest {
 
     @Test
     void registryHandsTheTurnToBothActionToolsAndKeepsItOutOfTheSchema() {
-        AssistantToolRegistry registry = new AssistantToolRegistry(List.of(tool, new LinkTool()),
+        AssistantToolRegistry registry = new AssistantToolRegistry(List.of(tool, linkTool()),
                 mock(AssistantToolCallRepository.class), Clock.systemUTC());
         AssistantTurn turn = turn(false, null, List.of());
         Map<String, ToolCallback> byName = registry.toolsFor(turn, new ToolCallLog()).stream()
@@ -195,7 +196,7 @@ class HandoffToolTest {
 
     @Test
     void linksAreCappedAtThreeAndDuplicatesCountOnce() {
-        LinkTool links = new LinkTool();
+        LinkTool links = linkTool("TRIP-2026-0914");
         AssistantTurn turn = turn(false, null, List.of());
         ToolContext context = context(turn);
 

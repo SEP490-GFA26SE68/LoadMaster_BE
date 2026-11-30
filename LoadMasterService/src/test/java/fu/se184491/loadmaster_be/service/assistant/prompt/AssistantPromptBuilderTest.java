@@ -3,6 +3,7 @@ package fu.se184491.loadmaster_be.service.assistant.prompt;
 import fu.se184491.loadmaster_be.constant.account.UserRole;
 import fu.se184491.loadmaster_be.constant.assistant.AssistantChannel;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantCaller;
+import fu.se184491.loadmaster_be.service.assistant.model.AssistantPage;
 import fu.se184491.loadmaster_be.service.assistant.model.PageContext;
 import fu.se184491.loadmaster_be.service.assistant.model.ViewerContext;
 import org.junit.jupiter.api.Test;
@@ -36,6 +37,64 @@ class AssistantPromptBuilderTest {
     }
 
     @Test
+    void rulesTellTheModelToOpenAScreenInTheSameTurnAndNeverToPromiseIt() {
+        for (AssistantChannel channel : AssistantChannel.values()) {
+            assertThat(builder.systemText(channel)).as(channel.name())
+                    .contains("open_page")
+                    .contains("không bao giờ viết \"mình sẽ mở\"");
+        }
+    }
+
+    /** Ba gạch đầu dòng về việc mở màn: đúng chữ đã thống nhất, và gạch cũ gộp một ý đã bỏ. */
+    @Test
+    void rulesHoldTheThreeAgreedOpenScreenBullets() {
+        String open = "- Mở màn: người dùng bảo mở, đưa tới, chuyển tới một màn, hay trả lời đồng ý (\"mở đi\", \"ok\") "
+                + "sau khi bạn vừa nhắc một màn thì gọi open_page trong chính lượt đó, trước khi viết, không hỏi lại. "
+                + "Lượt trước đã mở màn rồi thì lượt này vẫn phải gọi lại. Chỉ viết \"mình đang mở…\" khi chính lượt "
+                + "này open_page vừa trả OPENING; không bao giờ viết \"mình sẽ mở\" hay \"mình mở cho bạn nhé\". "
+                + "Công cụ trả ALREADY_OPEN thì nói người dùng đang ở đúng màn đó. Trả NOT_AVAILABLE thì nói mình "
+                + "không mở được màn đó, không đoán lý do. Không có công cụ open_page thì gắn liên kết bằng "
+                + "suggest_link và mời họ bấm.";
+        String only = "- Chỉ mở đúng màn người dùng đòi. Họ không có quyền mở màn đó thì nói ngắn ai mở được và không "
+                + "gọi open_page cho màn nào khác; muốn gợi ý một màn khác thì dùng suggest_link.";
+        String doForThem = "- Người dùng nhờ bạn làm giúp một việc bạn không làm thay được mà có màn để làm (chạy tối "
+                + "ưu là OPTIMIZATION_SETUP, duyệt phương án là PLANNER…): luôn gọi open_page tới màn đó trước khi "
+                + "viết, rồi nói ngắn là họ tự bấm ở màn đang mở. Trả lời việc đó mà lượt này chưa gọi open_page là sai.";
+        for (AssistantChannel channel : AssistantChannel.values()) {
+            String rules = builder.systemText(channel).replace("\r\n", "\n");
+            assertThat(rules).as(channel.name()).contains(open + "\n" + only + "\n" + doForThem)
+                    .doesNotContain("rồi gọi open_page tới màn làm việc đó");
+        }
+    }
+
+    /**
+     * Gạch đầu dòng về thẻ đề xuất: đúng chữ đã thống nhất, đứng ngay sau ba gạch về việc mở màn. Mở đầu nói chỉ điều
+     * phối viên làm được (API gán chỉ dành cho họ) nên quản lý hỏi thì được nói vậy; dặn đọc yêu cầu với status PENDING
+     * để hàng đã xong không che hàng chờ, nói còn bao nhiêu yêu cầu chưa vào thẻ, không gọi open_page ở lượt đã soạn
+     * thẻ, gọi yêu cầu bằng tên khách (không viết ref hay tên công cụ), soạn lại khi người dùng không thấy thẻ.
+     */
+    @Test
+    void rulesHoldTheProposalBulletRightAfterTheOpenScreenBullets() {
+        String lastOpenBullet = "Trả lời việc đó mà lượt này chưa gọi open_page là sai.";
+        String proposal = "- Đưa yêu cầu giao vào chuyến: chỉ điều phối viên làm được; vai trò khác hỏi thì nói vậy. "
+                + "Điều phối viên: gọi list_delivery_requirements với status PENDING để lấy ref rồi gọi "
+                + "propose_assign_requirements. Công cụ chỉ soạn thẻ; người dùng tự bấm Xác nhận. Trả PROPOSED thì "
+                + "nói ngắn thẻ gồm gì, yêu cầu nào bị bỏ và vì sao, còn bao nhiêu yêu cầu chưa vào thẻ, rồi mời họ "
+                + "kiểm và bấm Xác nhận; không bao giờ viết là đã đưa vào chuyến. Đã soạn thẻ thì lượt đó không gọi "
+                + "open_page. Gọi yêu cầu bằng tên khách, không viết ref (R1, R2…) hay tên công cụ ra. "
+                + "Vừa soạn thẻ mà người dùng gõ \"xác nhận\" hay \"đồng ý\" thì nhắc họ bấm nút trên thẻ; họ nói "
+                + "không thấy thẻ hay đã bỏ qua thì soạn lại. Muốn biết đã đưa vào hay chưa thì đọc lại bằng "
+                + "list_delivery_requirements. Không soạn được thẻ vì không có công cụ thì mở màn chuyến để họ tự đưa "
+                + "vào.";
+        for (AssistantChannel channel : AssistantChannel.values()) {
+            String rules = builder.systemText(channel).replace("\r\n", "\n");
+            assertThat(rules).as(channel.name())
+                    .contains(lastOpenBullet + "\n" + proposal + "\n- ")
+                    .containsOnlyOnce("propose_assign_requirements. Công cụ chỉ soạn thẻ");
+        }
+    }
+
+    @Test
     void systemTextIsTheSameWhateverThePageSends() {
         String before = builder.systemText(AssistantChannel.APP);
         String context = builder.turnContext(DISPATCHER, new PageContext("/chuyen", INJECTION), null, "vi", NOW);
@@ -44,11 +103,12 @@ class AssistantPromptBuilderTest {
         assertThat(context).doesNotContain(INJECTION);
     }
 
+    /** Mã chuyến khung 3D gửi kèm chỉ vào prompt khi đã tra được trong công ty của người hỏi (bộ tra trả đúng mã đó). */
     @Test
     void validPathAndViewerFieldsAreKept() {
         String context = builder.turnContext(DISPATCHER,
-                new PageContext("/chuyen/TRIP-1A2B3C4D5E6F/phuong-an", "Planner"),
-                new ViewerContext("TRIP-1A2B3C4D5E6F", "42", "PK-0088"), "vi", NOW);
+                AssistantPage.of(new PageContext("/chuyen/TRIP-1A2B3C4D5E6F/phuong-an", "Planner")),
+                new ViewerContext("TRIP-1A2B3C4D5E6F", "42", "PK-0088"), "TRIP-1A2B3C4D5E6F", "vi", NOW);
 
         assertThat(context)
                 .contains("- Màn đang mở: /chuyen/TRIP-1A2B3C4D5E6F/phuong-an\n")
@@ -70,6 +130,50 @@ class AssistantPromptBuilderTest {
                 .doesNotContain("Mã kiện")
                 .doesNotContain("Quản trị hệ thống")
                 .doesNotContain("Ultimate");
+    }
+
+    @Test
+    void resolvedTripReplacesTheNumberOnThePage() {
+        String context = builder.turnContext(DISPATCHER, AssistantPage.of(new PageContext("/chuyen/14/toi-uu", null)),
+                null, "TRIP-1A2B3C4D-5E6", "vi", NOW);
+
+        assertThat(context).contains("- Màn đang mở: /chuyen/TRIP-1A2B3C4D-5E6/toi-uu\n")
+                .contains("- Mã chuyến đang xem: TRIP-1A2B3C4D-5E6\n").doesNotContain("/chuyen/14");
+    }
+
+    /**
+     * Không tra được chuyến (của công ty khác, không có): số trong địa chỉ và mã chuyến khung 3D gửi kèm đều không vào
+     * prompt. Màn đang mở chỉ còn phần không kèm chuyến.
+     */
+    @Test
+    void unresolvedTripKeepsNeitherTheNumberOnThePageNorTheViewerCode() {
+        String context = builder.turnContext(DISPATCHER, AssistantPage.of(new PageContext("/chuyen/99", null)),
+                new ViewerContext("TRIP-2026-1101", "42", null), null, "vi", NOW);
+
+        assertThat(context).contains("- Màn đang mở: /chuyen\n").doesNotContain("99")
+                .doesNotContain("Mã chuyến đang xem").doesNotContain("TRIP-2026-1101");
+        // Phần còn lại của khung 3D vẫn như cũ
+        assertThat(context).contains("- Mã phương án đang xem: 42\n");
+    }
+
+    @Test
+    void unresolvedTripInTheAddressIsDroppedWhateverItsShape() {
+        for (String address : new String[]{"/chuyen/99/toi-uu", "/chuyen/TRIP-OTHER-9", "/chuyen/TRIP-OTHER-9/phuong-an"}) {
+            String context = builder.turnContext(DISPATCHER, AssistantPage.of(new PageContext(address, null)), null,
+                    null, "vi", NOW);
+
+            assertThat(context).as(address).contains("- Màn đang mở: /chuyen\n").doesNotContain("99")
+                    .doesNotContain("TRIP-OTHER-9").doesNotContain("toi-uu").doesNotContain("phuong-an");
+        }
+    }
+
+    @Test
+    void screensThatAreNotATripAddressAreKeptWhenNoTripIsResolved() {
+        for (String address : new String[]{"/chuyen", "/giam-sat", "/yeu-cau-giao"}) {
+            assertThat(builder.turnContext(DISPATCHER, AssistantPage.of(new PageContext(address, null)),
+                    new ViewerContext("TRIP-2026-1101", null, null), null, "vi", NOW))
+                    .as(address).contains("- Màn đang mở: " + address + "\n").doesNotContain("Mã chuyến đang xem");
+        }
     }
 
     @Test

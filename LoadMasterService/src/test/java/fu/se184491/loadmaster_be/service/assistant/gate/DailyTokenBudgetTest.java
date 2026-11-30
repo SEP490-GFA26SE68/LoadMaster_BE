@@ -25,6 +25,7 @@ class DailyTokenBudgetTest {
     private final AssistantProperties properties = new AssistantProperties();
 
     private DailyTokenBudget budget() {
+        properties.setDailyTokenBudget(2_000_000L);
         return new DailyTokenBudget(messages, properties, clock);
     }
 

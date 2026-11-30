@@ -24,4 +24,20 @@ public interface AssistantTool {
     default boolean needsViewer() {
         return false;
     }
+
+    /**
+     * Chỉ có khi ứng dụng khách khai mở được màn ({@link ToolScope#opensPages()}): công cụ mở màn không được mời mô hình
+     * dùng khi ứng dụng bỏ qua {@code navigate}.
+     */
+    default boolean needsOpenPage() {
+        return false;
+    }
+
+    /**
+     * Chỉ có khi ứng dụng khách khai vẽ được thẻ đề xuất ({@link ToolScope#showsProposals()}): công cụ soạn thẻ không
+     * được mời mô hình dùng khi ứng dụng bỏ qua {@code proposal}, vì người dùng sẽ nghe "đã soạn thẻ" mà không thấy thẻ.
+     */
+    default boolean needsProposal() {
+        return false;
+    }
 }

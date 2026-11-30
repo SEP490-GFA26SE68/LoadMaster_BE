@@ -40,6 +40,15 @@ class LinkCatalogTest {
         }
     }
 
+    /** Đích cần mã chuyến là đúng bốn màn của một chuyến; công cụ liên kết chỉ tra mã chuyến cho những đích này. */
+    @Test
+    void onlyTheFourTripScreensNeedATripCode() {
+        assertThat(Arrays.stream(LinkTarget.values()).filter(LinkCatalog::needsTrip))
+                .containsExactlyInAnyOrder(LinkTarget.TRIP_DETAIL, LinkTarget.OPTIMIZATION_SETUP, LinkTarget.PLANNER,
+                        LinkTarget.COMPARE);
+        assertThat(LinkCatalog.needsTrip(null)).isFalse();
+    }
+
     @Test
     void guestsOnlyGetPublicPages() {
         ToolScope guest = ToolScope.ofGuest();

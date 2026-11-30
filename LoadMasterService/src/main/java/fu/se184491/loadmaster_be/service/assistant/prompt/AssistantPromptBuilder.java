@@ -3,6 +3,7 @@ package fu.se184491.loadmaster_be.service.assistant.prompt;
 import fu.se184491.loadmaster_be.constant.account.UserRole;
 import fu.se184491.loadmaster_be.constant.assistant.AssistantChannel;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantCaller;
+import fu.se184491.loadmaster_be.service.assistant.model.AssistantPage;
 import fu.se184491.loadmaster_be.service.assistant.model.PageContext;
 import fu.se184491.loadmaster_be.service.assistant.model.ViewerContext;
 import org.springframework.core.io.ClassPathResource;
@@ -27,8 +28,6 @@ public class AssistantPromptBuilder {
     static final ZoneId VIETNAM = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
-    // Lệch kế hoạch: kế hoạch ghi [a-z0-9/_-]; đường dẫn chi tiết chuyến mang mã chuyến viết hoa (/chuyen/TRIP-…)
-    private static final Pattern PATH = Pattern.compile("^/[A-Za-z0-9/_-]{0,120}$");
     private static final Pattern TRIP_CODE = Pattern.compile("^TRIP-[A-Z0-9-]{1,40}$");
     private static final Pattern NUMERIC_ID = Pattern.compile("^[0-9]{1,19}$");
     private static final Pattern PACKAGE_CODE = Pattern.compile("^[A-Za-z0-9._-]{1,64}$");
@@ -47,8 +46,20 @@ public class AssistantPromptBuilder {
         return channel == AssistantChannel.APP ? appSystemText : publicSystemText;
     }
 
-    /** Khối NGỮ CẢNH LƯỢT NÀY; trường sai dạng bị bỏ, không báo lỗi. */
+    /** Khối NGỮ CẢNH LƯỢT NÀY khi chưa tra được chuyến đang mở; trường sai dạng bị bỏ, không báo lỗi. */
     public String turnContext(AssistantCaller caller, PageContext page, ViewerContext viewer, String locale, Instant now) {
+        return turnContext(caller, AssistantPage.of(page), viewer, null, locale, now);
+    }
+
+    /**
+     * Khối NGỮ CẢNH LƯỢT NÀY. {@code currentTripCode} là mã chuyến đã tra trong công ty của người hỏi: có thì nó là mã
+     * chuyến đang xem và thay cho số trong địa chỉ. Không có (không tra được, của công ty khác, khách chưa đăng nhập) thì
+     * không có dòng mã chuyến và địa chỉ chuyến bị cắt tới {@code /chuyen}: cả số trong địa chỉ lẫn mã chuyến khung 3D
+     * gửi kèm đều là chữ trình duyệt gửi, chưa được xác nhận thì không vào prompt.
+     */
+    public String turnContext(AssistantCaller caller, AssistantPage page, ViewerContext viewer, String currentTripCode,
+                              String locale, Instant now) {
+        String tripCode = matching(TRIP_CODE, currentTripCode);
         StringBuilder out = new StringBuilder("<NGỮ CẢNH LƯỢT NÀY>\n");
         line(out, "Hôm nay", DATE.format(now.atZone(VIETNAM)));
         line(out, "Ngôn ngữ giao diện", normalizeLocale(locale));
@@ -60,10 +71,10 @@ public class AssistantPromptBuilder {
             line(out, "Gói", oneLine(caller.planName()));
         }
         if (page != null) {
-            line(out, "Màn đang mở", matching(PATH, page.path()));
+            line(out, "Màn đang mở", tripCode != null ? page.pathFor(tripCode) : page.pathWithoutTrip());
         }
+        line(out, "Mã chuyến đang xem", tripCode);
         if (viewer != null) {
-            line(out, "Mã chuyến đang xem", matching(TRIP_CODE, viewer.tripCode()));
             line(out, "Mã phương án đang xem", matching(NUMERIC_ID, viewer.loadPlanId()));
             line(out, "Mã kiện đang chọn", matching(PACKAGE_CODE, viewer.selectedPackageCode()));
         }
