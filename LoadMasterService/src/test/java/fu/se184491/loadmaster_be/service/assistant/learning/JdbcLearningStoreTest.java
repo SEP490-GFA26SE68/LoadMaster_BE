@@ -1,0 +1,406 @@
+package fu.se184491.loadmaster_be.service.assistant.learning;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import fu.se184491.loadmaster_be.constant.assistant.AssistantChannel;
+import fu.se184491.loadmaster_be.service.assistant.learning.LearningStore.Rating;
+import fu.se184491.loadmaster_be.service.assistant.learning.LearningStore.Reason;
+import fu.se184491.loadmaster_be.service.assistant.learning.LearningStore.Signals;
+import fu.se184491.loadmaster_be.service.assistant.learning.LearningStore.TurnFailure;
+import fu.se184491.loadmaster_be.service.assistant.learning.LearningStore.WeakKind;
+import fu.se184491.loadmaster_be.service.assistant.learning.LearningStore.WeakQuestion;
+import fu.se184491.loadmaster_be.service.assistant.support.MutableClock;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+import org.slf4j.LoggerFactory;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+
+import javax.sql.DataSource;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
+
+/**
+ * Kho tín hiệu học trên H2 {@code MODE=PostgreSQL}, bảng dựng bằng chính {@code V53} và {@code V63}; chưa chạy V63 thì
+ * thiếu bảng như DB chung chưa được cập nhật.
+ */
+class JdbcLearningStoreTest {
+
+    private static final Instant T0 = Instant.parse("2026-11-30T03:00:00Z");
+
+    private DataSource databaseOf;
+    private JdbcTemplate jdbc;
+    private DataSourceTransactionManager transactionManager;
+    private MutableClock clock;
+    private JdbcLearningStore store;
+    private ListAppender<ILoggingEvent> logs;
+    private Logger storeLogger;
+
+    @BeforeEach
+    void setUp() throws IOException {
+        databaseOf = new DriverManagerDataSource("jdbc:h2:mem:learning-store-" + UUID.randomUUID()
+                + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1", "sa", "");
+        jdbc = new JdbcTemplate(databaseOf);
+        transactionManager = new DataSourceTransactionManager(databaseOf);
+        clock = new MutableClock(T0);
+        store = new JdbcLearningStore(jdbc, transactionManager, clock);
+        runV53(databaseOf);
+        logs = new ListAppender<>();
+        logs.start();
+        storeLogger = (Logger) LoggerFactory.getLogger(JdbcLearningStore.class);
+        storeLogger.addAppender(logs);
+    }
+
+    @AfterEach
+    void detachLogs() {
+        storeLogger.detachAppender(logs);
+    }
+
+    private void applyV63() {
+        run(databaseOf, "db/migration/V63__assistant_learning.sql");
+    }
+
+    private static void run(DataSource dataSource, String script) {
+        new ResourceDatabasePopulator(new ClassPathResource(script)).execute(dataSource);
+    }
+
+    /** V53 viết cho PostgreSQL: H2 không nhận {@code TIMESTAMPTZ} và {@code JSONB}, nên đổi sang kiểu tương đương của H2. */
+    private static void runV53(DataSource dataSource) throws IOException {
+        String script = new String(new ClassPathResource("db/migration/V53__assistant_tables.sql").getInputStream()
+                .readAllBytes(), StandardCharsets.UTF_8)
+                .replace("TIMESTAMPTZ", "TIMESTAMP WITH TIME ZONE").replace("JSONB", "JSON");
+        new ResourceDatabasePopulator(new ByteArrayResource(script.getBytes(StandardCharsets.UTF_8))).execute(dataSource);
+    }
+
+    private long conversation(AssistantChannel channel) {
+        jdbc.update("insert into assistant_conversations (public_id, channel, created_at, updated_at)"
+                + " values (?, ?, ?, ?)", "c_" + UUID.randomUUID().toString().substring(0, 12), channel.name(),
+                OffsetDateTime.parse("2026-11-30T02:00:00Z"), OffsetDateTime.parse("2026-11-30T02:00:00Z"));
+        return jdbc.queryForObject("select max(id) from assistant_conversations", Long.class);
+    }
+
+    private long message(long conversationId, String role, String content) {
+        jdbc.update("insert into assistant_messages (conversation_id, role, content, created_at) values (?, ?, ?, ?)",
+                conversationId, role, content, OffsetDateTime.parse("2026-11-30T02:00:00Z"));
+        return jdbc.queryForObject("select max(id) from assistant_messages", Long.class);
+    }
+
+    private Map<String, Object> only(String sql, Object... args) {
+        List<Map<String, Object>> rows = jdbc.queryForList(sql, args);
+        assertThat(rows).hasSize(1);
+        return rows.getFirst();
+    }
+
+    private static TurnFailure failure(String question, String errorCode, Instant at) {
+        return new TurnFailure(null, 8L, 1L, AssistantChannel.APP, question, errorCode, 1234, 5600, at);
+    }
+
+    // ---- Thiếu bảng ----
+
+    @Test
+    void withoutTheTablesTheStoreIsUnavailableAndEveryCallIsANoOp() {
+        assertThat(store.available()).isFalse();
+
+        assertThatCode(() -> {
+            store.failure(failure("Hỏi gì đó", "ASSISTANT_UNAVAILABLE", T0));
+            store.card("k_AAAAAAAAAAAAAAAAAAAAAA", 1, "ASSIGN_REQUIREMENTS", "TRIP-1", 2, T0);
+            store.cardDecided("k_AAAAAAAAAAAAAAAAAAAAAA", "DONE", 2, List.of(), T0);
+            store.feedback(1, Rating.UP, null, null, T0);
+        }).doesNotThrowAnyException();
+        assertThat(store.signals(T0.minusSeconds(60))).isEqualTo(Signals.NONE);
+        assertThat(store.weakQuestions(T0.minusSeconds(60), 10)).isEmpty();
+        // Thiếu bảng chỉ có đúng một dòng WARN (lúc phát hiện), không phải một dòng cho mỗi lần ghi
+        assertThat(logs.list).filteredOn(event -> event.getLevel() == Level.WARN).hasSize(1);
+    }
+
+    @Test
+    void missingTablesAreRecheckedAtMostEveryTenMinutesAndRememberedOnceTheyExist() {
+        assertThat(store.available()).isFalse();
+        applyV63();
+
+        clock.set(T0.plus(Duration.ofMinutes(9)));
+        assertThat(store.available()).as("chưa tới lúc kiểm lại").isFalse();
+
+        clock.set(T0.plus(Duration.ofMinutes(10)));
+        assertThat(store.available()).isTrue();
+
+        // Có rồi thì nhớ mãi, không kiểm lại
+        jdbc.execute("drop table assistant_cards");
+        clock.set(T0.plus(Duration.ofDays(3)));
+        assertThat(store.available()).isTrue();
+    }
+
+    @Test
+    void oneWarnWhenTheTablesAreMissingNotOnePerCall() {
+        for (int minute = 0; minute <= 40; minute += 10) {
+            clock.set(T0.plus(Duration.ofMinutes(minute)));
+            assertThat(store.available()).isFalse();
+            assertThat(store.available()).isFalse();
+        }
+
+        assertThat(logs.list).filteredOn(event -> event.getLevel() == Level.WARN).hasSize(1);
+        assertThat(logs.list.getFirst().getFormattedMessage()).contains("V63");
+    }
+
+    // ---- Lượt hỏng ----
+
+    @Test
+    void aFailureIsOneRowAndTheQuestionIsCutAtOneThousandCharacters() {
+        applyV63();
+        // 1.500 ký tự gồm ký tự ngoài mặt phẳng cơ bản (hai đơn vị UTF-16): cắt theo ký tự, không theo đơn vị
+        String question = "ộ😀".repeat(750);
+
+        store.failure(new TurnFailure(42L, 8L, 1L, AssistantChannel.APP, question, "ASSISTANT_UNAVAILABLE", 1234,
+                5600, T0));
+
+        Map<String, Object> row = only("select * from assistant_turn_failures");
+        assertThat(row).containsEntry("conversation_id", 42L).containsEntry("user_id", 8L)
+                .containsEntry("company_id", 1L).containsEntry("channel", "APP")
+                .containsEntry("error_code", "ASSISTANT_UNAVAILABLE").containsEntry("duration_ms", 1234)
+                .containsEntry("tokens", 5600);
+        String stored = (String) row.get("question");
+        assertThat(stored.codePointCount(0, stored.length())).isEqualTo(1000);
+        assertThat(stored).isEqualTo("ộ😀".repeat(500));
+        assertThat(jdbc.queryForObject("select created_at from assistant_turn_failures", OffsetDateTime.class)
+                .toInstant()).isEqualTo(T0);
+    }
+
+    @Test
+    void aGuestFailureHasNoUserCompanyOrConversation() {
+        applyV63();
+
+        store.failure(new TurnFailure(null, null, null, AssistantChannel.PUBLIC, "Gói Pro?", "UNEXPECTED", 10, 0, T0));
+
+        Map<String, Object> row = only("select * from assistant_turn_failures");
+        assertThat(row.get("conversation_id")).isNull();
+        assertThat(row.get("user_id")).isNull();
+        assertThat(row.get("company_id")).isNull();
+        assertThat(row).containsEntry("channel", "PUBLIC").containsEntry("error_code", "UNEXPECTED");
+    }
+
+    @Test
+    void hugeDurationsAndTokensAreClampedToTheColumnSize() {
+        applyV63();
+
+        store.failure(new TurnFailure(null, null, null, AssistantChannel.PUBLIC, "x", "UNEXPECTED",
+                Long.MAX_VALUE, Long.MAX_VALUE, T0));
+
+        assertThat(only("select * from assistant_turn_failures")).containsEntry("duration_ms", Integer.MAX_VALUE)
+                .containsEntry("tokens", Integer.MAX_VALUE);
+    }
+
+    // ---- Đánh giá ----
+
+    @Test
+    void feedbackIsStoredAndRewritingItUpdatesTheSameRow() {
+        applyV63();
+        long reply = message(conversation(AssistantChannel.APP), "ASSISTANT", "Câu trả lời");
+
+        store.feedback(reply, Rating.DOWN, Reason.WRONG, "Sai số kiện", T0);
+        store.feedback(reply, Rating.DOWN, Reason.MISSING, null, T0.plusSeconds(30));
+
+        Map<String, Object> row = only("select * from assistant_feedback");
+        assertThat(row).containsEntry("message_id", reply).containsEntry("rating", "DOWN")
+                .containsEntry("reason", "MISSING");
+        assertThat(row.get("note")).as("đổi ý thì ghi đè cả ghi chú").isNull();
+        assertThat(jdbc.queryForObject("select created_at from assistant_feedback", OffsetDateTime.class).toInstant())
+                .isEqualTo(T0);
+        assertThat(jdbc.queryForObject("select updated_at from assistant_feedback", OffsetDateTime.class).toInstant())
+                .isEqualTo(T0.plusSeconds(30));
+    }
+
+    @Test
+    void anUpRatingDropsTheReasonButKeepsTheNote() {
+        applyV63();
+        long reply = message(conversation(AssistantChannel.APP), "ASSISTANT", "Câu trả lời");
+
+        store.feedback(reply, Rating.DOWN, Reason.UNCLEAR, null, T0);
+        store.feedback(reply, Rating.UP, Reason.WRONG, "Cảm ơn", T0.plusSeconds(5));
+
+        assertThat(only("select * from assistant_feedback")).containsEntry("rating", "UP")
+                .containsEntry("note", "Cảm ơn").satisfies(row -> assertThat(row.get("reason")).isNull());
+    }
+
+    @Test
+    void theNoteIsCutAtThreeHundredCharactersAndABlankNoteIsNotStored() {
+        applyV63();
+        long first = message(conversation(AssistantChannel.APP), "ASSISTANT", "Một");
+        long second = message(conversation(AssistantChannel.APP), "ASSISTANT", "Hai");
+
+        store.feedback(first, Rating.DOWN, Reason.OTHER, "ộ".repeat(400), T0);
+        store.feedback(second, Rating.DOWN, Reason.OTHER, "   ", T0);
+
+        assertThat(jdbc.queryForObject("select note from assistant_feedback where message_id = ?", String.class, first))
+                .isEqualTo("ộ".repeat(300));
+        assertThat(jdbc.queryForObject("select note from assistant_feedback where message_id = ?", String.class, second))
+                .isNull();
+    }
+
+    @Test
+    void aConcurrentFirstRatingIsToleratedByRetryingAsAnUpdate() {
+        applyV63();
+        long reply = message(conversation(AssistantChannel.APP), "ASSISTANT", "Câu trả lời");
+        // Một luồng khác vừa ghi dòng đánh giá đầu tiên giữa lúc "cập nhật" của lượt này thấy 0 dòng và lúc nó chèn
+        jdbc.update("insert into assistant_feedback (message_id, rating, reason, note, created_at, updated_at)"
+                        + " values (?, 'UP', null, null, ?, ?)", reply, OffsetDateTime.parse("2026-11-30T03:00:00Z"),
+                OffsetDateTime.parse("2026-11-30T03:00:00Z"));
+        JdbcTemplate racing = Mockito.spy(jdbc);
+        Mockito.doReturn(0).doCallRealMethod().when(racing)
+                .update(contains("update assistant_feedback"), any(), any(), any(), any(), any());
+        JdbcLearningStore racingStore = new JdbcLearningStore(racing, transactionManager, clock);
+
+        assertThatCode(() -> racingStore.feedback(reply, Rating.DOWN, Reason.WRONG, "Sai", T0.plusSeconds(1)))
+                .doesNotThrowAnyException();
+
+        assertThat(only("select * from assistant_feedback")).containsEntry("rating", "DOWN")
+                .containsEntry("reason", "WRONG").containsEntry("note", "Sai");
+        // Đường đi đúng như dự định: chèn đụng dòng vừa có (một lần), rồi cập nhật lại (hai lần cập nhật tất cả)
+        Mockito.verify(racing, Mockito.times(1)).update(contains("insert into assistant_feedback"), any(), any(), any(),
+                any(), any(), any());
+        Mockito.verify(racing, Mockito.times(2)).update(contains("update assistant_feedback"), any(), any(), any(),
+                any(), any());
+    }
+
+    // ---- Thẻ ----
+
+    @Test
+    void aCardIsStoredOpenAndTheFirstOutcomeWins() {
+        applyV63();
+        long reply = message(conversation(AssistantChannel.APP), "ASSISTANT", "Mình đã soạn thẻ");
+
+        store.card("k_AAAAAAAAAAAAAAAAAAAAAA", reply, "ASSIGN_REQUIREMENTS", "TRIP-1A2B3C4D5E6F", 2, T0);
+
+        Map<String, Object> opened = only("select * from assistant_cards");
+        assertThat(opened).containsEntry("card_id", "k_AAAAAAAAAAAAAAAAAAAAAA").containsEntry("message_id", reply)
+                .containsEntry("type", "ASSIGN_REQUIREMENTS").containsEntry("trip_code", "TRIP-1A2B3C4D5E6F")
+                .containsEntry("item_count", 2).containsEntry("status", "OPEN");
+        assertThat(opened.get("ok_count")).isNull();
+        assertThat(opened.get("fail_codes")).isNull();
+        assertThat(opened.get("decided_at")).isNull();
+
+        store.cardDecided("k_AAAAAAAAAAAAAAAAAAAAAA", "PARTIAL", 1, List.of("TRIP_NOT_EDITABLE"), T0.plusSeconds(20));
+        store.cardDecided("k_AAAAAAAAAAAAAAAAAAAAAA", "DONE", 2, List.of(), T0.plusSeconds(90));
+
+        Map<String, Object> decided = only("select * from assistant_cards");
+        assertThat(decided).containsEntry("status", "PARTIAL").containsEntry("ok_count", 1)
+                .containsEntry("fail_codes", "[\"TRIP_NOT_EDITABLE\"]");
+        assertThat(jdbc.queryForObject("select decided_at from assistant_cards", OffsetDateTime.class).toInstant())
+                .isEqualTo(T0.plusSeconds(20));
+    }
+
+    @Test
+    void anOutcomeWithoutFailuresLeavesFailCodesEmptyAndAnUnknownCardChangesNothing() {
+        applyV63();
+        long reply = message(conversation(AssistantChannel.APP), "ASSISTANT", "Thẻ");
+        store.card("k_AAAAAAAAAAAAAAAAAAAAAA", reply, "ASSIGN_REQUIREMENTS", "TRIP-1", 1, T0);
+
+        store.cardDecided("k_BBBBBBBBBBBBBBBBBBBBBB", "DONE", 1, List.of(), T0);
+        assertThat(only("select * from assistant_cards")).containsEntry("status", "OPEN");
+
+        store.cardDecided("k_AAAAAAAAAAAAAAAAAAAAAA", "DONE", 1, List.of(), T0);
+        Map<String, Object> row = only("select * from assistant_cards");
+        assertThat(row).containsEntry("status", "DONE").containsEntry("ok_count", 1);
+        assertThat(row.get("fail_codes")).isNull();
+    }
+
+    // ---- Ghi hỏng thì nuốt ----
+
+    @Test
+    void aWriteThatFailsIsSwallowedAndLogsOnlyTheExceptionClass() {
+        applyV63();
+
+        // Tin 999 không có: khoá ngoại không cho ghi
+        assertThatCode(() -> {
+            store.feedback(999, Rating.DOWN, Reason.OTHER, "Ghi chú riêng tư của người dùng", T0);
+            store.card("k_AAAAAAAAAAAAAAAAAAAAAA", 999, "ASSIGN_REQUIREMENTS", "TRIP-1", 1, T0);
+        }).doesNotThrowAnyException();
+
+        assertThat(jdbc.queryForObject("select count(*) from assistant_feedback", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from assistant_cards", Integer.class)).isZero();
+        List<ILoggingEvent> warns = logs.list.stream().filter(event -> event.getLevel() == Level.WARN).toList();
+        assertThat(warns).hasSize(2);
+        assertThat(warns).extracting(ILoggingEvent::getFormattedMessage)
+                .allSatisfy(message -> assertThat(message).contains("Exception").doesNotContain("riêng tư")
+                        .doesNotContain("k_AAAA").doesNotContain("assistant_feedback"));
+        assertThat(warns).allSatisfy(event -> assertThat(event.getThrowableProxy()).isNull());
+    }
+
+    // ---- Truy vấn cho màn tín hiệu ----
+
+    @Test
+    void signalsCountOnlyWhatHappenedSinceTheMark() {
+        applyV63();
+        long conversation = conversation(AssistantChannel.APP);
+        long first = message(conversation, "ASSISTANT", "Một");
+        long second = message(conversation, "ASSISTANT", "Hai");
+        long third = message(conversation, "ASSISTANT", "Ba");
+        store.feedback(first, Rating.UP, null, null, T0.minusSeconds(100));
+        store.feedback(second, Rating.UP, null, null, T0.plusSeconds(1));
+        store.feedback(third, Rating.DOWN, Reason.WRONG, null, T0.plusSeconds(2));
+        store.failure(failure("Cũ", "ASSISTANT_UNAVAILABLE", T0.minusSeconds(100)));
+        store.failure(failure("Mới", "ASSISTANT_UNAVAILABLE", T0.plusSeconds(3)));
+        for (String[] card : new String[][] {{"k_A", "DONE"}, {"k_B", "PARTIAL"}, {"k_C", "FAILED"},
+                {"k_D", "DISMISSED"}, {"k_E", "OPEN"}}) {
+            store.card(card[0], first, "ASSIGN_REQUIREMENTS", "TRIP-1", 1, T0);
+            if (!"OPEN".equals(card[1])) {
+                store.cardDecided(card[0], card[1], 0, List.of(), T0.plusSeconds(4));
+            }
+        }
+        store.card("k_OLD", first, "ASSIGN_REQUIREMENTS", "TRIP-1", 1, T0.minusSeconds(200));
+        store.cardDecided("k_OLD", "DONE", 1, List.of(), T0.minusSeconds(100));
+
+        assertThat(store.signals(T0)).isEqualTo(new Signals(1, 1, 1, 3, 1));
+    }
+
+    @Test
+    void weakQuestionsListNegativeRatingsAndFailuresNewestFirstWithTheQuestionBeforeTheReply() {
+        applyV63();
+        long conversation = conversation(AssistantChannel.PUBLIC);
+        message(conversation, "USER", "Câu hỏi đầu");
+        message(conversation, "ASSISTANT", "Trả lời đầu");
+        message(conversation, "USER", "Gói Pro giá bao nhiêu?");
+        long reply = message(conversation, "ASSISTANT", "Mình không biết.");
+        store.feedback(reply, Rating.DOWN, Reason.MISSING, "Thiếu giá", T0.plusSeconds(10));
+        store.failure(new TurnFailure(null, null, null, AssistantChannel.APP, "Mô hình hỏng giữa chừng",
+                "ASSISTANT_UNAVAILABLE", 5, 0, T0.plusSeconds(20)));
+        store.failure(failure("Quá cũ", "UNEXPECTED", T0.minusSeconds(500)));
+
+        List<WeakQuestion> weak = store.weakQuestions(T0, 10);
+
+        assertThat(weak).containsExactly(
+                new WeakQuestion(WeakKind.FAILURE, "Mô hình hỏng giữa chừng", null, "ASSISTANT_UNAVAILABLE",
+                        T0.plusSeconds(20), AssistantChannel.APP),
+                new WeakQuestion(WeakKind.DOWN, "Gói Pro giá bao nhiêu?", "Mình không biết.", "MISSING",
+                        T0.plusSeconds(10), AssistantChannel.PUBLIC));
+        assertThat(store.weakQuestions(T0, 1)).hasSize(1).first().extracting(WeakQuestion::kind)
+                .isEqualTo(WeakKind.FAILURE);
+    }
+
+    @Test
+    void anUpRatingIsNotAWeakQuestion() {
+        applyV63();
+        long reply = message(conversation(AssistantChannel.APP), "ASSISTANT", "Tốt");
+        store.feedback(reply, Rating.UP, null, null, T0.plusSeconds(1));
+
+        assertThat(store.weakQuestions(T0, 10)).isEmpty();
+    }
+}

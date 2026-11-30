@@ -4,6 +4,7 @@ import fu.se184491.loadmaster_be.config.assistant.AssistantProperties;
 import fu.se184491.loadmaster_be.constant.assistant.AssistantChannel;
 import fu.se184491.loadmaster_be.constant.assistant.AssistantRoute;
 import fu.se184491.loadmaster_be.dto.ApiResponse;
+import fu.se184491.loadmaster_be.dto.request.assistant.AssistantPublicFeedbackRequest;
 import fu.se184491.loadmaster_be.dto.request.assistant.AssistantPublicMessageRequest;
 import fu.se184491.loadmaster_be.dto.request.assistant.AssistantRouteEventRequest;
 import fu.se184491.loadmaster_be.dto.request.assistant.TryExtractRequest;
@@ -31,7 +32,7 @@ import java.util.Objects;
  * Trợ lý của trang công khai: không cần token, không đọc dữ liệu người dùng. Người đã đăng nhập gọi vào đây vẫn là khách.
  *
  * <p>POST /api/assistant/public/messages · POST /api/assistant/public/try-extract
- * · POST /api/assistant/public/route-events
+ * · POST /api/assistant/public/route-events · POST /api/assistant/public/feedback
  */
 @RestController
 @RequestMapping("/api/assistant/public")
@@ -61,6 +62,18 @@ public class AssistantPublicController {
                                                       HttpServletRequest http) {
         return ApiResponse.success(tryExtractService.extract(request.text(), request.locale(),
                 clientIpResolver.resolve(http)).data());
+    }
+
+    // POST /api/assistant/public/feedback
+    // Khách chấm một câu trả lời của chính mình (hội thoại phải mang đúng guestKey). Cùng hạn mức theo IP với route-events
+    // nhưng đếm riêng; IP chỉ dùng cho hạn mức, không lưu. Chưa chạy V63 thì 503.
+    @PostMapping("/feedback")
+    public ApiResponse<Void> feedback(@Valid @RequestBody AssistantPublicFeedbackRequest request,
+                                      HttpServletRequest http) {
+        rateLimiter.check("feedback-ip:" + Objects.requireNonNullElse(clientIpResolver.resolve(http), "unknown"),
+                properties.getRouteStats().getEventsPerHour());
+        assistantService.recordPublicFeedback(request);
+        return ApiResponse.success((Void) null);
     }
 
     // POST /api/assistant/public/route-events

@@ -403,7 +403,8 @@ public enum ErrorCode {
     ASSISTANT_RATE_LIMITED("Bạn đã hỏi trợ lý quá nhiều lần trong một giờ. Vui lòng thử lại sau", HttpStatus.TOO_MANY_REQUESTS),
     ASSISTANT_BUDGET_EXCEEDED("Trợ lý đã dùng hết hạn mức hôm nay. Vui lòng thử lại vào ngày mai", HttpStatus.SERVICE_UNAVAILABLE),
     ASSISTANT_UNAVAILABLE("Trợ lý AI tạm thời không khả dụng", HttpStatus.SERVICE_UNAVAILABLE),
-    ASSISTANT_MESSAGE_TOO_LONG("Câu hỏi quá dài", HttpStatus.BAD_REQUEST);
+    ASSISTANT_MESSAGE_TOO_LONG("Câu hỏi quá dài", HttpStatus.BAD_REQUEST),
+    ASSISTANT_LEARNING_UNAVAILABLE("Tính năng học của trợ lý tạm thời chưa dùng được", HttpStatus.SERVICE_UNAVAILABLE);
 
     private final String message;
     private final HttpStatus httpStatus;

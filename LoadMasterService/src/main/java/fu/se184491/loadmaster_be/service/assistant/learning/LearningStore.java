@@ -1,0 +1,80 @@
+package fu.se184491.loadmaster_be.service.assistant.learning;
+
+import fu.se184491.loadmaster_be.constant.assistant.AssistantChannel;
+
+import java.time.Instant;
+import java.util.List;
+
+/**
+ * Nơi giữ tín hiệu để trợ lý học: đánh giá câu trả lời, lượt hỏng và kết cục của thẻ đề xuất (bảng của V63). Ghi là
+ * "cố gắng": không hàm ghi nào ném lỗi ra ngoài, và khi chưa có bảng ({@link #available()} là {@code false}) thì ghi
+ * không làm gì. Một lượt hỏi không bao giờ hỏng vì chỗ này.
+ *
+ * <p>Mọi hàm ghi chạy sau giao dịch chính của lượt hỏi, trong giao dịch riêng của chúng.
+ */
+public interface LearningStore {
+
+    /** Đánh giá của người dùng cho một câu trả lời. */
+    enum Rating { UP, DOWN }
+
+    /** Lý do khi chấm {@link Rating#DOWN}. */
+    enum Reason { WRONG, MISSING, UNCLEAR, OTHER }
+
+    /** Hạng mục của một câu yếu. */
+    enum WeakKind { DOWN, FAILURE }
+
+    /**
+     * Một lượt hỏi hỏng. {@code conversationId} trống khi hội thoại chưa tồn tại (lượt đầu bị hỏng thì không lưu gì);
+     * {@code userId}, {@code companyId} trống với khách. {@code errorCode}: tên {@code ErrorCode}, hoặc {@code UNEXPECTED}.
+     */
+    record TurnFailure(Long conversationId, Long userId, Long companyId, AssistantChannel channel, String question,
+                       String errorCode, long durationMs, long tokens, Instant at) {
+    }
+
+    /**
+     * Số đếm từ mốc {@code since}. {@code cardsConfirmed}: thẻ người dùng đã bấm Xác nhận (kể cả khi thao tác sau đó
+     * lỗi); {@code cardsDismissed}: thẻ bị bỏ qua.
+     */
+    record Signals(int up, int down, int failures, int cardsConfirmed, int cardsDismissed) {
+        public static final Signals NONE = new Signals(0, 0, 0, 0, 0);
+    }
+
+    /**
+     * Một câu yếu, chữ gốc (chưa che thông tin riêng: nơi dùng phải che). {@code DOWN}: người dùng chấm không tốt;
+     * {@code question} là câu người dùng hỏi ngay trước câu trả lời đó (có thể trống), {@code reply} là câu trả lời,
+     * {@code reason} là lý do người dùng chọn. {@code FAILURE}: lượt hỏng; {@code reply} trống, {@code reason} là mã lỗi.
+     */
+    record WeakQuestion(WeakKind kind, String question, String reply, String reason, Instant at,
+                        AssistantChannel channel) {
+    }
+
+    /**
+     * Các bảng của V63 đã có chưa. {@code true} thì nhớ mãi; {@code false} thì kiểm lại nhiều nhất mỗi 10 phút, và chỉ
+     * ghi một dòng WARN khi phát hiện thiếu. Gọi ngoài giao dịch: lần kiểm chạy trong giao dịch riêng, nên gọi giữa một
+     * giao dịch đang mở thì nó mượn thêm một kết nối từ pool.
+     */
+    boolean available();
+
+    void failure(TurnFailure failure);
+
+    /** Thẻ vừa gửi cho người dùng ({@code messageId}: tin trợ lý mang thẻ), trạng thái ban đầu {@code OPEN}. */
+    void card(String cardId, long messageId, String type, String tripCode, int itemCount, Instant at);
+
+    /**
+     * Kết cục của thẻ do ứng dụng báo về. Chỉ đổi thẻ còn {@code OPEN}: thẻ đã có kết cục thì giữ kết cục đầu.
+     * {@code failCodes}: mã lỗi ứng dụng báo, trống nếu không có.
+     */
+    void cardDecided(String cardId, String status, int okCount, List<String> failCodes, Instant at);
+
+    /**
+     * Đánh giá của người dùng cho tin trợ lý {@code messageId}; đã có thì ghi đè. {@link Rating#UP} bỏ {@code reason};
+     * {@code note} (≤ 300 ký tự, trống thì bỏ) giữ cho cả hai.
+     */
+    void feedback(long messageId, Rating rating, Reason reason, String note, Instant at);
+
+    /** Số đếm các tín hiệu từ mốc {@code since}; chưa có bảng thì toàn số 0. */
+    Signals signals(Instant since);
+
+    /** Tối đa {@code limit} câu yếu từ mốc {@code since}, mới nhất trước; chưa có bảng thì rỗng. */
+    List<WeakQuestion> weakQuestions(Instant since, int limit);
+}
