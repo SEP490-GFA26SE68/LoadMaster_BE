@@ -89,6 +89,8 @@ assistant:
   # adaptive: mô hình tự quyết định có suy nghĩ trước khi trả lời không; disabled: tắt. effort: low, medium hoặc high.
   thinking: ${ASSISTANT_THINKING:adaptive}
   effort: ${ASSISTANT_EFFORT:low}
+  # Mức suy nghĩ khi hỏi từ khung 3D (phương án xếp hàng)
+  viewer-effort: ${ASSISTANT_VIEWER_EFFORT:low}
   # Giới hạn một lần gọi mô hình và cả lượt (nhiều vòng công cụ). Frontend chờ lâu hơn tổng hai số này.
   call-timeout-seconds: ${ASSISTANT_CALL_TIMEOUT_SECONDS:30}
   turn-timeout-seconds: ${ASSISTANT_TURN_TIMEOUT_SECONDS:60}

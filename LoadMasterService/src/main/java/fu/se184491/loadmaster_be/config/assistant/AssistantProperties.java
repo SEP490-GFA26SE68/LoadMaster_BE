@@ -45,6 +45,8 @@ public class AssistantProperties {
     private String thinking = "adaptive";
     /** {@code low}, {@code medium} hoặc {@code high}. */
     private String effort = "low";
+    /** Mức suy nghĩ của lượt hỏi từ khung 3D (câu về phương án xếp hàng); trống thì theo {@link #effort}. */
+    private String viewerEffort = "low";
     /** Giới hạn thời gian của một lần gọi mô hình. */
     private int callTimeoutSeconds = 30;
     /** Giới hạn thời gian của cả một lượt trả lời (nhiều vòng công cụ). */

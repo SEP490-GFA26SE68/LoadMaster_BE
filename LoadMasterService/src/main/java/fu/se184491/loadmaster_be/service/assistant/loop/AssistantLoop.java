@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.service.assistant.loop;
 
+import com.anthropic.models.messages.OutputConfig;
 import com.anthropic.models.messages.ToolChoice;
 import com.anthropic.models.messages.ToolChoiceNone;
 import fu.se184491.loadmaster_be.config.assistant.AssistantProperties;
@@ -20,6 +21,7 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.tool.ToolCallback;
+import org.springframework.util.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -110,6 +112,15 @@ public class AssistantLoop {
      * {@code meter} ngay khi có phản hồi, trước khi có thể ném lỗi ở vòng sau.
      */
     public LoopResult run(ChatModel model, Prompt prompt, List<ToolCallback> tools, String locale, TokenMeter meter) {
+        return run(model, prompt, tools, locale, meter, null);
+    }
+
+    /**
+     * Như trên, với mức suy nghĩ riêng của lượt: {@code effort} là {@code low}, {@code medium} hay {@code high}, trống thì theo
+     * mức của mô hình. Chỉ có tác dụng ở lượt có công cụ (lượt không công cụ gửi nguyên {@code prompt}).
+     */
+    public LoopResult run(ChatModel model, Prompt prompt, List<ToolCallback> tools, String locale, TokenMeter meter,
+                          String effort) {
         Map<String, ToolCallback> byName = byName(tools);
         boolean withTools = !byName.isEmpty();
         int maxRounds = Math.max(0, properties.getMaxToolRounds());
@@ -127,7 +138,7 @@ public class AssistantLoop {
             boolean lastRound = !withTools || round >= maxRounds;
             Step step;
             if (withTools) {
-                AnthropicChatOptions options = options(model, tools, lastRound);
+                AnthropicChatOptions options = options(model, tools, lastRound, effort);
                 ChatResponse response;
                 try {
                     response = invoke(model, new Prompt(List.copyOf(history), options));
@@ -235,11 +246,14 @@ public class AssistantLoop {
      * Tuỳ chọn ở mức prompt thay hẳn tuỳ chọn mặc định của {@code AnthropicChatModel} (không gộp), nên dựng từ
      * tuỳ chọn của chính mô hình rồi thêm công cụ: giữ model, max_tokens, thinking, effort, bộ đệm.
      */
-    private static AnthropicChatOptions options(ChatModel model, List<ToolCallback> tools, boolean lastRound) {
+    private static AnthropicChatOptions options(ChatModel model, List<ToolCallback> tools, boolean lastRound, String effort) {
         AnthropicChatOptions.Builder builder = model.getOptions() instanceof AnthropicChatOptions defaults
                 ? defaults.mutate()
                 : AnthropicChatOptions.builder();
         builder.toolCallbacks(tools).disableParallelToolUse(true);
+        if (StringUtils.hasText(effort)) {
+            builder.effort(OutputConfig.Effort.of(effort.trim().toLowerCase(Locale.ROOT)));
+        }
         if (lastRound) {
             builder.toolChoice(ToolChoice.ofNone(ToolChoiceNone.builder().build()));
         }

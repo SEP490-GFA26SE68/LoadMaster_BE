@@ -270,7 +270,9 @@ public class AssistantService {
         List<ToolCallback> callbacks = tools.toolsFor(turn, toolLog);
         LoopResult result;
         try {
-            result = loop.run(model, prompt, callbacks, locale, meter);
+            // Hỏi từ khung 3D thì dùng mức suy nghĩ riêng của nó
+            result = loop.run(model, prompt, callbacks, locale, meter,
+                    turn.viewerPlanId() == null ? null : properties.getViewerEffort());
         } finally {
             long spent = meter.total().total();
             if (spent > 0) {
