@@ -32,9 +32,16 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+import javax.sql.DataSource;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -50,8 +57,6 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.when;
 
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:route-optimization;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE",
-        "spring.datasource.driver-class-name=org.h2.Driver",
         "spring.jpa.hibernate.ddl-auto=create-drop",
         "spring.jpa.show-sql=false",
         "spring.flyway.enabled=false",
@@ -69,7 +74,32 @@ import static org.mockito.Mockito.when;
         "DEV_ADMIN_FULL_NAME=Test Admin"
 })
 @Transactional
+@Import(RouteOptimizationServiceIntegrationTest.DatabaseConfig.class)
 class RouteOptimizationServiceIntegrationTest {
+
+    /** Route approval executes the production PostgreSQL ordered stale query. */
+    @TestConfiguration(proxyBeanMethods = false)
+    static class DatabaseConfig {
+        @Bean(destroyMethod = "stop")
+        PostgreSQLContainer routeOptimizationPostgres() {
+            var postgres = new PostgreSQLContainer("postgres:17-alpine")
+                    .withDatabaseName("route_optimization_ci_test");
+            postgres.start();
+            return postgres;
+        }
+
+        @Bean
+        DataSource dataSource(PostgreSQLContainer routeOptimizationPostgres) {
+            var uri = java.net.URI.create(routeOptimizationPostgres.getJdbcUrl().substring("jdbc:".length()));
+            if (!"/route_optimization_ci_test".equals(uri.getPath())
+                    || !java.util.Set.of("localhost", "127.0.0.1").contains(uri.getHost())
+                    || uri.getPort() != routeOptimizationPostgres.getMappedPort(5432) || uri.getPort() == 5432) {
+                throw new IllegalStateException("Only the owned random-port test container is allowed");
+            }
+            return new DriverManagerDataSource(routeOptimizationPostgres.getJdbcUrl(),
+                    routeOptimizationPostgres.getUsername(), routeOptimizationPostgres.getPassword());
+        }
+    }
 
     private static final LocalDateTime DEPARTURE = LocalDateTime.of(2026, 10, 3, 8, 0);
 
