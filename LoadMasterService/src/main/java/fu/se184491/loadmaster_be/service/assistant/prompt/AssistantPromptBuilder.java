@@ -53,6 +53,9 @@ public class AssistantPromptBuilder {
 
     /** Ứng dụng không biết lời gọi API đã tới nơi chưa (mất mạng, quá giờ): kết quả thật phải đọc lại bằng công cụ. */
     private static final String UNKNOWN_RESULT = "chưa rõ đã thực hiện chưa, cần đọc lại bằng công cụ";
+    /** Lý do đứng trước kết quả chưa rõ: người dùng hỏi "vì sao" thì mô hình nói được, không bảo là không có lý do. */
+    private static final String NETWORK_LOST = "mất kết nối, " + UNKNOWN_RESULT;
+    private static final String TIMED_OUT = "quá giờ chờ, " + UNKNOWN_RESULT;
     private static final String NETWORK_ERROR = "NETWORK_ERROR";
     private static final String TIMEOUT = "TIMEOUT";
 
@@ -70,8 +73,8 @@ public class AssistantPromptBuilder {
             Map.entry("PACKAGE_FLAGGED", "kiện đang mang cờ"),
             Map.entry("TRIP_NOT_EDITABLE", "chuyến không còn sửa được"),
             Map.entry("TRIP_NOT_FOUND", "không tìm thấy chuyến"),
-            Map.entry(NETWORK_ERROR, UNKNOWN_RESULT),
-            Map.entry(TIMEOUT, UNKNOWN_RESULT),
+            Map.entry(NETWORK_ERROR, NETWORK_LOST),
+            Map.entry(TIMEOUT, TIMED_OUT),
             // Lần chạy tối ưu 3D kết thúc không có phương án (mã là trạng thái của lần chạy hay mã lỗi của API)
             Map.entry("NO_SOLUTION", "không tìm được phương án xếp"),
             Map.entry("FAILED", "lần tối ưu bị lỗi"),
@@ -95,6 +98,13 @@ public class AssistantPromptBuilder {
             Map.entry("OPTIMIZATION_IDEMPOTENCY_CONFLICT", "mã yêu cầu đã dùng cho một lần chạy khác"),
             Map.entry("PACKING_PROFILE_ORIENTATION_INVALID", "cấu hình xoay kiện không hợp lệ nên lần tối ưu bị từ chối"));
     private static final String OTHER_ERROR = "lỗi khác";
+    /**
+     * Lời dặn đặt ngay cạnh trạng thái "chưa bấm": mô hình thấy một thẻ chưa bấm thì hay nhắc "nhớ bấm Xác nhận" cuối câu trả
+     * lời cho một câu hỏi không dính tới thẻ (luật ở {@code rules.md} một mình không đủ); đặt lời dặn ở chỗ nó đọc trạng thái
+     * thì mới giữ được.
+     */
+    private static final String ONLY_ON_REQUEST = "chỉ nhắc khi họ hỏi về thẻ này";
+    private static final String UNPRESSED = "người dùng chưa bấm Xác nhận (" + ONLY_ON_REQUEST + ")";
 
     private final String publicSystemText;
     private final String appSystemText;
@@ -211,7 +221,7 @@ public class AssistantPromptBuilder {
                     : "đã xác nhận, " + ok + "/" + total + " thành công";
             case CardState.FAILED -> "đã xác nhận nhưng không yêu cầu nào vào được";
             case CardState.DISMISSED -> "người dùng đã bỏ qua";
-            default -> "người dùng chưa bấm Xác nhận";
+            default -> UNPRESSED;
         };
     }
 
@@ -230,15 +240,16 @@ public class AssistantPromptBuilder {
                 if (NETWORK_ERROR.equals(code) || TIMEOUT.equals(code)) {
                     yield optimization && TIMEOUT.equals(code)
                             ? "đã xác nhận, lần tối ưu quá giờ, đọc lại bằng công cụ"
-                            : "đã xác nhận, " + UNKNOWN_RESULT;
+                            : "đã xác nhận, " + ERROR_TEXTS.get(code);
                 }
                 String failed = optimization ? "đã xác nhận, lần tối ưu không thành"
                         : "đã xác nhận nhưng không thực hiện được";
                 yield code == null ? failed : failed + " (lỗi: " + ERROR_TEXTS.getOrDefault(code, OTHER_ERROR) + ")";
             }
             case CardState.DISMISSED -> "người dùng đã bỏ qua";
-            default -> optimization ? "người dùng chưa bấm, hoặc đang chạy (đọc lại bằng công cụ)"
-                    : "người dùng chưa bấm Xác nhận";
+            default -> optimization ? "người dùng chưa bấm, hoặc đã bấm và lần chạy đang diễn ra (công cụ chỉ thấy phương án khi chạy "
+                    + "xong; " + ONLY_ON_REQUEST + ")"
+                    : UNPRESSED;
         };
     }
 

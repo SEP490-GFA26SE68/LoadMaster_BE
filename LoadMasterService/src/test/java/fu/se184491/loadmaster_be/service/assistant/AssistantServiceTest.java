@@ -922,7 +922,7 @@ class AssistantServiceTest {
         assertThat(contextOfCall(0)).as("lượt soạn thẻ chưa có thẻ nào để nhớ").doesNotContain("Thẻ gần nhất");
         assertThat(contextOfCall(3))
                 .contains("- Thẻ gần nhất: đưa 2 yêu cầu giao vào chuyến TRIP-1A2B3C4D-5E6; ứng dụng báo: "
-                        + "người dùng chưa bấm Xác nhận\n")
+                        + "người dùng chưa bấm Xác nhận (chỉ nhắc khi họ hỏi về thẻ này)\n")
                 .contains("- Yêu cầu trên thẻ: R1 \"Thế Giới Di Động\"; R2 \"Điện máy Xanh\"\n")
                 .doesNotContain("90417").doesNotContain(String.valueOf(CARD_TRIP_ID)).doesNotContain(CARD_TRIP_NAME);
     }
@@ -1053,7 +1053,7 @@ class AssistantServiceTest {
 
         assertThat(contextOfCall(2))
                 .contains("- Thẻ gần nhất: duyệt phương án xếp hàng B cho chuyến TRIP-1A2B3C4D-5E6; ứng dụng báo: "
-                        + "người dùng chưa bấm Xác nhận\n")
+                        + "người dùng chưa bấm Xác nhận (chỉ nhắc khi họ hỏi về thẻ này)\n")
                 .contains("- Các bước còn lại của kế hoạch: chạy tối ưu xếp hàng 3D\n")
                 .doesNotContain(String.valueOf(CARD_PLAN_ID)).doesNotContain(String.valueOf(CARD_TRIP_ID));
     }
