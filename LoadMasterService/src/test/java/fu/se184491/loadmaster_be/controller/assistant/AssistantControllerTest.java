@@ -303,7 +303,7 @@ class AssistantControllerTest extends AssistantWebTestBase {
         assertThat(context)
                 .contains("- Thẻ gần nhất: đưa 2 yêu cầu giao vào chuyến TRIP-1A2B3C4D5E6F; ứng dụng báo: "
                         + "đã xác nhận, 1/2 thành công\n")
-                .contains("- Yêu cầu trên thẻ: R1 Siêu thị A (thành công); R2 Kho B (lỗi: chuyến không còn sửa được)\n")
+                .contains("- Yêu cầu trên thẻ: R1 \"Siêu thị A\" (thành công); R2 \"Kho B\" (lỗi: chuyến không còn sửa được)\n")
                 .doesNotContain("90417").doesNotContain("TRIP_NOT_EDITABLE");
     }
 

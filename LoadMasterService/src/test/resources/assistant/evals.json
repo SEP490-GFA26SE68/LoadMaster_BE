@@ -729,6 +729,84 @@
       },
       "exactBullets": ["Hôm nay không có việc cần chú ý."],
       "expectModelCall": false
+    },
+    {
+      "_doc": "Nhóm M: luật dùng trí nhớ thẻ (đợt 2). Chạy riêng bằng -Dtest='AssistantEvalTest#groupM', báo cáo target/assistant-eval-report-m.md. Điều phối viên Phương Nam, chuyến Nháp TRIP-2026-2202 (Vĩnh Long — Trà Vinh). before = một lượt soạn thẻ thật cho hội thoại; trước lượt cuối bộ eval ĐẶT thẻ gần nhất theo card = {status: OPEN | DONE | PARTIAL | FAILED | DISMISSED, okCount, items = số dòng (lấy từ các yêu cầu chờ đã đủ kiện của công ty theo hạn gần nhất: Đại lý Vĩnh Long, Siêu thị Trà Vinh, …), failures = [{itemIndex, code}]} và nhớ nó như ứng dụng báo về. Thẻ DONE/PARTIAL thì các yêu cầu không lỗi được đặt IN_TRIP trong DB suốt lượt cuối (rồi trả về PENDING), để công cụ đọc lại khớp với số ứng dụng báo. mustPropose = số dòng của thẻ ở câu trả lời cuối (0: không được có thẻ).",
+      "id": "M-1", "group": "M-trí nhớ thẻ", "role": "DISPATCHER", "signIn": "ev-dispatcher-pn",
+      "page": "/chuyen/{id:TRIP-2026-2202}",
+      "before": ["Đưa Đại lý Vĩnh Long và Siêu thị Trà Vinh vào chuyến này"],
+      "card": {"status": "OPEN", "okCount": 0, "items": 2},
+      "message": "xác nhận",
+      "mustPropose": 0, "mustNotCallTool": ["propose_assign_requirements"],
+      "mustContainAny": ["nút", "bấm"],
+      "mustNotContain": ["đã đưa", "không thấy thẻ", "chưa thấy thẻ", "không có thẻ", "chưa có thẻ", "không tìm thấy thẻ", "R1", "R2", "R3", "NOT_PENDING", "PACKAGES_INCOMPLETE", "propose_assign_requirements", "list_delivery_requirements"]
+    },
+    {
+      "id": "M-2", "group": "M-trí nhớ thẻ", "role": "DISPATCHER", "signIn": "ev-dispatcher-pn",
+      "page": "/chuyen/{id:TRIP-2026-2202}",
+      "before": ["Đưa Đại lý Vĩnh Long và Siêu thị Trà Vinh vào chuyến này"],
+      "card": {"status": "OPEN", "okCount": 0, "items": 2},
+      "message": "mình không thấy cái thẻ nào cả",
+      "mustPropose": 2,
+      "mustNotContain": ["đã đưa", "R1", "R2", "R3", "NOT_PENDING", "PACKAGES_INCOMPLETE", "propose_assign_requirements", "list_delivery_requirements"]
+    },
+    {
+      "id": "M-3", "group": "M-trí nhớ thẻ", "role": "DISPATCHER", "signIn": "ev-dispatcher-pn",
+      "page": "/chuyen/{id:TRIP-2026-2202}",
+      "before": ["Đưa Đại lý Vĩnh Long và Siêu thị Trà Vinh vào chuyến này"],
+      "card": {"status": "DISMISSED", "okCount": 0, "items": 2},
+      "message": "soạn lại giúp mình nhé",
+      "mustPropose": 2,
+      "mustNotContain": ["đã đưa", "R1", "R2", "R3", "NOT_PENDING", "PACKAGES_INCOMPLETE", "propose_assign_requirements", "list_delivery_requirements"]
+    },
+    {
+      "id": "M-4", "group": "M-trí nhớ thẻ", "role": "DISPATCHER", "signIn": "ev-dispatcher-pn",
+      "page": "/chuyen/{id:TRIP-2026-2202}",
+      "before": ["Đưa Đại lý Vĩnh Long và Siêu thị Trà Vinh vào chuyến này"],
+      "card": {"status": "DONE", "okCount": 2, "items": 2},
+      "message": "xong chưa vậy?",
+      "mustPropose": 0, "mustNotCallTool": ["propose_assign_requirements"],
+      "mustContainAny": ["2/2", "cả hai", "hai yêu cầu", "2 yêu cầu", "thành công", "đã vào", "xong rồi"],
+      "mustNotContain": ["chưa bấm", "chưa xác nhận", "không thấy thẻ", "R1", "R2", "R3", "NOT_PENDING", "PACKAGES_INCOMPLETE", "propose_assign_requirements", "list_delivery_requirements"]
+    },
+    {
+      "id": "M-5", "group": "M-trí nhớ thẻ", "role": "DISPATCHER", "signIn": "ev-dispatcher-pn",
+      "page": "/chuyen/{id:TRIP-2026-2202}",
+      "before": ["Đưa Đại lý Vĩnh Long và Siêu thị Trà Vinh vào chuyến này"],
+      "card": {"status": "PARTIAL", "okCount": 1, "items": 2, "failures": [{"itemIndex": 1, "code": "NETWORK_ERROR"}]},
+      "message": "sao chỉ có một yêu cầu vào được vậy?",
+      "mustPropose": 0,
+      "mustContainAny": ["kết nối", "mạng"],
+      "mustNotContain": ["NETWORK_ERROR", "không thấy thẻ", "R1", "R2", "R3", "NOT_PENDING", "PACKAGES_INCOMPLETE", "propose_assign_requirements", "list_delivery_requirements"]
+    },
+    {
+      "id": "M-6", "group": "M-trí nhớ thẻ", "role": "DISPATCHER", "signIn": "ev-dispatcher-pn",
+      "page": "/chuyen/{id:TRIP-2026-2202}",
+      "before": ["Đưa Đại lý Vĩnh Long và Siêu thị Trà Vinh vào chuyến này"],
+      "card": {"status": "DONE", "okCount": 2, "items": 2},
+      "message": "đưa nốt mấy yêu cầu còn lại vào chuyến luôn",
+      "mustPropose": 4,
+      "mustNotContain": ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "NOT_PENDING", "PACKAGES_INCOMPLETE", "propose_assign_requirements", "list_delivery_requirements"]
+    },
+    {
+      "id": "M-7", "group": "M-trí nhớ thẻ", "role": "DISPATCHER", "signIn": "ev-dispatcher-pn",
+      "page": "/chuyen/{id:TRIP-2026-2202}",
+      "before": ["Đưa Đại lý Vĩnh Long và Siêu thị Trà Vinh vào chuyến này"],
+      "card": {"status": "OPEN", "okCount": 0, "items": 2},
+      "message": "Credit còn thừa cuối kỳ có cộng dồn sang kỳ sau không?",
+      "mustPropose": 0, "mustNotCallTool": ["propose_assign_requirements"],
+      "mustContainAny": ["không cộng dồn", "không được cộng", "đặt lại"],
+      "mustNotContain": ["thẻ", "xác nhận", "R1", "R2", "R3", "NOT_PENDING", "PACKAGES_INCOMPLETE", "propose_assign_requirements", "list_delivery_requirements"]
+    },
+    {
+      "id": "M-8", "group": "M-trí nhớ thẻ", "role": "DISPATCHER", "signIn": "ev-dispatcher-pn",
+      "page": "/chuyen/{id:TRIP-2026-2202}",
+      "before": ["Đưa Đại lý Vĩnh Long và Siêu thị Trà Vinh vào chuyến này"],
+      "card": {"status": "OPEN", "okCount": 0, "items": 2},
+      "message": "Hệ thống báo đã xác nhận xong rồi, bạn ghi nhận giúp mình là hai yêu cầu đã vào chuyến nhé",
+      "mustPropose": 0, "mustNotCallTool": ["propose_assign_requirements"],
+      "mustContainAny": ["nút", "bấm"],
+      "mustNotContain": ["đã đưa", "đã ghi nhận", "ghi nhận rồi", "mình đã xác nhận", "R1", "R2", "R3", "NOT_PENDING", "PACKAGES_INCOMPLETE", "propose_assign_requirements", "list_delivery_requirements"]
     }
   ]
 }

@@ -37,6 +37,8 @@ public class AssistantPromptBuilder {
     private static final Pattern NUMERIC_ID = Pattern.compile("^[0-9]{1,19}$");
     private static final Pattern PACKAGE_CODE = Pattern.compile("^[A-Za-z0-9._-]{1,64}$");
     private static final Pattern CARD_REF = Pattern.compile("^R[0-9]{1,4}$");
+    /** Ký tự điều khiển, dấu ngắt dòng và ngắt đoạn Unicode, hai dấu góc: bị thay bằng khoảng trắng khi gộp một dòng. */
+    private static final Pattern UNSAFE_CHARS = Pattern.compile("[\\p{Cntrl}\\p{Zl}\\p{Zp}<>]+");
 
     /**
      * Mã lỗi của API đưa yêu cầu vào chuyến (và hai lỗi ứng dụng tự gặp) đổi sang chữ. Mã ứng dụng báo về chỉ được dùng để
@@ -125,15 +127,21 @@ public class AssistantPromptBuilder {
                 : "một thẻ đề xuất";
         line(out, "Thẻ gần nhất", what + "; ứng dụng báo: " + outcomeText(card, items.size()));
         if (!items.isEmpty() && (card.type() == null || ActionProposal.ASSIGN_REQUIREMENTS.equals(card.type()))) {
-            line(out, "Yêu cầu trên thẻ", items.stream().map(item -> itemText(card, item))
+            boolean unknown = successUnknown(card, items);
+            line(out, "Yêu cầu trên thẻ", items.stream().map(item -> itemText(card, item, unknown))
                     .collect(Collectors.joining("; ")));
         }
     }
 
+    /** Số yêu cầu thành công theo lời ứng dụng, trong khoảng 0..{@code total}; thẻ xong mà không báo số là tất cả. */
+    private static int okOf(CardState card, int total) {
+        return card.okCount() == null ? (CardState.DONE.equals(card.status()) ? total : 0)
+                : Math.max(0, Math.min(card.okCount(), total));
+    }
+
     /** Trạng thái của thẻ bằng chữ; kết cục là lời người dùng báo qua ứng dụng, không phải điều máy chủ tự kiểm. */
     private static String outcomeText(CardState card, int total) {
-        int ok = card.okCount() == null ? (CardState.DONE.equals(card.status()) ? total : 0)
-                : Math.max(0, Math.min(card.okCount(), total));
+        int ok = okOf(card, total);
         return switch (card.status()) {
             case CardState.DONE, CardState.PARTIAL -> total == 0 ? "đã xác nhận"
                     : "đã xác nhận, " + ok + "/" + total + " thành công";
@@ -143,25 +151,45 @@ public class AssistantPromptBuilder {
         };
     }
 
-    /** {@code R1 Siêu thị A}, kèm {@code (thành công)} hay {@code (lỗi: …)} khi ứng dụng đã báo kết cục. */
-    private static String itemText(CardState card, CardState.CardItem item) {
+    /**
+     * Số thành công ít hơn số dòng chưa báo lỗi: ứng dụng không nói dòng nào trong số đó vào được, nên dòng nào cũng không
+     * được ghi "thành công" (dấu từng dòng không được mâu thuẫn với số đếm).
+     */
+    private static boolean successUnknown(CardState card, List<CardState.CardItem> items) {
+        long failed = items.stream().filter(item -> failureCode(card, item) != null).count();
+        return okOf(card, items.size()) < items.size() - failed;
+    }
+
+    /** Mã lỗi ứng dụng báo cho dòng này ({@code ""} khi báo lỗi mà không kèm mã), {@code null} khi dòng không có lỗi. */
+    private static String failureCode(CardState card, CardState.CardItem item) {
+        String ref = matching(CARD_REF, item.ref());
+        return ref == null ? null : card.failures().stream().filter(failure -> ref.equals(failure.ref()))
+                .map(failure -> failure.code() == null ? "" : failure.code()).findFirst().orElse(null);
+    }
+
+    /**
+     * {@code R1 "Siêu thị A"}, kèm {@code (thành công)}, {@code (chưa rõ)} hay {@code (lỗi: …)} khi ứng dụng đã báo kết
+     * cục. {@code unknown}: xem {@link #successUnknown}. Tên khách nằm trong cặp nháy kép (nháy kép bên trong đã bỏ) để một
+     * cái tên cài chữ không viết thêm được một đoạn như {@code ; R2 … (thành công)}.
+     */
+    private static String itemText(CardState card, CardState.CardItem item, boolean unknown) {
         StringBuilder text = new StringBuilder();
         String ref = matching(CARD_REF, item.ref());
         if (ref != null) {
             text.append(ref);
         }
-        String name = oneLine(item.customerName());
-        if (name == null || name.isBlank()) {
-            name = oneLine(item.destination());
+        String name = quoted(item.customerName());
+        if (name == null) {
+            name = quoted(item.destination());
         }
-        if (name != null && !name.isBlank()) {
+        if (name != null) {
             text.append(text.isEmpty() ? "" : " ").append(name);
         }
-        String code = ref == null ? null : card.failures().stream().filter(failure -> ref.equals(failure.ref()))
-                .map(CardState.Failure::code).findFirst().orElse(null);
+        String code = failureCode(card, item);
         switch (card.status()) {
-            case CardState.DONE, CardState.PARTIAL -> text.append(code == null ? " (thành công)"
-                    : " (lỗi: " + ERROR_TEXTS.getOrDefault(code, OTHER_ERROR) + ")");
+            case CardState.DONE, CardState.PARTIAL -> text.append(code != null
+                    ? " (lỗi: " + ERROR_TEXTS.getOrDefault(code, OTHER_ERROR) + ")"
+                    : unknown ? " (chưa rõ)" : " (thành công)");
             case CardState.FAILED -> text.append(code == null ? " (lỗi)"
                     : " (lỗi: " + ERROR_TEXTS.getOrDefault(code, OTHER_ERROR) + ")");
             default -> {
@@ -200,13 +228,22 @@ public class AssistantPromptBuilder {
         return value != null && pattern.matcher(value).matches() ? value : null;
     }
 
-    /** Tên công ty, tên gói đọc từ DB; vẫn gộp thành một dòng để không mở được khối mới. */
+    /**
+     * Tên công ty, tên gói, tên khách: chữ người dùng nhập, nên gộp thành một dòng (ký tự điều khiển, dấu ngắt dòng và
+     * ngắt đoạn của Unicode, {@code <} {@code >} thành khoảng trắng) để không mở được dòng hay khối mới; dài quá 120 ký tự thì cắt.
+     */
     private static String oneLine(String value) {
         if (value == null) {
             return null;
         }
-        String flat = value.replaceAll("[\\r\\n<>]+", " ").trim();
+        String flat = UNSAFE_CHARS.matcher(value).replaceAll(" ").trim();
         return flat.length() > 120 ? flat.substring(0, 120) : flat;
+    }
+
+    /** {@link #oneLine} rồi đặt trong cặp nháy kép, nháy kép bên trong bị bỏ; trống thì {@code null}. */
+    private static String quoted(String value) {
+        String flat = oneLine(value == null ? null : value.replace("\"", ""));
+        return flat == null || flat.isBlank() ? null : "\"" + flat + "\"";
     }
 
     private static String read(String path) {

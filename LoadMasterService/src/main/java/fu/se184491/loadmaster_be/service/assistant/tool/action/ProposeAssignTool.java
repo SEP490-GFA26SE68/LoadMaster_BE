@@ -35,7 +35,8 @@ import java.util.Set;
  * nên quyền, khoá và mọi phép kiểm vẫn là của API đó.
  *
  * <p>Chỉ điều phối viên (như API gán) và chỉ khi ứng dụng khai vẽ được thẻ ({@link #needsProposal()}). Mô hình chỉ nói
- * ký hiệu {@code R1}, {@code R2}… do {@code list_delivery_requirements} cấp trong lượt này; mã số của yêu cầu và chuyến
+ * ký hiệu {@code R1}, {@code R2}… do {@code list_delivery_requirements} cấp trong lượt này, hoặc ký hiệu của thẻ gần nhất
+ * trong hội thoại ({@link AssistantTurn#seedRef}, ghi ở ngữ cảnh lượt); mã số của yêu cầu và chuyến
  * chỉ nằm trong thẻ, không bao giờ trong kết quả đưa lại cho mô hình; thẻ mang thêm tên chuyến ({@code Trip.tripName},
  * trống thì {@code null}) để người dùng nhận ra chuyến. Chuyến và từng yêu cầu được tra theo công ty của
  * người hỏi, nên của công ty khác thì như không có.
@@ -85,8 +86,9 @@ public class ProposeAssignTool implements AssistantTool {
 
     @Tool(name = NAME, description = """
             Soạn một thẻ đề xuất đưa yêu cầu giao vào chuyến; không ghi gì. Người dùng tự kiểm thẻ và bấm Xác nhận. \
-            refs lấy từ list_delivery_requirements (status PENDING) trong lượt này, tối đa 5. Chuyến bỏ trống là \
-            chuyến đang xem. PROPOSED: thẻ đã soạn; skipped là các yêu cầu không đưa vào được (NOT_PENDING không còn \
+            refs lấy từ list_delivery_requirements (status PENDING) trong lượt này, hoặc từ dòng "Yêu cầu trên thẻ" \
+            của thẻ gần nhất trong ngữ cảnh, tối đa 5. Chuyến bỏ trống là chuyến đang xem. PROPOSED: thẻ đã soạn; \
+            skipped là các yêu cầu không đưa vào được (NOT_PENDING không còn \
             chờ, PACKAGES_INCOMPLETE chưa nhận đủ kiện). TOO_MANY: quá 5, gọi lại với 5 yêu cầu có hạn gần nhất và \
             nói còn bao nhiêu yêu cầu chưa vào thẻ. NOTHING_TO_ASSIGN: không yêu cầu nào đưa vào được, lý do ở \
             skipped. TRIP_NOT_EDITABLE: chuyến không còn ở Nháp hay Đã lập kế hoạch. TRIP_NOT_FOUND, UNKNOWN_REF: \
@@ -94,7 +96,7 @@ public class ProposeAssignTool implements AssistantTool {
     public Result propose(
             @ToolParam(description = """
                     Ký hiệu (ref) của các yêu cầu giao cần đưa vào chuyến, đúng như list_delivery_requirements đã \
-                    trả trong lượt này; tối đa 5""")
+                    trả trong lượt này hoặc như ghi ở dòng "Yêu cầu trên thẻ" của thẻ gần nhất trong ngữ cảnh; tối đa 5""")
             List<String> refs,
             @ToolParam(required = false, description = """
                     Mã chuyến dạng TRIP-…; bỏ trống là chuyến người dùng đang xem (dòng "Mã chuyến đang xem"); lấy \

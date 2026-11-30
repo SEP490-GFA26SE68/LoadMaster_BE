@@ -879,7 +879,7 @@ class AssistantServiceTest {
         assertThat(contextOfCall(3))
                 .contains("- Thẻ gần nhất: đưa 2 yêu cầu giao vào chuyến TRIP-1A2B3C4D-5E6; ứng dụng báo: "
                         + "người dùng chưa bấm Xác nhận\n")
-                .contains("- Yêu cầu trên thẻ: R1 Thế Giới Di Động; R2 Điện máy Xanh\n")
+                .contains("- Yêu cầu trên thẻ: R1 \"Thế Giới Di Động\"; R2 \"Điện máy Xanh\"\n")
                 .doesNotContain("90417").doesNotContain(String.valueOf(CARD_TRIP_ID)).doesNotContain(CARD_TRIP_NAME);
     }
 
@@ -896,7 +896,7 @@ class AssistantServiceTest {
 
         assertThat(contextOfCall(3))
                 .contains("ứng dụng báo: đã xác nhận, 1/2 thành công\n")
-                .contains("- Yêu cầu trên thẻ: R1 Thế Giới Di Động (thành công); R2 Điện máy Xanh (lỗi: ")
+                .contains("- Yêu cầu trên thẻ: R1 \"Thế Giới Di Động\" (thành công); R2 \"Điện máy Xanh\" (lỗi: ")
                 .doesNotContain("TRIP_NOT_EDITABLE");
     }
 

@@ -659,7 +659,8 @@ class ProposeAssignToolTest {
         assertThat(callback.getToolDefinition().name()).isEqualTo("propose_assign_requirements");
         assertThat(callback.getToolDefinition().description()).isEqualTo(
                 "Soạn một thẻ đề xuất đưa yêu cầu giao vào chuyến; không ghi gì. Người dùng tự kiểm thẻ và bấm Xác nhận. "
-                        + "refs lấy từ list_delivery_requirements (status PENDING) trong lượt này, tối đa 5. Chuyến bỏ "
+                        + "refs lấy từ list_delivery_requirements (status PENDING) trong lượt này, hoặc từ dòng \"Yêu cầu "
+                        + "trên thẻ\" của thẻ gần nhất trong ngữ cảnh, tối đa 5. Chuyến bỏ "
                         + "trống là chuyến đang xem. PROPOSED: thẻ đã soạn; skipped là các yêu cầu không đưa vào được "
                         + "(NOT_PENDING không còn chờ, PACKAGES_INCOMPLETE chưa nhận đủ kiện). TOO_MANY: quá 5, gọi lại "
                         + "với 5 yêu cầu có hạn gần nhất và nói còn bao nhiêu yêu cầu chưa vào thẻ. NOTHING_TO_ASSIGN: "
@@ -667,7 +668,8 @@ class ProposeAssignToolTest {
                         + "hay Đã lập kế hoạch. TRIP_NOT_FOUND, UNKNOWN_REF: không có thẻ. LIMIT_REACHED: lượt này đã có "
                         + "một thẻ và thẻ đó vẫn còn; yêu cầu còn lại để lượt sau.");
         String schema = callback.getToolDefinition().inputSchema();
-        assertThat(schema).contains("\"refs\"").contains("\"tripCode\"")
+        // Ký hiệu có thể lấy từ thẻ gần nhất trong ngữ cảnh (trí nhớ), không chỉ từ lần đọc danh sách trong lượt này
+        assertThat(schema).contains("\"refs\"").contains("\"tripCode\"").contains("Yêu cầu trên thẻ")
                 .doesNotContain("requirementId").doesNotContain("tripId").doesNotContain("ToolContext")
                 .doesNotContain("\"context\"");
         assertThat(callback.getToolDefinition().description()).doesNotContain("requirementId");
