@@ -52,9 +52,22 @@ public interface KnowledgeStore {
 
     Optional<Entry> find(long id);
 
-    /** Thêm một mục nháp (chữ đã làm sạch). */
+    /** Tiêu đề của một mục chưa bị ngừng dùng, đủ để biết một tiêu đề đã có hay chưa. */
+    record Title(AssistantChannel audience, String title) {
+    }
+
+    /** Thêm một mục nháp tay (chữ đã làm sạch), chưa có câu yếu nào làm nguồn: {@code sourceCount} là 0. */
+    default Entry create(AssistantChannel audience, String title, String body, String evalQuestion, String evalExpect,
+                         Long createdBy, Instant now) {
+        return create(audience, title, body, evalQuestion, evalExpect, 0, createdBy, now);
+    }
+
+    /** Thêm một mục nháp (chữ đã làm sạch); {@code sourceCount}: số câu yếu làm nguồn khi Lumo soạn, 0 khi người soạn tay. */
     Entry create(AssistantChannel audience, String title, String body, String evalQuestion, String evalExpect,
-                 Long createdBy, Instant now);
+                 int sourceCount, Long createdBy, Instant now);
+
+    /** Tiêu đề của mọi mục không ở trạng thái {@link KnowledgeStatus#RETIRED} (nháp, đã duyệt, bị từ chối), mọi audience. */
+    List<Title> titlesInUse();
 
     /**
      * Ghi đè chữ của mục có phiên bản {@code version} và đưa nó về {@link KnowledgeStatus#DRAFT} (bỏ dấu duyệt). Phiên bản

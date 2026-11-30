@@ -99,27 +99,34 @@ public class JdbcKnowledgeStore implements KnowledgeStore {
     }
 
     @Override
+    public List<Title> titlesInUse() {
+        return reads.execute(tx -> jdbc.query("select audience, title from assistant_knowledge where status <> 'RETIRED'",
+                (rs, row) -> new Title(AssistantChannel.valueOf(rs.getString("audience")), rs.getString("title"))));
+    }
+
+    @Override
     public Entry create(AssistantChannel audience, String title, String body, String evalQuestion, String evalExpect,
-                        Long createdBy, Instant now) {
+                        int sourceCount, Long createdBy, Instant now) {
         return Objects.requireNonNull(writes.execute(tx -> {
             KeyHolder key = new GeneratedKeyHolder();
             OffsetDateTime when = utc(micros(now));
             jdbc.update(connection -> {
                 PreparedStatement insert = connection.prepareStatement("insert into assistant_knowledge (status, audience,"
                         + " title, body, eval_question, eval_expect, source_count, created_by, created_at, updated_at)"
-                        + " values ('DRAFT', ?, ?, ?, ?, ?, 0, ?, ?, ?)", new String[] {"id"});
+                        + " values ('DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?)", new String[] {"id"});
                 insert.setString(1, audience.name());
                 insert.setString(2, title);
                 insert.setString(3, body);
                 insert.setString(4, evalQuestion);
                 insert.setString(5, evalExpect);
+                insert.setInt(6, sourceCount);
                 if (createdBy == null) {
-                    insert.setNull(6, Types.BIGINT);
+                    insert.setNull(7, Types.BIGINT);
                 } else {
-                    insert.setLong(6, createdBy);
+                    insert.setLong(7, createdBy);
                 }
-                insert.setObject(7, when);
                 insert.setObject(8, when);
+                insert.setObject(9, when);
                 return insert;
             }, key);
             return findIn(Objects.requireNonNull(key.getKey()).longValue());

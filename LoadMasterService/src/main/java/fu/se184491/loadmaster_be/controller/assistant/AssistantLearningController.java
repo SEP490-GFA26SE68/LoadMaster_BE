@@ -2,14 +2,21 @@ package fu.se184491.loadmaster_be.controller.assistant;
 
 import fu.se184491.loadmaster_be.constant.assistant.KnowledgeStatus;
 import fu.se184491.loadmaster_be.dto.ApiResponse;
+import fu.se184491.loadmaster_be.dto.request.assistant.KnowledgeDraftRequest;
 import fu.se184491.loadmaster_be.dto.request.assistant.KnowledgeRequest;
+import fu.se184491.loadmaster_be.dto.request.assistant.KnowledgeTryRequest;
 import fu.se184491.loadmaster_be.dto.request.assistant.KnowledgeVersionRequest;
+import fu.se184491.loadmaster_be.dto.response.assistant.EvalCaseResponse;
+import fu.se184491.loadmaster_be.dto.response.assistant.KnowledgeDraftsResponse;
 import fu.se184491.loadmaster_be.dto.response.assistant.KnowledgeItemResponse;
+import fu.se184491.loadmaster_be.dto.response.assistant.KnowledgeTryResponse;
 import fu.se184491.loadmaster_be.dto.response.assistant.LearningSignalsResponse;
 import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
+import fu.se184491.loadmaster_be.service.assistant.learning.KnowledgeDraftService;
 import fu.se184491.loadmaster_be.service.assistant.learning.KnowledgeService;
+import fu.se184491.loadmaster_be.service.assistant.learning.KnowledgeTryService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -30,7 +37,8 @@ import java.util.List;
  * V63 thì mọi endpoint trả {@code ASSISTANT_LEARNING_UNAVAILABLE} (503).
  *
  * <p>GET /api/assistant/learning/signals · GET, POST /api/assistant/learning/knowledge · PUT
- * /api/assistant/learning/knowledge/{id} · POST /api/assistant/learning/knowledge/{id}/{approve|reject|retire}
+ * /api/assistant/learning/knowledge/{id} · POST /api/assistant/learning/knowledge/{id}/{approve|reject|retire|try}
+ * · POST /api/assistant/learning/drafts · GET /api/assistant/learning/eval-cases
  */
 @RestController
 @RequestMapping("/api/assistant/learning")
@@ -41,6 +49,8 @@ public class AssistantLearningController {
     private static final String DEFAULT_DAYS = "14";
 
     private final KnowledgeService knowledgeService;
+    private final KnowledgeDraftService draftService;
+    private final KnowledgeTryService tryService;
     private final CurrentUserService currentUserService;
 
     // GET /api/assistant/learning/signals?days=14
@@ -88,6 +98,30 @@ public class AssistantLearningController {
     @PostMapping("/knowledge/{id}/retire")
     public ApiResponse<KnowledgeItemResponse> retire(@PathVariable String id) {
         return ApiResponse.success(knowledgeService.retire(idOf(id), currentUserId()));
+    }
+
+    // POST /api/assistant/learning/drafts  { "days": 1..30 }
+    // Lumo soạn nháp từ câu yếu của ngần ấy ngày gần nhất; lưu ở trạng thái DRAFT, không có mục nào tự duyệt. Thiếu thân cũng là
+    // INVALID_INPUT (required = false), không phải 400 không mã.
+    @PostMapping("/drafts")
+    public ApiResponse<KnowledgeDraftsResponse> drafts(@RequestBody(required = false) KnowledgeDraftRequest request) {
+        return ApiResponse.success(draftService.draft(request == null ? null : request.days(), currentUserId()));
+    }
+
+    // POST /api/assistant/learning/knowledge/{id}/try  { "question": "..." }
+    // Hỏi thử Lumo khi có thêm mục này như thể đã duyệt; không lưu gì. Mục nháp hoặc đã duyệt mới hỏi thử được.
+    @PostMapping("/knowledge/{id}/try")
+    public ApiResponse<KnowledgeTryResponse> tryOut(@PathVariable String id,
+                                                    @Valid @RequestBody(required = false) KnowledgeTryRequest request) {
+        return ApiResponse.success(tryService.tryOut(idOf(id), request == null ? null : request.question(),
+                currentUserId()));
+    }
+
+    // GET /api/assistant/learning/eval-cases
+    // Các mục đã duyệt có câu hỏi kiểm, để người phát triển chép vào bộ ca đánh giá; chỉ đọc.
+    @GetMapping("/eval-cases")
+    public ApiResponse<List<EvalCaseResponse>> evalCases() {
+        return ApiResponse.success(knowledgeService.evalCases());
     }
 
     private long currentUserId() {

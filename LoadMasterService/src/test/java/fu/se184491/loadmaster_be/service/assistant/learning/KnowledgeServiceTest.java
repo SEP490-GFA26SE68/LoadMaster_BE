@@ -3,6 +3,7 @@ package fu.se184491.loadmaster_be.service.assistant.learning;
 import fu.se184491.loadmaster_be.constant.assistant.AssistantChannel;
 import fu.se184491.loadmaster_be.constant.assistant.KnowledgeStatus;
 import fu.se184491.loadmaster_be.dto.request.assistant.KnowledgeRequest;
+import fu.se184491.loadmaster_be.dto.response.assistant.EvalCaseResponse;
 import fu.se184491.loadmaster_be.dto.response.assistant.KnowledgeItemResponse;
 import fu.se184491.loadmaster_be.dto.response.assistant.LearningSignalsResponse;
 import fu.se184491.loadmaster_be.exception.AppException;
@@ -702,5 +703,22 @@ class KnowledgeServiceTest {
 
         assertThat(names).containsExactlyInAnyOrder("days", "turns", "up", "down", "failures", "handoffs", "cardsConfirmed",
                 "cardsDismissed", "weak", "question", "reply", "kind", "reason", "at", "channel");
+    }
+
+    // ---- Ca kiểm rút từ mục đã duyệt ----
+
+    @Test
+    void evalCasesAreTheApprovedEntriesWithACheckQuestionOldestFirst() {
+        KnowledgeItemResponse second = service.create(new KnowledgeRequest("APP", "Hai", "Nội dung.", "Hỏi hai?", null, null), SUPPORTER);
+        KnowledgeItemResponse first = service.create(new KnowledgeRequest("PUBLIC", "Ba", "Nội dung.", "Hỏi ba?", "Phải có ba.", null), SUPPORTER);
+        KnowledgeItemResponse noQuestion = service.create(request("PUBLIC", "Không câu hỏi", "Nội dung."), SUPPORTER);
+        service.create(new KnowledgeRequest("PUBLIC", "Nháp", "Nội dung.", "Hỏi nháp?", "x", null), SUPPORTER);
+        for (KnowledgeItemResponse item : List.of(first, second, noQuestion)) {
+            service.approve(item.id(), item.updatedAt().toString(), SUPPORTER);
+        }
+
+        assertThat(service.evalCases()).containsExactly(
+                new EvalCaseResponse("Hỏi hai?", null, "APP", "Hai"),
+                new EvalCaseResponse("Hỏi ba?", "Phải có ba.", "PUBLIC", "Ba"));
     }
 }

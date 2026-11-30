@@ -95,6 +95,8 @@ assistant:
   # Kỹ năng E: độ dài nội dung dán vào ô bản nháp yêu cầu giao và max_tokens của lượt đọc đó
   max-draft-chars: 4000
   draft-max-output-tokens: 1500
+  # Lumo soạn nháp kiến thức từ câu yếu cho người duyệt (màn học): max_tokens của lượt đó
+  knowledge-draft-max-output-tokens: 5000
   # Câu trả lời lượt đầu của khách giữ trong bộ nhớ của máy chủ: hỏi lại đúng câu đó (bỏ dấu, chữ hoa, dấu câu) cùng ngày,
   # cùng ngôn ngữ, cùng danh mục gói thì không gọi mô hình. Khởi động lại là đệm rỗng.
   reply-cache:

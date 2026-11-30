@@ -108,6 +108,15 @@ public class AssistantPromptBuilder {
         return joined.text();
     }
 
+    /**
+     * Chữ system của kênh với một khối kiến thức do nơi gọi dựng (không phải khối đã duyệt hiện có): cho "hỏi thử" một mục
+     * chưa được duyệt. Nối cùng cách như {@link #systemText}, nên phần đứng trước khối y hệt một lượt hỏi thật của kênh.
+     */
+    public String systemTextWith(AssistantChannel channel, String block) {
+        String base = channel == AssistantChannel.APP ? appSystemText : publicSystemText;
+        return block == null || block.isEmpty() ? base : base + "\n\n" + block;
+    }
+
     /** Khối kiến thức đã duyệt dành cho kênh ({@code APP} gồm cả mục công khai); rỗng khi không có. */
     private String knowledgeBlock(AssistantChannel channel) {
         return approvedKnowledge == null ? "" : approvedKnowledge.block(channel);

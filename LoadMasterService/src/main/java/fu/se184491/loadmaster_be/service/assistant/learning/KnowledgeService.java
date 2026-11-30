@@ -3,6 +3,7 @@ package fu.se184491.loadmaster_be.service.assistant.learning;
 import fu.se184491.loadmaster_be.constant.assistant.AssistantChannel;
 import fu.se184491.loadmaster_be.constant.assistant.KnowledgeStatus;
 import fu.se184491.loadmaster_be.dto.request.assistant.KnowledgeRequest;
+import fu.se184491.loadmaster_be.dto.response.assistant.EvalCaseResponse;
 import fu.se184491.loadmaster_be.dto.response.assistant.KnowledgeItemResponse;
 import fu.se184491.loadmaster_be.dto.response.assistant.LearningSignalsResponse;
 import fu.se184491.loadmaster_be.exception.AppException;
@@ -134,6 +135,20 @@ public class KnowledgeService {
         return store.list(status, LIST_LIMIT).stream().map(KnowledgeService::item).toList();
     }
 
+    /**
+     * Các mục đã duyệt có câu hỏi kiểm ({@code evalQuestion}), theo mã mục tăng dần, để người phát triển chép vào bộ ca đánh
+     * giá. Chỉ đọc. {@code expect} có thể {@code null} khi mục không ghi điều câu trả lời phải có.
+     */
+    public List<EvalCaseResponse> evalCases() {
+        requireAvailable();
+        return store.list(KnowledgeStatus.APPROVED, LIST_LIMIT).stream()
+                .filter(entry -> entry.evalQuestion() != null && !entry.evalQuestion().isBlank())
+                .sorted(Comparator.comparingLong(Entry::id))
+                .map(entry -> new EvalCaseResponse(entry.evalQuestion(), entry.evalExpect(), entry.audience().name(),
+                        entry.title()))
+                .toList();
+    }
+
     /** Thêm một mục nháp do người dùng {@code userId} soạn. */
     public KnowledgeItemResponse create(KnowledgeRequest request, long userId) {
         requireAvailable();
@@ -211,7 +226,7 @@ public class KnowledgeService {
         }
     }
 
-    private static KnowledgeItemResponse item(Entry entry) {
+    static KnowledgeItemResponse item(Entry entry) {
         return new KnowledgeItemResponse(entry.id(), entry.status().name(), entry.audience().name(), entry.title(),
                 entry.body(), entry.evalQuestion(), entry.evalExpect(), entry.sourceCount(), entry.createdAt(),
                 entry.decidedAt(), entry.updatedAt());

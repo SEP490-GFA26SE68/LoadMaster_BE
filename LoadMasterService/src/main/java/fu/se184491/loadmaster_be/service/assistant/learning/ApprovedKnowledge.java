@@ -128,6 +128,40 @@ public class ApprovedKnowledge {
         return cleanTitle.isEmpty() || cleanBody.isEmpty() ? "" : "- " + cleanTitle + ": " + cleanBody;
     }
 
+    /**
+     * Khối của {@code channel} như thể {@code candidate} (nháp hay đã duyệt) đang được duyệt, cho "hỏi thử": đọc kho tại chỗ,
+     * không qua đệm, và LỖI CỦA KHO ĐƯỢC NÉM RA (người duyệt cần biết) khác {@link #block}. Mục này thay chính nó nếu đã có
+     * trong các mục đã duyệt, và được tính là duyệt mới nhất. Hai giới hạn của khối vẫn áp như lúc duyệt thật; nếu chúng
+     * làm mục này rớt khỏi khối thì nó vẫn được thêm vào cuối, để lần hỏi thử luôn có đúng mục đang thử.
+     */
+    public String blockWith(AssistantChannel channel, Entry candidate) {
+        List<Entry> entries = new ArrayList<>(store.approved());
+        entries.removeIf(entry -> entry.id() == candidate.id());
+        entries.add(new Entry(candidate.id(), KnowledgeStatus.APPROVED, candidate.audience(), candidate.title(),
+                candidate.body(), candidate.evalQuestion(), candidate.evalExpect(), candidate.sourceCount(),
+                candidate.createdBy(), candidate.createdAt(), candidate.decidedBy(), clock.instant(),
+                candidate.updatedAt()));
+        Kept publicKept = keep(entries, AssistantChannel.PUBLIC);
+        Kept appKept = keep(entries, AssistantChannel.APP);
+        List<Line> lines = channel == AssistantChannel.APP ? byId(publicKept, appKept) : new ArrayList<>(publicKept.lines());
+        boolean visible = channel == AssistantChannel.APP || candidate.audience() == AssistantChannel.PUBLIC;
+        if (visible && lines.stream().noneMatch(line -> line.entry().id() == candidate.id())) {
+            String own = line(candidate.title(), candidate.body());
+            if (!own.isEmpty()) {
+                lines.add(new Line(candidate, own));
+            }
+        }
+        return render(lines);
+    }
+
+    /** Các dòng của hai audience gộp lại, theo thứ tự mã mục. */
+    private static List<Line> byId(Kept publicKept, Kept appKept) {
+        List<Line> both = new ArrayList<>(publicKept.lines());
+        both.addAll(appKept.lines());
+        both.sort(Comparator.comparingLong(line -> line.entry().id()));
+        return both;
+    }
+
     private Snapshot refresh(Snapshot last) {
         long seen = generation.get();
         Instant retry = clock.instant().plus(TTL);
@@ -139,10 +173,7 @@ public class ApprovedKnowledge {
             Kept publicKept = keep(entries, AssistantChannel.PUBLIC);
             Kept appKept = keep(entries, AssistantChannel.APP);
             warnIfDropped(publicKept.dropped(), appKept.dropped());
-            List<Line> both = new ArrayList<>(publicKept.lines());
-            both.addAll(appKept.lines());
-            both.sort(Comparator.comparingLong(line -> line.entry().id()));
-            Snapshot loaded = new Snapshot(render(publicKept.lines()), render(both), retry, seen);
+            Snapshot loaded = new Snapshot(render(publicKept.lines()), render(byId(publicKept, appKept)), retry, seen);
             warned = false;
             return remember(loaded);
         } catch (RuntimeException e) {

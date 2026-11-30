@@ -282,4 +282,35 @@ class JdbcKnowledgeStoreTest {
         assertThat(seen).as("hạn giờ truy vấn của " + what).isNotEmpty().allSatisfy(seconds -> assertThat(seconds)
                 .isBetween(1, max));
     }
+
+    // ---- Nháp do Lumo soạn ----
+
+    @Test
+    void theNumberOfSourceQuestionsIsStoredAndAHandWrittenDraftHasNone() {
+        Entry byLumo = store.create(AssistantChannel.APP, "Nhập kho", "Quét mã.", "Hỏi?", "Có mã.", 4, REVIEWER, T0);
+        Entry byHand = draft(AssistantChannel.PUBLIC, "Hotline", "Trang Liên hệ.");
+
+        assertThat(store.find(byLumo.id()).orElseThrow()).isEqualTo(byLumo);
+        assertThat(byLumo.sourceCount()).isEqualTo(4);
+        assertThat(byLumo.evalQuestion()).isEqualTo("Hỏi?");
+        assertThat(byLumo.evalExpect()).isEqualTo("Có mã.");
+        assertThat(byLumo.createdAt()).isEqualTo(T0);
+        assertThat(byHand.sourceCount()).isZero();
+    }
+
+    @Test
+    void titlesInUseAreEveryTitleExceptRetiredOnesOfBothAudiences() {
+        draft(AssistantChannel.PUBLIC, "Nháp", "x.");
+        Entry approved = draft(AssistantChannel.APP, "Đã duyệt", "x.");
+        store.approve(approved.id(), approved.updatedAt(), REVIEWER, LIMITS, T0);
+        Entry rejected = draft(AssistantChannel.PUBLIC, "Bị từ chối", "x.");
+        other.update("update assistant_knowledge set status = 'REJECTED' where id = ?", rejected.id());
+        Entry retired = draft(AssistantChannel.APP, "Đã ngừng", "x.");
+        other.update("update assistant_knowledge set status = 'RETIRED' where id = ?", retired.id());
+
+        assertThat(store.titlesInUse()).containsExactlyInAnyOrder(
+                new KnowledgeStore.Title(AssistantChannel.PUBLIC, "Nháp"),
+                new KnowledgeStore.Title(AssistantChannel.APP, "Đã duyệt"),
+                new KnowledgeStore.Title(AssistantChannel.PUBLIC, "Bị từ chối"));
+    }
 }

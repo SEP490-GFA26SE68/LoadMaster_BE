@@ -66,6 +66,17 @@ class AssistantKnowledgeUnavailableControllerTest extends AssistantWebTestBase {
             mockMvc.perform(post(BASE + "/knowledge/1/" + action).with(support()))
                     .andExpect(status().isServiceUnavailable()).andExpect(unavailable);
         }
+        // 503 đứng trước việc kiểm số ngày và câu hỏi, kể cả khi thiếu thân
+        for (String content : new String[] {"{\"days\":7}", "{\"days\":0}", "{}"}) {
+            mockMvc.perform(post(BASE + "/drafts").with(support()).contentType(MediaType.APPLICATION_JSON).content(content))
+                    .andExpect(status().isServiceUnavailable()).andExpect(unavailable);
+        }
+        for (String content : new String[] {"{\"question\":\"Hỏi?\"}", "{}"}) {
+            mockMvc.perform(post(BASE + "/knowledge/1/try").with(support()).contentType(MediaType.APPLICATION_JSON)
+                            .content(content))
+                    .andExpect(status().isServiceUnavailable()).andExpect(unavailable);
+        }
+        mockMvc.perform(get(BASE + "/eval-cases").with(support())).andExpect(status().isServiceUnavailable()).andExpect(unavailable);
     }
 
     @Test

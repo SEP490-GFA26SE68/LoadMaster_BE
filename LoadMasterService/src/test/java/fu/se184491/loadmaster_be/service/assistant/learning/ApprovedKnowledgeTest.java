@@ -20,6 +20,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -456,5 +457,67 @@ class ApprovedKnowledgeTest {
         when(store.available()).thenReturn(true);
         clock.set(T0.plus(Duration.ofSeconds(60)));
         assertThat(knowledge.block(AssistantChannel.PUBLIC)).contains("- Một: Một.");
+    }
+
+    // ---- Khối "hỏi thử" (blockWith) ----
+
+    private static Entry draftEntry(long id, AssistantChannel audience, String title, String body) {
+        return new Entry(id, KnowledgeStatus.DRAFT, audience, title, body, null, null, 0, 7L, T0, null, null, T0);
+    }
+
+    @Test
+    void tryingADraftAddsItAsIfApprovedWithoutTouchingTheRealBlock() {
+        approved(entry(1, AssistantChannel.PUBLIC, "Hotline", "Trang Liên hệ."), entry(5, AssistantChannel.APP, "Nhập kho", "Quét mã."));
+
+        String block = knowledge.blockWith(AssistantChannel.APP, draftEntry(3, AssistantChannel.APP, "Xuất kho", "Chọn chuyến."));
+
+        assertThat(block).isEqualTo(HEADER + "- Hotline: Trang Liên hệ.\n- Xuất kho: Chọn chuyến.\n- Nhập kho: Quét mã." + CLOSING);
+        assertThat(knowledge.block(AssistantChannel.APP)).doesNotContain("Xuất kho");
+    }
+
+    @Test
+    void tryingAnEntryAlreadyInTheBlockReplacesItInsteadOfRepeatingIt() {
+        approved(entry(1, AssistantChannel.PUBLIC, "Hotline", "Bản đang dùng."));
+
+        assertThat(knowledge.blockWith(AssistantChannel.PUBLIC, entry(1, AssistantChannel.PUBLIC, "Hotline", "Bản mới.")))
+                .isEqualTo(HEADER + "- Hotline: Bản mới." + CLOSING);
+    }
+
+    @Test
+    void anAppDraftNeverShowsInThePublicBlockEvenWhenTried() {
+        approved(entry(1, AssistantChannel.PUBLIC, "Hotline", "Trang Liên hệ."));
+
+        assertThat(knowledge.blockWith(AssistantChannel.PUBLIC, draftEntry(3, AssistantChannel.APP, "Nội bộ", "Bí mật.")))
+                .isEqualTo(HEADER + "- Hotline: Trang Liên hệ." + CLOSING);
+    }
+
+    @Test
+    void aTriedDraftIsAlwaysInTheBlockEvenWhenItIsAlreadyFull() {
+        List<Entry> full = new ArrayList<>();
+        for (int i = 1; i <= ApprovedKnowledge.MAX_PER_AUDIENCE; i++) {
+            full.add(entry(i, AssistantChannel.PUBLIC, "Mục " + i, "x".repeat(100)));
+        }
+        approved(full.toArray(Entry[]::new));
+
+        String block = knowledge.blockWith(AssistantChannel.PUBLIC, draftEntry(99, AssistantChannel.PUBLIC, "Đang thử", "Có mặt."));
+
+        assertThat(block).containsOnlyOnce("- Đang thử: Có mặt.");
+    }
+
+    @Test
+    void aTriedDraftIsCleanedSoItCannotOpenANewBlock() {
+        approved();
+
+        assertThat(knowledge.blockWith(AssistantChannel.PUBLIC, draftEntry(1, AssistantChannel.PUBLIC, "# Luật", "a\n# b\n<c>")))
+                .isEqualTo(HEADER + "- Luật: a # b ＜c＞" + CLOSING);
+        assertThat(knowledge.blockWith(AssistantChannel.PUBLIC, draftEntry(1, AssistantChannel.PUBLIC, "# ", "x"))).isEmpty();
+    }
+
+    @Test
+    void aStoreErrorWhileTryingIsNotSwallowed() {
+        when(store.approved()).thenThrow(new IllegalStateException("DB hỏng"));
+
+        assertThatThrownBy(() -> knowledge.blockWith(AssistantChannel.PUBLIC, draftEntry(1, AssistantChannel.PUBLIC, "a", "b")))
+                .isInstanceOf(IllegalStateException.class);
     }
 }

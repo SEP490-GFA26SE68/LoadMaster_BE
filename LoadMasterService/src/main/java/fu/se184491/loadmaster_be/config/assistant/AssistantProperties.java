@@ -36,6 +36,8 @@ public class AssistantProperties {
     private int maxDraftChars = 4000;
     /** max_tokens của một lượt đọc bản nháp yêu cầu giao (JSON gồm ghi chú và danh sách hàng). */
     private int draftMaxOutputTokens = 1500;
+    /** max_tokens của một lượt Lumo soạn nháp kiến thức từ câu yếu (JSON tối đa 6 mục, mỗi mục tới ~1.700 ký tự tiếng Việt). */
+    private int knowledgeDraftMaxOutputTokens = 5000;
     /**
      * {@code adaptive} (mô hình tự quyết định có suy nghĩ trước không, câu dễ thì bỏ qua) hoặc {@code disabled}. Chỉ cho
      * chat: ba lượt ra JSON (bản tin, bản nháp yêu cầu giao, ô dùng thử) luôn tắt.

@@ -9,6 +9,7 @@ import fu.se184491.loadmaster_be.entity.account.User;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.service.assistant.learning.ApprovedKnowledge;
 import fu.se184491.loadmaster_be.service.assistant.learning.LearningStore;
+import fu.se184491.loadmaster_be.service.assistant.learning.LearningStore.TurnFailure;
 import fu.se184491.loadmaster_be.service.assistant.support.AssistantSchema;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -66,7 +67,7 @@ class AssistantLearningControllerTest extends AssistantWebTestBase {
         AssistantSchema.runV63(dataSource);
         jdbc = new JdbcTemplate(dataSource);
         for (String table : List.of("assistant_feedback", "assistant_cards", "assistant_turn_failures",
-                "assistant_knowledge")) {
+                "assistant_knowledge", "assistant_messages", "assistant_conversations")) {
             jdbc.execute("delete from " + table);
         }
         approvedKnowledge.invalidate();
@@ -162,9 +163,12 @@ class AssistantLearningControllerTest extends AssistantWebTestBase {
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(put(BASE + "/knowledge/1").contentType(MediaType.APPLICATION_JSON).content(json("PUBLIC", "a", "b")))
                 .andExpect(status().isUnauthorized());
-        for (String action : new String[] {"approve", "reject", "retire"}) {
+        for (String action : new String[] {"approve", "reject", "retire", "try"}) {
             mockMvc.perform(post(BASE + "/knowledge/1/" + action)).andExpect(status().isUnauthorized());
         }
+        mockMvc.perform(post(BASE + "/drafts").contentType(MediaType.APPLICATION_JSON).content("{\"days\":7}"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get(BASE + "/eval-cases")).andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -175,10 +179,15 @@ class AssistantLearningControllerTest extends AssistantWebTestBase {
             mockMvc.perform(post(BASE + "/knowledge").with(role(other)).contentType(MediaType.APPLICATION_JSON)
                     .content(json("PUBLIC", "a", "b"))).andExpect(status().isForbidden());
             mockMvc.perform(post(BASE + "/knowledge/1/approve").with(role(other))).andExpect(status().isForbidden());
+            drafts("{\"days\":7}", other).andExpect(status().isForbidden());
+            tryOut("1", "{\"question\":\"Hỏi?\"}", other).andExpect(status().isForbidden());
+            mockMvc.perform(get(BASE + "/eval-cases").with(role(other))).andExpect(status().isForbidden());
         }
         for (String allowed : new String[] {"SYSTEM_SUPPORTER", "SYSTEM_ADMIN"}) {
             mockMvc.perform(get(BASE + "/signals").with(role(allowed))).andExpect(status().isOk());
             mockMvc.perform(get(BASE + "/knowledge").with(role(allowed))).andExpect(status().isOk());
+            mockMvc.perform(get(BASE + "/eval-cases").with(role(allowed))).andExpect(status().isOk());
+            drafts("{\"days\":7}", allowed).andExpect(status().isOk());
         }
         assertThat(jdbc.queryForObject("select count(*) from assistant_knowledge", Integer.class)).isZero();
     }
@@ -581,5 +590,108 @@ class AssistantLearningControllerTest extends AssistantWebTestBase {
         edit(appEntry, "SYSTEM_SUPPORTER", json("APP", "Nhập kho", "Nội dung mới", versionOf(appEntry))).andExpect(status().isOk());
         askInApp();
         assertThat(systemTextOfLastPrompt()).doesNotContain("Kiến thức bổ sung");
+    }
+
+    // ---- Lumo soạn nháp, hỏi thử, ca kiểm ----
+
+    private ResultActions drafts(String content, String role) throws Exception {
+        return mockMvc.perform(post(BASE + "/drafts").with(role(role)).contentType(MediaType.APPLICATION_JSON).content(content));
+    }
+
+    private ResultActions tryOut(String id, String content, String role) throws Exception {
+        return mockMvc.perform(post(BASE + "/knowledge/" + id + "/try").with(role(role))
+                .contentType(MediaType.APPLICATION_JSON).content(content));
+    }
+
+    private int count(String table) {
+        return jdbc.queryForObject("select count(*) from " + table, Integer.class);
+    }
+
+    @Test
+    void lumoDraftsFromAWeakQuestionAndTheDraftStaysOutOfThePromptUntilApproved() throws Exception {
+        learning.failure(new TurnFailure(null, 8L, 1L, AssistantChannel.APP, "Kho ngoài nhận kiện ở đâu? 0912345678",
+                "UNEXPECTED", 1, 0, Instant.now().minusSeconds(3600)));
+        model.reply("{\"drafts\":[{\"title\":\"Nhận kiện\",\"body\":\"Mở màn Nhận kiện.\",\"audience\":\"APP\","
+                + "\"evalQuestion\":\"Nhận kiện ở đâu?\",\"evalExpect\":\"Màn Nhận kiện\",\"sourceCount\":1}]}", 500, 80);
+
+        drafts("{\"days\":7}", "SYSTEM_SUPPORTER").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.created.length()").value(1))
+                .andExpect(jsonPath("$.data.created[0].status").value("DRAFT"))
+                .andExpect(jsonPath("$.data.created[0].title").value("Nhận kiện"))
+                .andExpect(jsonPath("$.data.created[0].sourceCount").value(1))
+                .andExpect(jsonPath("$.data.created[0].updatedAt").isString());
+
+        assertThat(model.prompts().getLast().toString()).doesNotContain("0912345678");
+        askInApp();
+        assertThat(systemTextOfLastPrompt()).doesNotContain("Mở màn Nhận kiện");
+    }
+
+    @Test
+    void withoutWeakQuestionsDraftingReturnsAnEmptyListAndDoesNotCallTheModel() throws Exception {
+        int calls = model.calls();
+
+        drafts("{\"days\":30}", "SYSTEM_ADMIN").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.created.length()").value(0));
+
+        assertThat(model.calls()).isEqualTo(calls);
+    }
+
+    @Test
+    void theDraftWindowAndTheTriedQuestionAreCheckedWithACodeEvenWhenTheBodyIsMissing() throws Exception {
+        var invalid = jsonPath("$.code").value("INVALID_INPUT");
+        for (String content : new String[] {"{}", "{\"days\":0}", "{\"days\":31}", "{\"days\":null}"}) {
+            drafts(content, "SYSTEM_SUPPORTER").andExpect(status().isBadRequest()).andExpect(invalid);
+        }
+        mockMvc.perform(post(BASE + "/drafts").with(role("SYSTEM_SUPPORTER"))).andExpect(status().isBadRequest()).andExpect(invalid);
+        long id = created("PUBLIC", "Mục", "Nội dung.");
+        for (String content : new String[] {"{}", "{\"question\":\" \"}", "{\"question\":\"" + "x".repeat(501) + "\"}",
+                "{\"question\":\"" + "x".repeat(10_001) + "\"}"}) {
+            tryOut(String.valueOf(id), content, "SYSTEM_SUPPORTER").andExpect(status().isBadRequest()).andExpect(invalid);
+        }
+        mockMvc.perform(post(BASE + "/knowledge/" + id + "/try").with(role("SYSTEM_SUPPORTER")))
+                .andExpect(status().isBadRequest()).andExpect(invalid);
+    }
+
+    @Test
+    void tryingADraftAnswersWithThatDraftAndStoresNothing() throws Exception {
+        long id = created("PUBLIC", "Giờ làm việc", "8 giờ đến 17 giờ.");
+        int messages = count("assistant_messages");
+        int conversations = count("assistant_conversations");
+
+        tryOut(String.valueOf(id), "{\"question\":\"Mấy giờ mở cửa?\"}", "SYSTEM_SUPPORTER").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.reply").value(AssistantWebTestBase.ANSWER));
+
+        assertThat(systemTextOfLastPrompt()).contains("- Giờ làm việc: 8 giờ đến 17 giờ.");
+        assertThat(count("assistant_messages")).isEqualTo(messages);
+        assertThat(count("assistant_conversations")).isEqualTo(conversations);
+        assertThat(count("assistant_turn_failures")).isZero();
+        assertThat(statusOf(id)).isEqualTo("DRAFT");
+
+        act(id, "reject", "SYSTEM_SUPPORTER").andExpect(status().isOk());
+        tryOut(String.valueOf(id), "{\"question\":\"Mấy giờ?\"}", "SYSTEM_SUPPORTER").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ASSISTANT_KNOWLEDGE_STATE"));
+        for (String missing : new String[] {"999999", "abc"}) {
+            tryOut(missing, "{\"question\":\"Mấy giờ?\"}", "SYSTEM_SUPPORTER").andExpect(status().isNotFound());
+        }
+    }
+
+    @Test
+    void evalCasesListApprovedEntriesWithACheckQuestion() throws Exception {
+        MvcResult result = mockMvc.perform(post(BASE + "/knowledge").with(role("SYSTEM_SUPPORTER"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"audience\":\"APP\",\"title\":\"Nhập kho\",\"body\":\"Quét mã.\",\"evalQuestion\":\"Nhập kho?\","
+                        + "\"evalExpect\":\"Quét mã\"}")).andExpect(status().isOk()).andReturn();
+        long id = ((Number) AssistantWebTestBase.<Integer>read(result, "$.data.id")).longValue();
+        mockMvc.perform(get(BASE + "/eval-cases").with(role("SYSTEM_SUPPORTER")))
+                .andExpect(jsonPath("$.data.length()").value(0));
+
+        approve(id, "SYSTEM_SUPPORTER").andExpect(status().isOk());
+
+        mockMvc.perform(get(BASE + "/eval-cases").with(role("SYSTEM_SUPPORTER"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].question").value("Nhập kho?"))
+                .andExpect(jsonPath("$.data[0].expect").value("Quét mã"))
+                .andExpect(jsonPath("$.data[0].audience").value("APP"))
+                .andExpect(jsonPath("$.data[0].title").value("Nhập kho"));
     }
 }
