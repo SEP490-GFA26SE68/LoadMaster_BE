@@ -106,6 +106,15 @@ class RouteOptionsToolTest {
         entityManager.persist(plan);
     }
 
+    /** Như {@link #plan} nhưng đặt thẳng số phiên bản: dữ liệu cũ hay nhập tay có thể không theo thứ tự lưu. */
+    private void planWithVersion(Trip trip, int planVersion, String runId, String label, String objective, int meters,
+                                 int seconds, boolean approved) {
+        entityManager.persist(RoutePlan.builder().trip(trip).planVersion(planVersion).totalDistanceMeters(meters)
+                .totalDurationSeconds(seconds).isActive(false).runId(runId).candidateLabel(label).objective(objective)
+                .approved(approved).proposalJson(Map.of("orderedStops", List.of(1, 2), "deadlineMissedStops", List.of()))
+                .build());
+    }
+
     private static ToolContext context(String currentTripCode) {
         return new ToolContext(Map.of(AssistantTurn.CONTEXT_KEY,
                 new AssistantTurn(ToolScope.of(UserRole.DISPATCHER).withCards(), "vi", null, false, null, List.of(), null,
@@ -159,6 +168,61 @@ class RouteOptionsToolTest {
         assertThat(result.get("options")).extracting(option -> option.get("approved").asBoolean())
                 .containsExactly(false, true);
         assertThat(result.has("earlierRunApproved")).isFalse();
+    }
+
+    /** Lần chạy mới nhất là lần lưu sau cùng (mã bản ghi lớn nhất), không phải lần có số phiên bản lớn nhất. */
+    @Test
+    void latestRunIsTheOneSavedLastEvenWhenAnOlderRunHasLargerPlanVersions() {
+        planWithVersion(noPlans, 101, "run-older", "A", "SHORTEST", 9_000, 3_000, false);
+        planWithVersion(noPlans, 102, "run-older", "B", "AVOID_CONGESTION", 9_500, 3_300, true);
+        planWithVersion(noPlans, 103, "run-older", "C", "DEADLINE_FIRST", 9_900, 3_600, false);
+        planWithVersion(noPlans, 1, "run-saved-last", "A", "SHORTEST", 5_000, 1_200, false);
+        planWithVersion(noPlans, 2, "run-saved-last", "B", "AVOID_CONGESTION", 5_100, 1_260, false);
+        planWithVersion(noPlans, 3, "run-saved-last", "C", "DEADLINE_FIRST", 5_200, 1_320, false);
+        entityManager.flush();
+
+        JsonNode result = read("TRIP-ROT-3", null);
+
+        assertThat(result.get("options")).extracting(option -> option.get("distanceKm").asDouble())
+                .containsExactly(5.0, 5.1, 5.2);
+        assertThat(result.get("earlierRunApproved").asBoolean()).as("bản đã duyệt nằm ở lần chạy cũ hơn").isTrue();
+    }
+
+    /** Hàng chục bản chỉnh tay lưu sau lần chạy không đẩy lần chạy ra khỏi tầm nhìn. */
+    @Test
+    void manyManualPlansSavedAfterTheLatestRunDoNotHideIt() {
+        plan(noPlans, "run-1", "A", "SHORTEST", 5_000, 1_200, List.of(), false);
+        plan(noPlans, "run-1", "B", "AVOID_CONGESTION", 5_100, 1_260, List.of(), false);
+        plan(noPlans, "run-1", "C", "DEADLINE_FIRST", 5_200, 1_320, List.of(), false);
+        for (int i = 0; i < 60; i++) {
+            plan(noPlans, null, null, null, 6_000 + i, 1_500, null, false);
+        }
+        entityManager.flush();
+
+        JsonNode result = read("TRIP-ROT-3", null);
+
+        assertThat(result.has("status")).isFalse();
+        assertThat(result.get("options")).extracting(option -> option.get("option").asString())
+                .containsExactly("A", "B", "C");
+    }
+
+    /** Bản đã duyệt của lần chạy trước vẫn được báo dù hàng chục bản chỉnh tay nằm giữa nó và lần chạy mới nhất. */
+    @Test
+    void anEarlierApprovedPlanIsStillFlaggedBehindManyManualPlans() {
+        plan(noPlans, "run-old", "A", "SHORTEST", 4_000, 1_000, List.of(), false);
+        plan(noPlans, "run-old", "B", "AVOID_CONGESTION", 4_100, 1_060, List.of(), true);
+        for (int i = 0; i < 60; i++) {
+            plan(noPlans, null, null, null, 6_000 + i, 1_500, null, false);
+        }
+        plan(noPlans, "run-new", "A", "SHORTEST", 5_000, 1_200, List.of(), false);
+        plan(noPlans, "run-new", "B", "AVOID_CONGESTION", 5_100, 1_260, List.of(), false);
+        entityManager.flush();
+
+        JsonNode result = read("TRIP-ROT-3", null);
+
+        assertThat(result.get("options")).extracting(option -> option.get("distanceKm").asDouble())
+                .containsExactly(5.0, 5.1);
+        assertThat(result.get("earlierRunApproved").asBoolean()).isTrue();
     }
 
     @Test

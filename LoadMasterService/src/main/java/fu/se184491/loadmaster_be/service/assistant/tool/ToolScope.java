@@ -14,7 +14,7 @@ import java.util.Set;
  * công cụ mới mang ký hiệu để dựng thẻ và công cụ soạn thẻ mới được mời mô hình dùng; app di động và web bản cũ nhận đúng
  * kết quả cũ, không có công cụ đó.
  * {@code showsCards}: ứng dụng khách khai vẽ được thẻ điều phối ({@code supports: ["proposal_v2"]}); chỉ khi đó đơn nhận
- * chuyến mới mang ký hiệu {@code C1…} và công cụ soạn thẻ điều phối mới có. Vẽ được thẻ điều phối thì vẽ được cả thẻ đề
+ * chuyến mới mang ký hiệu {@code DN1…} và công cụ soạn thẻ điều phối mới có. Vẽ được thẻ điều phối thì vẽ được cả thẻ đề
  * xuất, nên {@code showsCards} luôn kéo theo {@code showsProposals}.
  */
 public record ToolScope(Set<UserRole> roles, boolean guest, boolean viewer, boolean opensPages,

@@ -10,11 +10,12 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Bỏ ký hiệu yêu cầu giao ({@code R1}, {@code R2}…) và đơn nhận chuyến ({@code C1}, {@code C2}…) mà mô hình lỡ viết ra cho
+ * Bỏ ký hiệu yêu cầu giao ({@code R1}, {@code R2}…) và đơn nhận chuyến ({@code DN1}, {@code DN2}…) mà mô hình lỡ viết ra cho
  * người dùng. Ký hiệu là của máy chủ và mô hình, người dùng không bao giờ cần thấy. Chỉ bỏ ký hiệu do chính lượt này cấp
- * ({@code R<số>} hay {@code C<số>} viết hoa, nguyên cả chữ): {@code C1} chưa cấp trong lượt (mã pallet, mã kiện…) không
- * bao giờ bị đụng. Hai loại ký hiệu xử lý như nhau, chỉ khác chữ thay thế khi không có tên (xem {@code fallback}). Bốn dạng
- * đầu tiên bỏ hẳn:
+ * ({@code R<số>} hay {@code DN<số>} viết hoa, nguyên cả chữ): {@code DN3} chưa cấp trong lượt hay mã cửa, kệ, pallet kiểu
+ * {@code C1}, {@code C2} (không bao giờ là ký hiệu, dù đơn nào đã được cấp) không bao giờ bị đụng. Hai loại ký hiệu xử lý
+ * như nhau, chỉ khác chữ thay thế và chữ chung đứng sát trước khi không có tên (xem {@code fallback}, {@link #GENERIC_REQUIREMENT},
+ * {@link #GENERIC_CLAIM}). Bốn dạng đầu tiên bỏ hẳn:
  * <ol>
  *   <li>ký hiệu đứng riêng trong ngoặc, có thể kèm nhãn {@code ref} / {@code ký hiệu}: {@code Cái Răng (R7)} và
  *       {@code Cái Răng (ref R7)} thành {@code Cái Răng}, bỏ cả khoảng trắng đứng trước (kể cả khi nằm trong ký hiệu đậm
@@ -63,12 +64,21 @@ final class RefScrubber {
     private static final Pattern GROUP = Pattern.compile(
             "(?<![ \\t])(?<pre>[ \\t]*)(?<wrap>\\*{1,2}|_{1,2})?\\((?<content>[^()\\n]*)\\)(?<wrapEnd>\\*{1,2}|_{1,2})?");
 
+    /**
+     * Dạng của một ký hiệu: {@code R<số>} (yêu cầu giao) hay {@code DN<số>} (đơn nhận chuyến). Không có dạng nào khác: chữ
+     * {@code C<số>} (cửa C2, kệ C1, pallet C10) là chữ thật của dữ liệu, không bao giờ là ký hiệu.
+     */
+    private static final String REF = "(?:R|DN)\\d+";
+    private static final String REF_POSSESSIVE = "(?:R|DN)\\d++";
+    /** Tiền tố của ký hiệu đơn nhận chuyến; ký hiệu khác tiền tố này là của yêu cầu giao. */
+    private static final String CLAIM_PREFIX = "DN";
+
     /** Nhãn tuỳ chọn đứng trước ký hiệu ({@code ref R1}, {@code Ký hiệu R1}): chữ, rồi khoảng trắng; không phân biệt hoa thường. */
     private static final String LABEL = "(?:(?iu:ref|ký hiệu)[ \\t]+)?";
 
     /** Một mục trong ngoặc chỉ gồm ký hiệu (có thể có nhãn, trong hay ngoài dấu bọc đậm hay nghiêng). */
     private static final Pattern ITEM_REF = Pattern.compile(
-            "^" + LABEL + "(?:\\*{1,2}|_{1,2})?" + LABEL + "([RC]\\d+)(?:\\*{1,2}|_{1,2})?$");
+            "^" + LABEL + "(?:\\*{1,2}|_{1,2})?" + LABEL + "(" + REF + ")(?:\\*{1,2}|_{1,2})?$");
 
     /** Mục trong ngoặc cách nhau bởi dấu phẩy và khoảng trắng; "1,5" của số thập phân không phải chỗ cách. */
     private static final Pattern ITEM_SEPARATOR = Pattern.compile(",\\s+");
@@ -79,7 +89,7 @@ final class RefScrubber {
      * bằng chữ hoa ({@code sep} trống, ngoặc không nằm trong phần bị bỏ).
      */
     private static final Pattern NAME_REF = Pattern.compile(
-            "(?<![\\p{L}\\p{N}_-])(?<open>\\*{1,2}|_{1,2})?(?<ref>[RC]\\d+)(?<close>\\*{1,2}|_{1,2})?"
+            "(?<![\\p{L}\\p{N}_-])(?<open>\\*{1,2}|_{1,2})?(?<ref>" + REF + ")(?<close>\\*{1,2}|_{1,2})?"
                     + "(?:(?<sep>[ \\t]*[:\\-–—][ \\t]*|[ \\t]+|[ \\t]*\\.[ \\t]+)(?=\\p{Lu})"
                     + "|[ \\t]*(?=\\(\\p{Lu}))");
 
@@ -95,17 +105,20 @@ final class RefScrubber {
      * đứng sau {@code /}, và {@code R1.5} (số thập phân) không tính.
      */
     private static final Pattern TOKEN = Pattern.compile("(?<![\\p{L}\\p{N}_/-])(?:" + LABEL
-            + "(?<![*_`])(?<w>\\*{1,3}|_{1,3}|`)" + LABEL + "(?<a>[RC]\\d++)(?<sep>(?:[ \\t]*[:\\-–—])?)\\k<w>(?![*_`])|"
-            + LABEL + "(?<b>[RC]\\d++))(?![\\p{L}\\p{N}_-]|\\.\\d)");
+            + "(?<![*_`])(?<w>\\*{1,3}|_{1,3}|`)" + LABEL + "(?<a>" + REF_POSSESSIVE
+            + ")(?<sep>(?:[ \\t]*[:\\-–—])?)\\k<w>(?![*_`])|"
+            + LABEL + "(?<b>" + REF_POSSESSIVE + "))(?![\\p{L}\\p{N}_-]|\\.\\d)");
 
     private static final Pattern WHITESPACE = Pattern.compile("\\s+");
 
     /**
-     * Chữ đứng ngay trước ký hiệu không có tên: đã là "yêu cầu" (yêu cầu giao) hay "đơn" (đơn nhận chuyến) thì không thêm
-     * chữ chung nữa.
+     * Chữ đứng ngay trước ký hiệu yêu cầu giao ({@code R…}) không có tên: đã là "yêu cầu" thì không thêm chữ chung nữa.
+     * Chữ của loại ký hiệu kia ("đơn") không phải chữ chung của nó: "Duyệt đơn R2" vẫn thành "Duyệt đơn yêu cầu giao".
      */
-    private static final String[] GENERIC = {"yêu cầu giao", "yêu cầu", "requirement", "đơn nhận chuyến", "đơn",
-            "trip claim", "claim"};
+    private static final String[] GENERIC_REQUIREMENT = {"yêu cầu giao", "yêu cầu", "requirement"};
+
+    /** Như {@link #GENERIC_REQUIREMENT} cho ký hiệu đơn nhận chuyến ({@code DN…}) không có tên. */
+    private static final String[] GENERIC_CLAIM = {"đơn nhận chuyến", "đơn nhận", "đơn", "trip claim", "claim"};
 
     /** Khoảng trắng và dấu phân cách bị bỏ cùng ký hiệu khi tên khách đứng sát nó. */
     private static final String SEPARATORS = " \t:-–—";
@@ -124,12 +137,12 @@ final class RefScrubber {
     }
 
     /**
-     * @param customers     mọi ký hiệu đã cấp trong lượt ({@code R1}, {@code C1}…), kèm tên khách của yêu cầu hay tên tài xế
+     * @param customers     mọi ký hiệu đã cấp trong lượt ({@code R1}, {@code DN1}…), kèm tên khách của yêu cầu hay tên tài xế
      *                      của đơn ({@code null} hay trống: không có tên)
      * @param shownTexts    tên khách, điểm đến, tên chuyến, ghi chú của mọi dòng công cụ đã đưa ra: ký hiệu nằm sẵn trong đó
      *                      thì không bị thay
      * @param fallback      chữ thay cho ký hiệu {@code R…} không có tên khách (theo ngôn ngữ của lượt)
-     * @param claimFallback chữ thay cho ký hiệu {@code C…} không có tên tài xế
+     * @param claimFallback chữ thay cho ký hiệu {@code DN…} không có tên tài xế
      */
     static String strip(String text, Map<String, String> customers, Collection<String> shownTexts, String fallback,
                         String claimFallback) {
@@ -238,14 +251,20 @@ final class RefScrubber {
             if (out == null) {
                 out = new StringBuilder(text.length() + 64);
             }
-            last = replace(text, last, matcher, oneLine(customers.get(ref)),
-                    ref.startsWith("C") ? claimFallback : fallback, out);
+            boolean claim = ref.startsWith(CLAIM_PREFIX);
+            last = replace(text, last, matcher, oneLine(customers.get(ref)), claim ? claimFallback : fallback,
+                    claim ? GENERIC_CLAIM : GENERIC_REQUIREMENT, out);
         }
         return out == null ? text : out.append(text, last, text.length()).toString();
     }
 
-    /** Chép chữ từ {@code last} tới ký hiệu rồi xử lý ký hiệu theo bốn luật của lớp; trả chỗ đã chép tới. */
-    private static int replace(String text, int last, Matcher token, String name, String fallback, StringBuilder out) {
+    /**
+     * Chép chữ từ {@code last} tới ký hiệu rồi xử lý ký hiệu theo bốn luật của lớp; trả chỗ đã chép tới.
+     *
+     * @param generic chữ chung của loại ký hiệu này ({@link #GENERIC_REQUIREMENT} hay {@link #GENERIC_CLAIM})
+     */
+    private static int replace(String text, int last, Matcher token, String name, String fallback, String[] generic,
+                               StringBuilder out) {
         int start = token.start();
         int end = token.end();
         if (name != null && nameNear(text, last, end, name, true)) {
@@ -263,7 +282,7 @@ final class RefScrubber {
             out.append(text, last, cut);
             return end;
         }
-        if (name == null && afterGenericWord(text, last, start)) {
+        if (name == null && afterGenericWord(text, last, start, generic)) {
             out.append(text, last, start > last && isBlank(text.charAt(start - 1)) ? start - 1 : start);
             return end;
         }
@@ -294,10 +313,10 @@ final class RefScrubber {
                 && (to == text.length() || !Character.isLetterOrDigit(text.charAt(to)));
     }
 
-    /** Chữ "yêu cầu" đứng ngay trước ký hiệu ({@code start}), cách tối đa một khoảng trắng. */
-    private static boolean afterGenericWord(String text, int floor, int start) {
+    /** Một trong các chữ chung của loại ký hiệu ({@code generic}) đứng ngay trước ký hiệu ({@code start}), cách tối đa một khoảng trắng. */
+    private static boolean afterGenericWord(String text, int floor, int start, String[] generic) {
         int k = start > floor && isBlank(text.charAt(start - 1)) ? start - 1 : start;
-        for (String word : GENERIC) {
+        for (String word : generic) {
             int from = k - word.length();
             if (from >= floor && text.regionMatches(true, from, word, 0, word.length())
                     && (from == 0 || !Character.isLetterOrDigit(text.charAt(from - 1)))) {
@@ -338,7 +357,7 @@ final class RefScrubber {
         return (mark == '*' || mark == '`') && k < text.length() && text.charAt(k) == mark;
     }
 
-    /** Ký hiệu ({@code R<số>} hay {@code C<số>}) của một chỗ khớp {@link #TOKEN}. */
+    /** Ký hiệu ({@code R<số>} hay {@code DN<số>}) của một chỗ khớp {@link #TOKEN}. */
     private static String refOf(Matcher token) {
         return token.group("a") != null ? token.group("a") : token.group("b");
     }

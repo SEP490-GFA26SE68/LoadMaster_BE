@@ -27,6 +27,60 @@ public interface RoutePlanRepository extends JpaRepository<RoutePlan, Long> {
 
     List<RoutePlan> findByTripIdAndRunIdOrderByCandidateLabelAsc(Long tripId, String runId);
 
+    /**
+     * Mã lần chạy của bản tuyến ứng viên (có mã lần chạy và nhãn A·B·C) lưu sau cùng của chuyến, mới nhất trước; chỉ đọc cột
+     * mã lần chạy (không nạp {@code proposal_json}). Bản chỉnh tay hay bản nhân từ gợi ý đường không thuộc lần chạy nào nên
+     * không được tính. Chuyến phải thuộc công ty {@code companyId}. Lấy dòng đầu bằng {@code PageRequest.of(0, 1)}.
+     */
+    @Query("""
+        SELECT rp.runId
+        FROM RoutePlan rp
+        WHERE rp.trip.id = :tripId
+          AND rp.trip.company.id = :companyId
+          AND rp.runId IS NOT NULL
+          AND rp.candidateLabel IS NOT NULL
+        ORDER BY rp.id DESC
+        """)
+    List<String> findLatestCandidateRunIds(
+            @Param("tripId") Long tripId,
+            @Param("companyId") Long companyId,
+            Pageable pageable
+    );
+
+    /** Các bản ứng viên (nhãn A·B·C) của một lần chạy, theo nhãn; chuyến phải thuộc công ty {@code companyId}. */
+    @Query("""
+        SELECT rp
+        FROM RoutePlan rp
+        WHERE rp.trip.id = :tripId
+          AND rp.trip.company.id = :companyId
+          AND rp.runId = :runId
+          AND rp.candidateLabel IS NOT NULL
+        ORDER BY rp.candidateLabel ASC
+        """)
+    List<RoutePlan> findCandidatesOfRun(
+            @Param("tripId") Long tripId,
+            @Param("companyId") Long companyId,
+            @Param("runId") String runId
+    );
+
+    /**
+     * Số bản đã duyệt của chuyến nằm ngoài một lần chạy (của lần chạy khác, hay bản chỉnh tay không thuộc lần chạy nào);
+     * chỉ đếm, không nạp bản nào.
+     */
+    @Query("""
+        SELECT COUNT(rp)
+        FROM RoutePlan rp
+        WHERE rp.trip.id = :tripId
+          AND rp.trip.company.id = :companyId
+          AND rp.approved = true
+          AND (rp.runId IS NULL OR rp.runId <> :runId)
+        """)
+    long countApprovedOutsideRun(
+            @Param("tripId") Long tripId,
+            @Param("companyId") Long companyId,
+            @Param("runId") String runId
+    );
+
 
     /**
      * Lấy ID của các chuyến có kế hoạch tuyến đường đang hoạt động.

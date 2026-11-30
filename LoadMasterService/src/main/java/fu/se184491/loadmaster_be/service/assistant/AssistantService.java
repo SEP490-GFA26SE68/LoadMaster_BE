@@ -637,7 +637,7 @@ public class AssistantService {
      * ứng dụng khách khai mở được màn, nên công cụ mở màn được mời mô hình dùng. {@code showsProposals}: ứng dụng khách
      * khai vẽ được thẻ đề xuất, nên kết quả công cụ có ký hiệu để dựng thẻ và công cụ soạn thẻ được mời điều phối viên dùng.
      * {@code showsCards}: ứng dụng khai vẽ được thẻ điều phối ({@code proposal_v2}, kéo theo thẻ đề xuất), nên đơn nhận
-     * chuyến có ký hiệu {@code C…} và công cụ soạn thẻ điều phối được mời điều phối viên dùng. {@code lastCard}: thẻ gần
+     * chuyến có ký hiệu {@code DN…} và công cụ soạn thẻ điều phối được mời điều phối viên dùng. {@code lastCard}: thẻ gần
      * nhất của hội thoại (hoặc {@code null}); ký hiệu các dòng của nó được nạp lại để lượt này soạn lại được thẻ mà không
      * phải đọc lại danh sách.
      */

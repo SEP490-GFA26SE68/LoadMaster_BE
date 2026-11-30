@@ -590,8 +590,8 @@ class AssistantServiceTest {
     }
 
     /**
-     * {@code proposal_v2} (thẻ điều phối) là điều kiện để đơn nhận chuyến mang {@code ref} {@code C…}; {@code proposal} một
-     * mình thì không. Ký hiệu của lượt bị bỏ khỏi câu trả lời, còn mã kiện {@code C1} của lượt không cấp ký hiệu thì giữ nguyên.
+     * {@code proposal_v2} (thẻ điều phối) là điều kiện để đơn nhận chuyến mang {@code ref} {@code DN…}; {@code proposal} một
+     * mình thì không. Ký hiệu của lượt bị bỏ khỏi câu trả lời, còn mã kiện {@code C1} (chữ không bao giờ là ký hiệu) thì giữ nguyên.
      */
     @Test
     void claimRefsReachOnlyDispatchersOnClientsThatListProposalV2() {
@@ -602,8 +602,8 @@ class AssistantServiceTest {
         AssistantCaller manager = new AssistantCaller(9L, 1L, UserRole.MANAGER, "Vận tải Long Bình", "Pro");
         model.toolCall("list_driver_claims", "{}", 900, 20).reply("Pallet C1 còn trống, có một đơn xin nhận.", 1000, 15);
         model.toolCall("list_driver_claims", "{}", 900, 20).reply("Pallet C1 còn trống, có một đơn xin nhận.", 1000, 15);
-        model.toolCall("list_driver_claims", "{}", 900, 20).reply("Trần Minh Khoa (C1) xin nhận chuyến này.", 1000, 15);
-        model.toolCall("list_driver_claims", "{}", 900, 20).reply("Trần Minh Khoa (C1) xin nhận chuyến này.", 1000, 15);
+        model.toolCall("list_driver_claims", "{}", 900, 20).reply("Trần Minh Khoa (DN1) xin nhận chuyến này. Pallet C1 còn trống.", 1000, 15);
+        model.toolCall("list_driver_claims", "{}", 900, 20).reply("Trần Minh Khoa (DN1) xin nhận chuyến này. Pallet C1 còn trống.", 1000, 15);
         AssistantService service = service(model, new DriverClaimsTool(claims));
         AssistantAskCommand ask = user(DISPATCHER, null, "Ai xin nhận chuyến?");
 
@@ -615,14 +615,14 @@ class AssistantServiceTest {
         assertThat(lastToolResult(model.prompts().get(1))).as("không khai supports").doesNotContain("\"ref\"");
         assertThat(lastToolResult(model.prompts().get(3))).as("chỉ proposal").doesNotContain("\"ref\"");
         assertThat(lastToolResult(model.prompts().get(5))).as("điều phối viên + proposal_v2")
-                .contains("\"ref\":\"C1\"").doesNotContain("50417").doesNotContain("0912345678")
+                .contains("\"ref\":\"DN1\"").doesNotContain("50417").doesNotContain("0912345678")
                 .doesNotContain("claimId").doesNotContain("tripId");
         assertThat(lastToolResult(model.prompts().get(7))).as("quản lý + proposal_v2").doesNotContain("\"ref\"")
                 .contains("Trần Minh Khoa");
-        // Không cấp ký hiệu thì "C1" trong câu trả lời là chữ thật (mã pallet); cấp rồi thì ký hiệu bị bỏ
+        // Không cấp ký hiệu thì "DN1" nếu có là chữ thật; cấp rồi thì ký hiệu bị bỏ, còn "C1" (mã pallet) không bao giờ bị đụng
         assertThat(oldApp.reply()).isEqualTo("Pallet C1 còn trống, có một đơn xin nhận.");
         assertThat(proposalOnly.reply()).isEqualTo("Pallet C1 còn trống, có một đơn xin nhận.");
-        assertThat(cards.reply()).isEqualTo("Trần Minh Khoa xin nhận chuyến này.");
+        assertThat(cards.reply()).isEqualTo("Trần Minh Khoa xin nhận chuyến này. Pallet C1 còn trống.");
     }
 
     /**

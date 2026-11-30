@@ -32,6 +32,8 @@ public final class AssistantTurn {
     public static final int MAX_LINKS = 3;
     /** Ký hiệu được nạp từ trí nhớ: {@code R} và số từ 1 đến 9999 (không số 0 đứng đầu). */
     private static final Pattern SEEDED_REF = Pattern.compile("^R[1-9][0-9]{0,3}$");
+    /** Tiền tố ký hiệu đơn nhận chuyến ("đơn nhận"); phải khớp {@code RefScrubber}. */
+    static final String CLAIM_REF_PREFIX = "DN";
 
     private final ToolScope scope;
     private final String locale;
@@ -52,13 +54,14 @@ public final class AssistantTurn {
     /** Số lớn nhất trong các ký hiệu đã cấp hay đã nạp: ký hiệu mới là số kế tiếp. */
     private int lastRefNumber;
     /**
-     * Ký hiệu đơn nhận chuyến trong lượt ({@code C1}, {@code C2}…), đánh số riêng với {@code R}; chỉ sống hết lượt này, không
-     * nạp lại từ trí nhớ: lượt sau đọc lại danh sách đơn.
+     * Ký hiệu đơn nhận chuyến trong lượt ({@code DN1}, {@code DN2}…), đánh số riêng với {@code R}; chỉ sống hết lượt này,
+     * không nạp lại từ trí nhớ: lượt sau đọc lại danh sách đơn. Tiền tố {@code DN} ("đơn nhận") cố ý khác chữ cái của mã cửa,
+     * kệ, pallet ({@code C1}, {@code C2}…) để ký hiệu không bao giờ trùng một mã thật.
      */
     private final Map<String, ClaimRef> claimsByRef = new LinkedHashMap<>();
     private final Map<Long, String> refsByClaim = new HashMap<>();
     /**
-     * Tên của từng ký hiệu đã cấp, cả {@code R} (tên khách) lẫn {@code C} (tên tài xế); {@code null}: không có tên. Khoá của
+     * Tên của từng ký hiệu đã cấp, cả {@code R} (tên khách) lẫn {@code DN} (tên tài xế); {@code null}: không có tên. Khoá của
      * nó cũng là tập mọi ký hiệu đã cấp trong lượt.
      */
     private final Map<String, String> customersByRef = new LinkedHashMap<>();
@@ -78,8 +81,8 @@ public final class AssistantTurn {
     }
 
     /**
-     * Đơn nhận chuyến mà một ký hiệu {@code C…} chỉ tới: mã đơn nội bộ (không bao giờ đưa cho mô hình), mã chuyến và tên tài
-     * xế như công cụ đã đưa ra, để dựng thẻ mà không đọc lại.
+     * Đơn nhận chuyến mà một ký hiệu {@code DN…} chỉ tới: mã đơn nội bộ (không bao giờ đưa cho mô hình), mã chuyến và tên đầy
+     * đủ của tài xế (công cụ có thể cắt ngắn tên đưa cho mô hình, thẻ thì hiện đủ), để dựng thẻ mà không đọc lại.
      */
     public record ClaimRef(Long claimId, String tripCode, String driverName) {
     }
@@ -316,15 +319,16 @@ public final class AssistantTurn {
     }
 
     /**
-     * Ký hiệu của một đơn nhận chuyến trong lượt này ({@code C1}, {@code C2}… theo thứ tự lần đầu được đưa ra, đánh số riêng
+     * Ký hiệu của một đơn nhận chuyến trong lượt này ({@code DN1}, {@code DN2}… theo thứ tự lần đầu được đưa ra, đánh số riêng
      * với {@code R}). Mô hình không bao giờ thấy mã đơn: nó chỉ nói lại ký hiệu, và máy chủ đổi về đơn bằng
-     * {@link #claimOf}. Cùng đơn luôn cùng ký hiệu trong lượt. Tên tài xế và mã chuyến được ghi như {@link #noteShown}, và tên
-     * tài xế là chữ thay thế khi mô hình lỡ viết ký hiệu cho người dùng ({@link #withoutIssuedRefs}).
+     * {@link #claimOf}. Cùng đơn luôn cùng ký hiệu trong lượt. Tên tài xế (đầy đủ, không cắt) và mã chuyến được ghi như
+     * {@link #noteShown}, và tên tài xế là chữ thay thế khi mô hình lỡ viết ký hiệu cho người dùng
+     * ({@link #withoutIssuedRefs}). Chỉ gọi cho đơn thật sự đưa cho mô hình: ký hiệu của đơn không đưa ra là ký hiệu thừa.
      */
     public String claimRefFor(Long claimId, String tripCode, String driverName) {
         Objects.requireNonNull(claimId, "claimId");
         String ref = refsByClaim.computeIfAbsent(claimId, id -> {
-            String issued = "C" + (claimsByRef.size() + 1);
+            String issued = CLAIM_REF_PREFIX + (claimsByRef.size() + 1);
             claimsByRef.put(issued, new ClaimRef(id, tripCode, driverName));
             return issued;
         });
@@ -344,8 +348,9 @@ public final class AssistantTurn {
 
     /**
      * Câu trả lời đã bỏ các ký hiệu do chính lượt này đưa ra mà mô hình lỡ viết cho người dùng: ký hiệu yêu cầu giao
-     * ({@code R1}…) và ký hiệu đơn nhận chuyến ({@code C1}…), cùng một cách; ví dụ dưới đây viết bằng {@code R}, tên khách
-     * của {@code C} là tên tài xế và chữ chung là "đơn nhận chuyến". Bốn dạng đứng cạnh tên
+     * ({@code R1}…) và ký hiệu đơn nhận chuyến ({@code DN1}…), cùng một cách; ví dụ dưới đây viết bằng {@code R}, tên khách
+     * của {@code DN} là tên tài xế và chữ chung là "đơn nhận chuyến" (chữ chung của mỗi loại riêng: "đơn" chỉ thuộc đơn nhận
+     * chuyến). Chữ {@code C1}, {@code C2}… (cửa, kệ, pallet) không bao giờ là ký hiệu nên không bao giờ bị đụng. Bốn dạng đứng cạnh tên
      * khách hay trong ngoặc ({@code (R7)}, {@code (R1, khẩn)}, {@code R1 Siêu thị…}, {@code R1 (Siêu thị…)}) thì bỏ hẳn;
      * ký hiệu đã cấp còn sót ở chỗ khác ({@code R1 và R2 đã đủ kiện}, {@code ref R3}) được thay bằng tên khách của yêu
      * cầu đó (hay "yêu cầu giao" khi yêu cầu không có tên), hoặc chỉ bỏ khi tên khách đã đứng sát nó ({@code R1 **Siêu

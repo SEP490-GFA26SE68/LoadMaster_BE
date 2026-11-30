@@ -76,7 +76,7 @@ class DriverClaimsToolTest {
                 TripStatus.PLANNED, morning);
         data.stop(planned, 1, "Siêu thị Thủ Đức");
         data.stop(planned, 2, "Kho Linh Trung");
-        Trip draft = data.trip(longBinh, truck, dispatcher, null, "TRIP-DCT-2", "Tuyến giao nhanh C1", TripStatus.DRAFT,
+        Trip draft = data.trip(longBinh, truck, dispatcher, null, "TRIP-DCT-2", "Tuyến giao nhanh DN1", TripStatus.DRAFT,
                 morning.plusHours(3));
         data.stop(draft, 1, "Chợ Dĩ An");
         Trip taken = data.trip(longBinh, truck, dispatcher, colleague, "TRIP-DCT-TAKEN", "Đã có tài xế",
@@ -170,11 +170,11 @@ class DriverClaimsToolTest {
 
         assertThat(rows).hasSize(2);
         assertThat(rows).allSatisfy(row -> assertThat(row.has("ref")).isFalse());
-        assertThat(turn.claimOf("C1")).isEmpty();
+        assertThat(turn.claimOf("DN1")).isEmpty();
     }
 
     @Test
-    void dispatcherGetsRefsC1C2OnlyWhenTheAppDrawsCards() {
+    void dispatcherGetsRefsDN1DN2OnlyWhenTheAppDrawsCards() {
         ToolFixtures.signIn("dct-dispatcher");
         AssistantTurn withCards = turn(dispatcherWithCards());
         AssistantTurn proposalsOnly = turn(ToolScope.of(UserRole.DISPATCHER).withProposals());
@@ -182,13 +182,13 @@ class DriverClaimsToolTest {
 
         JsonNode rows = JSON.readTree(call(null, withCards)).get("rows");
 
-        assertThat(rows).extracting(row -> row.get("ref").asString()).containsExactly("C1", "C2");
-        assertThat(withCards.claimOf("C1")).contains(new ClaimRef(khoaClaim, "TRIP-DCT-1", "Trần Minh Khoa"));
-        assertThat(withCards.claimOf("C2")).contains(new ClaimRef(tuanClaim, "TRIP-DCT-2", "Phạm Văn Tuấn"));
+        assertThat(rows).extracting(row -> row.get("ref").asString()).containsExactly("DN1", "DN2");
+        assertThat(withCards.claimOf("DN1")).contains(new ClaimRef(khoaClaim, "TRIP-DCT-1", "Trần Minh Khoa"));
+        assertThat(withCards.claimOf("DN2")).contains(new ClaimRef(tuanClaim, "TRIP-DCT-2", "Phạm Văn Tuấn"));
         for (AssistantTurn turn : List.of(proposalsOnly, oldApp)) {
             assertThat(JSON.readTree(call(null, turn)).get("rows"))
                     .allSatisfy(row -> assertThat(row.has("ref")).isFalse());
-            assertThat(turn.claimOf("C1")).isEmpty();
+            assertThat(turn.claimOf("DN1")).isEmpty();
         }
     }
 
@@ -200,7 +200,7 @@ class DriverClaimsToolTest {
         call(null, turn);
         JsonNode again = JSON.readTree(call("TRIP-DCT-2", turn)).get("rows");
 
-        assertThat(again).extracting(row -> row.get("ref").asString()).containsExactly("C2");
+        assertThat(again).extracting(row -> row.get("ref").asString()).containsExactly("DN2");
     }
 
     @Test
@@ -228,7 +228,7 @@ class DriverClaimsToolTest {
 
         assertThat(page.get("total").asInt()).isZero();
         assertThat(page.get("rows")).isEmpty();
-        assertThat(turn.claimOf("C1")).isEmpty();
+        assertThat(turn.claimOf("DN1")).isEmpty();
     }
 
     @Test
@@ -261,9 +261,24 @@ class DriverClaimsToolTest {
 
         call(null, turn);
 
-        // "Tuyến giao nhanh C1" là tên chuyến thật của TRIP-DCT-2; C1 cũng là ký hiệu của đơn Khoa
+        // "Tuyến giao nhanh DN1" là tên chuyến thật của TRIP-DCT-2; DN1 cũng là ký hiệu của đơn Khoa
         assertThat(turn.withoutIssuedRefs(
-                "Chuyến Tuyến giao nhanh C1 có Phạm Văn Tuấn (C2) xin nhận; Trần Minh Khoa (C1) xin chuyến kia."))
-                .isEqualTo("Chuyến Tuyến giao nhanh C1 có Phạm Văn Tuấn xin nhận; Trần Minh Khoa xin chuyến kia.");
+                "Chuyến Tuyến giao nhanh DN1 có Phạm Văn Tuấn (DN2) xin nhận; Trần Minh Khoa (DN1) xin chuyến kia."))
+                .isEqualTo("Chuyến Tuyến giao nhanh DN1 có Phạm Văn Tuấn xin nhận; Trần Minh Khoa xin chuyến kia.");
+    }
+
+    /** Cửa, kệ, pallet đánh số C1, C2… không bao giờ là ký hiệu: không bị đụng dù đơn DN1, DN2 đã được cấp. */
+    @Test
+    void codesLikeC1C2StayUntouchedWhileDn1AndDn2AreIssued() {
+        ToolFixtures.signIn("dct-dispatcher");
+        AssistantTurn turn = turn(dispatcherWithCards());
+
+        call(null, turn);
+
+        for (String legit : new String[]{"Cửa C2 đang trống.", "Kệ C1 Biên Hòa", "kệ C10"}) {
+            assertThat(turn.withoutIssuedRefs(legit)).as(legit).isEqualTo(legit);
+        }
+        assertThat(turn.withoutIssuedRefs("Cửa C2 đang trống, Phạm Văn Tuấn (DN2) xin nhận chuyến kệ C1."))
+                .isEqualTo("Cửa C2 đang trống, Phạm Văn Tuấn xin nhận chuyến kệ C1.");
     }
 }
