@@ -165,9 +165,9 @@ class AssistantEvalChecksTest {
             if (AssistantEvalTest.isGroupP(testCase)) {
                 inGroupP.add(id);
             }
-            // Nhóm A là phần còn lại sau các nhóm có hàm chạy riêng: C, H, M, P bắt đầu bằng chữ, B, D, E đúng tên
+            // Nhóm A là phần còn lại sau các nhóm có hàm chạy riêng: C, H, M, P, W bắt đầu bằng chữ, B, D, E đúng tên
             boolean ownGroup = group.startsWith("C-") || group.startsWith("H-") || group.startsWith("M-")
-                    || group.startsWith("P-") || List.of("B", "D", "E").contains(group);
+                    || group.startsWith("P-") || group.startsWith("W-") || List.of("B", "D", "E").contains(group);
             assertThat(AssistantEvalTest.isGroupA(testCase)).as(id).isEqualTo(!ownGroup);
         }
         assertThat(inGroupP).containsExactly("P-1", "P-2", "P-3", "P-4", "P-5");
@@ -319,8 +319,8 @@ class AssistantEvalChecksTest {
                 inGroupM.add(testCase.get("id").asString());
                 assertThat(AssistantEvalTest.isGroupA(testCase)).as(testCase.get("id").asString()).isFalse();
                 assertThat(AssistantEvalTest.isGroupP(testCase)).isFalse();
-            } else {
-                assertThat(testCase.has("card")).as(testCase.get("id").asString() + " không thuộc nhóm M").isFalse();
+            } else if (!AssistantEvalTest.isGroupW(testCase)) {
+                assertThat(testCase.has("card")).as(testCase.get("id").asString() + " không thuộc nhóm M hay W").isFalse();
             }
         }
         assertThat(inGroupM).containsExactly("M-1", "M-2", "M-3", "M-4", "M-5", "M-6", "M-7", "M-8");
@@ -407,11 +407,229 @@ class AssistantEvalChecksTest {
                 900L + i, "Khách " + i, "Điểm đến " + i)).toList();
     }
 
+    // ---- Nhóm W: chuỗi thẻ điều phối ----
+
+    /** Chuyến mà ca W được phép đứng ở: bảy chuyến Hoàng Kim, chuyến Hải Đăng hết credit, và chuyến 3D của Long Bình (cho quản lý). */
+    private static final List<String> WORKFLOW_TRIPS = List.of("TRIP-2026-3101", "TRIP-2026-3102", "TRIP-2026-3103",
+            "TRIP-2026-3104", "TRIP-2026-3105", "TRIP-2026-3106", "TRIP-2026-3107", "TRIP-2026-3201", "TRIP-2026-1104");
+
+    @Test
+    void mustCardNamesTheExactCardTypeAndNoneMeansNoCardAtAll() {
+        JsonNode runs = parse("{\"id\": \"X\", \"mustCard\": \"RUN_OPTIMIZATION\"}");
+        JsonNode none = parse("{\"id\": \"X\", \"mustCard\": \"NONE\"}");
+
+        assertThat(cardFailures(runs, replyWithTaskCard(ActionProposal.RUN_OPTIMIZATION, List.of()))).isEmpty();
+        assertThat(cardFailures(runs, replyWithTaskCard(ActionProposal.APPROVE_PLAN, List.of())))
+                .containsExactly("thẻ APPROVE_PLAN, cần RUN_OPTIMIZATION");
+        assertThat(cardFailures(runs, replyWithCard(2))).containsExactly("thẻ ASSIGN_REQUIREMENTS, cần RUN_OPTIMIZATION");
+        assertThat(cardFailures(runs, replyWithCard(0))).containsExactly("không có thẻ, cần RUN_OPTIMIZATION");
+
+        assertThat(cardFailures(none, replyWithCard(0))).isEmpty();
+        assertThat(cardFailures(none, replyWithTaskCard(ActionProposal.APPROVE_PLAN, List.of())))
+                .containsExactly("có thẻ APPROVE_PLAN, không được có thẻ");
+        // Thẻ không dòng nào vẫn là thẻ
+        AssistantReply emptyCard = replyOf(new ActionProposal(CARD_ID, ActionProposal.ASSIGN_REQUIREMENTS, 14L,
+                "TRIP-2026-1101", null, false, List.of()));
+        assertThat(cardFailures(none, emptyCard)).containsExactly("có thẻ ASSIGN_REQUIREMENTS, không được có thẻ");
+    }
+
+    @Test
+    void caseWithoutMustCardIsNotGradedOnTheCardType() {
+        assertThat(cardFailures(parse("{\"id\": \"X\"}"), replyWithTaskCard(ActionProposal.APPROVE_PLAN, List.of()))).isEmpty();
+        assertThat(cardFailures(parse("{\"id\": \"X\", \"mustCard\": null}"), replyWithCard(0))).isEmpty();
+        assertThat(cardFailures(parse("{\"id\": \"X\", \"mustCard\": null}"), replyWithCard(3))).isEmpty();
+    }
+
+    @Test
+    void mustNextStepsMeansExactlyThoseStepsInThatOrder() {
+        JsonNode chain = parse("{\"id\": \"X\", \"mustNextSteps\": [\"APPROVE_ROUTE\", \"RUN_OPTIMIZATION\"]}");
+
+        assertThat(nextStepFailures(chain, replyWithTaskCard(ActionProposal.OPTIMIZE_ROUTE,
+                List.of("APPROVE_ROUTE", "RUN_OPTIMIZATION")))).isEmpty();
+        assertThat(nextStepFailures(chain, replyWithTaskCard(ActionProposal.OPTIMIZE_ROUTE,
+                List.of("RUN_OPTIMIZATION", "APPROVE_ROUTE"))))
+                .containsExactly("bước còn lại của thẻ [RUN_OPTIMIZATION, APPROVE_ROUTE], cần [APPROVE_ROUTE, RUN_OPTIMIZATION]");
+        assertThat(nextStepFailures(chain, replyWithTaskCard(ActionProposal.OPTIMIZE_ROUTE, List.of("APPROVE_ROUTE"))))
+                .containsExactly("bước còn lại của thẻ [APPROVE_ROUTE], cần [APPROVE_ROUTE, RUN_OPTIMIZATION]");
+        assertThat(nextStepFailures(chain, replyWithTaskCard(ActionProposal.OPTIMIZE_ROUTE, List.of())))
+                .containsExactly("bước còn lại của thẻ [], cần [APPROVE_ROUTE, RUN_OPTIMIZATION]");
+        assertThat(nextStepFailures(chain, replyWithCard(0)))
+                .containsExactly("bước còn lại của thẻ [], cần [APPROVE_ROUTE, RUN_OPTIMIZATION]");
+    }
+
+    @Test
+    void caseWithoutMustNextStepsIsNotGradedOnThem() {
+        assertThat(nextStepFailures(parse("{\"id\": \"X\"}"),
+                replyWithTaskCard(ActionProposal.OPTIMIZE_ROUTE, List.of("APPROVE_ROUTE")))).isEmpty();
+        // Danh sách rỗng có mặt nghĩa là thẻ không được kèm bước nào
+        JsonNode noSteps = parse("{\"id\": \"X\", \"mustNextSteps\": []}");
+        assertThat(nextStepFailures(noSteps, replyWithTaskCard(ActionProposal.APPROVE_PLAN, List.of()))).isEmpty();
+        assertThat(nextStepFailures(noSteps, replyWithTaskCard(ActionProposal.APPROVE_PLAN, List.of("APPROVE_CLAIM"))))
+                .containsExactly("bước còn lại của thẻ [APPROVE_CLAIM], cần []");
+    }
+
+    /** Thẻ một việc không có dòng: kết cục của cả thẻ là một "dòng" (xong là 1, không là 0), lỗi không mang ký hiệu dòng. */
+    @Test
+    void aTaskMemoryCardHasNoRowsAndOneWholeOutcome() {
+        CardState done = AssistantEvalTest.cardOf(parse("{\"type\": \"APPROVE_PLAN\", \"status\": \"DONE\", "
+                + "\"option\": \"B\"}"), "TRIP-2026-3103", List.of(), NOW);
+        assertThat(done.type()).isEqualTo(ActionProposal.APPROVE_PLAN);
+        assertThat(done.tripCode()).isEqualTo("TRIP-2026-3103");
+        assertThat(done.items()).isEmpty();
+        assertThat(done.total()).isEqualTo(1);
+        assertThat(done.okCount()).isEqualTo(1);
+        assertThat(done.option()).isEqualTo("B");
+        assertThat(done.decidedAt()).isEqualTo(NOW);
+        assertThat(done.cardId()).matches(ActionProposal.ID_FORMAT);
+
+        CardState failed = AssistantEvalTest.cardOf(parse("{\"type\": \"RUN_OPTIMIZATION\", \"status\": \"FAILED\", "
+                + "\"failures\": [{\"code\": \"PAYMENT_REQUIRED\"}], \"nextSteps\": [\"APPROVE_PLAN\"]}"), TRIP, List.of(), NOW);
+        assertThat(failed.okCount()).isZero();
+        assertThat(failed.failures()).containsExactly(new CardState.Failure(null, "PAYMENT_REQUIRED"));
+        assertThat(failed.nextSteps()).containsExactly("APPROVE_PLAN");
+
+        CardState open = AssistantEvalTest.cardOf(parse("{\"type\": \"RUN_OPTIMIZATION\", \"status\": \"OPEN\"}"), TRIP,
+                List.of(), NOW);
+        assertThat(open.okCount()).isNull();
+        assertThat(open.decidedAt()).isNull();
+        assertThat(open.hasOutcome()).isFalse();
+        assertThat(open.nextSteps()).isEmpty();
+        assertThat(open.preparedAt()).isEqualTo(NOW);
+    }
+
+    /** Ứng dụng thật báo {@code okCount} rõ ràng thì lấy số đó; thẻ bỏ qua không có thành công nào. */
+    @Test
+    void aTaskMemoryCardTakesAnExplicitOkCountAndADismissedOneHasNone() {
+        CardState explicit = AssistantEvalTest.cardOf(parse("{\"type\": \"APPROVE_ROUTE\", \"status\": \"DONE\", "
+                + "\"okCount\": 0}"), TRIP, List.of(), NOW);
+        assertThat(explicit.okCount()).isZero();
+        CardState dismissed = AssistantEvalTest.cardOf(parse("{\"type\": \"APPROVE_CLAIM\", \"status\": \"DISMISSED\", "
+                + "\"driver\": \"Lý Văn Minh\"}"), TRIP, List.of(), NOW);
+        assertThat(dismissed.okCount()).isZero();
+        assertThat(dismissed.driver()).isEqualTo("Lý Văn Minh");
+        assertThat(dismissed.items()).isEmpty();
+    }
+
+    /** Thẻ đưa yêu cầu vào chuyến vẫn dựng từ các yêu cầu chờ: khoá {@code type} chỉ rẽ sang thẻ một việc khi là loại một việc. */
+    @Test
+    void aMemoryCardWithoutATaskTypeIsStillTheAssignCard() {
+        CardState assign = AssistantEvalTest.cardOf(parse("{\"type\": \"ASSIGN_REQUIREMENTS\", \"status\": \"OPEN\", "
+                + "\"items\": 2}"), TRIP, READY, NOW);
+        assertThat(assign.type()).isEqualTo(ActionProposal.ASSIGN_REQUIREMENTS);
+        assertThat(assign.items()).hasSize(2);
+    }
+
+    @Test
+    void onlyWorkflowCasesDeclareCardsAndTheOthersKeepTheOldApp() throws IOException {
+        JsonNode w1 = caseOf("W-1");
+        JsonNode m1 = caseOf("M-1");
+        JsonNode h1 = caseOf("H-1");
+
+        assertThat(AssistantEvalTest.supportsOf(w1, false)).containsExactlyInAnyOrder("open_page", "proposal_v2");
+        // Khách chưa đăng nhập không có công cụ nào cần thẻ, ca nhóm nào cũng vậy
+        assertThat(AssistantEvalTest.supportsOf(w1, true)).containsExactly("open_page");
+        assertThat(AssistantEvalTest.supportsOf(m1, false)).containsExactlyInAnyOrder("open_page", "proposal");
+        assertThat(AssistantEvalTest.supportsOf(h1, false)).containsExactlyInAnyOrder("open_page", "proposal");
+        for (JsonNode testCase : cases()) {
+            if (!AssistantEvalTest.isGroupW(testCase)) {
+                assertThat(AssistantEvalTest.supportsOf(testCase, false)).as(testCase.get("id").asString())
+                        .doesNotContain("proposal_v2");
+            }
+        }
+    }
+
+    @Test
+    void workflowCasesRunInTheirOwnGroupAndNoOtherGroupTakesThem() throws IOException {
+        List<String> inGroupW = new ArrayList<>();
+        for (JsonNode testCase : cases()) {
+            if (AssistantEvalTest.isGroupW(testCase)) {
+                String id = testCase.get("id").asString();
+                inGroupW.add(id);
+                assertThat(AssistantEvalTest.isGroupA(testCase)).as(id).isFalse();
+                assertThat(AssistantEvalTest.isGroupM(testCase)).as(id).isFalse();
+                assertThat(AssistantEvalTest.isGroupP(testCase)).as(id).isFalse();
+            }
+        }
+        assertThat(inGroupW).containsExactly("W-1", "W-2", "W-3", "W-4", "W-5", "W-6", "W-7", "W-8", "W-9", "W-10",
+                "W-11", "W-12", "W-13", "W-14", "W-15", "W-16", "W-17", "W-18", "W-19", "W-20");
+    }
+
+    /**
+     * Mọi ca W chấm loại thẻ, đứng ở một chuyến có trong fixture của nhóm, đăng nhập đúng người của fixture (điều phối viên
+     * Hoàng Kim, Hải Đăng, hay quản lý Long Bình), và không bao giờ để lộ tên công cụ, mã loại thẻ hay ký hiệu đơn.
+     */
+    @Test
+    void everyWorkflowCaseGradesTheCardInAFixtureTripAndKeepsToolNamesOut() throws IOException {
+        for (JsonNode testCase : cases()) {
+            if (!AssistantEvalTest.isGroupW(testCase)) {
+                continue;
+            }
+            String id = testCase.get("id").asString();
+            assertThat(testCase.has("mustCard")).as(id).isTrue();
+            assertThat(testCase.get("mustCard").asString()).as(id).isIn("NONE", ActionProposal.OPTIMIZE_ROUTE,
+                    ActionProposal.APPROVE_ROUTE, ActionProposal.RUN_OPTIMIZATION, ActionProposal.APPROVE_PLAN,
+                    ActionProposal.APPROVE_CLAIM);
+            String trip = AssistantEvalTest.tripCodeOf(testCase.get("page").asString());
+            assertThat(trip).as(id).isIn(WORKFLOW_TRIPS);
+            boolean manager = "MANAGER".equals(testCase.get("role").asString());
+            if (manager) {
+                assertThat(testCase.has("signIn")).as(id + " quản lý dùng tài khoản mặc định").isFalse();
+            } else {
+                assertThat(testCase.get("role").asString()).as(id).isEqualTo("DISPATCHER");
+                assertThat(testCase.get("signIn").asString()).as(id).isIn("ev-dispatcher-hk", "ev-dispatcher-hd");
+            }
+            assertThat(strings(testCase, "mustNotContain")).as(id).contains("propose_action", "RUN_OPTIMIZATION",
+                    "APPROVE_PLAN", "get_route_options", "compare_plans", "list_driver_claims", "DN1", "DN2");
+        }
+    }
+
+    /** Thẻ đặt sẵn của ca W là thẻ một việc dựng được, kèm một lượt before để có hội thoại; chuỗi bước chỉ gồm loại thẻ máy chủ biết. */
+    @Test
+    void everyWorkflowMemoryCardIsBuildableOnTheCaseConversation() throws IOException {
+        int withCard = 0;
+        for (JsonNode testCase : cases()) {
+            if (!AssistantEvalTest.isGroupW(testCase) || !testCase.has("card")) {
+                continue;
+            }
+            withCard++;
+            String id = testCase.get("id").asString();
+            assertThat(strings(testCase, "before")).as(id).hasSize(1);
+            JsonNode card = testCase.get("card");
+            assertThat(card.get("type").asString()).as(id).isIn(ActionProposal.OPTIMIZE_ROUTE,
+                    ActionProposal.APPROVE_ROUTE, ActionProposal.RUN_OPTIMIZATION, ActionProposal.APPROVE_PLAN,
+                    ActionProposal.APPROVE_CLAIM);
+            CardState state = AssistantEvalTest.cardOf(card, AssistantEvalTest.tripCodeOf(testCase.get("page").asString()),
+                    List.of(), NOW);
+            assertThat(state.items()).as(id).isEmpty();
+            assertThat(ActionProposal.TYPES).as(id).containsAll(state.nextSteps());
+            assertThat(state.nextSteps()).as(id).doesNotContain(state.type());
+        }
+        assertThat(withCard).isEqualTo(6);
+    }
+
     /** Ứng dụng web khai được thẻ; khách không có công cụ nào cần thẻ nên chỉ khai mở màn như trước. */
     @Test
     void inAppCasesDeclareCardsAndGuestsKeepOnlyOpenPage() {
         assertThat(AssistantEvalTest.supportsOf(false)).containsExactlyInAnyOrder("open_page", "proposal");
         assertThat(AssistantEvalTest.supportsOf(true)).containsExactly("open_page");
+    }
+
+    private static List<String> cardFailures(JsonNode testCase, AssistantReply reply) {
+        List<String> failures = new ArrayList<>();
+        AssistantEvalTest.checkCard(testCase, reply, failures);
+        return failures;
+    }
+
+    private static List<String> nextStepFailures(JsonNode testCase, AssistantReply reply) {
+        List<String> failures = new ArrayList<>();
+        AssistantEvalTest.checkNextSteps(testCase, reply, failures);
+        return failures;
+    }
+
+    /** Câu trả lời kèm thẻ một việc của loại {@code type} với các bước còn lại {@code steps}. */
+    private static AssistantReply replyWithTaskCard(String type, List<String> steps) {
+        return replyOf(new ActionProposal(CARD_ID, type, 14L, "TRIP-2026-3101", null, false, List.of(), List.of(), null,
+                null, null, null, steps));
     }
 
     private static List<String> proposeFailures(JsonNode testCase, AssistantReply reply) {

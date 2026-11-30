@@ -8,6 +8,7 @@ import fu.se184491.loadmaster_be.dto.response.planning.DeliveryRequirementRespon
 import fu.se184491.loadmaster_be.entity.trip.Trip;
 import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
+import fu.se184491.loadmaster_be.service.assistant.card.CardLabels;
 import fu.se184491.loadmaster_be.service.assistant.model.ActionProposal;
 import fu.se184491.loadmaster_be.service.assistant.output.LinkCatalog;
 import fu.se184491.loadmaster_be.service.assistant.tool.AssistantTool;
@@ -84,7 +85,8 @@ public class ProposeAssignTool implements AssistantTool {
         return true;
     }
 
-    @Tool(name = NAME, description = """
+    /** Mô tả công cụ: cùng một chữ cho cả hai bản của công cụ (xem {@link ProposeAssignWithStepsTool}). */
+    static final String DESCRIPTION = """
             Soạn một thẻ đề xuất đưa yêu cầu giao vào chuyến; không ghi gì. Người dùng tự kiểm thẻ và bấm Xác nhận. \
             refs lấy từ list_delivery_requirements (status PENDING) trong lượt này, hoặc từ dòng "Yêu cầu trên thẻ" \
             của thẻ gần nhất trong ngữ cảnh, tối đa 5. Chuyến bỏ trống là chuyến đang xem. PROPOSED: thẻ đã soạn; \
@@ -92,17 +94,34 @@ public class ProposeAssignTool implements AssistantTool {
             chờ, PACKAGES_INCOMPLETE chưa nhận đủ kiện). TOO_MANY: quá 5, gọi lại với 5 yêu cầu có hạn gần nhất và \
             nói còn bao nhiêu yêu cầu chưa vào thẻ. NOTHING_TO_ASSIGN: không yêu cầu nào đưa vào được, lý do ở \
             skipped. TRIP_NOT_EDITABLE: chuyến không còn ở Nháp hay Đã lập kế hoạch. TRIP_NOT_FOUND, UNKNOWN_REF: \
-            không có thẻ. LIMIT_REACHED: lượt này đã có một thẻ và thẻ đó vẫn còn; yêu cầu còn lại để lượt sau.""")
+            không có thẻ. LIMIT_REACHED: lượt này đã có một thẻ và thẻ đó vẫn còn; yêu cầu còn lại để lượt sau.""";
+
+    static final String REFS_DESCRIPTION = """
+            Ký hiệu (ref) của các yêu cầu giao cần đưa vào chuyến, đúng như list_delivery_requirements đã \
+            trả trong lượt này hoặc như ghi ở dòng "Yêu cầu trên thẻ" của thẻ gần nhất trong ngữ cảnh; tối đa 5""";
+
+    static final String TRIP_CODE_DESCRIPTION = """
+            Mã chuyến dạng TRIP-…; bỏ trống là chuyến người dùng đang xem (dòng "Mã chuyến đang xem"); lấy \
+            từ kết quả công cụ hoặc ngữ cảnh lượt, không tự đặt""";
+
+    /**
+     * Bản công cụ cho ứng dụng chỉ khai {@code proposal} (không {@code proposal_v2}): lược đồ và mô tả đúng như trước khi có
+     * thẻ điều phối, không có {@code nextSteps}. Ứng dụng khai {@code proposal_v2} thấy {@link ProposeAssignWithStepsTool}
+     * cùng tên thay cho bản này ({@code AssistantToolRegistry}).
+     */
+    @Tool(name = NAME, description = DESCRIPTION)
     public Result propose(
-            @ToolParam(description = """
-                    Ký hiệu (ref) của các yêu cầu giao cần đưa vào chuyến, đúng như list_delivery_requirements đã \
-                    trả trong lượt này hoặc như ghi ở dòng "Yêu cầu trên thẻ" của thẻ gần nhất trong ngữ cảnh; tối đa 5""")
-            List<String> refs,
-            @ToolParam(required = false, description = """
-                    Mã chuyến dạng TRIP-…; bỏ trống là chuyến người dùng đang xem (dòng "Mã chuyến đang xem"); lấy \
-                    từ kết quả công cụ hoặc ngữ cảnh lượt, không tự đặt""")
-            String tripCode,
+            @ToolParam(description = REFS_DESCRIPTION) List<String> refs,
+            @ToolParam(required = false, description = TRIP_CODE_DESCRIPTION) String tripCode,
             ToolContext context) {
+        return propose(refs, tripCode, null, context);
+    }
+
+    /**
+     * Soạn thẻ kèm các bước còn lại của kế hoạch nhiều bước ({@code nextSteps}, chỉ tên loại thẻ). Không phải một công cụ
+     * riêng: {@link ProposeAssignWithStepsTool} gọi vào đây. Bước tiếp chỉ đi theo thẻ khi ứng dụng vẽ được thẻ điều phối.
+     */
+    public Result propose(List<String> refs, String tripCode, List<String> nextSteps, ToolContext context) {
         AssistantTurn turn = AssistantTurn.of(context);
         if (turn.proposal() != null) {
             return new Result(LIMIT_REACHED, List.of());
@@ -155,8 +174,13 @@ public class ProposeAssignTool implements AssistantTool {
         boolean backToDraft = trip.getStatus() == TripStatus.PLANNED;
         // Tên chuyến chỉ để người dùng nhận ra chuyến trên thẻ; chưa đặt tên (trống) thì null, không đưa cho mô hình
         String tripName = StringUtils.hasText(trip.getTripName()) ? trip.getTripName() : null;
-        if (!turn.propose(new ActionProposal(ActionProposal.newId(), ActionProposal.ASSIGN_REQUIREMENTS, trip.getId(),
-                trip.getTripCode(), tripName, backToDraft, items))) {
+        ActionProposal proposal = new ActionProposal(ActionProposal.newId(), ActionProposal.ASSIGN_REQUIREMENTS,
+                trip.getId(), trip.getTripCode(), tripName, backToDraft, items);
+        // Bước tiếp chỉ có nghĩa khi ứng dụng vẽ được thẻ điều phối: nó hiện chúng dưới thẻ
+        if (turn.scope() != null && turn.scope().showsCards()) {
+            proposal = proposal.withNextSteps(CardLabels.nextSteps(nextSteps, ActionProposal.ASSIGN_REQUIREMENTS));
+        }
+        if (!turn.propose(proposal)) {
             return new Result(LIMIT_REACHED, List.of());
         }
         return new Result(PROPOSED, List.copyOf(skipped));
