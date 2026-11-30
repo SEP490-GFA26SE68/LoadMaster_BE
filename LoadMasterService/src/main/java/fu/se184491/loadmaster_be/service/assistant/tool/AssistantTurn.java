@@ -17,6 +17,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 /**
  * Trạng thái của một lượt hỏi mà công cụ hành động đọc và ghi: phạm vi, ngôn ngữ, liên kết đã gắn, việc chuyển nhân
@@ -28,6 +29,8 @@ public final class AssistantTurn {
 
     public static final String CONTEXT_KEY = "assistantTurn";
     public static final int MAX_LINKS = 3;
+    /** Ký hiệu được nạp từ trí nhớ: {@code R} và số từ 1 đến 9999 (không số 0 đứng đầu). */
+    private static final Pattern SEEDED_REF = Pattern.compile("^R[1-9][0-9]{0,3}$");
 
     private final ToolScope scope;
     private final String locale;
@@ -39,9 +42,14 @@ public final class AssistantTurn {
     private final String currentTripCode;
     private final String currentPath;
     private final List<UiAction> uiActions = new ArrayList<>();
-    /** Ký hiệu yêu cầu giao trong lượt ({@code R1}, {@code R2}…) và mã yêu cầu của nó; chỉ sống hết lượt này. */
+    /**
+     * Ký hiệu yêu cầu giao trong lượt ({@code R1}, {@code R2}…) và mã yêu cầu của nó; chỉ sống hết lượt này, trừ ký hiệu của
+     * thẻ gần nhất được nạp lại ở đầu lượt ({@link #seedRef}).
+     */
     private final Map<String, Long> requirementsByRef = new LinkedHashMap<>();
     private final Map<Long, String> refsByRequirement = new HashMap<>();
+    /** Số lớn nhất trong các ký hiệu đã cấp hay đã nạp: ký hiệu mới là số kế tiếp. */
+    private int lastRefNumber;
     /** Tên khách của từng ký hiệu đã cấp ({@code null}: yêu cầu không có tên) và mọi tên khách, điểm đến đã đưa cho mô hình. */
     private final Map<String, String> customersByRef = new LinkedHashMap<>();
     private final Set<String> shownTexts = new LinkedHashSet<>();
@@ -233,7 +241,7 @@ public final class AssistantTurn {
     public String refFor(Long requirementId, String customerName, String destination) {
         Objects.requireNonNull(requirementId, "requirementId");
         String ref = refsByRequirement.computeIfAbsent(requirementId, id -> {
-            String issued = "R" + (requirementsByRef.size() + 1);
+            String issued = "R" + (++lastRefNumber);
             requirementsByRef.put(issued, id);
             return issued;
         });
@@ -259,9 +267,35 @@ public final class AssistantTurn {
         }
     }
 
+    /**
+     * Nạp lại một dòng của thẻ gần nhất của hội thoại (máy chủ nhớ ở {@code ConversationMemory}) trước khi lượt chạy:
+     * mô hình đã thấy ký hiệu đó ở khối ngữ cảnh nên có thể soạn lại thẻ mà không cần đọc lại danh sách. Ký hiệu mới cấp
+     * tiếp số sau số lớn nhất đã nạp; ký hiệu không thuộc thẻ đó hay lượt này vẫn là lạ ({@link #requirementOf}). Tên khách
+     * và điểm đến được ghi như {@link #refFor(Long, String, String)}, nên ký hiệu mô hình lỡ viết ra cũng bị bỏ.
+     *
+     * @return {@code false} khi bỏ qua dòng: ký hiệu sai dạng, ký hiệu hay yêu cầu đã có ký hiệu
+     */
+    public boolean seedRef(String ref, Long requirementId, String customerName, String destination) {
+        if (ref == null || requirementId == null || !SEEDED_REF.matcher(ref).matches()
+                || requirementsByRef.containsKey(ref) || refsByRequirement.containsKey(requirementId)) {
+            return false;
+        }
+        requirementsByRef.put(ref, requirementId);
+        refsByRequirement.put(requirementId, ref);
+        lastRefNumber = Math.max(lastRefNumber, Integer.parseInt(ref.substring(1)));
+        customersByRef.put(ref, customerName == null || customerName.isBlank() ? null : customerName.strip());
+        noteShown(customerName, destination);
+        return true;
+    }
+
     /** Mã yêu cầu của một ký hiệu do lượt này đưa ra; trống với ký hiệu lạ, của lượt khác hay {@code null}. */
     public Optional<Long> requirementOf(String ref) {
         return Optional.ofNullable(ref == null ? null : requirementsByRef.get(ref));
+    }
+
+    /** Ký hiệu của một yêu cầu trong lượt này (đã cấp hay đã nạp); trống khi lượt chưa nhắc tới yêu cầu đó. */
+    public Optional<String> refOf(Long requirementId) {
+        return Optional.ofNullable(requirementId == null ? null : refsByRequirement.get(requirementId));
     }
 
     /**

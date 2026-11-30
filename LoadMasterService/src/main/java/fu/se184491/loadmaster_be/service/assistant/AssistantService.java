@@ -5,6 +5,7 @@ import fu.se184491.loadmaster_be.config.assistant.AssistantProperties;
 import fu.se184491.loadmaster_be.constant.assistant.AssistantChannel;
 import fu.se184491.loadmaster_be.constant.assistant.AssistantMessageRole;
 import fu.se184491.loadmaster_be.constant.assistant.AssistantRoute;
+import fu.se184491.loadmaster_be.dto.request.assistant.CardOutcomeRequest;
 import fu.se184491.loadmaster_be.dto.response.assistant.AssistantConversationResponse;
 import fu.se184491.loadmaster_be.entity.assistant.AssistantConversation;
 import fu.se184491.loadmaster_be.entity.assistant.AssistantMessage;
@@ -18,6 +19,8 @@ import fu.se184491.loadmaster_be.service.assistant.gate.AssistantRateLimiter;
 import fu.se184491.loadmaster_be.service.assistant.loop.AssistantLoop;
 import fu.se184491.loadmaster_be.service.assistant.loop.LoopResult;
 import fu.se184491.loadmaster_be.service.assistant.loop.TokenMeter;
+import fu.se184491.loadmaster_be.service.assistant.memory.CardState;
+import fu.se184491.loadmaster_be.service.assistant.memory.ConversationMemory;
 import fu.se184491.loadmaster_be.service.assistant.model.ActionProposal;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantAskCommand;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantCaller;
@@ -56,6 +59,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -101,6 +105,8 @@ public class AssistantService {
     private final RouteStatsService routeStats;
     /** {@code null}: không tra chuyến đang mở (test dựng tay). */
     private final CurrentTripResolver currentTrips;
+    /** {@code null}: không nhớ thẻ giữa các lượt (test dựng tay). */
+    private final ConversationMemory memory;
     private final SecureRandom random = new SecureRandom();
 
     @Autowired
@@ -109,9 +115,10 @@ public class AssistantService {
                             AssistantPromptBuilder promptBuilder, AssistantLoop loop, AssistantToolRegistry tools,
                             AssistantConversationRepository conversations, AssistantMessageRepository messages,
                             PlatformTransactionManager transactionManager, GuestReplyCache replyCache,
-                            RouteStatsService routeStats, CurrentTripResolver currentTrips) {
+                            RouteStatsService routeStats, CurrentTripResolver currentTrips,
+                            ConversationMemory memory) {
         this(chatModels, properties, rateLimiter, budget, promptBuilder, loop, tools, conversations, messages,
-                transactionManager, Clock.systemUTC(), replyCache, routeStats, currentTrips);
+                transactionManager, Clock.systemUTC(), replyCache, routeStats, currentTrips, memory);
     }
 
     AssistantService(ObjectProvider<ChatModel> chatModels, AssistantProperties properties,
@@ -127,9 +134,20 @@ public class AssistantService {
                      AssistantLoop loop, AssistantToolRegistry tools, AssistantConversationRepository conversations,
                      AssistantMessageRepository messages, PlatformTransactionManager transactionManager, Clock clock,
                      GuestReplyCache replyCache, RouteStatsService routeStats, CurrentTripResolver currentTrips) {
+        this(chatModels, properties, rateLimiter, budget, promptBuilder, loop, tools, conversations, messages,
+                transactionManager, clock, replyCache, routeStats, currentTrips, null);
+    }
+
+    AssistantService(ObjectProvider<ChatModel> chatModels, AssistantProperties properties,
+                     AssistantRateLimiter rateLimiter, AssistantBudget budget, AssistantPromptBuilder promptBuilder,
+                     AssistantLoop loop, AssistantToolRegistry tools, AssistantConversationRepository conversations,
+                     AssistantMessageRepository messages, PlatformTransactionManager transactionManager, Clock clock,
+                     GuestReplyCache replyCache, RouteStatsService routeStats, CurrentTripResolver currentTrips,
+                     ConversationMemory memory) {
         this.replyCache = replyCache;
         this.routeStats = routeStats;
         this.currentTrips = currentTrips;
+        this.memory = memory;
         this.chatModels = chatModels;
         this.properties = properties;
         this.rateLimiter = rateLimiter;
@@ -185,9 +203,12 @@ public class AssistantService {
         AssistantPage page = AssistantPage.of(command.page());
         String currentTripCode = currentTrips == null ? null
                 : currentTrips.tripCode(caller, page, command.viewer()).orElse(null);
-        Prompt prompt = new Prompt(promptMessages(command, page, currentTripCode, latest, question, locale, askedAt));
+        // Thẻ gần nhất của hội thoại này (chỉ người đăng nhập mới có thẻ): đọc trước khi gọi mô hình, một lần
+        CardState lastCard = recalledCard(caller, conversation);
+        Prompt prompt = new Prompt(promptMessages(command, page, currentTripCode, lastCard, latest, question, locale,
+                askedAt));
         AssistantTurn turn = turnOf(caller, conversation, latest, question, locale, command.viewer(), page,
-                currentTripCode, command.supportsOpenPage(), command.supportsProposal());
+                currentTripCode, lastCard, command.supportsOpenPage(), command.supportsProposal());
 
         // Token của mọi lần gọi mô hình tính vào hạn mức, kể cả khi lượt hỏng ở vòng sau
         ToolCallLog toolLog = new ToolCallLog();
@@ -213,8 +234,10 @@ public class AssistantService {
         String modelName = StringUtils.hasText(answer.model()) ? answer.model() : properties.getModel();
         // Lọc lần cuối theo whitelist trên đúng phương án công cụ đã đọc; không đọc được phương án thì không có lệnh nào
         List<UiAction> uiActions = UiActionValidator.filter(turn.uiActions(), turn.loadedViewerPlan().orElse(null));
-        AssistantConversation saved = transactions.execute(status ->
-                save(command, conversation, question, answer, modelName, askedAt, toolLog, turn, uiActions));
+        Saved saved = Objects.requireNonNull(transactions.execute(status ->
+                save(command, conversation, question, answer, modelName, askedAt, toolLog, turn, uiActions)));
+        // Chỉ nhớ thẻ đã thật sự đến người dùng (proposal đã null khi mô hình từ chối), và sau khi lượt đã lưu
+        rememberCard(caller, saved.conversation().getId(), proposal, turn);
         String topicId = guestTurn ? topicOf(toolLog) : null;
         if (guestTurn && routeStats != null) {
             routeStats.record(AssistantRoute.MODEL, topicId, locale);
@@ -222,8 +245,28 @@ public class AssistantService {
         if (cacheKey.isPresent() && cacheable(answer, turn, toolLog, uiActions)) {
             replyCache.put(cacheKey.get(), new GuestReplyCache.Entry(answer.text(), links, modelName, topicId));
         }
-        return new AssistantReply(Objects.requireNonNull(saved).getPublicId(), answer.text(), uiActions, links,
+        return new AssistantReply(saved.conversation().getPublicId(), saved.replyId(), answer.text(), uiActions, links,
                 navigate, proposal, new Handoff(turn.handoffOffered(), turn.reportedTicketCode()), answer.usage());
+    }
+
+    /** Thẻ gần nhất của một hội thoại đã có của người đăng nhập, hoặc {@code null} (hội thoại mới, khách, chưa có thẻ). */
+    private CardState recalledCard(AssistantCaller caller, AssistantConversation conversation) {
+        if (memory == null || caller == null || conversation == null) {
+            return null;
+        }
+        return memory.lastCard(conversation.getId()).orElse(null);
+    }
+
+    /**
+     * Nhớ thẻ vừa gửi, thay thẻ cũ của hội thoại. Mất trí nhớ không bao giờ làm hỏng lượt: {@link ConversationMemory} không
+     * ném lỗi, và đây chỉ dựng thẻ từ dữ liệu của lượt.
+     */
+    private void rememberCard(AssistantCaller caller, Long conversationId, ActionProposal proposal,
+                              AssistantTurn turn) {
+        if (memory == null || caller == null || proposal == null) {
+            return;
+        }
+        memory.remember(conversationId, CardState.opened(proposal, turn::refOf, clock.instant()));
     }
 
     /** Chữ của mô hình sau khi bỏ ký hiệu yêu cầu của lượt này ({@link AssistantTurn#withoutIssuedRefs}); không đổi thì giữ nguyên kết quả. */
@@ -269,13 +312,14 @@ public class AssistantService {
         Instant askedAt = clock.instant();
         LoopResult result = new LoopResult(cached.text(), TokenUsage.ZERO, CACHED_STOP, cached.model());
         AssistantTurn turn = new AssistantTurn(ToolScope.ofGuest(), locale, null, false, null, List.of());
-        AssistantConversation saved = transactions.execute(status -> save(command, null, question, result,
-                cached.model(), askedAt, new ToolCallLog(), turn, List.of()));
+        Saved saved = Objects.requireNonNull(transactions.execute(status -> save(command, null, question, result,
+                cached.model(), askedAt, new ToolCallLog(), turn, List.of())));
         if (routeStats != null) {
             routeStats.record(AssistantRoute.CACHED, cached.topicId(), locale);
         }
-        // Lượt mở màn hay soạn thẻ không bao giờ vào đệm (cacheable), nên câu trả lời đã lưu không có màn để mở lại, không có thẻ
-        return new AssistantReply(Objects.requireNonNull(saved).getPublicId(), cached.text(), List.of(),
+        // Lượt mở màn hay soạn thẻ không bao giờ vào đệm (cacheable), nên câu trả lời đã lưu không có màn để mở lại, không có thẻ.
+        // replyId là tin vừa lưu cho lượt này, không phải tin của lượt gốc mà đệm lấy chữ từ đó
+        return new AssistantReply(saved.conversation().getPublicId(), saved.replyId(), cached.text(), List.of(),
                 cached.links(), null, null, Handoff.none(), TokenUsage.ZERO);
     }
 
@@ -304,13 +348,7 @@ public class AssistantService {
 
     /** Đọc lại một hội thoại trong ứng dụng của chính người gọi; của người khác, của khách hay mã sai dạng thì như không có. */
     public AssistantConversationResponse conversation(String publicId, AssistantCaller caller) {
-        if (publicId == null || !CONVERSATION_ID.matcher(publicId).matches()) {
-            throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
-        }
-        AssistantConversation conversation = conversations.findByPublicId(publicId)
-                .filter(found -> found.getChannel() == AssistantChannel.APP
-                        && Objects.equals(found.getUserId(), caller.userId()))
-                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
+        AssistantConversation conversation = ownedAppConversation(publicId, caller);
         List<AssistantConversationResponse.Item> items = messages
                 .findByConversationIdOrderByIdAsc(conversation.getId()).stream()
                 .map(message -> new AssistantConversationResponse.Item(
@@ -318,6 +356,56 @@ public class AssistantService {
                         message.getCreatedAt()))
                 .toList();
         return new AssistantConversationResponse(conversation.getPublicId(), items);
+    }
+
+    /**
+     * Kết cục của thẻ do ứng dụng báo về sau khi người dùng bấm (hoặc bỏ qua). Hội thoại phải là của chính người gọi
+     * trong ứng dụng, và thẻ phải là thẻ gần nhất của nó: không thì như không có ({@code RESOURCE_NOT_FOUND}, không
+     * lộ gì). Báo lại cho thẻ đã có kết cục là thành công và giữ kết cục đầu. {@code okCount} lớn hơn số dòng của thẻ là
+     * {@code INVALID_INPUT}; dòng lỗi trỏ ra ngoài thẻ bị bỏ qua. Không ghi gì vào dữ liệu nghiệp vụ.
+     */
+    public void recordCardOutcome(String conversationPublicId, String cardId, CardOutcomeRequest outcome,
+                                  AssistantCaller caller) {
+        AssistantConversation conversation = ownedAppConversation(conversationPublicId, caller);
+        if (memory == null || cardId == null || !ActionProposal.ID_FORMAT.matcher(cardId).matches()) {
+            throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
+        }
+        CardState card = memory.lastCard(conversation.getId()).filter(last -> cardId.equals(last.cardId()))
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
+        if (outcome.okCount() > card.items().size()) {
+            throw new AppException(ErrorCode.INVALID_INPUT);
+        }
+        if (!memory.decide(conversation.getId(), cardId, outcome.status(), outcome.okCount(),
+                failuresOf(outcome, card))) {
+            throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
+        }
+    }
+
+    /** Dòng lỗi theo ký hiệu của yêu cầu trên thẻ: chỉ số ngoài thẻ bị bỏ, mỗi yêu cầu giữ lỗi đầu tiên. */
+    private static List<CardState.Failure> failuresOf(CardOutcomeRequest outcome, CardState card) {
+        Map<String, CardState.Failure> byRef = new LinkedHashMap<>();
+        for (CardOutcomeRequest.Failure failure : outcome.failures() == null
+                ? List.<CardOutcomeRequest.Failure>of() : outcome.failures()) {
+            if (failure == null || failure.itemIndex() >= card.items().size()) {
+                continue;
+            }
+            String ref = card.items().get(failure.itemIndex()).ref();
+            if (ref != null) {
+                byRef.putIfAbsent(ref, new CardState.Failure(ref, failure.code()));
+            }
+        }
+        return List.copyOf(byRef.values());
+    }
+
+    /** Hội thoại trong ứng dụng của chính người gọi; của người khác, của khách hay mã sai dạng thì như không có. */
+    private AssistantConversation ownedAppConversation(String publicId, AssistantCaller caller) {
+        if (publicId == null || !CONVERSATION_ID.matcher(publicId).matches()) {
+            throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
+        }
+        return conversations.findByPublicId(publicId)
+                .filter(found -> found.getChannel() == AssistantChannel.APP
+                        && Objects.equals(found.getUserId(), caller.userId()))
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
     }
 
     /** Hội thoại cũ của đúng người hỏi, hoặc {@code null} khi mở hội thoại mới. Của người khác thì như không có. */
@@ -349,13 +437,13 @@ public class AssistantService {
     }
 
     private List<Message> promptMessages(AssistantAskCommand command, AssistantPage page, String currentTripCode,
-                                         List<AssistantMessage> latest, String question, String locale,
-                                         Instant askedAt) {
+                                         CardState lastCard, List<AssistantMessage> latest, String question,
+                                         String locale, Instant askedAt) {
         List<Message> out = new ArrayList<>();
         out.add(new SystemMessage(promptBuilder.systemText(command.channel())));
         out.addAll(history(latest));
-        String context = promptBuilder.turnContext(command.caller(), page, command.viewer(), currentTripCode, locale,
-                askedAt);
+        String context = promptBuilder.turnContext(command.caller(), page, command.viewer(), currentTripCode, lastCard,
+                locale, askedAt);
         out.add(new UserMessage(context + "\n\n" + question));
         return out;
     }
@@ -376,11 +464,13 @@ public class AssistantService {
      * {@code handoff_offered}; các tin gần nhất cộng câu hỏi này đi vào mô tả của yêu cầu hỗ trợ. {@code opensPages}:
      * ứng dụng khách khai mở được màn, nên công cụ mở màn được mời mô hình dùng. {@code showsProposals}: ứng dụng khách
      * khai vẽ được thẻ đề xuất, nên kết quả công cụ có ký hiệu để dựng thẻ và công cụ soạn thẻ được mời điều phối viên dùng.
+     * {@code lastCard}: thẻ gần nhất của hội thoại (hoặc {@code null}); ký hiệu các dòng của nó được nạp lại để lượt này
+     * soạn lại được thẻ mà không phải đọc lại danh sách.
      */
     private static AssistantTurn turnOf(AssistantCaller caller, AssistantConversation conversation,
                                         List<AssistantMessage> latest, String question, String locale,
                                         ViewerContext viewer, AssistantPage page, String currentTripCode,
-                                        boolean opensPages, boolean showsProposals) {
+                                        CardState lastCard, boolean opensPages, boolean showsProposals) {
         AssistantMessage previous = latest.isEmpty() ? null : latest.getLast();
         boolean invited = previous != null && previous.getRole() == AssistantMessageRole.ASSISTANT
                 && previous.isHandoffOffered();
@@ -393,9 +483,15 @@ public class AssistantService {
         ToolScope scope = viewerPlanId == null ? scopeOf(caller) : scopeOf(caller).withViewer();
         scope = opensPages ? scope.withOpenPages() : scope;
         scope = showsProposals ? scope.withProposals() : scope;
-        return new AssistantTurn(scope, locale, conversation == null ? null : conversation.getId(), invited,
+        AssistantTurn turn = new AssistantTurn(scope, locale, conversation == null ? null : conversation.getId(), invited,
                 conversation == null ? null : conversation.getHandoffTicketCode(), recent, viewerPlanId,
                 currentTripCode, page.pathFor(currentTripCode));
+        if (lastCard != null) {
+            for (CardState.CardItem item : lastCard.items()) {
+                turn.seedRef(item.ref(), item.requirementId(), item.customerName(), item.destination());
+            }
+        }
+        return turn;
     }
 
     /** Mã phương án khung 3D gửi kèm (chuỗi số); sai dạng thì như không có. */
@@ -425,9 +521,13 @@ public class AssistantService {
         return out;
     }
 
-    private AssistantConversation save(AssistantAskCommand command, AssistantConversation existing, String question,
-                                       LoopResult result, String modelName, Instant askedAt,
-                                       ToolCallLog toolLog, AssistantTurn turn, List<UiAction> uiActions) {
+    /** Hội thoại đã lưu và mã tin trợ lý vừa lưu cho lượt này (chuỗi số). */
+    private record Saved(AssistantConversation conversation, String replyId) {
+    }
+
+    private Saved save(AssistantAskCommand command, AssistantConversation existing, String question,
+                       LoopResult result, String modelName, Instant askedAt,
+                       ToolCallLog toolLog, AssistantTurn turn, List<UiAction> uiActions) {
         Instant answeredAt = clock.instant();
         AssistantConversation conversation = existing != null ? existing : newConversation(command, askedAt);
         conversation.setUpdatedAt(answeredAt);
@@ -441,7 +541,7 @@ public class AssistantService {
                 .handoffOffered(turn.handoffOffered()).uiActions(UiActionValidator.toMaps(uiActions))
                 .model(modelName).createdAt(answeredAt).build());
         tools.save(toolLog, answer.getId());
-        return conversation;
+        return new Saved(conversation, String.valueOf(answer.getId()));
     }
 
     private static ToolScope scopeOf(AssistantCaller caller) {

@@ -153,8 +153,8 @@ public class ProposeAssignTool implements AssistantTool {
         boolean backToDraft = trip.getStatus() == TripStatus.PLANNED;
         // Tên chuyến chỉ để người dùng nhận ra chuyến trên thẻ; chưa đặt tên (trống) thì null, không đưa cho mô hình
         String tripName = StringUtils.hasText(trip.getTripName()) ? trip.getTripName() : null;
-        if (!turn.propose(new ActionProposal(ActionProposal.ASSIGN_REQUIREMENTS, trip.getId(), trip.getTripCode(),
-                tripName, backToDraft, items))) {
+        if (!turn.propose(new ActionProposal(ActionProposal.newId(), ActionProposal.ASSIGN_REQUIREMENTS, trip.getId(),
+                trip.getTripCode(), tripName, backToDraft, items))) {
             return new Result(LIMIT_REACHED, List.of());
         }
         return new Result(PROPOSED, List.copyOf(skipped));

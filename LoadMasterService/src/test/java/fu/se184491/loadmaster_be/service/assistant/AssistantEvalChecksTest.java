@@ -31,6 +31,7 @@ class AssistantEvalChecksTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final AssistantLink TRIPS = new AssistantLink("Chuyến hàng", "/chuyen");
+    private static final String CARD_ID = "k_AAAAAAAAAAAAAAAAAAAAAA";
 
     @Test
     void tripPlaceholdersBecomeTheNumericIdOfTheFixtureTrip() {
@@ -122,7 +123,7 @@ class AssistantEvalChecksTest {
         assertThat(proposeFailures(none, replyWithCard(0))).isEmpty();
         assertThat(proposeFailures(none, replyWithCard(1))).containsExactly("có thẻ 1 dòng, không được có thẻ");
         // Thẻ rỗng vẫn là thẻ: 0 dòng không đủ để coi như không có thẻ
-        AssistantReply emptyCard = replyOf(new ActionProposal(ActionProposal.ASSIGN_REQUIREMENTS, 14L,
+        AssistantReply emptyCard = replyOf(new ActionProposal(CARD_ID, ActionProposal.ASSIGN_REQUIREMENTS, 14L,
                 "TRIP-2026-1101", null, false, List.of()));
         assertThat(proposeFailures(none, emptyCard)).containsExactly("có thẻ 0 dòng, không được có thẻ");
     }
@@ -242,7 +243,8 @@ class AssistantEvalChecksTest {
     }
 
     private static AssistantReply replyOf(ActionProposal card) {
-        return new AssistantReply("c_test", "ok", List.of(), List.of(), null, card, Handoff.none(), TokenUsage.ZERO);
+        return new AssistantReply("c_test", "17", "ok", List.of(), List.of(), null, card, Handoff.none(),
+                TokenUsage.ZERO);
     }
 
     /** Câu trả lời có thẻ {@code rows} dòng; 0 dòng là câu trả lời không có thẻ. */
@@ -252,12 +254,13 @@ class AssistantEvalChecksTest {
         }
         List<ActionProposal.Item> items = IntStream.rangeClosed(1, rows).mapToObj(i -> new ActionProposal.Item(
                 100L + i, "Khách " + i, "Điểm đến " + i, LocalDateTime.of(2026, 11, 28, 15, 0), 2)).toList();
-        return replyOf(new ActionProposal(ActionProposal.ASSIGN_REQUIREMENTS, 14L, "TRIP-2026-1101", null, true, items));
+        return replyOf(new ActionProposal(CARD_ID, ActionProposal.ASSIGN_REQUIREMENTS, 14L, "TRIP-2026-1101", null,
+                true, items));
     }
 
     private static List<String> failuresOf(JsonNode testCase, AssistantLink navigate) {
         List<String> failures = new ArrayList<>();
-        AssistantReply reply = new AssistantReply("c_test", "ok", List.of(), List.of(), navigate, null,
+        AssistantReply reply = new AssistantReply("c_test", "17", "ok", List.of(), List.of(), navigate, null,
                 Handoff.none(), TokenUsage.ZERO);
         AssistantEvalTest.checkOpened(testCase, reply, failures);
         return failures;

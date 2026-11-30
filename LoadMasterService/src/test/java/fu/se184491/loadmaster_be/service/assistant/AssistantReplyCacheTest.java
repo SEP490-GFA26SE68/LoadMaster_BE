@@ -364,6 +364,29 @@ class AssistantReplyCacheTest {
         assertThat(replayed.proposal()).isNull();
     }
 
+    /** Mã tin trợ lý của lượt trúng đệm là tin vừa lưu cho lượt này, không phải tin của lượt gốc mà đệm lấy chữ từ đó. */
+    @Test
+    void aReplayedTurnCarriesTheIdOfTheMessageSavedForItNotTheOriginalOne() {
+        model.reply("Gói Basic 1.200.000 đ mỗi tháng.", 900, 20);
+        AssistantService service = service();
+
+        AssistantReply first = service.ask(guest(null, QUESTION));
+        AssistantReply replayed = service.ask(guest(null, QUESTION));
+
+        assertThat(replayed.usage()).isEqualTo(TokenUsage.ZERO);
+        assertThat(first.replyId()).isEqualTo(assistantMessageIdOf(first.conversationId()));
+        assertThat(replayed.replyId()).isEqualTo(assistantMessageIdOf(replayed.conversationId()))
+                .isNotEqualTo(first.replyId());
+    }
+
+    /** Mã của tin trợ lý duy nhất trong hội thoại, dạng chuỗi số. */
+    private String assistantMessageIdOf(String conversationPublicId) {
+        AssistantConversation conversation = conversations.findByPublicId(conversationPublicId).orElseThrow();
+        return messages.findByConversationIdOrderByIdAsc(conversation.getId()).stream()
+                .filter(message -> message.getRole() == AssistantMessageRole.ASSISTANT)
+                .map(message -> String.valueOf(message.getId())).reduce((earlier, later) -> later).orElseThrow();
+    }
+
     @Test
     void cachedAnswerStillCountsAgainstTheGuestRateLimit() {
         model.answerAlways("Gói Basic 1.200.000 đ.", 900, 20);
@@ -416,8 +439,9 @@ class AssistantReplyCacheTest {
         /** Công cụ thật của thẻ đề xuất không dành cho khách; giả đây chỉ để thử rằng lượt có thẻ không vào đệm. */
         @Tool(name = "prepare_card", description = "Soạn một thẻ đề xuất")
         public String prepareCard(ToolContext context) {
-            AssistantTurn.of(context).propose(new ActionProposal(ActionProposal.ASSIGN_REQUIREMENTS, 14L,
-                    "TRIP-1", null, false, List.of(new ActionProposal.Item(1L, "Khách", "Kho", null, 2))));
+            AssistantTurn.of(context).propose(new ActionProposal(ActionProposal.newId(),
+                    ActionProposal.ASSIGN_REQUIREMENTS, 14L, "TRIP-1", null, false,
+                    List.of(new ActionProposal.Item(1L, "Khách", "Kho", null, 2))));
             return "{\"status\":\"PROPOSED\"}";
         }
     }
