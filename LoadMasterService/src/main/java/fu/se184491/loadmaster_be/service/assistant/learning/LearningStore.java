@@ -25,7 +25,7 @@ public interface LearningStore {
     enum Reason { WRONG, MISSING, UNCLEAR, OTHER }
 
     /** Hạng mục của một câu yếu. */
-    enum WeakKind { DOWN, FAILURE }
+    enum WeakKind { DOWN, FAILURE, HANDOFF }
 
     /**
      * Một lượt hỏi hỏng. {@code conversationId} trống khi hội thoại chưa tồn tại (lượt đầu bị hỏng thì không lưu gì);
@@ -44,9 +44,19 @@ public interface LearningStore {
     }
 
     /**
+     * Số lượt hỏi từ mốc {@code since}. {@code turns}: số tin trợ lý đã lưu (cả hai kênh) cộng số lượt hỏng, tức mọi lượt
+     * người dùng đã gửi mà trợ lý đã trả lời hoặc đã hỏng; {@code handoffs}: số tin trợ lý có lời mời chuyển nhân viên.
+     */
+    record Activity(int turns, int handoffs) {
+        public static final Activity NONE = new Activity(0, 0);
+    }
+
+    /**
      * Một câu yếu, chữ gốc (chưa che thông tin riêng: nơi dùng phải che). {@code DOWN}: người dùng chấm không tốt;
      * {@code question} là câu người dùng hỏi ngay trước câu trả lời đó (có thể trống), {@code reply} là câu trả lời,
      * {@code reason} là lý do người dùng chọn. {@code FAILURE}: lượt hỏng; {@code reply} trống, {@code reason} là mã lỗi.
+     * {@code HANDOFF}: tin trợ lý mời chuyển nhân viên (và chưa bị chấm không tốt); {@code reply} là tin đó, {@code reason}
+     * trống.
      */
     record WeakQuestion(WeakKind kind, String question, String reply, String reason, Instant at,
                         AssistantChannel channel) {
@@ -82,6 +92,16 @@ public interface LearningStore {
     /** Số đếm các tín hiệu từ mốc {@code since}; chưa có bảng thì toàn số 0. */
     Signals signals(Instant since);
 
-    /** Tối đa {@code limit} câu yếu từ mốc {@code since}, mới nhất trước; chưa có bảng thì rỗng. */
+    /** Tối đa {@code limit} câu yếu ({@code DOWN} và {@code FAILURE}) từ mốc {@code since}, mới nhất trước; chưa có bảng thì rỗng. */
     List<WeakQuestion> weakQuestions(Instant since, int limit);
+
+    /** Số lượt hỏi và lời mời chuyển nhân viên từ mốc {@code since}; chưa có bảng thì toàn số 0. */
+    Activity activity(Instant since);
+
+    /**
+     * Tối đa {@code limit} tin trợ lý mời chuyển nhân viên từ mốc {@code since} ({@link WeakKind#HANDOFF}), mới nhất trước.
+     * Tin đã bị chấm {@code DOWN} không có ở đây: nó đã nằm trong {@link #weakQuestions} (một tin chỉ liệt kê một lần, kiểu
+     * {@code DOWN} thắng). Chưa có bảng thì rỗng.
+     */
+    List<WeakQuestion> handoffQuestions(Instant since, int limit);
 }

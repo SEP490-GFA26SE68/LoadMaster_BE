@@ -2,12 +2,14 @@ package fu.se184491.loadmaster_be.service.assistant.prompt;
 
 import fu.se184491.loadmaster_be.constant.account.UserRole;
 import fu.se184491.loadmaster_be.constant.assistant.AssistantChannel;
+import fu.se184491.loadmaster_be.service.assistant.learning.ApprovedKnowledge;
 import fu.se184491.loadmaster_be.service.assistant.memory.CardState;
 import fu.se184491.loadmaster_be.service.assistant.model.ActionProposal;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantCaller;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantPage;
 import fu.se184491.loadmaster_be.service.assistant.model.PageContext;
 import fu.se184491.loadmaster_be.service.assistant.model.ViewerContext;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 
@@ -59,16 +61,56 @@ public class AssistantPromptBuilder {
 
     private final String publicSystemText;
     private final String appSystemText;
+    /** {@code null}: không có kho kiến thức đã duyệt (test dựng tay), system text chỉ có luật và kiến thức cố định. */
+    private final ApprovedKnowledge approvedKnowledge;
+    /** Chữ đã nối khối kiến thức của lần gần nhất theo kênh, dựng lại chỉ khi khối đổi (không nối chuỗi mỗi lượt). */
+    private volatile Joined joinedPublic;
+    private volatile Joined joinedApp;
+
+    private record Joined(String block, String text) {
+    }
 
     public AssistantPromptBuilder() {
+        this(null);
+    }
+
+    @Autowired
+    public AssistantPromptBuilder(ApprovedKnowledge approvedKnowledge) {
         String rules = read("assistant/rules.md");
         String knowledge = read("assistant/knowledge.md");
         this.publicSystemText = rules + "\n\n" + knowledge;
         this.appSystemText = publicSystemText + "\n\n" + read("assistant/knowledge-app.md");
+        this.approvedKnowledge = approvedKnowledge;
     }
 
+    /**
+     * Luật + kiến thức cố định của kênh, rồi (nếu có) khối kiến thức đã duyệt ở CUỐI. Phần đứng trước khối không bao giờ đổi
+     * nên điểm đệm prompt của mô hình vẫn có tác dụng; chữ chỉ đổi khi người duyệt duyệt, ngừng dùng hay sửa một mục. Không
+     * có mục nào (hay kho chưa dùng được) thì y như chưa có tính năng này.
+     */
     public String systemText(AssistantChannel channel) {
-        return channel == AssistantChannel.APP ? appSystemText : publicSystemText;
+        boolean app = channel == AssistantChannel.APP;
+        String base = app ? appSystemText : publicSystemText;
+        String block = knowledgeBlock(channel);
+        if (block.isEmpty()) {
+            return base;
+        }
+        Joined cached = app ? joinedApp : joinedPublic;
+        if (cached != null && cached.block().equals(block)) {
+            return cached.text();
+        }
+        Joined joined = new Joined(block, base + "\n\n" + block);
+        if (app) {
+            joinedApp = joined;
+        } else {
+            joinedPublic = joined;
+        }
+        return joined.text();
+    }
+
+    /** Khối kiến thức đã duyệt dành cho kênh ({@code APP} gồm cả mục công khai); rỗng khi không có. */
+    private String knowledgeBlock(AssistantChannel channel) {
+        return approvedKnowledge == null ? "" : approvedKnowledge.block(channel);
     }
 
     /** Khối NGỮ CẢNH LƯỢT NÀY khi chưa tra được chuyến đang mở; trường sai dạng bị bỏ, không báo lỗi. */

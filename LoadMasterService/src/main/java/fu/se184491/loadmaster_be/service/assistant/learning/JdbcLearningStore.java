@@ -89,6 +89,19 @@ public class JdbcLearningStore implements LearningStore {
              order by created_at desc
              limit ?""";
 
+    /** Tin trợ lý mời chuyển nhân viên; tin đã bị chấm DOWN thì đã nằm ở {@link #WEAK_DOWN_SQL}, không liệt kê hai lần. */
+    private static final String HANDOFF_SQL = """
+            select m.created_at as happened_at, c.channel, m.content as reply,
+                   (select u.content from assistant_messages u
+                     where u.conversation_id = m.conversation_id and u.role = 'USER' and u.id < m.id
+                     order by u.id desc limit 1) as question
+              from assistant_messages m
+              join assistant_conversations c on c.id = m.conversation_id
+             where m.role = 'ASSISTANT' and m.handoff_offered = true and m.created_at >= ?
+               and not exists (select 1 from assistant_feedback f where f.message_id = m.id and f.rating = 'DOWN')
+             order by m.created_at desc
+             limit ?""";
+
     private final JdbcTemplate jdbc;
     private final Clock clock;
     private final TransactionTemplate writes;
@@ -296,6 +309,32 @@ public class JdbcLearningStore implements LearningStore {
             return all;
         });
         return found.stream().sorted(Comparator.comparing(WeakQuestion::at).reversed()).limit(limit).toList();
+    }
+
+    @Override
+    public Activity activity(Instant since) {
+        if (!available()) {
+            return Activity.NONE;
+        }
+        OffsetDateTime from = utc(since);
+        return reads.execute(status -> jdbc.queryForObject("""
+                select (select count(*) from assistant_messages where role = 'ASSISTANT' and created_at >= ?),
+                       (select count(*) from assistant_turn_failures where created_at >= ?),
+                       (select count(*) from assistant_messages
+                         where role = 'ASSISTANT' and handoff_offered = true and created_at >= ?)""",
+                (rs, row) -> new Activity(rs.getInt(1) + rs.getInt(2), rs.getInt(3)), from, from, from));
+    }
+
+    @Override
+    public List<WeakQuestion> handoffQuestions(Instant since, int limit) {
+        if (limit <= 0 || !available()) {
+            return List.of();
+        }
+        OffsetDateTime from = utc(since);
+        return reads.execute(status -> jdbc.query(HANDOFF_SQL, (rs, row) -> new WeakQuestion(WeakKind.HANDOFF,
+                rs.getString("question"), rs.getString("reply"), null,
+                rs.getObject("happened_at", OffsetDateTime.class).toInstant(),
+                AssistantChannel.valueOf(rs.getString("channel"))), from, limit));
     }
 
     private static RowMapper<WeakQuestion> weak(WeakKind kind) {

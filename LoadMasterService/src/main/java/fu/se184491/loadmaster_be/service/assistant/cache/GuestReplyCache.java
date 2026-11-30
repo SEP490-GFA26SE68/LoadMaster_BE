@@ -60,12 +60,16 @@ public class GuestReplyCache {
     private record Cached(Entry entry, Instant expiresAt) {
     }
 
+    /** Chữ prompt của khách và dấu SHA-256 của nó. */
+    private record PromptStamp(String text, String hash) {
+    }
+
     private final AssistantProperties properties;
     private final SubscriptionPlanRepository plans;
     private final AssistantPromptBuilder promptBuilder;
     private final Clock clock;
     private final Map<String, Cached> entries;
-    private volatile String promptHash;
+    private volatile PromptStamp promptStamp;
 
     @Autowired
     public GuestReplyCache(AssistantProperties properties, SubscriptionPlanRepository plans,
@@ -142,14 +146,19 @@ public class GuestReplyCache {
         return NOT_WORD.matcher(plain).replaceAll(" ").strip();
     }
 
-    /** Dấu của prompt khách đọc (luật + kiến thức): sửa file kiến thức là đệm cũ hết hiệu lực. */
+    /**
+     * Dấu của prompt khách đọc (luật + kiến thức + khối kiến thức đã duyệt dành cho khách): sửa file kiến thức, hay duyệt /
+     * ngừng dùng / sửa một mục công khai, là đệm cũ hết hiệu lực. Chữ chưa đổi thì dùng lại dấu đã tính (so chuỗi cùng một
+     * đối tượng là so tức thì).
+     */
     private String promptHash() {
-        String hash = promptHash;
-        if (hash == null) {
-            hash = sha256(promptBuilder.systemText(AssistantChannel.PUBLIC));
-            promptHash = hash;
+        String text = promptBuilder.systemText(AssistantChannel.PUBLIC);
+        PromptStamp stamp = promptStamp;
+        if (stamp == null || !stamp.text().equals(text)) {
+            stamp = new PromptStamp(text, sha256(text));
+            promptStamp = stamp;
         }
-        return hash;
+        return stamp.hash();
     }
 
     /** Dấu của mọi số công cụ giá có thể đưa cho mô hình: gói đang bán và luật credit. */
