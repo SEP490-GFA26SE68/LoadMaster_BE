@@ -3,6 +3,7 @@ package fu.se184491.loadmaster_be.service.assistant.loop;
 import com.anthropic.core.JsonValue;
 import com.anthropic.core.http.Headers;
 import com.anthropic.errors.BadRequestException;
+import com.anthropic.models.messages.OutputConfig;
 import fu.se184491.loadmaster_be.config.assistant.AssistantProperties;
 import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
@@ -32,6 +33,7 @@ import java.lang.reflect.Field;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -51,6 +53,25 @@ class AssistantLoopTest {
 
     private static Prompt prompt() {
         return new Prompt(List.of(new SystemMessage("Bạn là Lumo."), new UserMessage("Chuyến TRIP-2026-0914 thế nào?")));
+    }
+
+    /** Mức suy nghĩ riêng của lượt thay mức của mô hình ở mọi vòng; trống thì giữ mức của mô hình. */
+    @Test
+    void theEffortOfTheTurnReplacesTheModelsOwnInEveryRoundAndABlankOneKeepsIt() {
+        model.toolCall("get_trip", "{}", 1, 1).reply("Xong.", 1, 1).reply("Xong.", 1, 1).reply("Xong.", 1, 1);
+        List<ToolCallback> tools = List.of(FakeTool.returning("get_trip", TRIP));
+
+        loop.run(model, prompt(), tools, "vi", meter, " Medium ");
+        loop.run(model, prompt(), tools, "vi", meter, "  ");
+        loop.run(model, prompt(), tools, "vi", meter);
+
+        List<Optional<OutputConfig.Effort>> efforts = model.prompts().stream()
+                .map(sent -> (AnthropicChatOptions) sent.getOptions())
+                .map(options -> options.getOutputConfig() == null ? Optional.<OutputConfig.Effort>empty()
+                        : options.getOutputConfig().effort())
+                .toList();
+        assertThat(efforts).containsExactly(Optional.of(OutputConfig.Effort.MEDIUM), Optional.of(OutputConfig.Effort.MEDIUM),
+                Optional.empty(), Optional.empty());
     }
 
     private LoopResult run(List<ToolCallback> tools) {

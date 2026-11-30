@@ -71,4 +71,14 @@ public final class RecordingLearningStore implements LearningStore {
     public List<WeakQuestion> weakQuestions(Instant since, int limit) {
         return List.of();
     }
+
+    @Override
+    public Activity activity(Instant since) {
+        return Activity.NONE;
+    }
+
+    @Override
+    public List<WeakQuestion> handoffQuestions(Instant since, int limit) {
+        return List.of();
+    }
 }

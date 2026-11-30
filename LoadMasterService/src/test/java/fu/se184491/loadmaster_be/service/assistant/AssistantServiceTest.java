@@ -1,5 +1,7 @@
 package fu.se184491.loadmaster_be.service.assistant;
 
+import org.springframework.ai.anthropic.AnthropicChatOptions;
+import com.anthropic.models.messages.OutputConfig;
 import fu.se184491.loadmaster_be.config.assistant.AssistantProperties;
 import fu.se184491.loadmaster_be.constant.account.UserRole;
 import fu.se184491.loadmaster_be.constant.assistant.AssistantChannel;
@@ -1480,6 +1482,25 @@ class AssistantServiceTest {
         AssistantReply outside = service.ask(user(DISPATCHER, null, "Chọn PK-7"));
         assertThat(offeredTools(model.prompts().getLast())).containsExactly("get_trip");
         assertThat(outside.uiActions()).isEmpty();
+    }
+
+    /** Hỏi từ khung 3D (có phương án đang mở) dùng mức suy nghĩ riêng; hỏi ở nơi khác, hay mã phương án sai dạng, thì không. */
+    @Test
+    void askingFromTheViewerUsesTheViewerEffortAndOtherTurnsKeepTheModelsOwn() {
+        properties.setViewerEffort("medium");
+        model.answerAlways("Được.", 10, 2);
+        AssistantService service = service(model, new ViewerActionTools(mock(LoadPlanQueryService.class)));
+
+        for (String plan : new String[] {"42", "abc", null}) {
+            service.ask(new AssistantAskCommand(null, "PK-7 nằm đâu?", "vi", new PageContext("/chuyen/TRIP-1/phuong-an", null),
+                    new ViewerContext("TRIP-1", plan, null), DISPATCHER, null, "10.0.0.5", AssistantChannel.APP));
+        }
+        service.ask(user(DISPATCHER, null, "Chuyến nào trễ?"));
+
+        assertThat(model.prompts()).extracting(sent -> {
+            AnthropicChatOptions options = (AnthropicChatOptions) sent.getOptions();
+            return options.getOutputConfig() == null ? null : options.getOutputConfig().effort().orElse(null);
+        }).containsExactly(OutputConfig.Effort.MEDIUM, null, null, null);
     }
 
     @Test

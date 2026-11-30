@@ -610,6 +610,64 @@ class JdbcLearningStoreTest {
         assertThat(store.weakQuestions(T0, 10)).isEmpty();
     }
 
+    /** Tin có giờ và cờ mời chuyển nhân viên do test đặt ({@link #message} luôn đặt 02:00Z, không mời). */
+    private long messageAt(long conversationId, String role, String content, Instant at, boolean handoffOffered) {
+        jdbc.update("insert into assistant_messages (conversation_id, role, content, handoff_offered, created_at)"
+                + " values (?, ?, ?, ?, ?)", conversationId, role, content, handoffOffered,
+                OffsetDateTime.ofInstant(at, java.time.ZoneOffset.UTC));
+        return jdbc.queryForObject("select max(id) from assistant_messages", Long.class);
+    }
+
+    @Test
+    void activityCountsAssistantMessagesOfBothChannelsPlusFailuresAndHandoffOffersSinceTheMark() {
+        applyV63();
+        long app = conversation(AssistantChannel.APP);
+        long pub = conversation(AssistantChannel.PUBLIC);
+        messageAt(app, "USER", "Hỏi", T0.plusSeconds(1), false);
+        messageAt(app, "ASSISTANT", "Đáp", T0.plusSeconds(2), false);
+        messageAt(pub, "ASSISTANT", "Mời chuyển", T0.plusSeconds(3), true);
+        messageAt(pub, "ASSISTANT", "Quá cũ", T0.minusSeconds(1), true);
+        store.failure(failure("Hỏng", "UNEXPECTED", T0.plusSeconds(4)));
+        store.failure(failure("Hỏng cũ", "UNEXPECTED", T0.minusSeconds(1)));
+
+        assertThat(store.activity(T0)).isEqualTo(new LearningStore.Activity(3, 1));
+        assertThat(store.activity(T0.plusSeconds(3))).isEqualTo(new LearningStore.Activity(2, 1));
+        assertThat(store.activity(T0.plusSeconds(10))).isEqualTo(new LearningStore.Activity(0, 0));
+    }
+
+    @Test
+    void handoffQuestionsListOfferingMessagesNewestFirstWithTheQuestionBeforeThemAndSkipThoseRatedDown() {
+        applyV63();
+        long app = conversation(AssistantChannel.APP);
+        long pub = conversation(AssistantChannel.PUBLIC);
+        messageAt(pub, "USER", "Hủy hợp đồng thế nào?", T0.plusSeconds(1), false);
+        messageAt(pub, "ASSISTANT", "Bạn muốn gặp nhân viên không?", T0.plusSeconds(2), true);
+        messageAt(app, "USER", "Hoàn tiền giúp tôi", T0.plusSeconds(10), false);
+        long rated = messageAt(app, "ASSISTANT", "Mình chuyển nhân viên nhé?", T0.plusSeconds(11), true);
+        messageAt(app, "USER", "Cảm ơn", T0.plusSeconds(20), false);
+        messageAt(app, "ASSISTANT", "Chuyển nhân viên cho bạn nhé", T0.plusSeconds(21), true);
+        messageAt(app, "ASSISTANT", "Không mời", T0.plusSeconds(30), false);
+        messageAt(pub, "ASSISTANT", "Quá cũ", T0.minusSeconds(5), true);
+        store.feedback(rated, Rating.DOWN, Reason.OTHER, null, T0.plusSeconds(12));
+
+        assertThat(store.handoffQuestions(T0, 10)).containsExactly(
+                new WeakQuestion(WeakKind.HANDOFF, "Cảm ơn", "Chuyển nhân viên cho bạn nhé", null, T0.plusSeconds(21),
+                        AssistantChannel.APP),
+                new WeakQuestion(WeakKind.HANDOFF, "Hủy hợp đồng thế nào?", "Bạn muốn gặp nhân viên không?", null,
+                        T0.plusSeconds(2), AssistantChannel.PUBLIC));
+        assertThat(store.handoffQuestions(T0, 1)).hasSize(1);
+
+        // Đổi ý thành UP: không còn là câu DOWN nên tin này quay lại danh sách mời chuyển nhân viên
+        store.feedback(rated, Rating.UP, null, null, T0.plusSeconds(40));
+        assertThat(store.handoffQuestions(T0, 10)).hasSize(3);
+    }
+
+    @Test
+    void withoutTheTablesActivityAndHandoffQuestionsAreEmpty() {
+        assertThat(store.activity(T0)).isEqualTo(LearningStore.Activity.NONE);
+        assertThat(store.handoffQuestions(T0, 10)).isEmpty();
+    }
+
     /** Bọc bộ quản lý giao dịch thật: ghi lại cách mở từng giao dịch, và có thể làm lần mở kế tiếp hỏng một lần. */
     private static final class RecordingTransactions implements PlatformTransactionManager {
         final List<TransactionDefinition> definitions = new ArrayList<>();

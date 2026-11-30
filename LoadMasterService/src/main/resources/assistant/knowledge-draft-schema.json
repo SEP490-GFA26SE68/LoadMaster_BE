@@ -1,0 +1,23 @@
+{
+  "type": "object",
+  "properties": {
+    "drafts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "title": {"type": "string", "description": "Tiêu đề ngắn của mục, tối đa 120 ký tự"},
+          "body": {"type": "string", "description": "Nội dung một đoạn, tối đa 600 ký tự; hoặc bắt đầu bằng CẦN NGƯỜI VIẾT: khi KIẾN THỨC không có"},
+          "audience": {"type": "string", "enum": ["PUBLIC", "APP"], "description": "PUBLIC: khách chưa đăng nhập được biết; APP: chỉ người đã đăng nhập"},
+          "evalQuestion": {"type": "string", "description": "Câu hỏi kiểm mục này, tối đa 500 ký tự"},
+          "evalExpect": {"type": "string", "description": "Điều câu trả lời đúng phải nói, tối đa 500 ký tự; rỗng với mục CẦN NGƯỜI VIẾT"},
+          "sourceCount": {"type": "integer", "description": "Số câu hỏi trong danh sách mà mục này giải quyết"}
+        },
+        "required": ["title", "body", "audience", "evalQuestion", "evalExpect", "sourceCount"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["drafts"],
+  "additionalProperties": false
+}
