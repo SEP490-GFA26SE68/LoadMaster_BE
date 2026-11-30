@@ -10,9 +10,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Bỏ ký hiệu yêu cầu giao ({@code R1}, {@code R2}…) mà mô hình lỡ viết ra cho người dùng. Ký hiệu là của máy chủ và
- * mô hình, người dùng không bao giờ cần thấy. Chỉ bỏ ký hiệu do chính lượt này cấp ({@code R<số>} viết hoa, nguyên cả
- * chữ), và bốn dạng đầu tiên bỏ hẳn:
+ * Bỏ ký hiệu yêu cầu giao ({@code R1}, {@code R2}…) và đơn nhận chuyến ({@code C1}, {@code C2}…) mà mô hình lỡ viết ra cho
+ * người dùng. Ký hiệu là của máy chủ và mô hình, người dùng không bao giờ cần thấy. Chỉ bỏ ký hiệu do chính lượt này cấp
+ * ({@code R<số>} hay {@code C<số>} viết hoa, nguyên cả chữ): {@code C1} chưa cấp trong lượt (mã pallet, mã kiện…) không
+ * bao giờ bị đụng. Hai loại ký hiệu xử lý như nhau, chỉ khác chữ thay thế khi không có tên (xem {@code fallback}). Bốn dạng
+ * đầu tiên bỏ hẳn:
  * <ol>
  *   <li>ký hiệu đứng riêng trong ngoặc, có thể kèm nhãn {@code ref} / {@code ký hiệu}: {@code Cái Răng (R7)} và
  *       {@code Cái Răng (ref R7)} thành {@code Cái Răng}, bỏ cả khoảng trắng đứng trước (kể cả khi nằm trong ký hiệu đậm
@@ -66,7 +68,7 @@ final class RefScrubber {
 
     /** Một mục trong ngoặc chỉ gồm ký hiệu (có thể có nhãn, trong hay ngoài dấu bọc đậm hay nghiêng). */
     private static final Pattern ITEM_REF = Pattern.compile(
-            "^" + LABEL + "(?:\\*{1,2}|_{1,2})?" + LABEL + "R(\\d+)(?:\\*{1,2}|_{1,2})?$");
+            "^" + LABEL + "(?:\\*{1,2}|_{1,2})?" + LABEL + "([RC]\\d+)(?:\\*{1,2}|_{1,2})?$");
 
     /** Mục trong ngoặc cách nhau bởi dấu phẩy và khoảng trắng; "1,5" của số thập phân không phải chỗ cách. */
     private static final Pattern ITEM_SEPARATOR = Pattern.compile(",\\s+");
@@ -77,7 +79,7 @@ final class RefScrubber {
      * bằng chữ hoa ({@code sep} trống, ngoặc không nằm trong phần bị bỏ).
      */
     private static final Pattern NAME_REF = Pattern.compile(
-            "(?<![\\p{L}\\p{N}_-])(?<open>\\*{1,2}|_{1,2})?R(?<num>\\d+)(?<close>\\*{1,2}|_{1,2})?"
+            "(?<![\\p{L}\\p{N}_-])(?<open>\\*{1,2}|_{1,2})?(?<ref>[RC]\\d+)(?<close>\\*{1,2}|_{1,2})?"
                     + "(?:(?<sep>[ \\t]*[:\\-–—][ \\t]*|[ \\t]+|[ \\t]*\\.[ \\t]+)(?=\\p{Lu})"
                     + "|[ \\t]*(?=\\(\\p{Lu}))");
 
@@ -93,13 +95,17 @@ final class RefScrubber {
      * đứng sau {@code /}, và {@code R1.5} (số thập phân) không tính.
      */
     private static final Pattern TOKEN = Pattern.compile("(?<![\\p{L}\\p{N}_/-])(?:" + LABEL
-            + "(?<![*_`])(?<w>\\*{1,3}|_{1,3}|`)" + LABEL + "R(?<a>\\d++)(?<sep>(?:[ \\t]*[:\\-–—])?)\\k<w>(?![*_`])|"
-            + LABEL + "R(?<b>\\d++))(?![\\p{L}\\p{N}_-]|\\.\\d)");
+            + "(?<![*_`])(?<w>\\*{1,3}|_{1,3}|`)" + LABEL + "(?<a>[RC]\\d++)(?<sep>(?:[ \\t]*[:\\-–—])?)\\k<w>(?![*_`])|"
+            + LABEL + "(?<b>[RC]\\d++))(?![\\p{L}\\p{N}_-]|\\.\\d)");
 
     private static final Pattern WHITESPACE = Pattern.compile("\\s+");
 
-    /** Chữ đứng ngay trước ký hiệu của yêu cầu không có tên: đã là "yêu cầu" thì không thêm chữ chung nữa. */
-    private static final String[] GENERIC = {"yêu cầu giao", "yêu cầu", "requirement"};
+    /**
+     * Chữ đứng ngay trước ký hiệu không có tên: đã là "yêu cầu" (yêu cầu giao) hay "đơn" (đơn nhận chuyến) thì không thêm
+     * chữ chung nữa.
+     */
+    private static final String[] GENERIC = {"yêu cầu giao", "yêu cầu", "requirement", "đơn nhận chuyến", "đơn",
+            "trip claim", "claim"};
 
     /** Khoảng trắng và dấu phân cách bị bỏ cùng ký hiệu khi tên khách đứng sát nó. */
     private static final String SEPARATORS = " \t:-–—";
@@ -112,17 +118,27 @@ final class RefScrubber {
     private RefScrubber() {
     }
 
-    /**
-     * @param customers  mọi ký hiệu đã cấp trong lượt, kèm tên khách của yêu cầu ({@code null} hay trống: không có tên)
-     * @param shownTexts tên khách và điểm đến của mọi dòng công cụ đã đưa ra: ký hiệu nằm sẵn trong đó thì không bị thay
-     * @param fallback   chữ thay cho ký hiệu của yêu cầu không có tên khách (theo ngôn ngữ của lượt)
-     */
+    /** Như {@link #strip(String, Map, Collection, String, String)}, dùng cùng một chữ thay cho cả hai loại ký hiệu. */
     static String strip(String text, Map<String, String> customers, Collection<String> shownTexts, String fallback) {
+        return strip(text, customers, shownTexts, fallback, fallback);
+    }
+
+    /**
+     * @param customers     mọi ký hiệu đã cấp trong lượt ({@code R1}, {@code C1}…), kèm tên khách của yêu cầu hay tên tài xế
+     *                      của đơn ({@code null} hay trống: không có tên)
+     * @param shownTexts    tên khách, điểm đến, tên chuyến, ghi chú của mọi dòng công cụ đã đưa ra: ký hiệu nằm sẵn trong đó
+     *                      thì không bị thay
+     * @param fallback      chữ thay cho ký hiệu {@code R…} không có tên khách (theo ngôn ngữ của lượt)
+     * @param claimFallback chữ thay cho ký hiệu {@code C…} không có tên tài xế
+     */
+    static String strip(String text, Map<String, String> customers, Collection<String> shownTexts, String fallback,
+                        String claimFallback) {
         Set<String> issued = customers.keySet();
         if (text == null || text.isEmpty() || issued.isEmpty()) {
             return text;
         }
-        String out = replaceRemaining(stripNames(stripGroups(text, issued), issued), customers, shownTexts, fallback);
+        String out = replaceRemaining(stripNames(stripGroups(text, issued), issued), customers, shownTexts, fallback,
+                claimFallback);
         if (out.equals(text)) {
             return text;
         }
@@ -187,7 +203,7 @@ final class RefScrubber {
             String open = matcher.group("open");
             String close = matcher.group("close");
             String sep = matcher.group("sep");
-            boolean droppable = issued.contains("R" + matcher.group("num"))
+            boolean droppable = issued.contains(matcher.group("ref"))
                     && (close == null || close.equals(open))
                     && (sep == null || !sep.contains(".") || startsLine(text, matcher.start()));
             if (!droppable) {
@@ -208,7 +224,7 @@ final class RefScrubber {
 
     /** Bước cuối (xem Javadoc của lớp): một lượt quét, ghép kết quả bằng {@link StringBuilder}. */
     private static String replaceRemaining(String text, Map<String, String> customers, Collection<String> shownTexts,
-                                           String fallback) {
+                                           String fallback, String claimFallback) {
         Set<String> untouchable = refsInsideNames(customers, shownTexts);
         Matcher matcher = TOKEN.matcher(text);
         StringBuilder out = null;
@@ -222,7 +238,8 @@ final class RefScrubber {
             if (out == null) {
                 out = new StringBuilder(text.length() + 64);
             }
-            last = replace(text, last, matcher, oneLine(customers.get(ref)), fallback, out);
+            last = replace(text, last, matcher, oneLine(customers.get(ref)),
+                    ref.startsWith("C") ? claimFallback : fallback, out);
         }
         return out == null ? text : out.append(text, last, text.length()).toString();
     }
@@ -321,9 +338,9 @@ final class RefScrubber {
         return (mark == '*' || mark == '`') && k < text.length() && text.charAt(k) == mark;
     }
 
-    /** Ký hiệu {@code R<số>} của một chỗ khớp {@link #TOKEN}. */
+    /** Ký hiệu ({@code R<số>} hay {@code C<số>}) của một chỗ khớp {@link #TOKEN}. */
     private static String refOf(Matcher token) {
-        return "R" + (token.group("a") != null ? token.group("a") : token.group("b"));
+        return token.group("a") != null ? token.group("a") : token.group("b");
     }
 
     /** Tên khách gọn trên một dòng; {@code null} khi trống (dùng chữ chung). */
@@ -342,7 +359,7 @@ final class RefScrubber {
 
     private static boolean isIssuedRef(String item, Set<String> issued) {
         Matcher matcher = ITEM_REF.matcher(item);
-        return matcher.matches() && issued.contains("R" + matcher.group(1));
+        return matcher.matches() && issued.contains(matcher.group(1));
     }
 
     private static boolean startsLine(String text, int index) {

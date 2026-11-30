@@ -10,7 +10,8 @@ import java.util.List;
  * ngữ cảnh, và tiêu đề trang không bao giờ được đưa cho mô hình. Vai trò, công ty, gói lấy từ máy chủ, không từ đây.
  *
  * <p>{@code supports} (tuỳ chọn): việc ứng dụng khách làm được: {@code "open_page"} (mở màn khi nhận {@code navigate})
- * và {@code "proposal"} (vẽ thẻ đề xuất thao tác để người dùng xác nhận). Vắng, {@code null} hay rỗng là không làm
+ * và {@code "proposal"} (vẽ thẻ đề xuất thao tác để người dùng xác nhận); {@code "proposal_v2"} (vẽ được thẻ điều phối:
+ * tuyến, tối ưu 3D, duyệt phương án, duyệt tài xế; kéo theo {@code "proposal"}). Vắng, {@code null} hay rỗng là không làm
  * được gì thêm; giá trị lạ bị bỏ qua.
  */
 public record AssistantMessageRequest(

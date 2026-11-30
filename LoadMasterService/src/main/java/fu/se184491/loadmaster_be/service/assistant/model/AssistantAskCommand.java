@@ -29,8 +29,13 @@ public record AssistantAskCommand(
     public static final String OPEN_PAGE = "open_page";
     /** Ứng dụng vẽ được thẻ đề xuất thao tác (đưa yêu cầu giao vào chuyến) và để người dùng bấm xác nhận. */
     public static final String PROPOSAL = "proposal";
+    /**
+     * Ứng dụng vẽ được thẻ điều phối (tuyến, tối ưu 3D, duyệt phương án, duyệt tài xế, chuỗi bước kế tiếp) và báo kết cục
+     * của thẻ về máy chủ. Vẽ được thẻ điều phối thì vẽ được cả thẻ đề xuất: {@code proposal_v2} kéo theo {@code proposal}.
+     */
+    public static final String PROPOSAL_V2 = "proposal_v2";
 
-    private static final Set<String> KNOWN = Set.of(OPEN_PAGE, PROPOSAL);
+    private static final Set<String> KNOWN = Set.of(OPEN_PAGE, PROPOSAL, PROPOSAL_V2);
 
     public AssistantAskCommand {
         supports = supports == null ? Set.of()
@@ -55,7 +60,13 @@ public record AssistantAskCommand(
         return supports.contains(OPEN_PAGE);
     }
 
+    /** Vẽ được thẻ đề xuất: khai {@code proposal}, hoặc {@code proposal_v2} (kéo theo {@code proposal}). */
     public boolean supportsProposal() {
-        return supports.contains(PROPOSAL);
+        return supports.contains(PROPOSAL) || supports.contains(PROPOSAL_V2);
+    }
+
+    /** Vẽ được thẻ điều phối: khai {@code proposal_v2}. */
+    public boolean supportsCards() {
+        return supports.contains(PROPOSAL_V2);
     }
 }

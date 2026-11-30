@@ -22,8 +22,9 @@ import java.util.regex.Pattern;
 /**
  * Trạng thái của một lượt hỏi mà công cụ hành động đọc và ghi: phạm vi, ngôn ngữ, liên kết đã gắn, việc chuyển nhân
  * viên, màn sẽ mở, thẻ đề xuất đã soạn, lệnh cho khung 3D, phương án đang xem, chuyến và màn đang mở, ký hiệu yêu cầu
- * giao đã đưa cho mô hình. Sổ công cụ đưa nó tới công cụ qua {@link ToolContext} ({@link #CONTEXT_KEY}); dịch vụ đọc lại
- * sau vòng gọi để dựng câu trả lời và lưu tin. Một lượt chạy trên một luồng nên không cần đồng bộ.
+ * giao và đơn nhận chuyến đã đưa cho mô hình. Sổ công cụ đưa nó tới công cụ qua {@link ToolContext}
+ * ({@link #CONTEXT_KEY}); dịch vụ đọc lại sau vòng gọi để dựng câu trả lời và lưu tin. Một lượt chạy trên một luồng nên
+ * không cần đồng bộ.
  */
 public final class AssistantTurn {
 
@@ -50,7 +51,16 @@ public final class AssistantTurn {
     private final Map<Long, String> refsByRequirement = new HashMap<>();
     /** Số lớn nhất trong các ký hiệu đã cấp hay đã nạp: ký hiệu mới là số kế tiếp. */
     private int lastRefNumber;
-    /** Tên khách của từng ký hiệu đã cấp ({@code null}: yêu cầu không có tên) và mọi tên khách, điểm đến đã đưa cho mô hình. */
+    /**
+     * Ký hiệu đơn nhận chuyến trong lượt ({@code C1}, {@code C2}…), đánh số riêng với {@code R}; chỉ sống hết lượt này, không
+     * nạp lại từ trí nhớ: lượt sau đọc lại danh sách đơn.
+     */
+    private final Map<String, ClaimRef> claimsByRef = new LinkedHashMap<>();
+    private final Map<Long, String> refsByClaim = new HashMap<>();
+    /**
+     * Tên của từng ký hiệu đã cấp, cả {@code R} (tên khách) lẫn {@code C} (tên tài xế); {@code null}: không có tên. Khoá của
+     * nó cũng là tập mọi ký hiệu đã cấp trong lượt.
+     */
     private final Map<String, String> customersByRef = new LinkedHashMap<>();
     private final Set<String> shownTexts = new LinkedHashSet<>();
     /** Màn lượt này mở ngay khi câu trả lời hiện ra; {@code null}: không mở. */
@@ -65,6 +75,13 @@ public final class AssistantTurn {
 
     /** Một tin của hội thoại, cũ trước; tin cuối là câu hỏi của lượt này. */
     public record Line(boolean fromUser, String text) {
+    }
+
+    /**
+     * Đơn nhận chuyến mà một ký hiệu {@code C…} chỉ tới: mã đơn nội bộ (không bao giờ đưa cho mô hình), mã chuyến và tên tài
+     * xế như công cụ đã đưa ra, để dựng thẻ mà không đọc lại.
+     */
+    public record ClaimRef(Long claimId, String tripCode, String driverName) {
     }
 
     /**
@@ -299,7 +316,36 @@ public final class AssistantTurn {
     }
 
     /**
-     * Câu trả lời đã bỏ các ký hiệu do chính lượt này đưa ra mà mô hình lỡ viết cho người dùng. Bốn dạng đứng cạnh tên
+     * Ký hiệu của một đơn nhận chuyến trong lượt này ({@code C1}, {@code C2}… theo thứ tự lần đầu được đưa ra, đánh số riêng
+     * với {@code R}). Mô hình không bao giờ thấy mã đơn: nó chỉ nói lại ký hiệu, và máy chủ đổi về đơn bằng
+     * {@link #claimOf}. Cùng đơn luôn cùng ký hiệu trong lượt. Tên tài xế và mã chuyến được ghi như {@link #noteShown}, và tên
+     * tài xế là chữ thay thế khi mô hình lỡ viết ký hiệu cho người dùng ({@link #withoutIssuedRefs}).
+     */
+    public String claimRefFor(Long claimId, String tripCode, String driverName) {
+        Objects.requireNonNull(claimId, "claimId");
+        String ref = refsByClaim.computeIfAbsent(claimId, id -> {
+            String issued = "C" + (claimsByRef.size() + 1);
+            claimsByRef.put(issued, new ClaimRef(id, tripCode, driverName));
+            return issued;
+        });
+        if (driverName != null && !driverName.isBlank()) {
+            customersByRef.put(ref, driverName.strip());
+        } else {
+            customersByRef.putIfAbsent(ref, null);
+        }
+        noteShown(driverName, tripCode);
+        return ref;
+    }
+
+    /** Đơn của một ký hiệu do lượt này đưa ra; trống với ký hiệu lạ, của lượt khác, ký hiệu yêu cầu hay {@code null}. */
+    public Optional<ClaimRef> claimOf(String ref) {
+        return Optional.ofNullable(ref == null ? null : claimsByRef.get(ref));
+    }
+
+    /**
+     * Câu trả lời đã bỏ các ký hiệu do chính lượt này đưa ra mà mô hình lỡ viết cho người dùng: ký hiệu yêu cầu giao
+     * ({@code R1}…) và ký hiệu đơn nhận chuyến ({@code C1}…), cùng một cách; ví dụ dưới đây viết bằng {@code R}, tên khách
+     * của {@code C} là tên tài xế và chữ chung là "đơn nhận chuyến". Bốn dạng đứng cạnh tên
      * khách hay trong ngoặc ({@code (R7)}, {@code (R1, khẩn)}, {@code R1 Siêu thị…}, {@code R1 (Siêu thị…)}) thì bỏ hẳn;
      * ký hiệu đã cấp còn sót ở chỗ khác ({@code R1 và R2 đã đủ kiện}, {@code ref R3}) được thay bằng tên khách của yêu
      * cầu đó (hay "yêu cầu giao" khi yêu cầu không có tên), hoặc chỉ bỏ khi tên khách đã đứng sát nó ({@code R1 **Siêu
@@ -308,11 +354,13 @@ public final class AssistantTurn {
      * đưa ký hiệu nào thì trả đúng chuỗi đã nhận; bỏ xong mà không còn chữ hay số nào thì trả chuỗi rỗng.
      */
     public String withoutIssuedRefs(String text) {
-        if (requirementsByRef.isEmpty()) {
+        if (customersByRef.isEmpty()) {
             return text;
         }
-        String fallback = "en".equals(locale) ? "the delivery requirement" : "yêu cầu giao";
-        return RefScrubber.strip(text, customersByRef, shownTexts, fallback);
+        boolean english = "en".equals(locale);
+        String fallback = english ? "the delivery requirement" : "yêu cầu giao";
+        String claimFallback = english ? "the trip claim" : "đơn nhận chuyến";
+        return RefScrubber.strip(text, customersByRef, shownTexts, fallback, claimFallback);
     }
 
     /** Lượt này hỏi người dùng có muốn chuyển cho nhân viên không. */

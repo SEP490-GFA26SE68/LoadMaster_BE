@@ -45,7 +45,10 @@ import fu.se184491.loadmaster_be.service.assistant.tool.action.ViewerActionTools
 import fu.se184491.loadmaster_be.constant.planning.DeliveryRequirementStatus;
 import fu.se184491.loadmaster_be.dto.response.planning.DeliveryRequirementResponse;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
+import fu.se184491.loadmaster_be.service.assistant.tool.data.DriverClaimsTool;
 import fu.se184491.loadmaster_be.service.assistant.tool.data.RequirementsListTool;
+import fu.se184491.loadmaster_be.dto.response.trip.TripClaimInboxResponse;
+import fu.se184491.loadmaster_be.service.trip.TripClaimService;
 import fu.se184491.loadmaster_be.service.assistant.model.ActionProposal;
 import fu.se184491.loadmaster_be.service.assistant.tool.action.ProposeAssignTool;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
@@ -584,6 +587,42 @@ class AssistantServiceTest {
                 .doesNotContain("90417");
         assertThat(lastToolResult(model.prompts().get(7))).as("proposal cùng giá trị khác").contains("\"ref\":\"R1\"");
         assertThat(lastToolResult(model.prompts().get(9))).as("quản lý + proposal").doesNotContain("ref");
+    }
+
+    /**
+     * {@code proposal_v2} (thẻ điều phối) là điều kiện để đơn nhận chuyến mang {@code ref} {@code C…}; {@code proposal} một
+     * mình thì không. Ký hiệu của lượt bị bỏ khỏi câu trả lời, còn mã kiện {@code C1} của lượt không cấp ký hiệu thì giữ nguyên.
+     */
+    @Test
+    void claimRefsReachOnlyDispatchersOnClientsThatListProposalV2() {
+        TripClaimService claims = mock(TripClaimService.class);
+        when(claims.listPendingClaims()).thenReturn(List.of(TripClaimInboxResponse.builder().claimId(50417L).tripId(7L)
+                .tripCode("TRIP-1A2B3C4D-5E6").tripName("Biên Hoà — Thủ Đức").stopCount(2).driverUserId(31L)
+                .driverName("Trần Minh Khoa").driverPhone("0912345678").note("Em nhận được ạ").build()));
+        AssistantCaller manager = new AssistantCaller(9L, 1L, UserRole.MANAGER, "Vận tải Long Bình", "Pro");
+        model.toolCall("list_driver_claims", "{}", 900, 20).reply("Pallet C1 còn trống, có một đơn xin nhận.", 1000, 15);
+        model.toolCall("list_driver_claims", "{}", 900, 20).reply("Pallet C1 còn trống, có một đơn xin nhận.", 1000, 15);
+        model.toolCall("list_driver_claims", "{}", 900, 20).reply("Trần Minh Khoa (C1) xin nhận chuyến này.", 1000, 15);
+        model.toolCall("list_driver_claims", "{}", 900, 20).reply("Trần Minh Khoa (C1) xin nhận chuyến này.", 1000, 15);
+        AssistantService service = service(model, new DriverClaimsTool(claims));
+        AssistantAskCommand ask = user(DISPATCHER, null, "Ai xin nhận chuyến?");
+
+        AssistantReply oldApp = service.ask(ask);
+        AssistantReply proposalOnly = service.ask(ask.withSupports("proposal"));
+        AssistantReply cards = service.ask(ask.withSupports(AssistantAskCommand.PROPOSAL_V2));
+        service.ask(user(manager, null, "Ai xin nhận chuyến?").withSupports(AssistantAskCommand.PROPOSAL_V2));
+
+        assertThat(lastToolResult(model.prompts().get(1))).as("không khai supports").doesNotContain("\"ref\"");
+        assertThat(lastToolResult(model.prompts().get(3))).as("chỉ proposal").doesNotContain("\"ref\"");
+        assertThat(lastToolResult(model.prompts().get(5))).as("điều phối viên + proposal_v2")
+                .contains("\"ref\":\"C1\"").doesNotContain("50417").doesNotContain("0912345678")
+                .doesNotContain("claimId").doesNotContain("tripId");
+        assertThat(lastToolResult(model.prompts().get(7))).as("quản lý + proposal_v2").doesNotContain("\"ref\"")
+                .contains("Trần Minh Khoa");
+        // Không cấp ký hiệu thì "C1" trong câu trả lời là chữ thật (mã pallet); cấp rồi thì ký hiệu bị bỏ
+        assertThat(oldApp.reply()).isEqualTo("Pallet C1 còn trống, có một đơn xin nhận.");
+        assertThat(proposalOnly.reply()).isEqualTo("Pallet C1 còn trống, có một đơn xin nhận.");
+        assertThat(cards.reply()).isEqualTo("Trần Minh Khoa xin nhận chuyến này.");
     }
 
     /**

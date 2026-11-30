@@ -40,4 +40,13 @@ public interface AssistantTool {
     default boolean needsProposal() {
         return false;
     }
+
+    /**
+     * Chỉ có khi ứng dụng khách khai vẽ được thẻ điều phối ({@link ToolScope#showsCards()}, {@code supports:
+     * ["proposal_v2"]}): công cụ soạn thẻ tuyến, tối ưu 3D, duyệt phương án hay duyệt tài xế không được mời mô hình dùng khi
+     * ứng dụng không vẽ được các thẻ đó.
+     */
+    default boolean needsCards() {
+        return false;
+    }
 }
