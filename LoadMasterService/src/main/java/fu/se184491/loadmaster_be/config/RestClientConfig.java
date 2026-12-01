@@ -53,6 +53,20 @@ public class RestClientConfig {
                 .build();
     }
 
+    /** Expo Push (thông báo đẩy của app di động). */
+    @Bean
+    public RestClient expoPushRestClient() {
+        Duration timeout = Duration.ofSeconds(10);
+        JdkClientHttpRequestFactory requestFactory =
+                new JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(timeout).build());
+        requestFactory.setReadTimeout(timeout);
+
+        return RestClient.builder()
+                .baseUrl("https://exp.host")
+                .requestFactory(requestFactory)
+                .build();
+    }
+
     @Bean
     public RestClient goongRestClient(
             @Value("${goong.api.base-url}") String baseUrl,
