@@ -1,0 +1,76 @@
+name: CD - Deploy Backend to VPS
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch: # Cho phép bấm nút "Run workflow" bằng tay trên GitHub
+    inputs:
+      service:
+        description: 'Chọn service Backend cần deploy'
+        required: false
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - loadmaster-service
+          - optimize-service
+
+concurrency:
+  group: cd-backend-production
+  cancel-in-progress: false # Không hủy giữa chừng để tránh lỗi container trên VPS
+
+jobs:
+  deploy:
+    name: Deploy Backend (Spring Boot & FastAPI)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Deploy Backend via SSH to VPS
+        uses: appleboy/ssh-action@v1.2.0
+        env:
+          TARGET_SERVICE: ${{ github.event.inputs.service || 'all' }}
+        with:
+          host: ${{ secrets.VPS_HOST }}         # IP VPS production (103.183.120.50)
+          username: ${{ secrets.VPS_USER }}     # root
+          key: ${{ secrets.VPS_SSH_KEY }}       # SSH Private Key
+          port: ${{ secrets.VPS_PORT || 22 }}   # Cổng SSH (mặc định 22)
+          envs: TARGET_SERVICE
+          script: |
+            set -e
+            echo "=== [1/5] Kéo mã nguồn Backend từ nhánh main ==="
+            cd /root/project/LoadMaster_BE
+            git fetch origin main
+            git checkout -f main
+            git reset --hard origin/main
+
+            echo "=== [2/5] Kiểm tra thư mục production ==="
+            cd /root/project/production
+
+            echo "=== [3/5] Build tuần tự Backend (TARGET_SERVICE=$TARGET_SERVICE) ==="
+            if [ "$TARGET_SERVICE" = "all" ] || [ "$TARGET_SERVICE" = "optimize-service" ]; then
+              echo "-> Building FastAPI (optimize-service)..."
+              docker compose build optimize-service
+            fi
+            if [ "$TARGET_SERVICE" = "all" ] || [ "$TARGET_SERVICE" = "loadmaster-service" ]; then
+              echo "-> Building Spring Boot (loadmaster-service)..."
+              docker compose build loadmaster-service
+            fi
+
+            echo "=== [4/5] Khởi động lại container Backend ==="
+            if [ "$TARGET_SERVICE" = "all" ]; then
+              docker compose up -d optimize-service loadmaster-service
+            else
+              docker compose up -d "$TARGET_SERVICE"
+            fi
+
+            echo "=== [5/5] Reload Nginx để cập nhật IP container nội bộ & dọn dẹp ==="
+            docker compose exec -T loadmaster-fe nginx -s reload || docker compose restart loadmaster-fe || true
+            docker image prune -f
+
+            echo "=== Deploy Backend Hoàn Tất ==="
+            docker compose ps
