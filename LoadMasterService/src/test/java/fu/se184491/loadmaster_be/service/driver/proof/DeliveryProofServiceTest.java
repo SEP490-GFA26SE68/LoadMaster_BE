@@ -24,12 +24,16 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -112,6 +116,28 @@ class DeliveryProofServiceTest {
         // Loại file đọc từ nội dung, không tin Content-Type gửi kèm
         assertThat(files.getValue()).extracting(DeliveryProofStore.NewFile::contentType)
                 .containsExactly("image/jpeg", "image/jpeg", "image/png");
+    }
+
+    @Test
+    void proofTakenOfflineKeepsTheTimeItWasTaken() {
+        LocalDateTime takenAt = LocalDateTime.now().minusHours(2).withNano(0);
+        stop.setActualArrival(takenAt.minusMinutes(20));
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-Occurred-At", takenAt.atZone(ZoneId.systemDefault()).toInstant().toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        try {
+            service.save(30L, null, List.of(jpeg(100)), null);
+        } finally {
+            RequestContextHolder.resetRequestAttributes();
+        }
+
+        ArgumentCaptor<DeliveryProofStore.NewProof> proof = ArgumentCaptor.forClass(DeliveryProofStore.NewProof.class);
+        verify(store).replace(proof.capture(), anyList());
+        assertThat(proof.getValue().capturedAt()).isEqualTo(takenAt.atZone(ZoneId.systemDefault()).toInstant());
+        // Nhật ký vẫn ghi giờ máy chủ nhận được
+        ArgumentCaptor<AuditLog> audit = ArgumentCaptor.forClass(AuditLog.class);
+        verify(auditLogRepository).save(audit.capture());
+        assertThat(audit.getValue().getCreatedAt()).isAfter(proof.getValue().capturedAt().plusSeconds(3600));
     }
 
     @Test

@@ -66,9 +66,13 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 
@@ -282,6 +286,26 @@ class DriverDeliveryServiceImplTest {
         verify(auditLogRepository).save(audit.capture());
         assertEquals("DELIVERY_ISSUE_REPORTED", audit.getValue().getActionType());
         assertEquals(1L, audit.getValue().getCompanyId());
+    }
+
+    @Test
+    void replayedIssueAndManualUnloadKeepTheirRealTime() {
+        LocalDateTime at = LocalDateTime.now().minusHours(1).withNano(0);
+        stop1.setActualArrival(at.minusMinutes(30));
+        packageAtStop1(PackageStatus.LOADED);
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-Occurred-At", at.atZone(ZoneId.systemDefault()).toInstant().toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        try {
+            assertEquals(at, service.reportIssue(1L, issue(DeliveryIssueKind.DAMAGED, null)).getReportedAt());
+            service.requestManualUnload(1L, manual(ManualConfirmReason.QR_UNREADABLE, null));
+        } finally {
+            RequestContextHolder.resetRequestAttributes();
+        }
+
+        ArgumentCaptor<UnloadConfirmation> saved = ArgumentCaptor.forClass(UnloadConfirmation.class);
+        verify(unloadConfirmationRepository).save(saved.capture());
+        assertEquals(at, saved.getValue().getUnloadedAt());
     }
 
     @Test

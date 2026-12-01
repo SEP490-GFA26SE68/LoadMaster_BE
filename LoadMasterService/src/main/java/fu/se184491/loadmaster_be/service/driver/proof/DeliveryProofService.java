@@ -12,6 +12,7 @@ import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.service.audit.AuditCompany;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
+import fu.se184491.loadmaster_be.helpers.OccurredAt;
 import fu.se184491.loadmaster_be.repository.common.AuditLogRepository;
 import fu.se184491.loadmaster_be.repository.trip.DeliveryStopRepository;
 import fu.se184491.loadmaster_be.service.driver.DriverService;
@@ -70,14 +71,14 @@ public class DeliveryProofService {
         requireAtStop(trip, stop);
 
         User driver = currentUserService.getCurrentUser();
-        Instant now = Instant.now();
+        Instant capturedAt = OccurredAt.instant(stop.getActualArrival());
         store.replace(new DeliveryProofStore.NewProof(AuditCompany.ofTrip(trip), trip.getId(), stop.getId(), recipient,
-                driver.getId(), driver.getFullName(), now), files);
-        audit(trip, stop, driver, files, now);
+                driver.getId(), driver.getFullName(), capturedAt), files);
+        audit(trip, stop, driver, files);
         return store.ofTrip(trip.getId()).stream().filter(proof -> proof.stopId() == stop.getId()).findFirst()
                 .map(proof -> response(proof, stop))
                 .orElseGet(() -> new DeliveryProofResponse(stop.getId(), stop.getStopSequence(), stop.getStopName(), recipient,
-                        driver.getFullName(), now, List.of()));
+                        driver.getFullName(), capturedAt, List.of()));
     }
 
     @Transactional(readOnly = true)
@@ -178,7 +179,7 @@ public class DeliveryProofService {
     }
 
     /** Nhật ký không chép tên người nhận: đó là dữ liệu cá nhân của người ngoài hệ thống. */
-    private void audit(Trip trip, DeliveryStop stop, User driver, List<DeliveryProofStore.NewFile> files, Instant at) {
+    private void audit(Trip trip, DeliveryStop stop, User driver, List<DeliveryProofStore.NewFile> files) {
         Map<String, Object> values = new LinkedHashMap<>();
         values.put("tripId", trip.getId());
         values.put("stopId", stop.getId());
@@ -192,7 +193,7 @@ public class DeliveryProofService {
                 .entityId(String.valueOf(stop.getId()))
                 .user(driver)
                 .newValues(values)
-                .createdAt(at)
+                .createdAt(Instant.now())
                 .build());
     }
 }

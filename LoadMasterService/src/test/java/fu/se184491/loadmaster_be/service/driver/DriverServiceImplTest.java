@@ -42,6 +42,7 @@ import fu.se184491.loadmaster_be.service.driver.Impl.DriverServiceImpl;
 import fu.se184491.loadmaster_be.service.monitoring.TripLookupHelper;
 import fu.se184491.loadmaster_be.service.trip.TripPackageResolver;
 import fu.se184491.loadmaster_be.service.trip.TripStatusService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -49,9 +50,13 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 
@@ -464,6 +469,101 @@ class DriverServiceImplTest {
         verify(auditLogRepository).save(audit.capture());
         assertEquals("STOP_ARRIVED", audit.getValue().getActionType());
         assertEquals(1L, audit.getValue().getCompanyId());
+    }
+
+    /** Request mang giờ thật của việc đã làm lúc mất mạng. */
+    private static void occurredAt(LocalDateTime at) {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-Occurred-At", at.atZone(ZoneId.systemDefault()).toInstant().toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    }
+
+    @AfterEach
+    void clearRequest() {
+        RequestContextHolder.resetRequestAttributes();
+    }
+
+    @Test
+    void replayedArrivalKeepsTheTimeTheDriverArrived() {
+        LocalDateTime arrivedAt = LocalDateTime.now().minusHours(2).withNano(0);
+        trip.setStatus(TripStatus.IN_TRANSIT);
+        trip.setDepartedAt(arrivedAt.minusHours(1));
+        DeliveryStop stop = DeliveryStop.builder().id(30L).trip(trip).stopSequence(1).stopName("Biên Hoà").build();
+        when(deliveryStopRepository.findById(30L)).thenReturn(Optional.of(stop));
+        when(deliveryStopRepository.findFirstByTripIdAndStatusNotOrderByStopSequenceAsc(10L, DeliveryStopStatus.COMPLETED))
+                .thenReturn(Optional.of(stop));
+        occurredAt(arrivedAt);
+
+        service.arriveAtStop(30L);
+
+        assertEquals(arrivedAt, stop.getActualArrival());
+    }
+
+    @Test
+    void replayedArrivalNeverComesBeforeTheTruckLeft() {
+        LocalDateTime departedAt = LocalDateTime.now().minusHours(1).withNano(0);
+        trip.setStatus(TripStatus.IN_TRANSIT);
+        trip.setDepartedAt(departedAt);
+        DeliveryStop stop = DeliveryStop.builder().id(30L).trip(trip).stopSequence(1).build();
+        when(deliveryStopRepository.findById(30L)).thenReturn(Optional.of(stop));
+        when(deliveryStopRepository.findFirstByTripIdAndStatusNotOrderByStopSequenceAsc(10L, DeliveryStopStatus.COMPLETED))
+                .thenReturn(Optional.of(stop));
+        occurredAt(departedAt.minusMinutes(3));
+
+        service.arriveAtStop(30L);
+
+        assertEquals(departedAt, stop.getActualArrival());
+    }
+
+    @Test
+    void replayedUnloadKeepsTheTimeThePackageLeftTheTruck() {
+        LocalDateTime arrivedAt = LocalDateTime.now().minusHours(2).withNano(0);
+        trip.setStatus(TripStatus.IN_TRANSIT);
+        DeliveryStop stop = DeliveryStop.builder().id(30L).trip(trip).stopSequence(1).actualArrival(arrivedAt).build();
+        CargoPackage pkg = CargoPackage.builder().id(1L).trackingBarcode("PK-1").status(PackageStatus.LOADED).build();
+        when(cargoPackageRepository.findById(1L)).thenReturn(Optional.of(pkg));
+        when(tripPackageResolver.stopOfPackage(pkg)).thenReturn(Optional.of(stop));
+        when(deliveryStopRepository.findFirstByTripIdAndStatusNotOrderByStopSequenceAsc(10L, DeliveryStopStatus.COMPLETED))
+                .thenReturn(Optional.of(stop));
+        when(unloadConfirmationRepository.save(any())).thenAnswer(invocation -> {
+            UnloadConfirmation saved = invocation.getArgument(0);
+            saved.setId(40L);
+            return saved;
+        });
+        when(tripPackageResolver.packagesOfStop(30L)).thenReturn(List.of(pkg));
+        occurredAt(arrivedAt.plusMinutes(12));
+
+        service.confirmUnload(1L, null, LabelMethod.CODE);
+
+        ArgumentCaptor<UnloadConfirmation> saved = ArgumentCaptor.forClass(UnloadConfirmation.class);
+        verify(unloadConfirmationRepository).save(saved.capture());
+        assertEquals(arrivedAt.plusMinutes(12), saved.getValue().getUnloadedAt());
+    }
+
+    @Test
+    void replayedLastStopCompletesTheTripAtTheRealTime() {
+        LocalDateTime arrivedAt = LocalDateTime.now().minusHours(2).withNano(0);
+        LocalDateTime completedAt = arrivedAt.plusMinutes(40);
+        trip.setStatus(TripStatus.IN_TRANSIT);
+        DeliveryStop stop = DeliveryStop.builder().id(30L).trip(trip).stopSequence(1)
+                .status(DeliveryStopStatus.ARRIVED).actualArrival(arrivedAt).build();
+        CargoPackage pkg = CargoPackage.builder().id(1L).build();
+        when(deliveryStopRepository.findById(30L)).thenReturn(Optional.of(stop));
+        when(tripPackageResolver.packagesOfStop(30L)).thenReturn(List.of(pkg));
+        when(unloadConfirmationRepository.existsByCargoPackageId(1L)).thenReturn(true);
+        when(deliveryStopRepository.findFirstByTripIdAndStatusNotOrderByStopSequenceAsc(10L, DeliveryStopStatus.COMPLETED))
+                .thenReturn(Optional.empty());
+        when(tripStatusService.transitionTo(10L, TripStatus.DELIVERED, 8L)).thenAnswer(invocation -> {
+            trip.setStatus(TripStatus.DELIVERED);
+            return trip;
+        });
+        occurredAt(completedAt);
+
+        service.completeStop(30L, 8L);
+
+        assertEquals(completedAt, stop.getCompletedAt());
+        assertEquals(completedAt, trip.getCompletedAt());
+        assertEquals(arrivedAt, stop.getActualArrival());
     }
 
     @Test

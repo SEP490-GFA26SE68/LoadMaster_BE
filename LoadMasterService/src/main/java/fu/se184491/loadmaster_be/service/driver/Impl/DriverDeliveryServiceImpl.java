@@ -40,6 +40,7 @@ import fu.se184491.loadmaster_be.exception.DuplicateUnloadException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.exception.WrongStopException;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
+import fu.se184491.loadmaster_be.helpers.OccurredAt;
 import fu.se184491.loadmaster_be.repository.cargo.CargoPackageRepository;
 import fu.se184491.loadmaster_be.repository.common.AuditLogRepository;
 import fu.se184491.loadmaster_be.repository.driver.DeliveryIssueRepository;
@@ -506,7 +507,7 @@ public class DriverDeliveryServiceImpl implements DriverDeliveryService {
                 .kind(request.getKind())
                 .note(note)
                 .reportedBy(at.driver())
-                .reportedAt(LocalDateTime.now())
+                .reportedAt(OccurredAt.local(at.stop().getActualArrival()))
                 .build());
 
         Map<String, Object> values = new LinkedHashMap<>();
@@ -544,7 +545,7 @@ public class DriverDeliveryServiceImpl implements DriverDeliveryService {
         if (unloadConfirmationRepository.existsByCargoPackageId(pkg.getId()) || pkg.getStatus() == PackageStatus.DELIVERED) {
             throw new DuplicateUnloadException("Kiện hàng này đã được dỡ trước đó: " + pkg.getTrackingBarcode());
         }
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = OccurredAt.local(at.stop().getActualArrival());
         // Kiện ghi đã dỡ ngay để tài xế làm tiếp; điều phối viên từ chối thì lần dỡ này bị gỡ
         unloadConfirmationRepository.save(UnloadConfirmation.builder()
                 .cargoPackage(pkg)

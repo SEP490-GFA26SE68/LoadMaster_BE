@@ -34,6 +34,7 @@ import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.exception.IncompleteStopException;
 import fu.se184491.loadmaster_be.exception.WrongStopException;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
+import fu.se184491.loadmaster_be.helpers.OccurredAt;
 import fu.se184491.loadmaster_be.repository.cargo.CargoPackageRepository;
 import fu.se184491.loadmaster_be.repository.common.AuditLogRepository;
 import fu.se184491.loadmaster_be.repository.driver.DeliveryIssueRepository;
@@ -305,7 +306,7 @@ public class DriverServiceImpl implements DriverService {
                 .cargoPackage(pkg)
                 .deliveryStop(packageStop)
                 .driver(driver)
-                .unloadedAt(LocalDateTime.now())
+                .unloadedAt(OccurredAt.local(currentStop.getActualArrival()))
                 .method(LabelMethod.orQr(method))
                 .build();
         UnloadConfirmation savedConfirmation = unloadConfirmationRepository.save(confirmation);
@@ -385,11 +386,13 @@ public class DriverServiceImpl implements DriverService {
             throw new IncompleteStopException("Điểm dừng chưa hoàn tất: còn " + unconfirmedCount + " kiện hàng chưa được dỡ");
         }
 
+        LocalDateTime completedAt = OccurredAt.local(
+                stop.getActualArrival() != null ? stop.getActualArrival() : trip.getDepartedAt());
         if (stop.getActualArrival() == null) {
-            stop.setActualArrival(LocalDateTime.now());
+            stop.setActualArrival(completedAt);
         }
         stop.setStatus(DeliveryStopStatus.COMPLETED);
-        stop.setCompletedAt(LocalDateTime.now());
+        stop.setCompletedAt(completedAt);
         deliveryStopRepository.save(stop);
 
         AuditLog stopAuditLog = AuditLog.builder()
@@ -421,7 +424,7 @@ public class DriverServiceImpl implements DriverService {
             nextStopId = nextStop.getId();
             log.info("Next stop {} ({}) for trip {}", nextStop.getId(), nextStop.getStopName(), trip.getId());
         } else {
-            trip.setCompletedAt(LocalDateTime.now());
+            trip.setCompletedAt(completedAt);
             tripRepository.save(trip);
             tripStatus = tripStatusService.transitionTo(trip.getId(), TripStatus.DELIVERED, driver.getId()).getStatus();
             tripCompleted = true;
@@ -485,7 +488,7 @@ public class DriverServiceImpl implements DriverService {
             throw new AppException(ErrorCode.DELIVERY_STOP_NOT_CURRENT);
         }
 
-        stop.setActualArrival(LocalDateTime.now());
+        stop.setActualArrival(OccurredAt.local(trip.getDepartedAt()));
         stop.setStatus(DeliveryStopStatus.ARRIVED);
         deliveryStopRepository.save(stop);
 

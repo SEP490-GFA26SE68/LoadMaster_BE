@@ -395,6 +395,8 @@ public enum ErrorCode {
     DELIVERY_PROOF_FILE_INVALID("Chỉ nhận ảnh JPEG hoặc PNG", HttpStatus.BAD_REQUEST),
     DELIVERY_PROOF_FILE_TOO_LARGE("Ảnh tối đa 1 MB, chữ ký tối đa 300 KB", HttpStatus.BAD_REQUEST),
     DELIVERY_PROOF_FILE_NOT_FOUND("Không tìm thấy ảnh của chuyến này", HttpStatus.NOT_FOUND),
+    IDEMPOTENCY_KEY_REUSED("Khoá của lệnh đã dùng cho một lệnh khác", HttpStatus.CONFLICT),
+    REQUEST_IN_PROGRESS("Lệnh này đang được xử lý, vui lòng thử lại sau giây lát", HttpStatus.CONFLICT),
 
     WAREHOUSE_ASSIGNMENT_INVALID("Chỉ phân công nhân viên kho đang hoạt động vào kho đang hoạt động", HttpStatus.CONFLICT),
     DRIVER_VEHICLE_PRESENCE_UNVERIFIED("Chưa xác minh xe tại kho xuất phát. Vui lòng nhờ nhân viên được phân công tại kho xác nhận xe thực tế trước khi xuất phát", HttpStatus.CONFLICT),

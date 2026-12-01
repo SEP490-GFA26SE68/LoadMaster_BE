@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import fu.se184491.loadmaster_be.config.FrontendUrls;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
 import fu.se184491.loadmaster_be.repository.billing.CompanySubscriptionRepository;
+import fu.se184491.loadmaster_be.service.driver.replay.DriverRequestKeyStore;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
@@ -17,6 +18,7 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -46,7 +48,8 @@ public class WebSecurityConfig {
             RestAuthenticationEntryPoint authenticationEntryPoint,
             RestAccessDeniedHandler accessDeniedHandler,
             ObjectProvider<CurrentUserService> currentUserServiceProvider,
-            ObjectProvider<CompanySubscriptionRepository> companySubscriptionRepositoryProvider
+            ObjectProvider<CompanySubscriptionRepository> companySubscriptionRepositoryProvider,
+            ObjectProvider<DriverRequestKeyStore> driverRequestKeyStoreProvider
     ) throws Exception {
 
         http
@@ -120,6 +123,12 @@ public class WebSecurityConfig {
             );
         } else {
             log.warn("CurrentUserService is not available; FlaggedUserEnforcementFilter is not added to the security chain");
+        }
+
+        // Sau mọi bước kiểm quyền của chuỗi: lệnh bị chặn không bao giờ giữ khoá.
+        DriverRequestKeyStore driverRequestKeyStore = driverRequestKeyStoreProvider.getIfAvailable();
+        if (driverRequestKeyStore != null) {
+            http.addFilterAfter(new DriverReplayFilter(driverRequestKeyStore, new ObjectMapper()), AuthorizationFilter.class);
         }
 
         return http.build();
