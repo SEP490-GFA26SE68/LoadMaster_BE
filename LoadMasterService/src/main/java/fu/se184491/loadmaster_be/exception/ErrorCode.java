@@ -389,6 +389,12 @@ public enum ErrorCode {
     MANUAL_CONFIRM_NOT_FOUND("Không tìm thấy xác nhận tay", HttpStatus.NOT_FOUND),
     MANUAL_CONFIRM_NOT_PENDING("Xác nhận tay này đã được xử lý", HttpStatus.CONFLICT),
     NO_LOADED_PLAN("Chuyến chưa có phương án kho đã xếp", HttpStatus.NOT_FOUND),
+    DELIVERY_PROOF_UNAVAILABLE("Máy chủ chưa bật lưu bằng chứng giao hàng", HttpStatus.SERVICE_UNAVAILABLE),
+    DELIVERY_PROOF_EMPTY("Cần ít nhất một ảnh hoặc chữ ký", HttpStatus.BAD_REQUEST),
+    DELIVERY_PROOF_TOO_MANY("Mỗi điểm giao tối đa 3 ảnh", HttpStatus.BAD_REQUEST),
+    DELIVERY_PROOF_FILE_INVALID("Chỉ nhận ảnh JPEG hoặc PNG", HttpStatus.BAD_REQUEST),
+    DELIVERY_PROOF_FILE_TOO_LARGE("Ảnh tối đa 1 MB, chữ ký tối đa 300 KB", HttpStatus.BAD_REQUEST),
+    DELIVERY_PROOF_FILE_NOT_FOUND("Không tìm thấy ảnh của chuyến này", HttpStatus.NOT_FOUND),
 
     WAREHOUSE_ASSIGNMENT_INVALID("Chỉ phân công nhân viên kho đang hoạt động vào kho đang hoạt động", HttpStatus.CONFLICT),
     DRIVER_VEHICLE_PRESENCE_UNVERIFIED("Chưa xác minh xe tại kho xuất phát. Vui lòng nhờ nhân viên được phân công tại kho xác nhận xe thực tế trước khi xuất phát", HttpStatus.CONFLICT),
