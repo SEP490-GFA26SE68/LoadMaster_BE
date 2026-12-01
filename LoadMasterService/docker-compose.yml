@@ -64,10 +64,10 @@ services:
 
     command:
       - start-dev
+      - --import-realm
 
     environment:
       KC_DB: postgres
-
       KC_DB_URL: jdbc:postgresql://keycloak-postgres:5432/${KEYCLOAK_DB}
       KC_DB_USERNAME: ${KEYCLOAK_DB_USER}
       KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD}
@@ -75,11 +75,15 @@ services:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
 
-      KC_HEALTH_ENABLED: "true"
-      KC_METRICS_ENABLED: "true"
+      # Origin của web production, file import của realm đọc qua ${LOADMASTER_WEB_URL:...}. Vắng thì chỉ localhost.
+      LOADMASTER_WEB_URL: ${LOADMASTER_WEB_URL:-http://localhost:5173}
 
     ports:
-      - "${KEYCLOAK_PORT}:8080"
+      - "8180:8080"
+
+    volumes:
+      - ../keycloak/import:/opt/keycloak/data/import:ro
+      - ../keycloak/scripts:/opt/keycloak/scripts:ro
 
     depends_on:
       keycloak-postgres:
@@ -88,10 +92,36 @@ services:
     networks:
       - loadmaster-network
 
+  redis:
+    image: redis:7.4-alpine
+    container_name: loadmaster-redis
+    restart: unless-stopped
+
+    ports:
+      - "6379:6379"
+
+    volumes:
+      - loadmaster_redis_data:/data
+
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+    networks:
+      - loadmaster-network
+
 
 volumes:
   loadmaster_postgres_data:
   keycloak_postgres_data:
+  loadmaster_redis_data:
 
 
 networks:

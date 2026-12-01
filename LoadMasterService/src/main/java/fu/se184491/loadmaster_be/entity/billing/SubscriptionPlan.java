@@ -1,6 +1,8 @@
 package fu.se184491.loadmaster_be.entity.billing;
 
+import fu.se184491.loadmaster_be.constant.billing.AlgorithmTier;
 import fu.se184491.loadmaster_be.constant.billing.BillingCycle;
+import fu.se184491.loadmaster_be.constant.billing.SubscriptionTier;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -26,13 +28,31 @@ public class SubscriptionPlan {
     @Column(name = "billing_cycle")
     private BillingCycle billingCycle;
 
-    @Column(name = "max_vehicles")
-    private Integer maxVehicles;
+    @Builder.Default
+    @Enumerated(EnumType.STRING)
+    @Column(name = "tier", length = 20, nullable = false)
+    private SubscriptionTier tier = SubscriptionTier.BASIC;
 
-    @Column(name = "max_monthly_jobs")
-    private Integer maxMonthlyJobs;
+    @Column(name = "monthly_credits")
+    private Integer monthlyCredits;
+
+    @Builder.Default
+    @Enumerated(EnumType.STRING)
+    @Column(name = "algorithm_tier", length = 20)
+    private AlgorithmTier algorithmTier = AlgorithmTier.EP_DBLF;
+
+    @Column(name = "features", columnDefinition = "TEXT")
+    private String features;
 
     @Builder.Default
     @Column(name = "active")
     private Boolean active = true;
+
+    public BigDecimal getPriceVnd() {
+        return price;
+    }
+
+    public void setPriceVnd(BigDecimal priceVnd) {
+        this.price = priceVnd;
+    }
 }

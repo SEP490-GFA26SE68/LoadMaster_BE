@@ -34,8 +34,19 @@ public class PackageType {
     @Positive @Column(name = "height")
     private Integer height;
 
+    @Positive @Column(name = "weight_kg", precision = 10, scale = 2)
+    private BigDecimal weightKg;
+
     @Column(name = "max_stack_weight_kg", precision = 10, scale = 2)
-    private BigDecimal maxStackWeightKg;
+    private BigDecimal maxStackingWeightKg;
+
+    // σ: sức chịu nén mặt trên, kg/m² (spec ràng buộc vật lý H7). Trống = chưa khai (cảnh báo khi tối ưu); 0 = không chịu tải.
+    @Column(name = "top_load_capacity_kg_m2", precision = 12, scale = 2)
+    private BigDecimal topLoadCapacityKgM2;
+
+    // ρ: tỉ lệ đáy được đỡ tối thiểu (H8), 0,5–1. Trống = mặc định của bộ tối ưu.
+    @Column(name = "min_support_ratio", precision = 5, scale = 4)
+    private BigDecimal minSupportRatio;
 
     @Builder.Default @Column(name = "allow_rotate_x")
     private Boolean allowRotateX = true;
@@ -46,6 +57,25 @@ public class PackageType {
     @Builder.Default @Column(name = "allow_rotate_z")
     private Boolean allowRotateZ = true;
 
+    @Builder.Default @Column(name = "rotation_allowed")
+    private Boolean rotationAllowed = true;
+
     @Builder.Default @Column(name = "is_fragile")
-    private Boolean fragile = false;
+    private Boolean isFragile = false;
+
+    public BigDecimal getMaxStackWeightKg() {
+        return maxStackingWeightKg;
+    }
+
+    public void setMaxStackWeightKg(BigDecimal maxStackWeightKg) {
+        this.maxStackingWeightKg = maxStackWeightKg;
+    }
+
+    public Boolean getFragile() {
+        return isFragile;
+    }
+
+    public void setFragile(Boolean fragile) {
+        this.isFragile = fragile;
+    }
 }

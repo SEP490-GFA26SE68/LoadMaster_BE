@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Optional, Union, Any
 from uuid import UUID
@@ -9,9 +10,13 @@ from sqlalchemy.orm import Session
 from app.constant.optimization.job_status import OptimizationJobStatus
 from app.dto.optimization.engine.engine_response import EngineOptimizationResponse
 from app.exception.app_exception import ServiceAuthenticationException
-from app.service.optimize.optimization_job_service import OptimizationJobService
+from app.service.optimize.optimization_job_service import JobAlreadyFinishedError, OptimizationJobService
 
 logger = logging.getLogger(__name__)
+
+
+class TerminalStatusPersistenceError(RuntimeError):
+    """Terminal commit is unconfirmed; do not report success or infer refund eligibility."""
 
 
 class EngineExceptionHandler:
@@ -33,6 +38,7 @@ class EngineExceptionHandler:
         self,
         job_service: Optional[OptimizationJobService] = None,
         notification_service: Optional[Any] = None,
+        credit_client: Optional[Any] = None,
     ):
         self.job_service = job_service or OptimizationJobService()
         if notification_service is not None:
@@ -43,6 +49,15 @@ class EngineExceptionHandler:
                 self.notification_service = get_job_notification_service()
             except ImportError:
                 self.notification_service = None
+
+        if credit_client is not None:
+            self.credit_client = credit_client
+        else:
+            try:
+                from app.client.loadmaster_credit_client import LoadmasterCreditClient
+                self.credit_client = LoadmasterCreditClient()
+            except Exception:
+                self.credit_client = None
 
     def handle(
         self,
@@ -101,11 +116,30 @@ class EngineExceptionHandler:
                 computation_ms=computation_ms,
                 db=db,
             )
+        except JobAlreadyFinishedError as finished:
+            # Job đã kết thúc ở nơi khác (LoadMasterService: JOB_INTERRUPTED, đã hoàn credit): không ghi đè,
+            # không báo trạng thái mới, không hoàn credit thêm.
+            logger.warning("Optimization job %s already %s; error %s not recorded",
+                           job_uuid_str, finished.current_status, status.value)
+            return _status_of(finished.current_status, status)
         except Exception as db_exc:
             logger.error(f"Failed to update job status in DB for {job_uuid_str}: {db_exc}")
 
         # Gửi thông báo WebSocket nếu notification_service có sẵn
         self._notify_status(job_uuid_str, status, computation_ms=computation_ms)
+
+        # S8-08: Tự động hoàn credit nếu job thất bại
+        if status in (OptimizationJobStatus.FAILED, OptimizationJobStatus.TIMEOUT) and self.credit_client is not None:
+            try:
+                res = self.credit_client.refund_credit(job_uuid_str)
+                if asyncio.iscoroutine(res):
+                    try:
+                        loop = asyncio.get_running_loop()
+                        loop.create_task(res)
+                    except RuntimeError:
+                        res.close()
+            except Exception as refund_exc:
+                logger.error(f"Credit refund call failed for {job_uuid_str}: {refund_exc}. Requires manual review.")
 
         return status
 
@@ -115,7 +149,15 @@ class EngineExceptionHandler:
           - 0 placements -> NO_SOLUTION
           - len(unplaced) > 0 -> PARTIAL
           - Ngược lại -> COMPLETED
+        Kết quả có ba phương án ứng viên: NO_SOLUTION khi cả ba 0 kiện,
+        COMPLETED khi có phương án xếp hết, còn lại PARTIAL.
         """
+        if result.candidates:
+            from app.service.optimize.candidate_plans import job_status_of
+            status = OptimizationJobStatus(job_status_of(result.candidates))
+            logger.info(f"Optimization result: {len(result.candidates)} candidates -> {status.value}")
+            return status
+
         if not result.placements or len(result.placements) == 0:
             logger.warning("Optimization result: 0 placements -> NO_SOLUTION")
             return OptimizationJobStatus.NO_SOLUTION
@@ -151,8 +193,13 @@ class EngineExceptionHandler:
                 computation_ms=comp_ms,
                 db=db,
             )
+        except JobAlreadyFinishedError:
+            # Kết quả đến muộn: update_status đã rollback phương án vừa ghi; nơi gọi quyết phần credit.
+            raise
         except Exception as db_exc:
-            logger.error(f"Failed to update job status in DB for {job_uuid_str}: {db_exc}")
+            logger.error("Terminal status persistence unconfirmed: job=%s exception_type=%s",
+                         job_uuid_str, type(db_exc).__name__)
+            raise TerminalStatusPersistenceError("Terminal status persistence was not confirmed") from db_exc
 
         self._notify_status(job_uuid_str, status, computation_ms=comp_ms)
         return status
@@ -172,3 +219,10 @@ class EngineExceptionHandler:
                 )
             except Exception as notify_exc:
                 logger.warning(f"Failed to send status notification for {job_uuid}: {notify_exc}")
+
+
+def _status_of(value: Optional[str], fallback: OptimizationJobStatus) -> OptimizationJobStatus:
+    try:
+        return OptimizationJobStatus(value)
+    except ValueError:
+        return fallback

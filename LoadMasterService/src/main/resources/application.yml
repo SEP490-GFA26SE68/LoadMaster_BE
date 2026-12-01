@@ -1,14 +1,182 @@
+# Không bật profile nào mặc định: Spring Boot tự đọc biến SPRING_PROFILES_ACTIVE. Máy dev đặt SPRING_PROFILES_ACTIVE=dev
+# để tạo admin, công ty và dữ liệu mẫu (DevAdminInitializer, DevCompanyInitializer, DevOptimizationMockInitializer);
+# chạy không đặt biến đó thì không ghi dữ liệu mẫu nào vào DB.
 spring:
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 10MB
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_AUTH_URL}/realms/loadmaster
+      client:
+        registration:
+          optimization-client:
+            provider: keycloak
+            client-id: loadmaster-backend-service
+            client-secret: ${LOADMASTER_BACKEND_CLIENT_SECRET}
+            authorization-grant-type: client_credentials
+            scope:
+              - optimization.execute
+          keycloak-admin-client:
+            provider: keycloak
+            client-id: loadmaster-user-admin-service
+            client-secret: ${KEYCLOAK_USER_ADMIN_CLIENT_SECRET}
+            authorization-grant-type: client_credentials
+        provider:
+          keycloak:
+            token-uri: ${KEYCLOAK_AUTH_URL}/realms/loadmaster/protocol/openid-connect/token
   datasource:
-    url: jdbc:postgresql://localhost:5432/loadmaster
+    url: ${DATABASE_URL}
     username: ${POSTGRES_USER}
     password: ${POSTGRES_PASSWORD}
+    # Pooler Supabase dùng chung cả nhóm chỉ có khoảng 15 kết nối: giữ pool nhỏ, máy nào cần hơn thì đặt biến.
+    hikari:
+      maximum-pool-size: ${DB_MAX_POOL_SIZE:5}
+      minimum-idle: ${DB_MIN_IDLE:1}
+      idle-timeout: 30000
+      max-lifetime: 600000
+      connection-timeout: 20000
+      leak-detection-threshold: ${DB_LEAK_DETECTION_MS:15000}
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      url: ${REDIS_URL}
+
+  # Key của trợ lý AI. Không dùng auto-config của starter Spring AI: AssistantModelConfig tự đọc khoá này.
+  ai:
+    anthropic:
+      api-key: ${ANTHROPIC_API_KEY:}
+
+  flyway:
+    enabled: false
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    baseline-version: 41
 
   jpa:
+    # Giữ bật có chủ ý: còn service không có @Transactional mà vẫn đi qua quan hệ lazy (ví dụ xuất nhãn PDF đọc
+    # kiện → đơn → điểm giao), tắt là LazyInitializationException. Chỉ tắt khi đã rà hết các đường đọc đó.
+    # Ghi rõ để Spring không cảnh báo lúc khởi động.
+    open-in-view: true
     hibernate:
-      ddl-auto: update
+      # Shared databases: schema changes require a separately reviewed migration.
+      ddl-auto: validate
     properties:
       hibernate:
         format_sql: true
-    show-sql: true
-
+    show-sql: false
+
+# Trợ lý AI (Lumo). Tắt mặc định; bật bằng ASSISTANT_ENABLED=true kèm ANTHROPIC_API_KEY. Thiếu một trong hai thì mọi
+# endpoint /api/assistant/** trả ASSISTANT_UNAVAILABLE, ứng dụng vẫn khởi động.
+assistant:
+  enabled: ${ASSISTANT_ENABLED:false}
+  model: ${ASSISTANT_MODEL:claude-haiku-5-5}
+  # Trần chữ của một lần gọi mô hình trong chat, gồm cả token suy nghĩ; bản tin "Tóm tắt hôm nay" có trần riêng
+  max-output-tokens: 3000
+  briefing-max-output-tokens: 800
+  extract-max-output-tokens: 1200
+  max-tool-rounds: 5
+  history-messages: 12
+  guest-per-hour: 20
+  user-per-hour: 60
+  daily-token-budget: ${ASSISTANT_DAILY_TOKEN_BUDGET:10000000}
+  # adaptive: mô hình tự quyết định có suy nghĩ trước khi trả lời không; disabled: tắt. effort: low, medium hoặc high.
+  thinking: ${ASSISTANT_THINKING:adaptive}
+  effort: ${ASSISTANT_EFFORT:low}
+  # Mức suy nghĩ khi hỏi từ khung 3D (phương án xếp hàng)
+  viewer-effort: ${ASSISTANT_VIEWER_EFFORT:low}
+  # Giới hạn một lần gọi mô hình và cả lượt (nhiều vòng công cụ). Frontend chờ lâu hơn tổng hai số này.
+  call-timeout-seconds: ${ASSISTANT_CALL_TIMEOUT_SECONDS:30}
+  turn-timeout-seconds: ${ASSISTANT_TURN_TIMEOUT_SECONDS:60}
+  # Kỹ năng E: độ dài nội dung dán vào ô bản nháp yêu cầu giao và max_tokens của lượt đọc đó
+  max-draft-chars: 4000
+  draft-max-output-tokens: 1500
+  # Lumo soạn nháp kiến thức từ câu yếu cho người duyệt (màn học): max_tokens của lượt đó
+  knowledge-draft-max-output-tokens: 5000
+  # Câu trả lời lượt đầu của khách giữ trong bộ nhớ của máy chủ: hỏi lại đúng câu đó (bỏ dấu, chữ hoa, dấu câu) cùng ngày,
+  # cùng ngôn ngữ, cùng danh mục gói thì không gọi mô hình. Khởi động lại là đệm rỗng.
+  reply-cache:
+    enabled: ${ASSISTANT_REPLY_CACHE_ENABLED:true}
+    ttl-hours: 24
+    max-entries: 500
+    version: "1"
+  # Bộ đếm xu hướng (ngày · đường trả lời · chủ đề · ngôn ngữ), không gắn với ai; lưu ở Redis, Redis vắng thì giữ trong bộ nhớ.
+  route-stats:
+    events-per-hour: 120
+    retention-days: 90
+    flush-seconds: 30
+    max-keys-per-day: 300
+
+vnpay:
+  tmn-code: ${VNPAY_TMN_CODE}
+  hash-secret: ${VNPAY_HASH_SECRET}
+  vnp-url: ${VNPAY_URL:https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
+  return-url: ${VNPAY_RETURN_URL:http://localhost:8080/webhook/vnpay-return}
+  # true: bỏ kiểm chữ ký VNPay và mở /api/payment/mock-checkout (công ty đăng nhập tự đánh dấu giao dịch của mình đã trả).
+  # Mặc định tắt; chỉ profile dev bật sẵn (application-dev.yml).
+  mock: ${VNPAY_MOCK:false}
+
+
+goong:
+  api:
+    key: ${GOONG_API_KEY:}
+    base-url: https://rsapi.goong.io
+    timeout-seconds: 10
+
+# Chỉ mở /actuator/health, không trả chi tiết thành phần. Redis chỉ dùng cho mã đặt lại mật khẩu
+# nên không làm health DOWN khi Redis vắng.
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      show-components: never
+  health:
+    redis:
+      enabled: false
+
+# Swagger UI và /v3/api-docs tắt mặc định: chỉ bật khi đặt API_DOCS_ENABLED=true (profile dev bật sẵn).
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:false}
+  swagger-ui:
+    enabled: ${API_DOCS_ENABLED:false}
+    oauth:
+      client-id: loadmaster-web, loadmaster-mobile
+
+app:
+  security:
+    qr-aes-secret: ${QR_AES_SECRET}
+    qr-migration:
+      enabled: ${QR_MIGRATION_ENABLED:false}
+  # Tài khoản dùng thử không ký thoả thuận: luôn gắn cờ; xoá cứng sau 30 ngày chỉ khi bật cờ này (mặc định tắt).
+  trial:
+    hard-delete-enabled: ${TRIAL_HARD_DELETE_ENABLED:false}
+  # Thông báo đẩy tới app di động qua Expo Push; mặc định tắt. Mã truy cập chỉ cần khi dự án Expo bật enhanced push security.
+  push:
+    enabled: ${PUSH_ENABLED:false}
+    expo-access-token: ${EXPO_ACCESS_TOKEN:}
+  # Web app: origin được gọi API (CORS, ngăn bằng dấu phẩy) và địa chỉ dùng trong chuyển hướng sau thanh toán, email, hoá đơn.
+  frontend:
+    url: ${FRONTEND_URL:http://localhost:5173}
+    cors-origins: ${CORS_ALLOWED_ORIGINS:${FRONTEND_URL:http://localhost:5173}}
+  password:
+    generator:
+      upper: ${UPPER:ABCDEFGHIJKLMNOPQRSTUVWXYZ}
+      lower: ${LOWER:abcdefghijklmnopqrstuvwxyz}
+      digits: ${DIGITS:0123456789}
+  brevo:
+    api-key: ${BREVO_API_KEY}
+    sender-email: ${BREVO_SENDER_EMAIL}
+    sender-name: ${BREVO_SENDER_NAME:loadmaster}
+    security:
+      otp-hmac-secret: ${OTP_HMAC_SECRET}

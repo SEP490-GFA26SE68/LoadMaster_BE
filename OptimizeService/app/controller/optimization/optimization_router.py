@@ -1,16 +1,23 @@
 from typing import List, Any
-from fastapi import APIRouter, Depends, BackgroundTasks, status
+from fastapi import APIRouter, Depends, BackgroundTasks, status, HTTPException
 from sqlalchemy.orm import Session
 
 from app.config.database import get_db
+from app.config.diagnostics import mark
 from app.dto.api_response import ApiResponse
+from app.dto.optimization.engine.problem_request import PinnedData
 from app.dto.request.optimization_request import OptimizationJobRequest
+from app.exception.app_exception import AppException
+from app.exception.error_code import ErrorCode
 from app.dto.response.load_plan_response import LoadPlanResponse
 from app.dto.response.optimization_job_response import OptimizationJobResponse
-from app.service.auth.auth_dependency import require_role
+from app.dto.response.optimization_dispatch_response import OptimizationDispatchResponse
+from app.service.optimize.authorized_job_dispatch import require_authorized_job
+from app.service.auth.auth_dependency import require_optimization_service
 from app.service.optimize.async_optimization_runner import AsyncOptimizationRunner
 from app.service.optimize.load_plan_service import LoadPlanService
 from app.service.optimize.optimization_job_service import OptimizationJobService
+from app.service.optimize.pinned_set_validator import pinned_set_issues
 
 router = APIRouter(prefix="/api/v1/optimization", tags=["Optimization"])
 
@@ -24,7 +31,10 @@ def get_load_plan_service() -> LoadPlanService:
 
 
 def get_async_runner() -> AsyncOptimizationRunner:
-    return AsyncOptimizationRunner()
+    mark("runner_dependency_initialization")
+    runner = AsyncOptimizationRunner()
+    mark("runner_dependency_ready")
+    return runner
 
 
 @router.post(
@@ -38,18 +48,37 @@ async def submit_job(
     db: Session = Depends(get_db),
     job_service: OptimizationJobService = Depends(get_optimization_job_service),
     runner: AsyncOptimizationRunner = Depends(get_async_runner),
-    current_user: dict = Depends(require_role("DISPATCHER", "ADMIN")),
+        service_claims: dict = Depends(require_optimization_service),
 ) -> ApiResponse[Any]:
     """
     Tạo và khởi chạy tác vụ tối ưu xếp hàng (bất đồng bộ).
     Trả về 202 Accepted kèm job_id.
     """
-    job = job_service.create_job(trip_id=request.trip_id, config=request, db=db)
-    background_tasks.add_task(runner.run, job.job_uuid, db=db)
-    return ApiResponse.ok(
-        data={"job_id": job.job_uuid},
-        message="Tác vụ tối ưu đã được khởi tạo",
-    )
+    if not request.job_uuid:
+        raise HTTPException(status_code=422, detail="Spring-reserved job_uuid is required")
+    mark("authorization_started", job_uuid=request.job_uuid, trip_id=request.trip_id)
+    job = require_authorized_job(request.job_uuid, request.trip_id, db)
+    mark("authorization_completed")
+    if getattr(job, "execution_generation", None) is not None:
+        raise HTTPException(status_code=409, detail="V2 job requires the V2 dispatch protocol")
+    if request.pinned_placements:
+        # RERUN is not admitted/billed by Spring yet. Never turn INITIAL into an unreserved rerun.
+        raise AppException(ErrorCode.UNAUTHORIZED)
+    if job.status == "PENDING":
+        mark("packing_profile_validation_started")
+        runner.validate_trip_profile_orientations(request.trip_id, db)
+        mark("packing_profile_validation_completed")
+        background_tasks.add_task(runner.run, job.job_uuid)
+        mark("background_task_scheduled")
+        dispatch_state = "ACCEPTED"
+    elif job.status == "RUNNING":
+        dispatch_state = "ALREADY_RUNNING"
+    else:
+        dispatch_state = "ALREADY_TERMINAL"
+    mark("ack_202_prepared")
+    return ApiResponse.ok(data=OptimizationDispatchResponse(
+        job_id=job.job_uuid, status=job.status, dispatch_state=dispatch_state),
+        message="Reserved optimization job acknowledged")
 
 
 @router.get(
@@ -60,7 +89,7 @@ async def get_job(
     id: str,
     db: Session = Depends(get_db),
     job_service: OptimizationJobService = Depends(get_optimization_job_service),
-    current_user: dict = Depends(require_role("DISPATCHER", "ADMIN")),
+        service_claims: dict = Depends(require_optimization_service),
 ) -> ApiResponse[OptimizationJobResponse]:
     """
     Lấy thông tin và trạng thái hiện tại của job theo ID hoặc UUID.
@@ -90,7 +119,7 @@ async def get_job_plans(
     id: str,
     db: Session = Depends(get_db),
     load_plan_service: LoadPlanService = Depends(get_load_plan_service),
-    current_user: dict = Depends(require_role("DISPATCHER", "ADMIN")),
+        service_claims: dict = Depends(require_optimization_service),
 ) -> ApiResponse[List[LoadPlanResponse]]:
     """
     Lấy danh sách các phương án xếp hàng (LoadPlan) được sinh ra từ job.

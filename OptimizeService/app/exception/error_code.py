@@ -8,6 +8,12 @@ class ErrorCode(str, Enum):
     VALIDATION_ERROR = ("VALIDATION_ERROR", "Lỗi xác thực dữ liệu", 400)
     RESOURCE_NOT_FOUND = ("RESOURCE_NOT_FOUND", "Không tìm thấy tài nguyên yêu cầu", 404)
 
+    PACKING_PROFILE_ORIENTATION_INVALID = (
+        "PACKING_PROFILE_ORIENTATION_INVALID",
+        "PACKING_PROFILE_ORIENTATION_INVALID: expected CSV profile IDs 0..5 or orientation names LWH, WLH, LHW, WHL, HLW, HWL",
+        400,
+    )
+
     # Auth errors
     UNAUTHENTICATED = ("UNAUTHENTICATED", "Yêu cầu xác thực tài khoản", 401)
     UNAUTHORIZED = ("UNAUTHORIZED", "Bạn không có quyền thực hiện hành động này", 403)
@@ -27,9 +33,13 @@ class ErrorCode(str, Enum):
     AUTH_ERROR = ("AUTH_ERROR", "Lỗi xác thực với Engine tối ưu", 401)
     AUTH_FORBIDDEN = ("AUTH_FORBIDDEN", "Không có quyền gọi Engine tối ưu", 403)
     LOAD_PLAN_NOT_FOUND = ("LOAD_PLAN_NOT_FOUND", "Không tìm thấy kế hoạch xếp hàng", 404)
+    PLAN_STALE = ("PLAN_STALE", "Load plan is stale", 409)
+    PLAN_TRIP_NOT_PLANNED = ("PLAN_TRIP_NOT_PLANNED", "Trip must be PLANNED to approve a load plan", 409)
     PLAN_ALREADY_APPROVED = ("PLAN_ALREADY_APPROVED", "Kế hoạch xếp hàng này đã được phê duyệt", 400)
     PLAN_HAS_NO_PLACEMENTS = ("PLAN_HAS_NO_PLACEMENTS", "Kế hoạch xếp hàng không có kiện hàng nào", 400)
     PLAN_LIFO_INVALID = ("PLAN_LIFO_INVALID", "Thứ tự dỡ hàng LIFO không hợp lệ", 400)
+    INSUFFICIENT_CREDITS = ("INSUFFICIENT_CREDITS", "Công ty không đủ credit để thực hiện tối ưu", 402)
+    PINNED_SET_INVALID = ("PINNED_SET_INVALID", "Bộ kiện đã ghim không đứng vững; chưa chạy tối ưu", 400)
 
     def __new__(cls, code: str, message: str, http_status: int):
         obj = str.__new__(cls, code)

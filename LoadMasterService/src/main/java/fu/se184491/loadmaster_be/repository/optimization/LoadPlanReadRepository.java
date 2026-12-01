@@ -1,0 +1,415 @@
+package fu.se184491.loadmaster_be.repository.optimization;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import fu.se184491.loadmaster_be.dto.response.optimization.LoadPlanDetailResponse;
+import fu.se184491.loadmaster_be.dto.response.optimization.DataWarningResponse;
+import fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobProgressResponse;
+import fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobStatusResponse;
+import fu.se184491.loadmaster_be.dto.response.optimization.PlacementDetailResponse;
+import fu.se184491.loadmaster_be.dto.response.optimization.UnplacedPackageResponse;
+import fu.se184491.loadmaster_be.service.optimization.manual.ManualLayoutValidator;
+import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.TimeZone;
+
+/**
+ * Đọc phương án xếp hàng bằng SQL thuần.
+ *
+ * <p>Các bảng {@code load_plans}, {@code package_placements}, {@code unplaced_packages},
+ * {@code optimization_jobs} do dịch vụ tối ưu (Python) ghi: toạ độ là số thập phân, mã thuật
+ * toán và mã lý do có giá trị ngoài enum của Java. Đọc qua entity JPA sẽ cắt số hoặc lỗi enum,
+ * nên lớp này đọc thẳng cột và giữ chuỗi như đã lưu.</p>
+ */
+@Repository
+@RequiredArgsConstructor
+public class LoadPlanReadRepository {
+
+    /** Chủ của một job: chuyến và công ty của chuyến. */
+    public record JobOwner(Long jobId, String jobUuid, Long tripId, Long companyId) {
+    }
+
+    /** Phương án kèm mã công ty của chuyến. */
+    public record PlanWithCompany(LoadPlanDetailResponse plan, Long companyId) {
+    }
+
+    public record PlacementRow(Long planId, PlacementDetailResponse placement) {
+    }
+
+    public record UnplacedRow(Long planId, UnplacedPackageResponse unplaced) {
+    }
+
+    private static final String PLAN_SELECT = """
+            SELECT lp.id, lp.job_id, lp.plan_name, lp.version, lp.parent_plan_id,
+                   lp.packed_items_count, lp.volume_utilization, lp.weight_utilization,
+                   lp.is_approved, lp.approved_by, u.full_name AS approved_by_name,
+                   lp.cog_x, lp.cog_y, lp.cog_z, lp.front_axle_load, lp.rear_axle_load,
+                   lp.rehandling_count, lp.objective AS plan_objective, lp.candidate_label,
+                   lp.algorithm_name AS plan_algorithm,
+                   COALESCE(lp.manually_edited, FALSE) AS manually_edited,
+                   COALESCE(lp.is_stale, FALSE) AS is_stale,
+                   lp.plan_score, lp.candidate_profile, lp.duplicate_of,
+                   j.job_uuid, j.trip_id, j.status AS job_status, j.objective,
+                   j.algorithm_name, j.computation_ms, j.vehicle_id, t.company_id
+            FROM load_plans lp
+            JOIN optimization_jobs j ON j.id = lp.job_id
+            JOIN trips t ON t.id = j.trip_id
+            LEFT JOIN users u ON u.id = lp.approved_by
+            """;
+
+    // Cả Java lẫn dịch vụ tối ưu ghi created_at theo giờ Việt Nam, không múi giờ.
+    private static final TimeZone VIETNAM = TimeZone.getTimeZone("Asia/Ho_Chi_Minh");
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    private static final RowMapper<LoadPlanDetailResponse> PLAN_MAPPER = (rs, i) -> mapPlan(rs);
+
+    private final NamedParameterJdbcTemplate jdbc;
+
+    public Optional<JobOwner> findJobOwner(String jobUuid) {
+        List<JobOwner> rows = jdbc.query("""
+                        SELECT j.id, j.job_uuid, j.trip_id, t.company_id
+                        FROM optimization_jobs j
+                        JOIN trips t ON t.id = j.trip_id
+                        WHERE j.job_uuid = :key
+                        """,
+                Map.of("key", jobUuid),
+                (rs, i) -> new JobOwner(
+                        rs.getLong("id"),
+                        rs.getString("job_uuid"),
+                        rs.getLong("trip_id"),
+                        nullableLong(rs, "company_id")));
+        return rows.stream().findFirst();
+    }
+
+    public Optional<PlanWithCompany> findPlan(Long planId) {
+        List<PlanWithCompany> rows = jdbc.query(PLAN_SELECT + " WHERE lp.id = :id",
+                Map.of("id", planId),
+                (rs, i) -> new PlanWithCompany(mapPlan(rs), nullableLong(rs, "company_id")));
+        return rows.stream().findFirst();
+    }
+
+    public List<LoadPlanDetailResponse> findPlansByTrip(Long tripId) {
+        return jdbc.query(PLAN_SELECT + " WHERE j.trip_id = :tripId ORDER BY lp.id",
+                Map.of("tripId", tripId), PLAN_MAPPER);
+    }
+
+    /** Trạng thái một job kèm số phương án đã lưu có kiện xếp được. */
+    public Optional<OptimizationJobStatusResponse> findJobStatus(Long jobId) {
+        List<OptimizationJobStatusResponse> rows = jdbc.query("""
+                        SELECT j.id, j.job_uuid, j.trip_id, j.objective, j.time_limit_sec, j.status,
+                               j.computation_ms, j.created_at, j.algorithm_name, j.failure_code, j.data_warnings,
+                               j.progress,
+                               CASE WHEN j.status = 'RUNNING' AND j.execution_started_at IS NOT NULL
+                                    THEN CAST(EXTRACT(EPOCH FROM (clock_timestamp() - j.execution_started_at)) * 1000 AS BIGINT)
+                               END AS elapsed_ms,
+                               (SELECT CASE WHEN tx.amount=0 THEN 'ZERO_DEBIT'
+                                    WHEN tx.refunded THEN 'REFUNDED'
+                                    WHEN j.execution_generation IS NOT NULL AND ((j.status IN ('TIMEOUT','NO_SOLUTION') AND j.execution_generation>0 AND j.execution_started_at IS NOT NULL)
+                OR (j.status='FAILED' AND (
+                  (j.failure_code='PACKING_PROFILE_ORIENTATION_INVALID' AND j.execution_generation=0 AND j.execution_started_at IS NULL)
+                  OR (j.failure_code='ENGINE_EXECUTION_FAILED' AND j.execution_generation>0 AND j.execution_started_at IS NOT NULL)
+                  OR (j.failure_code='DISPATCH_EXPIRED' AND j.execution_generation=1 AND j.execution_started_at IS NULL)
+                  OR (j.failure_code='LEASE_EXPIRED' AND j.execution_generation>=2))))
+                                      THEN 'REFUND_PENDING' ELSE 'CHARGED' END
+                                FROM credit_transactions tx WHERE tx.reference=j.job_uuid AND tx.type='USAGE' LIMIT 1) AS credit_status,
+                               (SELECT COUNT(*) FROM load_plans lp
+                                WHERE lp.job_id = j.id AND COALESCE(lp.packed_items_count, 0) > 0) AS packed_plans,
+                               (SELECT COALESCE(MAX(per_plan.pins), 0) FROM (
+                                    SELECT COUNT(*) AS pins FROM package_placements pp
+                                    JOIN load_plans lp ON lp.id = pp.load_plan_id
+                                    WHERE lp.job_id = j.id AND pp.pinned = TRUE
+                                    GROUP BY lp.id) per_plan) AS pinned_count
+                        FROM optimization_jobs j
+                        WHERE j.id = :id
+                        """,
+                Map.of("id", jobId),
+                (rs, i) -> {
+                    Timestamp createdAt = rs.getTimestamp("created_at", Calendar.getInstance(VIETNAM));
+                    return OptimizationJobStatusResponse.builder()
+                            .id(rs.getLong("id"))
+                            .jobId(rs.getString("job_uuid"))
+                            .tripId(nullableLong(rs, "trip_id"))
+                            .objective(rs.getString("objective"))
+                            .timeLimitSec(nullableInt(rs, "time_limit_sec"))
+                            .status(rs.getString("status"))
+                            .computationMs(nullableLong(rs, "computation_ms"))
+                            .runAlgorithm(rs.getString("algorithm_name"))
+                            .createdAt(createdAt == null ? null : createdAt.toInstant())
+                            .packedPlanCount(rs.getInt("packed_plans"))
+                            .pinnedCount(rs.getInt("pinned_count"))
+                            .failureCode(rs.getString("failure_code"))
+                            .creditStatus(rs.getString("credit_status"))
+                            .dataWarnings(dataWarnings(rs))
+                            .elapsedMs(nullableLong(rs, "elapsed_ms"))
+                            .progress(progress(rs))
+                            .build();
+                });
+        return rows.stream().findFirst();
+    }
+
+    public List<LoadPlanDetailResponse> findPlansByJob(Long jobId) {
+        return jdbc.query(PLAN_SELECT + " WHERE lp.job_id = :jobId ORDER BY lp.id",
+                Map.of("jobId", jobId), PLAN_MAPPER);
+    }
+
+    /** Kiện đã xếp của các phương án, theo phương án rồi thứ tự xếp. */
+    public List<PlacementRow> findPlacements(Collection<Long> planIds) {
+        if (planIds.isEmpty()) {
+            return List.of();
+        }
+        return jdbc.query("""
+                        SELECT pp.id, pp.load_plan_id, pp.package_id, p.package_code, p.tracking_barcode,
+                               p.actual_weight_kg, pp.pos_x, pp.pos_y, pp.pos_z,
+                               pp.packed_length, pp.packed_width, pp.packed_height,
+                               pp.rotation_type, pp.step_sequence, pp.pinned,
+                               pp.stop_zone_id, ds.stop_name, ds.stop_sequence,
+                               pp.reason_codes, pp.stack_pressure_kg_m2, pp.top_load_capacity_kg_m2,
+                               pp.support_ratio, pp.distance_to_door_cm,
+                               pt.id AS package_type_id, pt.rotation_allowed,
+                               pt.allow_rotate_x, pt.allow_rotate_y, pt.allow_rotate_z, cpp.upright_only
+                        FROM package_placements pp
+                        LEFT JOIN packages p ON p.id = pp.package_id
+                        LEFT JOIN package_types pt ON pt.id = p.package_type_id
+                        LEFT JOIN cargo_package_packing_profiles cpp ON cpp.package_id = p.id
+                        LEFT JOIN delivery_stops ds ON ds.id = pp.stop_zone_id
+                        WHERE pp.load_plan_id IN (:ids)
+                        ORDER BY pp.load_plan_id, pp.step_sequence, pp.id
+                        """,
+                Map.of("ids", planIds),
+                (rs, i) -> new PlacementRow(rs.getLong("load_plan_id"), PlacementDetailResponse.builder()
+                        .id(rs.getLong("id"))
+                        .packageId(nullableLong(rs, "package_id"))
+                        .packageCode(rs.getString("package_code"))
+                        .trackingBarcode(rs.getString("tracking_barcode"))
+                        .weightKg(rs.getBigDecimal("actual_weight_kg"))
+                        .posX(rs.getBigDecimal("pos_x"))
+                        .posY(rs.getBigDecimal("pos_y"))
+                        .posZ(rs.getBigDecimal("pos_z"))
+                        .packedLength(rs.getBigDecimal("packed_length"))
+                        .packedWidth(rs.getBigDecimal("packed_width"))
+                        .packedHeight(rs.getBigDecimal("packed_height"))
+                        .rotationType(nullableInt(rs, "rotation_type"))
+                        .stepSequence(nullableInt(rs, "step_sequence"))
+                        .pinned(rs.getBoolean("pinned"))
+                        .stopId(nullableLong(rs, "stop_zone_id"))
+                        .stopName(rs.getString("stop_name"))
+                        .stopSequence(nullableInt(rs, "stop_sequence"))
+                        .allowedRotations(allowedRotations(rs))
+                        // Lý do đặt và số đo của chỗ đặt (V57): dịch vụ tối ưu ghi khi cờ PLAN_SCORE_J bật, không thì trống.
+                        .reasonCodes(PlanScoreJson.reasonCodes(rs.getString("reason_codes")))
+                        .stackPressureKgM2(rs.getBigDecimal("stack_pressure_kg_m2"))
+                        .topLoadCapacityKgM2(rs.getBigDecimal("top_load_capacity_kg_m2"))
+                        .supportRatio(rs.getBigDecimal("support_ratio"))
+                        .distanceToDoorCm(rs.getBigDecimal("distance_to_door_cm"))
+                        .build()));
+    }
+
+    /**
+     * Hướng kiện được nhận khi chỉnh tay: như dịch vụ tối ưu đọc loại kiện (không có loại kiện thì không xoay), bỏ hướng nằm
+     * nghiêng khi kiện phải giữ thẳng đứng, cộng hướng đang xếp.
+     */
+    private static List<Integer> allowedRotations(ResultSet rs) throws SQLException {
+        boolean typed = nullableLong(rs, "package_type_id") != null;
+        Set<Integer> codes = new TreeSet<>(ManualLayoutValidator.allowedRotations(typed && rs.getBoolean("rotation_allowed"),
+                rs.getBoolean("allow_rotate_x"), rs.getBoolean("allow_rotate_y"), rs.getBoolean("allow_rotate_z"),
+                rs.getBoolean("upright_only")));
+        Integer current = nullableInt(rs, "rotation_type");
+        codes.add(current == null || current < 0 || current > 5 ? 0 : current);
+        return List.copyOf(codes);
+    }
+
+    public List<UnplacedRow> findUnplaced(Collection<Long> planIds) {
+        if (planIds.isEmpty()) {
+            return List.of();
+        }
+        return jdbc.query("""
+                        SELECT up.load_plan_id, up.package_id, p.package_code, p.tracking_barcode,
+                               up.rejection_reason, up.violated_constraints, p.actual_length, p.actual_width,
+                               p.actual_height, p.actual_weight_kg
+                        FROM unplaced_packages up
+                        LEFT JOIN packages p ON p.id = up.package_id
+                        WHERE up.load_plan_id IN (:ids)
+                        ORDER BY up.load_plan_id, up.id
+                        """,
+                Map.of("ids", planIds),
+                (rs, i) -> new UnplacedRow(rs.getLong("load_plan_id"), UnplacedPackageResponse.builder()
+                        .packageId(nullableLong(rs, "package_id"))
+                        .packageCode(rs.getString("package_code"))
+                        .trackingBarcode(rs.getString("tracking_barcode"))
+                        .reason(rs.getString("rejection_reason"))
+                        .violatedConstraints(violatedConstraints(rs))
+                        .lengthCm(rs.getBigDecimal("actual_length"))
+                        .widthCm(rs.getBigDecimal("actual_width"))
+                        .heightCm(rs.getBigDecimal("actual_height"))
+                        .weightKg(rs.getBigDecimal("actual_weight_kg"))
+                        .build()));
+    }
+
+    private static LoadPlanDetailResponse mapPlan(ResultSet rs) throws SQLException {
+        return LoadPlanDetailResponse.builder()
+                .id(rs.getLong("id"))
+                .tripId(nullableLong(rs, "trip_id"))
+                .vehicleId(nullableLong(rs, "vehicle_id"))
+                .jobId(nullableLong(rs, "job_id"))
+                .jobUuid(rs.getString("job_uuid"))
+                .jobStatus(rs.getString("job_status"))
+                // Mục tiêu của phương án ứng viên; phương án cũ không có thì lấy của job.
+                .objective(Optional.ofNullable(rs.getString("plan_objective")).orElse(rs.getString("objective")))
+                .candidateLabel(rs.getString("candidate_label"))
+                // Thuật toán đã tạo ra phương án; phương án cũ không có thì lấy của job.
+                .algorithmName(Optional.ofNullable(rs.getString("plan_algorithm")).orElse(rs.getString("algorithm_name")))
+                .runAlgorithm(rs.getString("algorithm_name"))
+                // Bản chỉnh tay không chạy bộ tối ưu: thời gian chạy của job không phải của nó.
+                .computationMs(rs.getBoolean("manually_edited") ? null : nullableLong(rs, "computation_ms"))
+                .planName(rs.getString("plan_name"))
+                .version(nullableInt(rs, "version"))
+                .parentPlanId(nullableLong(rs, "parent_plan_id"))
+                .packedItemsCount(nullableInt(rs, "packed_items_count"))
+                .volumeUtilization(rs.getBigDecimal("volume_utilization"))
+                .weightUtilization(rs.getBigDecimal("weight_utilization"))
+                .approved(rs.getBoolean("is_approved"))
+                .approvedById(nullableLong(rs, "approved_by"))
+                .approvedByName(rs.getString("approved_by_name"))
+                .cogX(rs.getBigDecimal("cog_x"))
+                .cogY(rs.getBigDecimal("cog_y"))
+                .cogZ(rs.getBigDecimal("cog_z"))
+                .frontAxleLoad(rs.getBigDecimal("front_axle_load"))
+                .rearAxleLoad(rs.getBigDecimal("rear_axle_load"))
+                .rehandlingCount(nullableInt(rs, "rehandling_count"))
+                .manuallyEdited(rs.getBoolean("manually_edited"))
+                .stale(rs.getBoolean("is_stale"))
+                // Điểm J và hồ sơ (V57): trống khi cờ PLAN_SCORE_J tắt lúc chạy, phương án cũ, bản chỉnh tay, bản chạy lại.
+                .candidateProfile(rs.getString("candidate_profile"))
+                .duplicateOf(rs.getString("duplicate_of"))
+                .planScore(PlanScoreJson.planScore(rs.getString("plan_score")))
+                .build();
+    }
+
+    private static Long nullableLong(ResultSet rs, String column) throws SQLException {
+        long value = rs.getLong(column);
+        return rs.wasNull() ? null : value;
+    }
+
+    /** Cảnh báo dữ liệu do OptimizeService ghi: [{"code": "...", "package_ids": ["..."]}]. Trống / hỏng → []. */
+    private static List<DataWarningResponse> dataWarnings(ResultSet rs) throws SQLException {
+        String raw = rs.getString("data_warnings");
+        if (raw == null || raw.isBlank()) {
+            return List.of();
+        }
+        try {
+            JsonNode node = JSON.readTree(raw);
+            if (node == null || !node.isArray()) {
+                return List.of();
+            }
+            List<DataWarningResponse> warnings = new ArrayList<>();
+            for (JsonNode item : node) {
+                if (item == null || !item.hasNonNull("code") || !item.get("code").isTextual()) {
+                    continue;
+                }
+                List<String> ids = new ArrayList<>();
+                JsonNode idNodes = item.get("package_ids");
+                if (idNodes != null && idNodes.isArray()) {
+                    idNodes.forEach(id -> ids.add(id.asText()));
+                }
+                warnings.add(new DataWarningResponse(item.get("code").asText(), List.copyOf(ids)));
+            }
+            return List.copyOf(warnings);
+        } catch (Exception ignored) {
+            return List.of();
+        }
+    }
+
+    private static final Set<String> PROGRESS_STAGES = Set.of("BUILDING", "IMPROVING", "SELECTING", "SAVING");
+
+    /**
+     * Tiến độ sống do OptimizeService ghi (V58, khoá snake_case). Cột trống, JSON hỏng hay giai đoạn lạ → null;
+     * khoá nào thiếu hoặc sai kiểu thì riêng trường đó null — không bịa số.
+     */
+    private static OptimizationJobProgressResponse progress(ResultSet rs) throws SQLException {
+        String raw = rs.getString("progress");
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            JsonNode node = JSON.readTree(raw);
+            if (node == null || !node.isObject() || !node.path("stage").isTextual()
+                    || !PROGRESS_STAGES.contains(node.get("stage").asText())) {
+                return null;
+            }
+            return new OptimizationJobProgressResponse(
+                    node.get("stage").asText(),
+                    node.path("algorithm").isTextual() ? node.get("algorithm").asText() : null,
+                    jsonInt(node, "layouts_tried"),
+                    jsonInt(node, "total_packages"),
+                    jsonInt(node, "best_placed_count"),
+                    node.path("best_volume_percent").isNumber() ? node.get("best_volume_percent").asDouble() : null,
+                    jsonInstant(node, "updated_at"));
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static Integer jsonInt(JsonNode node, String key) {
+        JsonNode value = node.path(key);
+        return value.isIntegralNumber() && value.canConvertToInt() ? value.asInt() : null;
+    }
+
+    private static Instant jsonInstant(JsonNode node, String key) {
+        JsonNode value = node.path(key);
+        if (!value.isTextual()) {
+            return null;
+        }
+        try {
+            return Instant.parse(value.asText());
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    /** JSON array do OptimizeService ghi; cột trống hoặc JSON hỏng thì không bịa mã. */
+    private static List<String> violatedConstraints(ResultSet rs) throws SQLException {
+        String raw = rs.getString("violated_constraints");
+        if (raw == null || raw.isBlank() || "null".equals(raw.trim()) || "[]".equals(raw.trim())) {
+            return List.of();
+        }
+        try {
+            JsonNode node = JSON.readTree(raw);
+            if (node == null || !node.isArray()) {
+                return List.of();
+            }
+            List<String> codes = new ArrayList<>();
+            for (JsonNode item : node) {
+                if (item != null && item.isTextual()) {
+                    String code = item.asText().trim();
+                    if (!code.isEmpty()) {
+                        codes.add(code);
+                    }
+                }
+            }
+            return List.copyOf(codes);
+        } catch (Exception ignored) {
+            return List.of();
+        }
+    }
+
+    private static Integer nullableInt(ResultSet rs, String column) throws SQLException {
+        int value = rs.getInt(column);
+        return rs.wasNull() ? null : value;
+    }
+}

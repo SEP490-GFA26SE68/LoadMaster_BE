@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import uuid
 from typing import Optional, Union
-from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.constant.optimization.job_status import OptimizationJobStatus
@@ -14,35 +12,30 @@ from app.exception.error_code import ErrorCode
 from app.repository.optimization.optimization_job_repository import OptimizationJobRepository
 
 
+class JobAlreadyFinishedError(Exception):
+    """Job đã ở trạng thái cuối: không ghi đè, rollback phần kết quả đến muộn trong cùng giao dịch."""
+
+    def __init__(self, current_status: str):
+        self.current_status = current_status
+        super().__init__(f"Optimization job already finished with status {current_status}")
+
+
 class OptimizationJobService:
     def __init__(self, repository: Optional[OptimizationJobRepository] = None):
         self.repository = repository or OptimizationJobRepository()
 
+
     def create_job(
-        self,
-        trip_id: Union[UUID, str],
-        config: OptimizationJobRequest,
-        db: Session,
+            self,
+            trip_id: int,
+            config: OptimizationJobRequest,
+            db: Session,
     ) -> OptimizationJob:
         """
-        Tạo optimization job mới cho trip.
-        Kiểm tra trip có tồn tại, khởi tạo job với status PENDING và UUID ngẫu nhiên.
+        Retired: Spring Boot creates and charges jobs in one transaction.
         """
-        trip_str = str(trip_id)
-        trip = db.query(Trip).filter(Trip.id == trip_str).first()
-        if not trip:
-            raise AppException(ErrorCode.TRIP_NOT_FOUND)
+        raise AppException(ErrorCode.UNAUTHORIZED)  # Spring is the sole job/credit admission authority.
 
-        objective_val = config.objective.value if hasattr(config.objective, "value") else str(config.objective)
-        job = OptimizationJob(
-            trip_id=trip_str,
-            job_uuid=str(uuid.uuid4()),
-            objective=objective_val,
-            time_limit_sec=config.time_limit_sec,
-            status=OptimizationJobStatus.PENDING.value,
-            algorithm_name=config.algorithm_name,
-        )
-        return self.repository.create(job, db)
 
     def get_job(self, job_uuid: str, db: Session) -> OptimizationJob:
         """
@@ -54,11 +47,8 @@ class OptimizationJobService:
             raise AppException(ErrorCode.OPTIMIZATION_JOB_NOT_FOUND)
         return job
 
-    def find_by_trip_id(self, trip_id: Union[UUID, str], db: Session) -> list[OptimizationJob]:
-        """
-        Tìm tất cả jobs theo trip_id.
-        """
-        return self.repository.find_by_trip_id(str(trip_id), db)
+    def find_by_trip_id(self, trip_id: int, db: Session) -> list[OptimizationJob]:
+        return self.repository.find_by_trip_id(trip_id, db)
 
     def find_by_status(
         self,
@@ -82,8 +72,13 @@ class OptimizationJobService:
         Status flow: PENDING -> RUNNING -> COMPLETED / FAILED / TIMEOUT / NO_SOLUTION / PARTIAL
         """
         job = self.get_job(job_uuid, db)
+        if job.execution_generation is not None:
+            raise RuntimeError("V2 status changes require ownership protocol")
         status_val = status.value if hasattr(status, "value") else str(status)
-        job.status = status_val
-        if computation_ms is not None:
-            job.computation_ms = computation_ms
-        return self.repository.update(job, db)
+        # Quyết định nằm ở câu UPDATE có điều kiện, không ở lần đọc trên: lượt ghi cùng lúc của Java không lọt qua.
+        if not self.repository.transition_unfinished(str(job_uuid), status_val, computation_ms, db):
+            db.rollback()
+            raise JobAlreadyFinishedError(self.get_job(job_uuid, db).status)
+        db.commit()
+        db.refresh(job)
+        return job

@@ -36,10 +36,27 @@ build/
 ### Environment Variables ###
 .env
 *.env.local
+!.env.example
 
 ### Internal Issue Tracker ###
 issues/
 issues.md
 
 ### Local Notes ###
-Optimization.txt
+Optimization.txt
+
+application-local.yml
+.vscode/
+
+# Local documentation and Codex reports
+docs/
+
+# Local Codex reports
+/LoadMasterService/docs/reports/
+/LoadMasterService/docs/audits/
+/LoadMasterService/docs/screenshots/
+
+# JVM crash diagnostics
+hs_err_pid*.log
+replay_pid*.log
+*.hprof

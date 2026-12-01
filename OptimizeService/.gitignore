@@ -57,6 +57,7 @@ venv/
 ENV/
 env.bak/
 venv.bak/
+.idea
 
 # IDE / Editor files
 .idea/
@@ -68,3 +69,9 @@ venv.bak/
 # OS files
 .DS_Store
 Thumbs.db
+issues 2/
+
+# Generated local merge-repair evidence; retain offline_pytest.py as test source.
+/docs/reports/merge-repair/*.log
+/docs/reports/merge-repair/*.xml
+/docs/reports/merge-repair/python-comparison.json

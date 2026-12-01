@@ -1,0 +1,90 @@
+name: Lumo eval
+
+# Chấm Lumo Assistant với mô hình thật (tốn token, nên không chạy ở mọi lần push). Chạy tay và chọn nhóm, hoặc gắn nhãn
+# "lumo-eval" vào PR vào develop (gỡ rồi gắn lại nhãn để chấm lần nữa). Không có secret ANTHROPIC_API_KEY thì kết thúc xanh.
+on:
+  workflow_dispatch:
+    inputs:
+      group:
+        description: 'Nhóm ca (KD: Lumo soạn nháp kiến thức; chinh: A H P M W)'
+        type: choice
+        default: A
+        options: [A, B, C, D, E, H, M, P, W, KD, chinh]
+  pull_request:
+    branches: [develop]
+    types: [labeled]
+
+concurrency:
+  group: lumo-eval-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    name: Lumo eval (mô hình thật)
+    # PR từ fork không có secret và không được chạy
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.label.name == 'lumo-eval' &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: LoadMasterService
+    steps:
+      - name: Kiểm khoá API
+        id: key
+        working-directory: .
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -n "$ANTHROPIC_API_KEY" ]; then
+            echo "has=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Chưa có secret ANTHROPIC_API_KEY nên không chấm Lumo."
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.key.outputs.has == 'true'
+
+      - uses: actions/setup-java@v4
+        if: steps.key.outputs.has == 'true'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      # H2 trong bộ nhớ, dữ liệu mẫu của bộ chấm: không cần .env, Supabase hay Keycloak
+      - name: Chấm
+        if: steps.key.outputs.has == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ASSISTANT_EVAL: 'true'
+          JAVA_TOOL_OPTIONS: -Duser.timezone=Asia/Ho_Chi_Minh
+          GROUP: ${{ github.event_name == 'workflow_dispatch' && inputs.group || 'chinh' }}
+        run: |
+          case "$GROUP" in
+            chinh) groups="A H P M W" ;;
+            *) groups="$GROUP" ;;
+          esac
+          failed=0
+          for g in $groups; do
+            if [ "$g" = KD ]; then test=KnowledgeDraftEvalTest; else test="AssistantEvalTest#group$g"; fi
+            echo "::group::Nhóm $g"
+            sh ./mvnw -B -ntp -q test -Dtest="$test" || failed=1
+            echo "::endgroup::"
+          done
+          exit $failed
+
+      - name: Tải báo cáo
+        if: always() && steps.key.outputs.has == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: lumo-eval-report
+          path: LoadMasterService/target/assistant-eval-report*.md
+          if-no-files-found: ignore
+          retention-days: 30

@@ -1,0 +1,62 @@
+# Cấu hình chỉ có trên classpath của test.
+#
+# Nằm ở classpath:/config/ nên Spring Boot nạp nó SAU src/main/resources/application.yml và chỉ ghi đè đúng các khoá
+# dưới đây; phần còn lại vẫn lấy từ cấu hình chính. Mọi giá trị là giá trị giả cho test, không phải bí mật thật.
+#
+# - Profile `test` thay `dev`: các ApplicationRunner @Profile("dev") (tạo admin trên Keycloak, dữ liệu mẫu) không chạy
+#   trong test, nên test không gọi Keycloak và không cần biến DEV_ADMIN_*.
+# - Datasource mặc định là H2 trong bộ nhớ: test không bao giờ nối tới DB thật (Supabase dùng chung) dù máy có đặt
+#   DATABASE_URL. Test nào cần DB riêng vẫn tự đặt spring.datasource.url của nó.
+# Synthetic identity provider: never resolve developer/shared Keycloak during tests.
+KEYCLOAK_AUTH_URL: http://127.0.0.1:1
+
+spring:
+  profiles:
+    active: test
+  data:
+    redis:
+      # Never inherit a developer/shared Redis endpoint; no Redis operations in these DB tests.
+      url: redis://127.0.0.1:1
+  datasource:
+    url: jdbc:h2:mem:loadmaster-test;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+  flyway:
+    enabled: false
+  # Test không bao giờ gọi mô hình thật dù máy có đặt ANTHROPIC_API_KEY; test cần mô hình thì dùng mô hình giả.
+  ai:
+    anthropic:
+      api-key: ""
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: http://127.0.0.1:1/realms/loadmaster-test
+          jwk-set-uri: http://127.0.0.1:1/realms/loadmaster-test/certs
+      client:
+        registration:
+          optimization-client:
+            client-secret: test-only-client-secret
+          keycloak-admin-client:
+            client-secret: test-only-client-secret
+
+assistant:
+  enabled: false
+
+vnpay:
+  tmn-code: TESTTMN1
+  hash-secret: test-only-vnpay-hash-secret
+
+app:
+  security:
+    qr-aes-secret: test-only-qr-aes-secret
+  brevo:
+    api-key: test-only-brevo-key
+    sender-email: test@example.com
+    sender-name: LoadMaster Test
+    security:
+      otp-hmac-secret: test-only-otp-hmac-secret

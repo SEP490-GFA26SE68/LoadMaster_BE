@@ -1,12 +1,12 @@
 package fu.se184491.loadmaster_be.controller.vehicle;
 
-import fu.se184491.loadmaster_be.dto.request.vehicle.VehicleTypeRequest;
+import fu.se184491.loadmaster_be.dto.ApiResponse;
+import fu.se184491.loadmaster_be.dto.PageResponse;
+import fu.se184491.loadmaster_be.dto.request.vehicle.CreateVehicleTypeRequest;
 import fu.se184491.loadmaster_be.dto.response.vehicle.VehicleTypeResponse;
 import fu.se184491.loadmaster_be.service.vehicle.VehicleTypeService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -25,39 +25,57 @@ public class VehicleTypeController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAuthority('VEHICLE_TYPE_MANAGE')")
-    public ResponseEntity<VehicleTypeResponse> createVehicleType(@RequestBody @Valid VehicleTypeRequest request) {
-        VehicleTypeResponse response = vehicleTypeService.createVehicleType(getCurrentCompanyId(), request);
-        return new ResponseEntity<>(response, HttpStatus.CREATED);
+    @PreAuthorize("hasAuthority('VEHICLE_TYPES_CREATE')")
+    public ResponseEntity<ApiResponse<VehicleTypeResponse>> createVehicleType(
+            @Valid
+            @RequestBody
+            CreateVehicleTypeRequest request
+    ) {
+        VehicleTypeResponse response =
+                vehicleTypeService.createVehicleType(request);
+
+        return ResponseEntity
+                .status(HttpStatus.CREATED)
+                .body(
+                        ApiResponse.success(
+                                "Vehicle type created successfully",
+                                response
+                        )
+                );
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAuthority('VEHICLE_TYPE_MANAGE')")
-    public ResponseEntity<VehicleTypeResponse> updateVehicleType(
-            @PathVariable Long id, 
-            @RequestBody @Valid VehicleTypeRequest request) {
-        VehicleTypeResponse response = vehicleTypeService.updateVehicleType(getCurrentCompanyId(), id, request);
-        return ResponseEntity.ok(response);
-    }
-
-    @GetMapping("/{id}")
-    @PreAuthorize("hasAuthority('VEHICLE_TYPE_MANAGE')")
-    public ResponseEntity<VehicleTypeResponse> getVehicleTypeById(@PathVariable Long id) {
-        VehicleTypeResponse response = vehicleTypeService.getVehicleTypeById(getCurrentCompanyId(), id);
-        return ResponseEntity.ok(response);
-    }
-
-    @GetMapping
-    @PreAuthorize("hasAuthority('VEHICLE_TYPE_MANAGE')")
-    public ResponseEntity<Page<VehicleTypeResponse>> getAllVehicleTypes(Pageable pageable) {
-        Page<VehicleTypeResponse> responses = vehicleTypeService.getAllVehicleTypes(getCurrentCompanyId(), pageable);
-        return ResponseEntity.ok(responses);
+    @PreAuthorize("hasAuthority('VEHICLE_TYPES_UPDATE')")
+    public ResponseEntity<ApiResponse<VehicleTypeResponse>> updateVehicleType(
+            @PathVariable Long id,
+            @Valid @RequestBody CreateVehicleTypeRequest request
+    ) {
+        return ResponseEntity.ok(ApiResponse.success(vehicleTypeService.updateVehicleType(id, request)));
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAuthority('VEHICLE_TYPE_MANAGE')")
-    public ResponseEntity<Void> deleteVehicleType(@PathVariable Long id) {
-        vehicleTypeService.deleteVehicleType(getCurrentCompanyId(), id);
-        return ResponseEntity.noContent().build();
+    @PreAuthorize("hasAuthority('VEHICLE_TYPES_DELETE')")
+    public ResponseEntity<ApiResponse<Void>> deleteVehicleType(@PathVariable Long id) {
+        vehicleTypeService.deleteVehicleType(id);
+        return ResponseEntity.ok(ApiResponse.success("Vehicle type deleted", null));
+    }
+
+    @GetMapping
+    @PreAuthorize("hasAuthority('VEHICLE_TYPES_READ')")
+    public PageResponse<VehicleTypeResponse> getVehicleTypes(
+            @RequestParam(defaultValue = "0")
+            int page,
+
+            @RequestParam(defaultValue = "20")
+            int size,
+
+            @RequestParam(required = false)
+            String search
+    ) {
+        return vehicleTypeService.getVehicleTypes(
+                page,
+                size,
+                search
+        );
     }
 }
