@@ -31,6 +31,8 @@ public class SubscriptionPlanRequest {
     @NotNull(message = "Tier không được để trống")
     private SubscriptionTier tier;
 
+    // Không còn gói "không giới hạn" (V61): để trống thì backend không cấp credit nào, còn web đọc null là "Không giới hạn"
+    @NotNull(message = "Số credit hàng tháng không được để trống")
     @Positive(message = "Số credit hàng tháng phải lớn hơn 0")
     private Integer monthlyCredits;
 
