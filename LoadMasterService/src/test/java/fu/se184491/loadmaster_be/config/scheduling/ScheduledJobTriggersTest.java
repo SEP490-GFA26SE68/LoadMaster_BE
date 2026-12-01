@@ -34,6 +34,7 @@ class ScheduledJobTriggersTest {
         assertEquals("0 0 * * * *", scheduledOf("cleanupExpiredRegistrations").cron());
         assertEquals("0 0 1 * * ?", scheduledOf("renewSubscriptions").cron());
         assertEquals("0 0 * * * *", scheduledOf("purgeInactiveUsers").cron());
+        assertEquals("0 40 2 * * *", scheduledOf("purgeDriverRequestKeys").cron());
     }
 
     @Test
@@ -44,7 +45,8 @@ class ScheduledJobTriggersTest {
                 ScheduledJobTriggers.REGISTRATION_CLEANUP,
                 ScheduledJobTriggers.SUBSCRIPTION_RENEWAL,
                 ScheduledJobTriggers.TICKET_CHAT_CLEANUP,
-                ScheduledJobTriggers.INACTIVE_USER_PURGE);
+                ScheduledJobTriggers.INACTIVE_USER_PURGE,
+                ScheduledJobTriggers.DRIVER_REQUEST_KEY_PURGE);
         Set<Integer> keys = names.stream().map(SingleInstanceJobRunner::lockKey).collect(Collectors.toSet());
         assertEquals(names.size(), keys.size());
     }
@@ -55,6 +57,6 @@ class ScheduledJobTriggersTest {
                 .map((Method m) -> m.getAnnotation(Scheduled.class))
                 .filter(java.util.Objects::nonNull)
                 .count();
-        assertEquals(6, scheduled);
+        assertEquals(7, scheduled);
     }
 }
