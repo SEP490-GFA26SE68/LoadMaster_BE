@@ -2,6 +2,8 @@
 # để tạo admin, công ty và dữ liệu mẫu (DevAdminInitializer, DevCompanyInitializer, DevOptimizationMockInitializer);
 # chạy không đặt biến đó thì không ghi dữ liệu mẫu nào vào DB.
 spring:
+  server:
+    address: ${SERVER_ADDRESS}
   servlet:
     multipart:
       max-file-size: 10MB
