@@ -1,0 +1,2 @@
+org.springframework.boot.EnvironmentPostProcessor=\
+fu.se184491.loadmaster_be.config.DotenvEnvironmentPostProcessor

@@ -37,13 +37,13 @@ public class DevAdminInitializer implements ApplicationRunner {
     private final KeycloakAdminClient keycloakAdminClient;
     private final PlatformTransactionManager transactionManager;
 
-    @Value("${app.bootstrap.admin.email}")
+    @Value("${app.bootstrap.admin.email:admin@loadmaster.local}")
     private String adminEmail;
 
-    @Value("${app.bootstrap.admin.password}")
+    @Value("${app.bootstrap.admin.password:your-dev-admin-password}")
     private String adminPassword;
 
-    @Value("${app.bootstrap.admin.full-name}")
+    @Value("${app.bootstrap.admin.full-name:LoadMaster Admin}")
     private String adminFullName;
 
     @Value("${app.bootstrap.admin.relink:false}")

@@ -97,4 +97,22 @@ class KeycloakAdminClientTest {
         assertEquals("kc-an-123", userId);
         server.verify();
     }
+
+    @Test
+    @DisplayName("updateUserProfile kèm email chỉ đổi email, không gửi username (realm khóa username)")
+    void updateUserProfileSendsEmailWithoutUsername() {
+        server.expect(requestTo("http://keycloak.test/admin/realms/loadmaster/users/kc-1"))
+                .andExpect(method(PUT))
+                .andExpect(header("Authorization", "Bearer admin-token"))
+                .andExpect(jsonPath("$.email").value("moi@test.vn"))
+                .andExpect(jsonPath("$.username").doesNotExist())
+                .andExpect(jsonPath("$.firstName").value("An"))
+                .andExpect(jsonPath("$.lastName").value("Nguyễn Văn"))
+                .andExpect(jsonPath("$.emailVerified").value(true))
+                .andRespond(withNoContent());
+
+        client.updateUserProfile("kc-1", "Nguyễn Văn An", "moi@test.vn");
+
+        server.verify();
+    }
 }

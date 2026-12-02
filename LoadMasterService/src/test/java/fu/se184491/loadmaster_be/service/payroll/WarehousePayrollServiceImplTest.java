@@ -6,6 +6,8 @@ import fu.se184491.loadmaster_be.constant.account.UserStatus;
 import fu.se184491.loadmaster_be.constant.payroll.PayrollPeriodStatus;
 import fu.se184491.loadmaster_be.dto.request.payroll.CompanyWarehousePayrollRateRequest;
 import fu.se184491.loadmaster_be.dto.request.payroll.WarehouseBaseSalaryRequest;
+import fu.se184491.loadmaster_be.dto.request.payroll.WarehousePayrollLineRequest;
+import fu.se184491.loadmaster_be.dto.request.payroll.WarehousePayrollPenaltyRequest;
 import fu.se184491.loadmaster_be.dto.response.payroll.WarehousePayrollPeriodResponse;
 import fu.se184491.loadmaster_be.dto.response.payroll.WarehousePayrollStatementResponse;
 import fu.se184491.loadmaster_be.entity.account.User;
@@ -341,6 +343,134 @@ class WarehousePayrollServiceImplTest {
     }
 
     @Test
+    void penaltyIsSubtractedFromTheWorkersSalaryAndTheTrimmedReasonIsKept() {
+        stubOctoberDraft(octoberLine(BigDecimal.ZERO, null, false));
+
+        var response = service.setWarehousePenalty(10L, "2026-10", 31L,
+                new WarehousePayrollPenaltyRequest(new BigDecimal("50000"), "  Làm rơi kiện  "));
+
+        var line = response.workers().getFirst();
+        assertEquals(new BigDecimal("50000"), line.penaltyVnd());
+        assertEquals("Làm rơi kiện", line.penaltyNote());
+        assertEquals(new BigDecimal("4950000"), line.totalSalaryVnd());
+    }
+
+    @Test
+    void penaltyNeedsAReasonThatIsNotJustSpaces() {
+        stubOctoberDraft(octoberLine(BigDecimal.ZERO, null, false));
+
+        AppException error = assertThrows(AppException.class, () -> service.setWarehousePenalty(10L, "2026-10", 31L,
+                new WarehousePayrollPenaltyRequest(new BigDecimal("50000"), "   ")));
+
+        assertEquals(ErrorCode.PAYROLL_PENALTY_NOTE_REQUIRED, error.getErrorCode());
+    }
+
+    @Test
+    void penaltyCannotExceedTheWorkersOwnSalaryButMayEqualIt() {
+        stubOctoberDraft(octoberLine(BigDecimal.ZERO, null, false));
+
+        AppException error = assertThrows(AppException.class, () -> service.setWarehousePenalty(10L, "2026-10", 31L,
+                new WarehousePayrollPenaltyRequest(new BigDecimal("5000001"), "Làm mất kiện")));
+        assertEquals(ErrorCode.PAYROLL_PENALTY_EXCEEDS_SALARY, error.getErrorCode());
+
+        var response = service.setWarehousePenalty(10L, "2026-10", 31L,
+                new WarehousePayrollPenaltyRequest(new BigDecimal("5000000"), "Làm mất kiện"));
+        assertEquals(new BigDecimal("0"), response.workers().getFirst().totalSalaryVnd());
+    }
+
+    @Test
+    void penaltyCannotBeChangedOnALockedPayroll() {
+        WarehousePayrollPeriod locked = octoberPeriod(PayrollPeriodStatus.LOCKED, octoberLine(BigDecimal.ZERO, null, false));
+        when(periodRepository.findByCompanyIdAndPeriodStartForUpdate(10L, OCTOBER)).thenReturn(Optional.of(locked));
+
+        AppException error = assertThrows(AppException.class, () -> service.setWarehousePenalty(10L, "2026-10", 31L,
+                new WarehousePayrollPenaltyRequest(new BigDecimal("50000"), "Làm rơi kiện")));
+
+        assertEquals(ErrorCode.PAYROLL_PERIOD_LOCKED, error.getErrorCode());
+    }
+
+    @Test
+    void settingPenaltyBackToZeroRemovesItAndItsReason() {
+        stubOctoberDraft(octoberLine(new BigDecimal("50000"), "Làm rơi kiện", false));
+
+        var response = service.setWarehousePenalty(10L, "2026-10", 31L,
+                new WarehousePayrollPenaltyRequest(BigDecimal.ZERO, "Làm rơi kiện"));
+
+        var line = response.workers().getFirst();
+        assertEquals(BigDecimal.ZERO, line.penaltyVnd());
+        assertNull(line.penaltyNote());
+        assertEquals(new BigDecimal("5000000"), line.totalSalaryVnd());
+    }
+
+    @Test
+    void penaltyForAWorkerWithoutALineInThatMonthIsRefused() {
+        stubOctoberDraft(octoberLine(BigDecimal.ZERO, null, false));
+
+        AppException error = assertThrows(AppException.class, () -> service.setWarehousePenalty(10L, "2026-10", 99L,
+                new WarehousePayrollPenaltyRequest(new BigDecimal("50000"), "Làm rơi kiện")));
+
+        assertEquals(ErrorCode.USER_NOT_FOUND, error.getErrorCode());
+    }
+
+    @Test
+    void recalculatingThePayrollKeepsTheEnteredPenaltyAndKpiOverride() {
+        WarehousePayrollPeriod existing = octoberPeriod(
+                PayrollPeriodStatus.DRAFT, octoberLine(new BigDecimal("50000"), "Làm rơi kiện", false));
+        when(rateRepository.findFirstByCompanyIdAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(10L, OCTOBER))
+                .thenReturn(Optional.of(rate));
+        when(periodRepository.findByCompanyIdAndPeriodStartForUpdate(10L, OCTOBER)).thenReturn(Optional.of(existing));
+        when(userRepository.findByCompanyIdAndUserRoleTypeAndStatus(10L, UserRole.WAREHOUSE_WORKER, UserStatus.ACTIVE))
+                .thenReturn(List.of(workerA));
+        when(placementConfirmationRepository.findValidWarehouseLoadings(eq(10L), any(), any()))
+                .thenReturn(List.of(loading(workerA, tripOne, actual("22.750"), LocalDateTime.of(2026, 10, 5, 8, 0))));
+
+        var line = service.calculatePeriod(10L, "2026-10").workers().getFirst();
+
+        assertFalse(line.kpiAchieved());
+        assertEquals(new BigDecimal("0"), line.kpiBonusVnd());
+        assertEquals(new BigDecimal("50000"), line.penaltyVnd());
+        assertEquals("Làm rơi kiện", line.penaltyNote());
+        // 22,75 kg × 150,50 = 3.423,875 → 3.424 đ; KPI không đạt theo chấm tay; trừ phạt.
+        assertEquals(new BigDecimal("4953424"), line.totalSalaryVnd());
+    }
+
+    @Test
+    void updateLineMarksKpiAchievedFromTheRateBonus() {
+        stubOctoberDraft(octoberLine(BigDecimal.ZERO, null, false));
+
+        var response = service.updateLine(10L, "2026-10", 31L, new WarehousePayrollLineRequest(true));
+
+        var line = response.workers().getFirst();
+        assertTrue(line.kpiAchieved());
+        assertEquals(new BigDecimal("300000"), line.kpiBonusVnd());
+        assertEquals(new BigDecimal("5300000"), line.totalSalaryVnd());
+    }
+
+    @Test
+    void updateLineAllowsKpiWhenPeriodIsLocked() {
+        WarehousePayrollPeriod locked = octoberPeriod(PayrollPeriodStatus.LOCKED, octoberLine(BigDecimal.ZERO, null, false));
+        when(periodRepository.findByCompanyIdAndPeriodStartForUpdate(10L, OCTOBER)).thenReturn(Optional.of(locked));
+
+        var response = service.updateLine(10L, "2026-10", 31L, new WarehousePayrollLineRequest(true));
+
+        assertEquals(PayrollPeriodStatus.LOCKED, response.status());
+        assertTrue(response.workers().getFirst().kpiAchieved());
+        assertEquals(new BigDecimal("5300000"), response.workers().getFirst().totalSalaryVnd());
+    }
+
+    @Test
+    void updateLineRefusesAchievedWhenTheRateHasNoKpiBonus() {
+        rate.setKpiTargetKg(null);
+        rate.setKpiBonusVnd(BigDecimal.ZERO);
+        stubOctoberDraft(octoberLine(BigDecimal.ZERO, null, false));
+
+        AppException error = assertThrows(AppException.class,
+                () -> service.updateLine(10L, "2026-10", 31L, new WarehousePayrollLineRequest(true)));
+
+        assertEquals(ErrorCode.PAYROLL_KPI_BONUS_REQUIRED, error.getErrorCode());
+    }
+
+    @Test
     void baseSalaryDefaultsToNextMonthAndEmailsWorkerOnRaise() {
         LocalDate nextMonth = YearMonth.now(VN).plusMonths(1).atDay(1);
         when(userRepository.findById(31L)).thenReturn(Optional.of(workerA));
@@ -456,6 +586,41 @@ class WarehousePayrollServiceImplTest {
                 .id(300L).company(company).payrollRate(rate).periodStart(OCTOBER).status(status)
                 .workerPayrolls(new ArrayList<>())
                 .build();
+    }
+
+    private WarehousePayroll octoberLine(BigDecimal penalty, String note, boolean kpiAchieved) {
+        BigDecimal bonus = kpiAchieved ? new BigDecimal("300000") : BigDecimal.ZERO;
+        return WarehousePayroll.builder()
+                .id(400L)
+                .worker(workerA)
+                .baseSalaryVnd(new BigDecimal("5000000"))
+                .loadedPackages(0)
+                .loadedKg(BigDecimal.ZERO.setScale(3))
+                .loadedAmountVnd(BigDecimal.ZERO)
+                .kpiAchieved(kpiAchieved)
+                .kpiBonusVnd(bonus)
+                .penaltyVnd(penalty)
+                .penaltyNote(note)
+                .totalSalaryVnd(new BigDecimal("5000000").add(bonus).subtract(penalty))
+                .build();
+    }
+
+    private WarehousePayrollPeriod octoberPeriod(PayrollPeriodStatus status, WarehousePayroll line) {
+        WarehousePayrollPeriod payrollPeriod = WarehousePayrollPeriod.builder()
+                .id(300L)
+                .company(company)
+                .payrollRate(rate)
+                .periodStart(OCTOBER)
+                .status(status)
+                .workerPayrolls(new ArrayList<>(List.of(line)))
+                .build();
+        line.setPayrollPeriod(payrollPeriod);
+        return payrollPeriod;
+    }
+
+    private void stubOctoberDraft(WarehousePayroll line) {
+        when(periodRepository.findByCompanyIdAndPeriodStartForUpdate(10L, OCTOBER))
+                .thenReturn(Optional.of(octoberPeriod(PayrollPeriodStatus.DRAFT, line)));
     }
 
     private User worker(Long id, String name, UserStatus status) {

@@ -58,6 +58,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -460,6 +461,53 @@ class UserServiceImplTest {
         assertEquals("Updated Driver", response.fullName());
         assertEquals("0912345678", response.phoneNumber());
         assertEquals(UserRole.DISPATCHER, response.userRoleType());
+        verify(keycloakAdminClient, never()).updateUserProfile(any(), any(), any());
+        verify(keycloakAdminClient, never()).setPassword(any(), any(), anyBoolean());
+        verify(brevoClient, never()).sendEmail(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("updateUser - Company ADMIN đổi email: ghi DB, Keycloak, cấp mật khẩu tạm mới và gửi tới email mới")
+    void updateUser_whenCompanyAdminChangesEmail_updatesDbAndKeycloak() {
+        when(currentUserService.getCurrentUser()).thenReturn(companyAdminCaller);
+        when(userRepository.findById(100L)).thenReturn(Optional.of(targetEmployeeInCompany10));
+        when(userRepository.existsByEmail("loc.moi@acme.vn")).thenReturn(false);
+        when(keycloakAdminClient.findUserIdByEmail("loc.moi@acme.vn")).thenReturn(null);
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(temporaryPasswordGenerator.generate()).thenReturn("Tmp#Email1");
+
+        UserListItemResponse response = userService.updateUser(100L, new UpdateUserRequest(
+                "Updated Driver",
+                "0912345678",
+                UserRole.DISPATCHER,
+                null,
+                "loc.moi@acme.vn"
+        ));
+
+        assertEquals("loc.moi@acme.vn", response.email());
+        verify(keycloakAdminClient).updateUserProfile("kc-100", "Updated Driver", "loc.moi@acme.vn");
+        verify(keycloakAdminClient).setPassword("kc-100", "Tmp#Email1", true);
+        verify(brevoClient).sendEmail(eq("loc.moi@acme.vn"), contains("LoadMaster"), contains("Tmp#Email1"));
+        verify(brevoClient, never()).sendEmail(eq("driver@acme.vn"), any(), any());
+    }
+
+    @Test
+    @DisplayName("updateUser - email đã có trong DB thì EMAIL_ALREADY_EXISTS, không ghi Keycloak")
+    void updateUser_whenEmailTaken_throwsEmailAlreadyExists() {
+        when(currentUserService.getCurrentUser()).thenReturn(companyAdminCaller);
+        when(userRepository.findById(100L)).thenReturn(Optional.of(targetEmployeeInCompany10));
+        when(userRepository.existsByEmail("taken@acme.vn")).thenReturn(true);
+
+        AppException ex = assertThrows(AppException.class, () -> userService.updateUser(100L, new UpdateUserRequest(
+                "Updated Driver",
+                "0912345678",
+                UserRole.DISPATCHER,
+                null,
+                "taken@acme.vn"
+        )));
+        assertEquals(ErrorCode.EMAIL_ALREADY_EXISTS, ex.getErrorCode());
+        verify(userRepository, never()).save(any(User.class));
+        verify(keycloakAdminClient, never()).updateUserProfile(any(), any(), any());
     }
 
     @Test

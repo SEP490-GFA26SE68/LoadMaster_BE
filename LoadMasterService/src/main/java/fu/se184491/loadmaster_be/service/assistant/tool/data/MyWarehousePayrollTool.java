@@ -40,8 +40,8 @@ public class MyWarehousePayrollTool implements AssistantTool {
     public record Statement(boolean calculated, String period, PayrollPeriodStatus periodStatus,
                             BigDecimal baseSalaryVnd, Integer loadedPackages, BigDecimal loadedKg,
                             BigDecimal rateVndPerKg, BigDecimal loadedAmountVnd, BigDecimal kpiTargetKg,
-                            Boolean kpiAchieved, BigDecimal kpiBonusVnd, BigDecimal totalSalaryVnd,
-                            Integer tripCount, List<TripLine> trips) {
+                            Boolean kpiAchieved, BigDecimal kpiBonusVnd, BigDecimal penaltyVnd, String penaltyNote,
+                            BigDecimal totalSalaryVnd, Integer tripCount, List<TripLine> trips) {
     }
 
     /** Kiện nhân viên đã xếp trên một chuyến của kỳ. */
@@ -56,9 +56,10 @@ public class MyWarehousePayrollTool implements AssistantTool {
     @Tool(name = "get_my_warehouse_payroll", description = """
             Phiếu lương kho một tháng của chính nhân viên kho đang hỏi: lương cứng, số kiện và tổng kg đã xếp lên \
             xe, đơn giá theo kg, tiền theo kg, thưởng KPI (chỉ tiêu kg, đạt hay không, tiền thưởng — chỉ khi công ty \
-            dùng KPI), tổng lương và số kiện, kg đã xếp của từng chuyến. Tổng lương = lương cứng + tiền theo kg + \
-            thưởng KPI. calculated = false nghĩa là công ty chưa chốt kỳ: chỉ có lương cứng, phần theo kg và KPI hiện \
-            sau khi chốt — không tự tính. Dùng khi nhân viên kho hỏi lương của mình.""")
+            dùng KPI), tiền phạt (nếu có) kèm lý do, tổng lương và số kiện, kg đã xếp của từng chuyến. Tổng lương = \
+            lương cứng + tiền theo kg + thưởng KPI - tiền phạt. calculated = false nghĩa là công ty chưa chốt kỳ: chỉ \
+            có lương cứng, phần theo kg, KPI và phạt hiện sau khi chốt — không tự tính. Dùng khi nhân viên kho hỏi \
+            lương của mình.""")
     public Statement getMyWarehousePayroll(
             @ToolParam(description = "Kỳ lương dạng yyyy-MM, ví dụ 2026-11 (\"tháng này\" là tháng của hôm nay)")
             String period) {
@@ -75,7 +76,7 @@ public class MyWarehousePayrollTool implements AssistantTool {
         return new Statement(statement.calculated(), statement.period(), statement.status(),
                 statement.baseSalaryVnd(), statement.loadedPackages(), statement.loadedKg(), statement.rateVndPerKg(),
                 statement.loadedAmountVnd(), statement.kpiTargetKg(), statement.kpiAchieved(),
-                statement.kpiBonusVnd(), statement.totalSalaryVnd(),
+                statement.kpiBonusVnd(), statement.penaltyVnd(), statement.penaltyNote(), statement.totalSalaryVnd(),
                 statement.calculated() ? lines.size() : null, statement.calculated() ? trips : null);
     }
 }
