@@ -123,6 +123,8 @@ class Candidate:
     h: float
     support_ratio: float
     supporters: List[Tuple[int, float]] = field(default_factory=list)
+    # diện tích đáy tựa lên vật cản chịu tải (cm²): vật cản gánh phần tải đó, như `supports.append((None, area))` của backend
+    obs_area: float = 0.0
 
 
 class _PairEntry:
@@ -210,9 +212,17 @@ class LoadState:
         self.mx = 0.0  # Σ m·cx
         self.my = 0.0
         self.mz = 0.0
+        self.obs_area = np.zeros(n)   # diện tích đáy kiện i tựa lên vật cản chịu tải (cm²)
+        # vật cản cố định (hốc bánh, dàn lạnh…): x, y, z, l, w, h + chịu tải hay không
+        obs = list(self.veh.obstacles or [])
+        self.obs = np.array([(o.x, o.y, o.z, o.l, o.w, o.h) for o in obs], dtype=np.float64).reshape(-1, 6)
+        self.obs_bear = np.array([bool(o.load_bearing) for o in obs], dtype=bool)
         # điểm đặt ứng viên (extreme points)
         self.eps: set = set()
         self._pairs = _PairCache()
+        for o in obs:   # điểm quanh vật cản, như quanh một kiện đã xếp (điểm trên nóc chỉ khi vật cản chịu tải)
+            self._add_eps([(o.x + o.l, o.y, o.z), (o.x, o.y + o.w, o.z)]
+                          + ([(o.x, o.y, o.z + o.h)] if o.load_bearing else []))
 
     # ---------------------------------------------------------------- truy vấn
     def placed_boxes(self) -> np.ndarray:
@@ -249,13 +259,49 @@ class LoadState:
 
     # ---------------------------------------------------------------- kiểm ràng buộc
     def _drop_z(self, x: float, y: float, z: float) -> float:
-        """Hạ một điểm xuống mặt trên gần nhất bên dưới (hoặc sàn)."""
-        if self.n == 0 or z <= EPS:
+        """Hạ một điểm xuống mặt trên gần nhất bên dưới (kiện, vật cản, hoặc sàn)."""
+        if (self.n == 0 and not len(self.obs)) or z <= EPS:
             return 0.0
-        b = self.box[: self.n]
+        b = np.vstack([self.box[: self.n], self.obs]) if len(self.obs) else self.box[: self.n]
         tops = b[:, 2] + b[:, 5]
         inside = (b[:, 0] - EPS <= x) & (x < b[:, 0] + b[:, 3] - EPS) & (b[:, 1] - EPS <= y) & (y < b[:, 1] + b[:, 4] - EPS) & (tops <= z + EPS)
         return float(tops[inside].max()) if inside.any() else 0.0
+
+    def _add_eps(self, pts) -> None:
+        """Thêm điểm đặt mới, kèm bản hạ xuống mặt đỡ gần nhất bên dưới."""
+        for (x, y, z) in pts:
+            self.eps.add((round(x, 4), round(y, 4), round(z, 4)))
+            if z > EPS:
+                dz = self._drop_z(x, y, z)
+                if dz < z - EPS:
+                    self.eps.add((round(x, 4), round(y, 4), round(dz, 4)))
+
+    def _obstacle_masks(self, px: np.ndarray, py: np.ndarray, pz: np.ndarray, l: float, w: float, h: float):
+        """Vật cản cố định với kiện l×w×h đặt tại các điểm. Trả (bad, rest):
+        - bad (R): chồng lên vật cản (giao dương cả ba trục, như `obstacle_overlaps_bounds`), tựa lên vật cản không chịu tải
+          (`NON_BEARING_SUPPORT`), hoặc vật cản nằm trên đường dỡ thẳng ra cửa mà nâng kiện lên cũng không qua được
+          (chặt hơn backend — không xét dịch ngang —, như HC-09 từng cặp);
+        - rest (R×K): đáy tựa lên nóc vật cản chịu tải thứ k (giao XY > EPS)."""
+        v = self.veh
+        ox, oy, oz, ol, ow, oh = (self.obs[:, k][None, :] for k in range(6))
+        X, Y, Z = px[:, None], py[:, None], pz[:, None]
+        gx = np.minimum(X + l, ox + ol) - np.maximum(X, ox)
+        gy = np.minimum(Y + w, oy + ow) - np.maximum(Y, oy)
+        gz = np.minimum(Z + h, oz + oh) - np.maximum(Z, oz)
+        on_top = np.abs(Z - (oz + oh)) <= EPS
+        bear = self.obs_bear[None, :]
+        bad = ((gx > 0.0) & (gy > 0.0) & (gz > 0.0)) | ((gx > 0.0) & (gy > 0.0) & on_top & ~bear)
+        # Đường dỡ: backend cho nâng kiện tới cao nhất còn lọt cửa rồi mới kéo ra, nên vật cản phía cửa chỉ chặn khi kiện
+        # nâng hết cỡ vẫn chưa qua nóc vật cản.
+        no_lift = (oz + oh) > (min(v.door_h, v.inner_h) - h) + EPS
+        if OUTSIDE_DOOR_FRAME:
+            lo, hi = exit_corridor(Y, w, v.door_y_min, v.door_y_max)
+            band = (np.minimum(hi, oy + ow) - np.maximum(lo, oy) > EPS) & (gz > EPS)
+            bad |= band & no_lift & ((ox >= X + l - EPS) | (gx > EPS))
+        else:
+            bad |= (gy > EPS) & (gz > EPS) & no_lift & (ox >= X + l - EPS)
+        rest = on_top & bear & (gx > EPS) & (gy > EPS)
+        return bad.any(axis=1), rest
 
     def feasible_positions(self, pkg: Package, rot: int, xlo: float, xhi: float, points: np.ndarray,
                            limit: Optional[int] = None) -> List[Candidate]:
@@ -288,6 +334,14 @@ class LoadState:
             return []
         idx = np.nonzero(ok)[0]
         px, py, pz = px[idx], py[idx], pz[idx]
+        orest = None
+        if len(self.obs):
+            obad, orest = self._obstacle_masks(px, py, pz, l, w, h)
+            if obad.any():
+                free = ~obad
+                if not free.any():
+                    return []
+                px, py, pz, orest = px[free], py[free], pz[free], orest[free]
         s = pkg.stop_index
         rows = entry = touch = None
         if self.n and PAIR_CACHE:
@@ -313,10 +367,22 @@ class LoadState:
                 if floor_ok_self:
                     out.append(Candidate(-1, -1, rot, x, y, 0.0, l, w, h, 1.0, []))
                 continue
-            sup = entry.sup.get(int(rows[k]), ()) if entry is not None else np.nonzero(touch[k])[0]
-            if len(sup) == 0:
-                continue
+            if entry is not None:
+                sup = entry.sup.get(int(rows[k]), ())
+            elif touch is not None:
+                sup = np.nonzero(touch[k])[0]
+            else:
+                sup = ()
             rects, sups = [], []
+            obs_area = 0.0
+            if orest is not None and orest[k].any():
+                for o in self.obs[orest[k]]:
+                    x1, x2 = max(x, o[0]), min(x + l, o[0] + o[3])
+                    y1, y2 = max(y, o[1]), min(y + w, o[1] + o[4])
+                    rects.append((x1, x2, y1, y2))
+                    obs_area += (x2 - x1) * (y2 - y1)
+            if len(sup) == 0 and not rects:
+                continue
             for j in sup:
                 bj = self.box[j]
                 x1, x2 = max(x, bj[0]), min(x + l, bj[0] + bj[3])
@@ -329,14 +395,14 @@ class LoadState:
             if not center_in_hull(x + l / 2, y + w / 2, rects):  # HC-06
                 continue
             if self.v2:
-                if not self._pressure_ok(sups, pkg.weight):  # H7 + H10
+                if not self._pressure_ok(sups, pkg.weight, obs_area):  # H7 + H10
                     continue
             else:
                 if any(self.chain_fragile[j] for j, _ in sups):  # HC-08
                     continue
-                if not self._stack_ok(sups, pkg.weight):  # HC-07
+                if not self._stack_ok(sups, pkg.weight, obs_area):  # HC-07
                     continue
-            out.append(Candidate(-1, -1, rot, x, y, z, l, w, h, ratio, sups))
+            out.append(Candidate(-1, -1, rot, x, y, z, l, w, h, ratio, sups, obs_area))
         return out
 
     def _pair_masks(self, X, Y, Z, l: float, w: float, h: float, s: int, j0: int, j1: int):
@@ -409,32 +475,33 @@ class LoadState:
                     lst.append(j)
         return e.keep[rows], rows, e
 
-    def _stack_deltas(self, sups: List[Tuple[int, float]], load: float) -> Dict[int, float]:
-        """Tải thêm truyền xuống từng kiện bên dưới, chia theo diện tích tiếp xúc (HC-07)."""
+    def _stack_deltas(self, sups: List[Tuple[int, float]], load: float, obs_area: float = 0.0) -> Dict[int, float]:
+        """Tải thêm truyền xuống từng kiện bên dưới, chia theo diện tích tiếp xúc (HC-07). Phần đáy tựa lên vật cản chịu
+        tải (`obs_area`) có trong tổng diện tích chia tải nhưng vật cản gánh phần đó — như backend."""
         delta: Dict[int, float] = {}
-        stack = [(sups, load)]
+        stack = [(sups, load, obs_area)]
         while stack:
-            ss, ld = stack.pop()
-            tot = sum(a for _, a in ss)
+            ss, ld, oa = stack.pop()
+            tot = sum(a for _, a in ss) + oa
             if tot <= 0:
                 continue
             for j, a in ss:
                 share = ld * a / tot
                 delta[j] = delta.get(j, 0.0) + share
                 if self.supporters[j]:
-                    stack.append((self.supporters[j], share))
+                    stack.append((self.supporters[j], share, float(self.obs_area[j])))
         return delta
 
-    def _stack_ok(self, sups: List[Tuple[int, float]], load: float) -> bool:
-        for j, d in self._stack_deltas(sups, load).items():
+    def _stack_ok(self, sups: List[Tuple[int, float]], load: float, obs_area: float = 0.0) -> bool:
+        for j, d in self._stack_deltas(sups, load, obs_area).items():
             if self.received[j] + d > self.limit[j] + EPS:
                 return False
         return True
 
-    def _pressure_ok(self, sups: List[Tuple[int, float]], load: float) -> bool:
+    def _pressure_ok(self, sups: List[Tuple[int, float]], load: float, obs_area: float = 0.0) -> bool:
         """H7 + H10 sau khi đặt một kiện nặng `load` lên các kiện đỡ `sups` (luật mới)."""
         direct = dict(sups)
-        for j, d in self._stack_deltas(sups, load).items():
+        for j, d in self._stack_deltas(sups, load, obs_area).items():
             recv = self.received[j] + d
             if recv > EPS and not self.skip_h7:
                 sig = self.sigma[j]
@@ -464,12 +531,13 @@ class LoadState:
         self.pkg_of[i] = pkg_idx
         self.rot_of[i] = c.rot
         self.supporters.append(list(c.supporters))
+        self.obs_area[i] = c.obs_area
         self.chain_fragile[i] = pkg.fragile or any(self.chain_fragile[j] for j, _ in c.supporters)
         sig = pkg.sigma
         self.sigma[i] = np.nan if sig is None else sig
         for j, a in c.supporters:
             self.contact_top[j] += a
-        for j, d in self._stack_deltas(c.supporters, pkg.weight).items():
+        for j, d in self._stack_deltas(c.supporters, pkg.weight, c.obs_area).items():
             self.received[j] += d
         self.n += 1
         self.total_weight += pkg.weight
@@ -478,12 +546,7 @@ class LoadState:
         self.my += pkg.weight * (c.y + c.w / 2)
         self.mz += pkg.weight * (c.z + c.h / 2)
         # điểm mới (extreme points) + hạ xuống mặt đỡ
-        for (x, y, z) in ((c.x + c.l, c.y, c.z), (c.x, c.y + c.w, c.z), (c.x, c.y, c.z + c.h)):
-            self.eps.add((round(x, 4), round(y, 4), round(z, 4)))
-            if z > EPS:
-                dz = self._drop_z(x, y, z)
-                if dz < z - EPS:
-                    self.eps.add((round(x, 4), round(y, 4), round(dz, 4)))
+        self._add_eps(((c.x + c.l, c.y, c.z), (c.x, c.y + c.w, c.z), (c.x, c.y, c.z + c.h)))
 
     @classmethod
     def from_placements(cls, problem: Problem, pls: Sequence[Placement]) -> "LoadState":
@@ -500,7 +563,15 @@ class LoadState:
                 oy = min(p.y + p.packed_w, bj[1] + bj[4]) - max(p.y, bj[1])
                 if ox > EPS and oy > EPS:
                     sups.append((j, ox * oy))
-            c = Candidate(-1, -1, int(p.rotation_type), p.x, p.y, p.z, p.packed_l, p.packed_w, p.packed_h, 1.0, sups)
+            oa = 0.0
+            for o, bear in zip(st.obs, st.obs_bear):
+                if not bear or abs(o[2] + o[5] - p.z) > EPS:
+                    continue
+                ox = min(p.x + p.packed_l, o[0] + o[3]) - max(p.x, o[0])
+                oy = min(p.y + p.packed_w, o[1] + o[4]) - max(p.y, o[1])
+                if ox > EPS and oy > EPS:
+                    oa += ox * oy
+            c = Candidate(-1, -1, int(p.rotation_type), p.x, p.y, p.z, p.packed_l, p.packed_w, p.packed_h, 1.0, sups, oa)
             st.place(idx[p.package_id], c)
         return st
 

@@ -129,12 +129,34 @@ class Packer:
                 pts = unique_rows(np.vstack([base, ey, ex]))
             else:
                 pts = base
+            if len(self.state.obs) and pts.size:
+                pts = self._obstacle_hints(pts, l, w, h)
             cs = self.state.feasible_positions(pkg, rot, xlo, xhi, pts, limit=self.cfg.per_rot)
             cs.sort(key=lambda c: (c.z, c.x, c.y))
             for c in cs[: self.cfg.per_rot]:
                 c.slot, c.pkg_idx = slot, pkg_idx
                 out.append(c)
         return out
+
+    def _obstacle_hints(self, pts: np.ndarray, l: float, w: float, h: float) -> np.ndarray:
+        """Bài có vật cản: với điểm mà kiện l×w×h đặt vào sẽ chồng lên vật cản hay bị vật cản chắn đường ra (cùng dải Y, Z,
+        vật cản chưa nằm hẳn phía sau), thêm bốn điểm đẩy kiện sát vật cản — trước / sau theo X, hai bên theo Y — như gợi ý
+        điểm của LoadBalanceSearch. Chỉ là gợi ý: `feasible_positions` vẫn kiểm mọi luật. Bài không vật cản không qua đây."""
+        ob = self.state.obs
+        X, Y, Z = pts[:, 0:1], pts[:, 1:2], pts[:, 2:3]
+        ox, oy, oz, ol, ow, oh = (ob[:, k][None, :] for k in range(6))
+        near = ((np.minimum(Y + w, oy + ow) - np.maximum(Y, oy) > EPS)
+                & (np.minimum(Z + h, oz + oh) - np.maximum(Z, oz) > EPS) & (X < ox + ol - EPS))
+        r, k = np.nonzero(near)
+        if r.size == 0:
+            return pts
+        base, o = pts[r], ob[k]
+        out = [pts]
+        for col, val in ((0, o[:, 0] - l), (0, o[:, 0] + o[:, 3]), (1, o[:, 1] - w), (1, o[:, 1] + o[:, 4])):
+            a = base.copy()
+            a[:, col] = np.round(val, 4)
+            out.append(a)
+        return unique_rows(np.vstack(out))
 
     def refresh(self) -> None:
         """Tính danh sách ứng viên cho trạng thái hiện tại; bỏ kiện không đặt được, sang vùng kế khi hết kiện."""

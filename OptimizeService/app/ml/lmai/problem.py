@@ -34,6 +34,24 @@ DEFAULT_SUPPORT_RATIO = 0.70   # H8: ρ khi kiện không khai (= hằng HC-05 c
 
 
 @dataclass
+class Obstacle:
+    """Vật cản cố định trong thùng (hốc bánh, dàn lạnh…), cm. Như `ObstacleData` của OptimizeService."""
+    x: float
+    y: float
+    z: float
+    l: float
+    w: float
+    h: float
+    load_bearing: bool = False
+
+    def overlaps(self, x: float, y: float, z: float, l: float, w: float, h: float) -> bool:
+        """Giao dương trên cả ba trục (chạm mặt không tính) — `ConstraintEngine.obstacle_overlaps_bounds`."""
+        return (min(x + l, self.x + self.l) - max(x, self.x) > 0.0
+                and min(y + w, self.y + self.w) - max(y, self.y) > 0.0
+                and min(z + h, self.z + self.h) - max(z, self.z) > 0.0)
+
+
+@dataclass
 class Vehicle:
     inner_l: float
     inner_w: float
@@ -55,6 +73,7 @@ class Vehicle:
     # False: request không khai cửa → backend chặn mọi kiện (DOOR_CONFIG_MISSING). Hình học cửa vẫn điền bằng thùng
     # để bộ dựng không vỡ, nhưng validate.input_violations coi mọi phương án là không hợp lệ.
     door_declared: bool = True
+    obstacles: List[Obstacle] = field(default_factory=list)
 
     @property
     def volume(self) -> float:
@@ -174,10 +193,11 @@ class Problem:
     @staticmethod
     def from_request(d: dict, physics_v2: bool = False) -> "Problem":
         v = d["vehicle"]
-        if v.get("obstacles"):
-            # lmai chưa mô hình vật cản trong thùng (bộ dựng lẫn bộ kiểm) → không xếp sai âm thầm.
-            raise ValueError("lmai chưa hỗ trợ vehicle.obstacles (vật cản trong thùng)")
-        veh = Vehicle(**{k: v.get(k) for k in Vehicle.__dataclass_fields__ if k in v and k != "door_declared"})
+        veh = Vehicle(**{k: v.get(k) for k in Vehicle.__dataclass_fields__
+                         if k in v and k not in ("door_declared", "obstacles")})
+        veh.obstacles = [Obstacle(float(o["x"]), float(o["y"]), float(o["z"]), float(o["length"]), float(o["width"]),
+                                  float(o["height"]), bool(o.get("load_bearing", False)))
+                         for o in (v.get("obstacles") or [])]
         if veh.door_w is None or veh.door_h is None:
             veh.door_declared = False
         if veh.door_w is None:
@@ -205,6 +225,9 @@ class Problem:
         v.pop("name", None)
         if not v.pop("door_declared", True):
             v["door_w"] = v["door_h"] = None
+        v["obstacles"] = [{"id": i + 1, "type": "OBSTACLE", "x": o.x, "y": o.y, "z": o.z, "length": o.l, "width": o.w,
+                           "height": o.h, "load_bearing": o.load_bearing}
+                          for i, o in enumerate(self.vehicle.obstacles)]
         return {
             "vehicle": v,
             "packages": [asdict(p) for p in self.packages],
