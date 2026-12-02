@@ -91,12 +91,16 @@ assistant:
   # adaptive: mô hình tự quyết định có suy nghĩ trước khi trả lời không; disabled: tắt. effort: low, medium hoặc high.
   thinking: ${ASSISTANT_THINKING:adaptive}
   effort: ${ASSISTANT_EFFORT:low}
+  # Mức suy nghĩ khi hỏi từ khung 3D (phương án xếp hàng)
+  viewer-effort: ${ASSISTANT_VIEWER_EFFORT:low}
   # Giới hạn một lần gọi mô hình và cả lượt (nhiều vòng công cụ). Frontend chờ lâu hơn tổng hai số này.
   call-timeout-seconds: ${ASSISTANT_CALL_TIMEOUT_SECONDS:30}
   turn-timeout-seconds: ${ASSISTANT_TURN_TIMEOUT_SECONDS:60}
   # Kỹ năng E: độ dài nội dung dán vào ô bản nháp yêu cầu giao và max_tokens của lượt đọc đó
   max-draft-chars: 4000
   draft-max-output-tokens: 1500
+  # Lumo soạn nháp kiến thức từ câu yếu cho người duyệt (màn học): max_tokens của lượt đó
+  knowledge-draft-max-output-tokens: 5000
   # Câu trả lời lượt đầu của khách giữ trong bộ nhớ của máy chủ: hỏi lại đúng câu đó (bỏ dấu, chữ hoa, dấu câu) cùng ngày,
   # cùng ngôn ngữ, cùng danh mục gói thì không gọi mô hình. Khởi động lại là đệm rỗng.
   reply-cache:
@@ -159,6 +163,10 @@ app:
   # Tài khoản dùng thử không ký thoả thuận: luôn gắn cờ; xoá cứng sau 30 ngày chỉ khi bật cờ này (mặc định tắt).
   trial:
     hard-delete-enabled: ${TRIAL_HARD_DELETE_ENABLED:false}
+  # Thông báo đẩy tới app di động qua Expo Push; mặc định tắt. Mã truy cập chỉ cần khi dự án Expo bật enhanced push security.
+  push:
+    enabled: ${PUSH_ENABLED:false}
+    expo-access-token: ${EXPO_ACCESS_TOKEN:}
   # Web app: origin được gọi API (CORS, ngăn bằng dấu phẩy) và địa chỉ dùng trong chuyển hướng sau thanh toán, email, hoá đơn.
   frontend:
     url: ${FRONTEND_URL:http://localhost:5173}

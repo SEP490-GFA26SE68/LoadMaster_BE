@@ -130,14 +130,26 @@ class LoadingOptimizationServiceImplTest {
     }
 
     @Test
-    void ultimateSkipsTheBalanceCheck() {
+    void ultimateWithoutEnoughCreditIsStoppedEarlyLikeEveryPlan() {
+        // Ultimate trừ credit như mọi gói từ V61: hết credit thì chặn ngay ở đây, không gửi job sang dịch vụ tối ưu
         subscription(SubscriptionTier.ULTIMATE, SubscriptionStatus.ACTIVE);
-        balance(0);
+        balance(1);
+
+        assertThatThrownBy(() -> service.startLoadingOptimization(10L))
+                .isInstanceOf(AppException.class)
+                .extracting(LoadingOptimizationServiceImplTest::codeOf)
+                .isEqualTo(ErrorCode.INSUFFICIENT_CREDITS);
+        verify(optimizationClient, never()).createJob(any());
+    }
+
+    @Test
+    void ultimateWithEnoughCreditRunsWithItsTier() {
+        subscription(SubscriptionTier.ULTIMATE, SubscriptionStatus.ACTIVE);
+        balance(2);
 
         service.startLoadingOptimization(10L);
 
         assertThat(sentRequest()).containsEntry("subscription_tier", "ULTIMATE");
-        verify(creditService, never()).getBalance(any());
     }
 
     @Test

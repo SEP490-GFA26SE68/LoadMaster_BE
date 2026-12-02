@@ -1,18 +1,28 @@
 package fu.se184491.loadmaster_be.service.assistant;
 
+import org.springframework.ai.anthropic.AnthropicChatOptions;
+import com.anthropic.models.messages.OutputConfig;
 import fu.se184491.loadmaster_be.config.assistant.AssistantProperties;
 import fu.se184491.loadmaster_be.constant.account.UserRole;
 import fu.se184491.loadmaster_be.constant.assistant.AssistantChannel;
 import fu.se184491.loadmaster_be.constant.assistant.AssistantMessageRole;
 import fu.se184491.loadmaster_be.entity.assistant.AssistantConversation;
 import fu.se184491.loadmaster_be.entity.assistant.AssistantMessage;
+import fu.se184491.loadmaster_be.dto.request.assistant.CardOutcomeRequest;
+import fu.se184491.loadmaster_be.dto.response.optimization.TripLoadPlansResponse;
 import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.repository.assistant.AssistantConversationRepository;
+import fu.se184491.loadmaster_be.service.assistant.card.ActionCards;
+import fu.se184491.loadmaster_be.service.assistant.card.ApprovePlanCard;
+import fu.se184491.loadmaster_be.service.assistant.tool.action.ProposeActionTool;
 import fu.se184491.loadmaster_be.repository.assistant.AssistantMessageRepository;
 import fu.se184491.loadmaster_be.repository.assistant.AssistantToolCallRepository;
 import fu.se184491.loadmaster_be.entity.assistant.AssistantToolCall;
 import fu.se184491.loadmaster_be.service.assistant.gate.AssistantBudget;
+import fu.se184491.loadmaster_be.service.assistant.memory.CardState;
+import fu.se184491.loadmaster_be.service.assistant.memory.ConversationMemory;
+import fu.se184491.loadmaster_be.service.assistant.memory.ConversationMemoryStore;
 import fu.se184491.loadmaster_be.service.assistant.gate.AssistantRateLimiter;
 import fu.se184491.loadmaster_be.service.assistant.loop.AssistantLoop;
 import fu.se184491.loadmaster_be.service.assistant.model.AssistantAskCommand;
@@ -42,7 +52,10 @@ import fu.se184491.loadmaster_be.service.assistant.tool.action.ViewerActionTools
 import fu.se184491.loadmaster_be.constant.planning.DeliveryRequirementStatus;
 import fu.se184491.loadmaster_be.dto.response.planning.DeliveryRequirementResponse;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
+import fu.se184491.loadmaster_be.service.assistant.tool.data.DriverClaimsTool;
 import fu.se184491.loadmaster_be.service.assistant.tool.data.RequirementsListTool;
+import fu.se184491.loadmaster_be.dto.response.trip.TripClaimInboxResponse;
+import fu.se184491.loadmaster_be.service.trip.TripClaimService;
 import fu.se184491.loadmaster_be.service.assistant.model.ActionProposal;
 import fu.se184491.loadmaster_be.service.assistant.tool.action.ProposeAssignTool;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
@@ -157,6 +170,18 @@ class AssistantServiceTest {
         AssistantToolRegistry tools = new AssistantToolRegistry(all, toolCalls, clock);
         return new AssistantService(beans.getBeanProvider(ChatModel.class), properties, limiter, budget, promptBuilder,
                 loop, tools, conversations, messages, transactionManager, clock, null, null, currentTrips);
+    }
+
+    /** Như {@link #service}, kèm trí nhớ thẻ của hội thoại (hàm dựng đầy đủ; không đệm, không đếm, không nhận ra chuyến). */
+    private AssistantService serviceRemembering(ConversationMemory memory, AssistantTool... extra) {
+        StaticListableBeanFactory beans = new StaticListableBeanFactory(
+                Map.<String, Object>of("assistantChatModel", model));
+        AssistantRateLimiter limiter = (key, limit) -> rateKeys.add(key + "@" + limit);
+        List<AssistantTool> all = new ArrayList<>(List.of(tripTools));
+        all.addAll(List.of(extra));
+        AssistantToolRegistry tools = new AssistantToolRegistry(all, toolCalls, clock);
+        return new AssistantService(beans.getBeanProvider(ChatModel.class), properties, limiter, budget, promptBuilder,
+                loop, tools, conversations, messages, transactionManager, clock, null, null, null, memory);
     }
 
     private static AssistantAskCommand guest(String conversationId, String message, String guestKey) {
@@ -572,6 +597,42 @@ class AssistantServiceTest {
     }
 
     /**
+     * {@code proposal_v2} (thẻ điều phối) là điều kiện để đơn nhận chuyến mang {@code ref} {@code DN…}; {@code proposal} một
+     * mình thì không. Ký hiệu của lượt bị bỏ khỏi câu trả lời, còn mã kiện {@code C1} (chữ không bao giờ là ký hiệu) thì giữ nguyên.
+     */
+    @Test
+    void claimRefsReachOnlyDispatchersOnClientsThatListProposalV2() {
+        TripClaimService claims = mock(TripClaimService.class);
+        when(claims.listPendingClaims()).thenReturn(List.of(TripClaimInboxResponse.builder().claimId(50417L).tripId(7L)
+                .tripCode("TRIP-1A2B3C4D-5E6").tripName("Biên Hoà — Thủ Đức").stopCount(2).driverUserId(31L)
+                .driverName("Trần Minh Khoa").driverPhone("0912345678").note("Em nhận được ạ").build()));
+        AssistantCaller manager = new AssistantCaller(9L, 1L, UserRole.MANAGER, "Vận tải Long Bình", "Pro");
+        model.toolCall("list_driver_claims", "{}", 900, 20).reply("Pallet C1 còn trống, có một đơn xin nhận.", 1000, 15);
+        model.toolCall("list_driver_claims", "{}", 900, 20).reply("Pallet C1 còn trống, có một đơn xin nhận.", 1000, 15);
+        model.toolCall("list_driver_claims", "{}", 900, 20).reply("Trần Minh Khoa (DN1) xin nhận chuyến này. Pallet C1 còn trống.", 1000, 15);
+        model.toolCall("list_driver_claims", "{}", 900, 20).reply("Trần Minh Khoa (DN1) xin nhận chuyến này. Pallet C1 còn trống.", 1000, 15);
+        AssistantService service = service(model, new DriverClaimsTool(claims));
+        AssistantAskCommand ask = user(DISPATCHER, null, "Ai xin nhận chuyến?");
+
+        AssistantReply oldApp = service.ask(ask);
+        AssistantReply proposalOnly = service.ask(ask.withSupports("proposal"));
+        AssistantReply cards = service.ask(ask.withSupports(AssistantAskCommand.PROPOSAL_V2));
+        service.ask(user(manager, null, "Ai xin nhận chuyến?").withSupports(AssistantAskCommand.PROPOSAL_V2));
+
+        assertThat(lastToolResult(model.prompts().get(1))).as("không khai supports").doesNotContain("\"ref\"");
+        assertThat(lastToolResult(model.prompts().get(3))).as("chỉ proposal").doesNotContain("\"ref\"");
+        assertThat(lastToolResult(model.prompts().get(5))).as("điều phối viên + proposal_v2")
+                .contains("\"ref\":\"DN1\"").doesNotContain("50417").doesNotContain("0912345678")
+                .doesNotContain("claimId").doesNotContain("tripId");
+        assertThat(lastToolResult(model.prompts().get(7))).as("quản lý + proposal_v2").doesNotContain("\"ref\"")
+                .contains("Trần Minh Khoa");
+        // Không cấp ký hiệu thì "DN1" nếu có là chữ thật; cấp rồi thì ký hiệu bị bỏ, còn "C1" (mã pallet) không bao giờ bị đụng
+        assertThat(oldApp.reply()).isEqualTo("Pallet C1 còn trống, có một đơn xin nhận.");
+        assertThat(proposalOnly.reply()).isEqualTo("Pallet C1 còn trống, có một đơn xin nhận.");
+        assertThat(cards.reply()).isEqualTo("Trần Minh Khoa xin nhận chuyến này. Pallet C1 còn trống.");
+    }
+
+    /**
      * Hai công cụ của luồng soạn thẻ trên dịch vụ giả của công ty 1: hai yêu cầu chờ xếp chuyến đủ kiện, và chuyến
      * TRIP-1A2B3C4D-5E6 đang Đã lập kế hoạch (nên thẻ báo đưa chuyến về Nháp).
      */
@@ -612,8 +673,9 @@ class AssistantServiceTest {
         AssistantReply next = service.ask(user(DISPATCHER, reply.conversationId(), "Cảm ơn").withSupports("proposal"));
 
         assertThat(reply.reply()).isEqualTo("Mình đã soạn thẻ đưa 2 yêu cầu vào chuyến này, bạn kiểm lại nhé.");
-        assertThat(reply.proposal()).isEqualTo(new ActionProposal(ActionProposal.ASSIGN_REQUIREMENTS, CARD_TRIP_ID,
-                "TRIP-1A2B3C4D-5E6", CARD_TRIP_NAME, true, List.of(
+        assertThat(reply.proposal().id()).matches(ActionProposal.ID_FORMAT);
+        assertThat(reply.proposal()).isEqualTo(new ActionProposal(reply.proposal().id(),
+                ActionProposal.ASSIGN_REQUIREMENTS, CARD_TRIP_ID, "TRIP-1A2B3C4D-5E6", CARD_TRIP_NAME, true, List.of(
                 new ActionProposal.Item(90417L, "Thế Giới Di Động", "Dĩ An, Bình Dương",
                         LocalDateTime.of(2026, 11, 30, 17, 0), 12),
                 new ActionProposal.Item(90418L, "Điện máy Xanh", "Thủ Đức, TP.HCM",
@@ -819,6 +881,325 @@ class AssistantServiceTest {
         assertThat(reply.reply()).isEqualTo(
                 "Mình không thể giúp với yêu cầu này. Bạn có thể hỏi mình về cách dùng LoadMaster.");
         assertThat(reply.proposal()).isNull();
+    }
+
+    /** Lượt đầu soạn thẻ cho hai yêu cầu (R1, R2) trong một hội thoại mới và ghi lại để các lượt sau dùng. */
+    private AssistantReply firstCardTurn(AssistantService service) {
+        model.toolCall(LIST_REQUIREMENTS, "{}", 900, 20)
+                .toolCall(PROPOSE, PROPOSE_BOTH, 950, 25)
+                .reply("Mình đã soạn thẻ đưa 2 yêu cầu vào chuyến này, bạn kiểm lại nhé.", 1000, 15);
+        return service.ask(user(DISPATCHER, null, "Đưa hai yêu cầu đầu tiên vào chuyến TRIP-1A2B3C4D-5E6")
+                .withSupports("proposal"));
+    }
+
+    private Long conversationIdOf(AssistantReply reply) {
+        return conversations.findByPublicId(reply.conversationId()).orElseThrow().getId();
+    }
+
+    /** Khối ngữ cảnh của lần gọi mô hình thứ {@code call}: đứng đầu tin cuối của người dùng, trước câu hỏi. */
+    private String contextOfCall(int call) {
+        return model.prompts().get(call).getInstructions().getLast().getText();
+    }
+
+    @Test
+    void theCardIsRememberedOnlyAfterTheTurnIsSavedAndTheNextTurnReadsItBack() {
+        ConversationMemory memory = new ConversationMemory(null, clock);
+        AssistantService service = serviceRemembering(memory, cardTools());
+
+        AssistantReply reply = firstCardTurn(service);
+
+        CardState card = memory.lastCard(conversationIdOf(reply)).orElseThrow();
+        assertThat(card.cardId()).isEqualTo(reply.proposal().id());
+        assertThat(card.type()).isEqualTo(ActionProposal.ASSIGN_REQUIREMENTS);
+        assertThat(card.tripCode()).isEqualTo("TRIP-1A2B3C4D-5E6");
+        assertThat(card.status()).isEqualTo(CardState.OPEN);
+        assertThat(card.preparedAt()).isEqualTo(T0);
+        assertThat(card.items()).containsExactly(
+                new CardState.CardItem("R1", 90417L, "Thế Giới Di Động", "Dĩ An, Bình Dương"),
+                new CardState.CardItem("R2", 90418L, "Điện máy Xanh", "Thủ Đức, TP.HCM"));
+
+        model.reply("Bạn bấm Xác nhận ở thẻ nhé.", 900, 10);
+        service.ask(user(DISPATCHER, reply.conversationId(), "Mình đã soạn xong chưa?").withSupports("proposal"));
+
+        assertThat(contextOfCall(0)).as("lượt soạn thẻ chưa có thẻ nào để nhớ").doesNotContain("Thẻ gần nhất");
+        assertThat(contextOfCall(3))
+                .contains("- Thẻ gần nhất: đưa 2 yêu cầu giao vào chuyến TRIP-1A2B3C4D-5E6; ứng dụng báo: "
+                        + "người dùng chưa bấm Xác nhận (chỉ nhắc khi họ hỏi về thẻ này)\n")
+                .contains("- Yêu cầu trên thẻ: R1 \"Thế Giới Di Động\"; R2 \"Điện máy Xanh\"\n")
+                .doesNotContain("90417").doesNotContain(String.valueOf(CARD_TRIP_ID)).doesNotContain(CARD_TRIP_NAME);
+    }
+
+    @Test
+    void theOutcomeTheAppReportedGoesIntoTheNextTurnContext() {
+        ConversationMemory memory = new ConversationMemory(null, clock);
+        AssistantService service = serviceRemembering(memory, cardTools());
+        AssistantReply reply = firstCardTurn(service);
+        memory.decide(conversationIdOf(reply), reply.proposal().id(), CardState.PARTIAL, 1,
+                List.of(new CardState.Failure("R2", "TRIP_NOT_EDITABLE")));
+
+        model.reply("Còn một yêu cầu lỗi.", 900, 10);
+        service.ask(user(DISPATCHER, reply.conversationId(), "Kết quả sao rồi?").withSupports("proposal"));
+
+        assertThat(contextOfCall(3))
+                .contains("ứng dụng báo: đã xác nhận, 1/2 thành công\n")
+                .contains("- Yêu cầu trên thẻ: R1 \"Thế Giới Di Động\" (thành công); R2 \"Điện máy Xanh\" (lỗi: ")
+                .doesNotContain("TRIP_NOT_EDITABLE");
+    }
+
+    @Test
+    void aRefOfTheLastCardCanBeProposedAgainWithoutListingAndTheNewCardReplacesTheOldOne() {
+        ConversationMemory memory = new ConversationMemory(null, clock);
+        AssistantService service = serviceRemembering(memory, cardTools());
+        AssistantReply first = firstCardTurn(service);
+
+        model.toolCall(PROPOSE, "{\"refs\":[\"R2\"],\"tripCode\":\"TRIP-1A2B3C4D-5E6\"}", 950, 25)
+                .reply("Mình soạn lại thẻ cho Điện máy Xanh, bạn kiểm lại nhé.", 1000, 15);
+        AssistantReply second = service.ask(user(DISPATCHER, first.conversationId(), "Soạn lại cho Điện máy Xanh")
+                .withSupports("proposal"));
+
+        assertThat(lastToolResult(model.prompts().get(4))).isEqualTo("{\"status\":\"PROPOSED\"}");
+        assertThat(second.proposal().items()).extracting(ActionProposal.Item::requirementId).containsExactly(90418L);
+        assertThat(second.proposal().id()).isNotEqualTo(first.proposal().id());
+        CardState now = memory.lastCard(conversationIdOf(first)).orElseThrow();
+        assertThat(now.cardId()).isEqualTo(second.proposal().id());
+        assertThat(now.items()).containsExactly(
+                new CardState.CardItem("R2", 90418L, "Điện máy Xanh", "Thủ Đức, TP.HCM"));
+    }
+
+    @Test
+    void aRefThatIsNotOnTheLastCardIsRejectedInTheNextTurnAndTheCardStays() {
+        ConversationMemory memory = new ConversationMemory(null, clock);
+        AssistantService service = serviceRemembering(memory, cardTools());
+        AssistantReply first = firstCardTurn(service);
+
+        model.toolCall(PROPOSE, "{\"refs\":[\"R3\"],\"tripCode\":\"TRIP-1A2B3C4D-5E6\"}", 950, 25)
+                .reply("Mình không soạn được thẻ đó.", 1000, 15);
+        AssistantReply second = service.ask(user(DISPATCHER, first.conversationId(), "Soạn thẻ cho yêu cầu thứ ba")
+                .withSupports("proposal"));
+
+        assertThat(lastToolResult(model.prompts().get(4))).isEqualTo("{\"status\":\"UNKNOWN_REF\"}");
+        assertThat(second.proposal()).isNull();
+        assertThat(memory.lastCard(conversationIdOf(first))).get().extracting(CardState::cardId)
+                .isEqualTo(first.proposal().id());
+    }
+
+    @Test
+    void aTurnWithoutACardKeepsTheRememberedOne() {
+        ConversationMemory memory = new ConversationMemory(null, clock);
+        AssistantService service = serviceRemembering(memory, cardTools());
+        AssistantReply first = firstCardTurn(service);
+
+        model.reply("Chào bạn.", 900, 10);
+        AssistantReply second = service.ask(user(DISPATCHER, first.conversationId(), "Cảm ơn").withSupports("proposal"));
+
+        assertThat(second.proposal()).isNull();
+        assertThat(memory.lastCard(conversationIdOf(first))).get().extracting(CardState::cardId)
+                .isEqualTo(first.proposal().id());
+    }
+
+    // ---- Thẻ một việc ({@code propose_action}): không dòng nào, kết cục là một "dòng" duy nhất ----
+
+    private static final String PROPOSE_ACTION = "propose_action";
+    private static final long CARD_PLAN_ID = 3_200_456L;
+    private static final String APPROVE_B = "{\"action\":\"APPROVE_PLAN\",\"option\":\"B\","
+            + "\"tripCode\":\"TRIP-1A2B3C4D-5E6\",\"nextSteps\":[\"RUN_OPTIMIZATION\",\"approve_plan\"]}";
+
+    /** Công cụ soạn thẻ duyệt phương án xếp hàng trên dịch vụ giả: chuyến Đã lập kế hoạch có phương án B chưa duyệt. */
+    private static AssistantTool[] planCardTools() {
+        CurrentUserService currentUser = mock(CurrentUserService.class);
+        when(currentUser.getCurrentCompanyId()).thenReturn(1L);
+        TripLookupHelper trips = mock(TripLookupHelper.class);
+        when(trips.requireTrip("TRIP-1A2B3C4D-5E6", 1L)).thenReturn(
+                Trip.builder().id(CARD_TRIP_ID).tripCode("TRIP-1A2B3C4D-5E6").tripName(CARD_TRIP_NAME)
+                        .status(TripStatus.PLANNED).build());
+        LoadPlanQueryService loadPlans = mock(LoadPlanQueryService.class);
+        when(loadPlans.getTripLoadPlans(CARD_TRIP_ID)).thenReturn(TripLoadPlansResponse.builder().tripId(CARD_TRIP_ID)
+                .plans(List.of(LoadPlanDetailResponse.builder().id(CARD_PLAN_ID).tripId(CARD_TRIP_ID).jobId(11L)
+                        .candidateLabel("B").approved(false).stale(false)
+                        .volumeUtilization(new java.math.BigDecimal("0.7849")).rehandlingCount(2)
+                        .placements(List.of()).unplaced(List.of()).build())).build());
+        return new AssistantTool[]{new ProposeActionTool(new ActionCards(List.of(
+                new ApprovePlanCard(currentUser, trips, loadPlans))))};
+    }
+
+    private AssistantReply planCardTurn(AssistantService service) {
+        model.toolCall(PROPOSE_ACTION, APPROVE_B, 950, 25)
+                .reply("Mình đã soạn thẻ duyệt phương án B, bạn kiểm lại nhé.", 1000, 15);
+        return service.ask(user(DISPATCHER, null, "Duyệt phương án B của chuyến TRIP-1A2B3C4D-5E6")
+                .withSupports("proposal_v2"));
+    }
+
+    @Test
+    void aSingleTaskCardIsRememberedWithoutItemsAndTheNextTurnNamesItAndTheRemainingSteps() {
+        ConversationMemory memory = new ConversationMemory(null, clock);
+        AssistantService service = serviceRemembering(memory, planCardTools());
+
+        AssistantReply reply = planCardTurn(service);
+
+        assertThat(reply.proposal().type()).isEqualTo(ActionProposal.APPROVE_PLAN);
+        assertThat(reply.proposal().target()).isEqualTo(ActionProposal.Target.ofLoadPlan(CARD_PLAN_ID));
+        assertThat(reply.proposal().nextSteps()).containsExactly("RUN_OPTIMIZATION");
+        // Mô hình chỉ nhận trạng thái và chữ: không mã chuyến, mã phương án hay mã thẻ
+        assertThat(lastToolResult(model.prompts().get(1))).contains("\"status\":\"PROPOSED\"")
+                .contains("đã soạn thẻ duyệt phương án xếp hàng B cho chuyến TRIP-1A2B3C4D-5E6")
+                .doesNotContain(String.valueOf(CARD_TRIP_ID)).doesNotContain(String.valueOf(CARD_PLAN_ID))
+                .doesNotContain(reply.proposal().id());
+        CardState card = memory.lastCard(conversationIdOf(reply)).orElseThrow();
+        assertThat(card.type()).isEqualTo(ActionProposal.APPROVE_PLAN);
+        assertThat(card.items()).isEmpty();
+        assertThat(card.option()).isEqualTo("B");
+        assertThat(card.nextSteps()).containsExactly("RUN_OPTIMIZATION");
+
+        model.reply("Bạn bấm Xác nhận ở thẻ nhé.", 900, 10);
+        service.ask(user(DISPATCHER, reply.conversationId(), "Xong chưa?").withSupports("proposal_v2"));
+
+        assertThat(contextOfCall(2))
+                .contains("- Thẻ gần nhất: duyệt phương án xếp hàng B cho chuyến TRIP-1A2B3C4D-5E6; ứng dụng báo: "
+                        + "người dùng chưa bấm Xác nhận (chỉ nhắc khi họ hỏi về thẻ này)\n")
+                .contains("- Các bước còn lại của kế hoạch: chạy tối ưu xếp hàng 3D\n")
+                .doesNotContain(String.valueOf(CARD_PLAN_ID)).doesNotContain(String.valueOf(CARD_TRIP_ID));
+    }
+
+    @Test
+    void theOutcomeOfASingleTaskCardCountsOneLineKeepsItsFailureWithoutARefAndGoesIntoTheNextContext() {
+        ConversationMemory memory = new ConversationMemory(null, clock);
+        AssistantService service = serviceRemembering(memory, planCardTools());
+        AssistantReply reply = planCardTurn(service);
+        String cardId = reply.proposal().id();
+
+        // Một "dòng" duy nhất: 2 thành công là quá số dòng của thẻ
+        assertThatThrownBy(() -> service.recordCardOutcome(reply.conversationId(), cardId,
+                new CardOutcomeRequest("DONE", 2, null), DISPATCHER))
+                .satisfies(e -> assertThat(((AppException) e).getErrorCode()).isEqualTo(ErrorCode.INVALID_INPUT));
+        assertThat(memory.lastCard(conversationIdOf(reply))).get().extracting(CardState::status)
+                .isEqualTo(CardState.OPEN);
+
+        // Dòng lỗi chỉ số 0 là lỗi của cả thẻ; chỉ số 1 trỏ ra ngoài thẻ nên bị bỏ
+        service.recordCardOutcome(reply.conversationId(), cardId, new CardOutcomeRequest("FAILED", 0,
+                List.of(new CardOutcomeRequest.Failure(1, "TRIP_NOT_FOUND"),
+                        new CardOutcomeRequest.Failure(0, "PLAN_STALE"))), DISPATCHER);
+
+        CardState card = memory.lastCard(conversationIdOf(reply)).orElseThrow();
+        assertThat(card.status()).isEqualTo(CardState.FAILED);
+        assertThat(card.okCount()).isZero();
+        assertThat(card.failures()).containsExactly(new CardState.Failure(null, "PLAN_STALE"));
+
+        model.reply("Phương án đã lỗi thời.", 900, 10);
+        service.ask(user(DISPATCHER, reply.conversationId(), "Sao rồi?").withSupports("proposal_v2"));
+
+        assertThat(contextOfCall(2))
+                .contains("ứng dụng báo: đã xác nhận nhưng không thực hiện được (lỗi: phương án xếp hàng đã lỗi thời)\n")
+                .doesNotContain("PLAN_STALE");
+    }
+
+    @Test
+    void aSingleTaskCardThatTheAppReportsDoneIsRememberedAsDoneWithOneSuccess() {
+        ConversationMemory memory = new ConversationMemory(null, clock);
+        AssistantService service = serviceRemembering(memory, planCardTools());
+        AssistantReply reply = planCardTurn(service);
+
+        service.recordCardOutcome(reply.conversationId(), reply.proposal().id(),
+                new CardOutcomeRequest("DONE", 1, null), DISPATCHER);
+
+        model.reply("Đã duyệt xong.", 900, 10);
+        service.ask(user(DISPATCHER, reply.conversationId(), "Xong chưa?").withSupports("proposal_v2"));
+        assertThat(memory.lastCard(conversationIdOf(reply))).get().extracting(CardState::okCount).isEqualTo(1);
+        assertThat(contextOfCall(2)).contains("ứng dụng báo: đã xác nhận, thực hiện xong\n");
+    }
+
+    /**
+     * Tên khách nạp lại từ thẻ gần nhất phải đúng chữ mà prompt đã đưa cho mô hình (nháy kép bỏ): mô hình chỉ chép được chữ
+     * đó, nên bộ lọc ký hiệu nhận ra tên đứng liền trước ký hiệu ({@code Cửa hàng Sao Mai R1 đã đủ kiện}) và chỉ bỏ ký hiệu,
+     * thay vì thay ký hiệu bằng tên có nháy kép rồi để tên đó lặp hai lần.
+     */
+    @Test
+    void namesSeededFromTheLastCardAreTheSameFlattenedTextThePromptShowed() {
+        ConversationMemory memory = new ConversationMemory(null, clock);
+        AssistantService service = serviceRemembering(memory);
+        model.reply("Chào bạn.", 900, 10);
+        AssistantReply first = service.ask(user(DISPATCHER, null, "Chào").withSupports("proposal"));
+        memory.remember(conversationIdOf(first), new CardState("k_AAAAAAAAAAAAAAAAAAAAAA",
+                ActionProposal.ASSIGN_REQUIREMENTS, "TRIP-1A2B3C4D-5E6",
+                List.of(new CardState.CardItem("R1", 90417L, "Cửa hàng \"Sao Mai\"", null)), CardState.OPEN, null,
+                List.of(), T0, null));
+
+        model.reply("Mình đã soạn thẻ cho Cửa hàng Sao Mai R1 đã đủ kiện nhé.", 900, 10);
+        AssistantReply second = service.ask(user(DISPATCHER, first.conversationId(), "Soạn lại giúp tôi")
+                .withSupports("proposal"));
+
+        assertThat(contextOfCall(1)).contains("R1 \"Cửa hàng Sao Mai\"");
+        assertThat(second.reply()).doesNotContain("R1").doesNotContain("\"").containsOnlyOnce("Cửa hàng Sao Mai");
+    }
+
+    /** Thẻ bị bỏ vì mô hình từ chối không đến được người dùng nên không được nhớ: thẻ cũ giữ nguyên. */
+    @Test
+    void aCardDroppedBecauseTheModelRefusedIsNotRemembered() {
+        ConversationMemory memory = new ConversationMemory(null, clock);
+        AssistantService service = serviceRemembering(memory, cardTools());
+        AssistantReply first = firstCardTurn(service);
+
+        model.toolCall(PROPOSE, "{\"refs\":[\"R2\"],\"tripCode\":\"TRIP-1A2B3C4D-5E6\"}", 950, 25)
+                .reply("", "refusal", 950, 2);
+        AssistantReply refused = service.ask(user(DISPATCHER, first.conversationId(), "Soạn lại cho Điện máy Xanh")
+                .withSupports("proposal"));
+
+        assertThat(refused.proposal()).isNull();
+        assertThat(memory.lastCard(conversationIdOf(first))).get().extracting(CardState::cardId)
+                .isEqualTo(first.proposal().id());
+    }
+
+    @Test
+    void aNewConversationThatNeverGotACardHasNothingRemembered() {
+        ConversationMemory memory = new ConversationMemory(null, clock);
+        model.reply("Chào bạn.", 900, 10);
+
+        AssistantReply reply = serviceRemembering(memory, cardTools())
+                .ask(user(DISPATCHER, null, "Chào").withSupports("proposal"));
+
+        assertThat(memory.lastCard(conversationIdOf(reply))).isEmpty();
+    }
+
+    /** Trí nhớ hỏng (đọc lẫn ghi đều ném lỗi) chỉ làm mất trí nhớ: lượt vẫn trả lời và thẻ vẫn đến người dùng. */
+    @Test
+    void aMemoryThatFailsNeverFailsTheTurn() {
+        ConversationMemory broken = new ConversationMemory(new ConversationMemoryStore() {
+            @Override
+            public Optional<String> get(long conversationId) {
+                throw new IllegalStateException("redis down");
+            }
+
+            @Override
+            public void put(long conversationId, String json, java.time.Duration ttl) {
+                throw new IllegalStateException("redis down");
+            }
+        }, clock);
+        AssistantService service = serviceRemembering(broken, cardTools());
+
+        AssistantReply first = firstCardTurn(service);
+        model.reply("Mình vẫn đây.", 900, 10);
+        AssistantReply second = service.ask(user(DISPATCHER, first.conversationId(), "Còn đó không?")
+                .withSupports("proposal"));
+
+        assertThat(first.proposal()).isNotNull();
+        assertThat(second.reply()).isEqualTo("Mình vẫn đây.");
+    }
+
+    @Test
+    void theReplyCarriesTheIdOfTheSavedAssistantMessage() {
+        model.reply("Câu một.", 900, 10).reply("Câu hai.", 900, 10);
+        AssistantService service = service(model);
+
+        AssistantReply first = service.ask(user(DISPATCHER, null, "Một"));
+        AssistantReply second = service.ask(user(DISPATCHER, first.conversationId(), "Hai"));
+
+        // Hai lượt cùng một hội thoại: USER, ASSISTANT, USER, ASSISTANT; mỗi câu trả lời mang mã của tin ASSISTANT lượt của nó
+        List<AssistantMessage> saved = messages.findByConversationIdOrderByIdAsc(conversationIdOf(second));
+        assertThat(saved).extracting(AssistantMessage::getRole).containsExactly(AssistantMessageRole.USER,
+                AssistantMessageRole.ASSISTANT, AssistantMessageRole.USER, AssistantMessageRole.ASSISTANT);
+        assertThat(first.replyId()).isEqualTo(String.valueOf(saved.get(1).getId()));
+        assertThat(second.replyId()).isEqualTo(String.valueOf(saved.get(3).getId()));
+        assertThat(second.replyId()).isNotEqualTo(first.replyId());
+        assertThat(second.replyId()).matches("^[0-9]{1,19}$");
     }
 
     @Test
@@ -1101,6 +1482,25 @@ class AssistantServiceTest {
         AssistantReply outside = service.ask(user(DISPATCHER, null, "Chọn PK-7"));
         assertThat(offeredTools(model.prompts().getLast())).containsExactly("get_trip");
         assertThat(outside.uiActions()).isEmpty();
+    }
+
+    /** Hỏi từ khung 3D (có phương án đang mở) dùng mức suy nghĩ riêng; hỏi ở nơi khác, hay mã phương án sai dạng, thì không. */
+    @Test
+    void askingFromTheViewerUsesTheViewerEffortAndOtherTurnsKeepTheModelsOwn() {
+        properties.setViewerEffort("medium");
+        model.answerAlways("Được.", 10, 2);
+        AssistantService service = service(model, new ViewerActionTools(mock(LoadPlanQueryService.class)));
+
+        for (String plan : new String[] {"42", "abc", null}) {
+            service.ask(new AssistantAskCommand(null, "PK-7 nằm đâu?", "vi", new PageContext("/chuyen/TRIP-1/phuong-an", null),
+                    new ViewerContext("TRIP-1", plan, null), DISPATCHER, null, "10.0.0.5", AssistantChannel.APP));
+        }
+        service.ask(user(DISPATCHER, null, "Chuyến nào trễ?"));
+
+        assertThat(model.prompts()).extracting(sent -> {
+            AnthropicChatOptions options = (AnthropicChatOptions) sent.getOptions();
+            return options.getOutputConfig() == null ? null : options.getOutputConfig().effort().orElse(null);
+        }).containsExactly(OutputConfig.Effort.MEDIUM, null, null, null);
     }
 
     @Test

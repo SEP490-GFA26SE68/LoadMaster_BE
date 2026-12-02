@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.Arrays;
@@ -84,6 +85,13 @@ public class GlobalExceptionHandler {
                         .message(ex.getMessage())
                         .data(null)
                         .build());
+    }
+
+    /** File hay cả form quá giới hạn multipart của máy chủ: lỗi của người gửi, không phải 500. */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiResponse<Void>> handleMaxUploadSize(
+            MaxUploadSizeExceededException ex, HttpServletRequest request) {
+        return handleAppException(new AppException(ErrorCode.FILE_SIZE_LIMIT_EXCEEDED), request);
     }
 
     @ExceptionHandler(IncompleteLoadingException.class)

@@ -6,6 +6,7 @@ import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.service.assistant.gate.AssistantBudget;
 import fu.se184491.loadmaster_be.service.assistant.gate.AssistantRateLimiter;
+import fu.se184491.loadmaster_be.service.assistant.loop.ModelCallScope;
 import fu.se184491.loadmaster_be.service.assistant.prompt.AssistantPromptBuilder;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.anthropic.AnthropicChatOptions;
@@ -17,6 +18,7 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
@@ -56,17 +58,27 @@ public class TryExtractService {
     private final AssistantProperties properties;
     private final AssistantRateLimiter rateLimiter;
     private final AssistantBudget budget;
+    /** Khung của lần gọi mô hình; test dựng tay dùng {@link ModelCallScope#DIRECT} (gọi thẳng, không nhả kết nối). */
+    private final ModelCallScope modelCalls;
     private final String systemText;
     private final String schema;
 
+    @Autowired
     public TryExtractService(@Qualifier(AssistantModelConfig.MODEL_BEAN) ObjectProvider<ChatModel> chatModels,
-                             AssistantProperties properties, AssistantRateLimiter rateLimiter, AssistantBudget budget) {
+                             AssistantProperties properties, AssistantRateLimiter rateLimiter, AssistantBudget budget,
+                             ModelCallScope modelCalls) {
         this.chatModels = chatModels;
         this.properties = properties;
         this.rateLimiter = rateLimiter;
         this.budget = budget;
+        this.modelCalls = modelCalls;
         this.systemText = read(SYSTEM_PROMPT);
         this.schema = read(SCHEMA);
+    }
+
+    TryExtractService(ObjectProvider<ChatModel> chatModels, AssistantProperties properties,
+                      AssistantRateLimiter rateLimiter, AssistantBudget budget) {
+        this(chatModels, properties, rateLimiter, budget, ModelCallScope.DIRECT);
     }
 
     public TryExtractResult extract(String text, String locale, String clientIp) {
@@ -89,7 +101,9 @@ public class TryExtractService {
                 options(model));
         ChatResponse response;
         try {
-            response = model.call(prompt);
+            // Request giữ kết nối DB qua OSIV: nhả nó trong lúc chờ mô hình. Sau lần gọi chỉ còn dùng chữ và số của lượt này,
+            // không có thực thể JPA nào để thành detached
+            response = modelCalls.call(() -> model.call(prompt));
         } catch (RuntimeException e) {
             // Không ghi prompt hay mô tả của khách vào log
             log.warn("Gọi mô hình để đọc mô tả hàng thất bại: {}", e.getClass().getSimpleName());

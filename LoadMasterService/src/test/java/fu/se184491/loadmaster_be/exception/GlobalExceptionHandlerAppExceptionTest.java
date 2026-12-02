@@ -8,6 +8,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 import java.io.IOException;
 
@@ -56,6 +57,16 @@ class GlobalExceptionHandlerAppExceptionTest {
         assertFalse(response.getBody().isSuccess());
         assertEquals("INCOMPLETE_LOADING", response.getBody().getCode());
         assertEquals("Còn 2 kiện", response.getBody().getMessage());
+    }
+
+    @Test
+    @DisplayName("Form gửi file quá giới hạn của máy chủ: 413 kèm mã, không phải 500")
+    void uploadOverTheServerLimitCarriesCode() {
+        ResponseEntity<ApiResponse<Void>> response = handler.handleMaxUploadSize(
+                new MaxUploadSizeExceededException(10L), new MockHttpServletRequest("POST", "/api/driver/stops/1/proof"));
+
+        assertEquals(HttpStatus.PAYLOAD_TOO_LARGE.value(), response.getStatusCode().value());
+        assertEquals("FILE_SIZE_LIMIT_EXCEEDED", response.getBody().getCode());
     }
 
     @Test

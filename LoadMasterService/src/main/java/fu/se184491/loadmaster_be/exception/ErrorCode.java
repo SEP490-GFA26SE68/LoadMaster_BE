@@ -24,6 +24,7 @@ public enum ErrorCode {
     UNAUTHENTICATED("Yêu cầu xác thực tài khoản", HttpStatus.UNAUTHORIZED),
     UNAUTHORIZED("Bạn không có quyền thực hiện hành động này", HttpStatus.FORBIDDEN),
     INVALID_CREDENTIALS("Email hoặc mật khẩu không chính xác", HttpStatus.BAD_REQUEST),
+    PASSWORD_INCORRECT("Mật khẩu hiện tại không đúng", HttpStatus.BAD_REQUEST),
 
     // Đặt lại mật khẩu qua OTP (/api/auth/password-reset/*). Giữ 400 như trước để client cũ vẫn chạy; client đọc `code`.
     OTP_RESEND_COOLDOWN("Vui lòng chờ trước khi yêu cầu mã OTP mới", HttpStatus.BAD_REQUEST),
@@ -388,6 +389,15 @@ public enum ErrorCode {
     MANUAL_CONFIRM_NOT_FOUND("Không tìm thấy xác nhận tay", HttpStatus.NOT_FOUND),
     MANUAL_CONFIRM_NOT_PENDING("Xác nhận tay này đã được xử lý", HttpStatus.CONFLICT),
     NO_LOADED_PLAN("Chuyến chưa có phương án kho đã xếp", HttpStatus.NOT_FOUND),
+    DELIVERY_PROOF_UNAVAILABLE("Máy chủ chưa bật lưu bằng chứng giao hàng", HttpStatus.SERVICE_UNAVAILABLE),
+    DELIVERY_PROOF_EMPTY("Cần ít nhất một ảnh hoặc chữ ký", HttpStatus.BAD_REQUEST),
+    DELIVERY_PROOF_TOO_MANY("Mỗi điểm giao tối đa 3 ảnh", HttpStatus.BAD_REQUEST),
+    DELIVERY_PROOF_FILE_INVALID("Chỉ nhận ảnh JPEG hoặc PNG", HttpStatus.BAD_REQUEST),
+    DELIVERY_PROOF_FILE_TOO_LARGE("Ảnh tối đa 1 MB, chữ ký tối đa 300 KB", HttpStatus.BAD_REQUEST),
+    DELIVERY_PROOF_FILE_NOT_FOUND("Không tìm thấy ảnh của chuyến này", HttpStatus.NOT_FOUND),
+    IDEMPOTENCY_KEY_REUSED("Khoá của lệnh đã dùng cho một lệnh khác", HttpStatus.CONFLICT),
+    REQUEST_IN_PROGRESS("Lệnh này đang được xử lý, vui lòng thử lại sau giây lát", HttpStatus.CONFLICT),
+    PUSH_UNAVAILABLE("Máy chủ chưa bật thông báo đẩy", HttpStatus.SERVICE_UNAVAILABLE),
 
     WAREHOUSE_ASSIGNMENT_INVALID("Chỉ phân công nhân viên kho đang hoạt động vào kho đang hoạt động", HttpStatus.CONFLICT),
     DRIVER_VEHICLE_PRESENCE_UNVERIFIED("Chưa xác minh xe tại kho xuất phát. Vui lòng nhờ nhân viên được phân công tại kho xác nhận xe thực tế trước khi xuất phát", HttpStatus.CONFLICT),
@@ -403,7 +413,10 @@ public enum ErrorCode {
     ASSISTANT_RATE_LIMITED("Bạn đã hỏi trợ lý quá nhiều lần trong một giờ. Vui lòng thử lại sau", HttpStatus.TOO_MANY_REQUESTS),
     ASSISTANT_BUDGET_EXCEEDED("Trợ lý đã dùng hết hạn mức hôm nay. Vui lòng thử lại vào ngày mai", HttpStatus.SERVICE_UNAVAILABLE),
     ASSISTANT_UNAVAILABLE("Trợ lý AI tạm thời không khả dụng", HttpStatus.SERVICE_UNAVAILABLE),
-    ASSISTANT_MESSAGE_TOO_LONG("Câu hỏi quá dài", HttpStatus.BAD_REQUEST);
+    ASSISTANT_MESSAGE_TOO_LONG("Câu hỏi quá dài", HttpStatus.BAD_REQUEST),
+    ASSISTANT_LEARNING_UNAVAILABLE("Tính năng học của trợ lý tạm thời chưa dùng được", HttpStatus.SERVICE_UNAVAILABLE),
+    ASSISTANT_KNOWLEDGE_FULL("Kho kiến thức đã đủ số mục hoặc độ dài cho phép của đối tượng này. Hãy ngừng dùng bớt một mục cũ trước khi duyệt thêm", HttpStatus.CONFLICT),
+    ASSISTANT_KNOWLEDGE_STATE("Mục kiến thức không ở trạng thái cho phép thao tác này, hoặc nội dung vừa bị đổi. Hãy đọc lại rồi làm lại", HttpStatus.CONFLICT);
 
     private final String message;
     private final HttpStatus httpStatus;

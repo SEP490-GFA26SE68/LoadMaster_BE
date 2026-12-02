@@ -66,12 +66,10 @@ public class LoadingOptimizationServiceImpl implements LoadingOptimizationServic
 
         SubscriptionTier tier = currentTier(companyId);
 
-        // Chặn sớm khi hết credit: không tạo job nào ở dịch vụ tối ưu.
-        if (tier != SubscriptionTier.ULTIMATE) {
-            CreditBalanceResponse balance = creditService.getBalance(companyId);
-            if (balance == null || balance.getBalance() == null || balance.getBalance() < CREDIT_PER_RUN) {
-                throw new AppException(ErrorCode.INSUFFICIENT_CREDITS);
-            }
+        // Chặn sớm khi hết credit: không tạo job nào ở dịch vụ tối ưu. Mọi gói, kể cả Ultimate (trừ credit như nhau từ V61).
+        CreditBalanceResponse balance = creditService.getBalance(companyId);
+        if (balance == null || balance.getBalance() == null || balance.getBalance() < CREDIT_PER_RUN) {
+            throw new AppException(ErrorCode.INSUFFICIENT_CREDITS);
         }
 
         Map<String, Object> request = new LinkedHashMap<>();

@@ -33,6 +33,7 @@ class AssistantPropertiesTest {
         assertThat(p.getMaxDraftChars()).isEqualTo(4000);
         assertThat(p.getThinking()).isEqualTo("adaptive");
         assertThat(p.getEffort()).isEqualTo("low");
+        assertThat(p.getViewerEffort()).isEqualTo("low");
         assertThat(p.getCallTimeoutSeconds()).isEqualTo(30);
         assertThat(p.getTurnTimeoutSeconds()).isEqualTo(60);
     }

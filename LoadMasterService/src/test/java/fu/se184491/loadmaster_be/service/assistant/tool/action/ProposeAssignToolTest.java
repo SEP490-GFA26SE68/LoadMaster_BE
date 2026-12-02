@@ -28,6 +28,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashSet;
@@ -153,12 +154,73 @@ class ProposeAssignToolTest {
         ProposeAssignTool.Result result = propose(turn, "R1", "R2");
 
         assertThat(result).isEqualTo(new ProposeAssignTool.Result("PROPOSED", List.of()));
-        assertThat(turn.proposal()).isEqualTo(new ActionProposal(ActionProposal.ASSIGN_REQUIREMENTS, TRIP_ID,
-                TRIP_CODE, null, false, List.of(
+        // Mã thẻ là chuỗi ngẫu nhiên do máy chủ cấp: so phần còn lại bằng chính mã đó
+        assertThat(turn.proposal().id()).matches(ActionProposal.ID_FORMAT);
+        assertThat(turn.proposal()).isEqualTo(new ActionProposal(turn.proposal().id(),
+                ActionProposal.ASSIGN_REQUIREMENTS, TRIP_ID, TRIP_CODE, null, false, List.of(
                 new ActionProposal.Item(90417L, "Thế Giới Di Động", "Kho Thế Giới Di Động", DEADLINE, 12),
                 new ActionProposal.Item(90418L, "Điện máy Xanh", "Kho Điện máy Xanh", DEADLINE, 4))));
         verify(trips).requireTrip(TRIP_CODE, COMPANY);
         assertOnlyRead(90417L, 90418L);
+    }
+
+    @Test
+    void everyCardGetsItsOwnId() {
+        tripIn(TripStatus.DRAFT);
+        waiting(90417L, "Thế Giới Di Động", 12, 12);
+        AssistantTurn first = turnListing(90417L);
+        AssistantTurn second = turnListing(90417L);
+
+        propose(first, "R1");
+        propose(second, "R1");
+
+        assertThat(first.proposal().id()).isNotEqualTo(second.proposal().id());
+    }
+
+    /** Ký hiệu nạp từ thẻ gần nhất của hội thoại dùng được ngay, không cần đọc lại danh sách; mọi tra cứu vẫn theo công ty. */
+    @Test
+    void aRefSeededFromTheLastCardCanBeProposedAgainWithoutListingFirst() {
+        tripIn(TripStatus.DRAFT);
+        waiting(90418L, "Điện máy Xanh", 4, 4);
+        AssistantTurn turn = turn();
+        turn.seedRef("R1", 90417L, "Thế Giới Di Động", null);
+        turn.seedRef("R2", 90418L, "Điện máy Xanh", "Kho Điện máy Xanh");
+
+        ProposeAssignTool.Result result = propose(turn, "R2");
+
+        assertThat(result.status()).isEqualTo("PROPOSED");
+        assertThat(turn.proposal().items()).extracting(ActionProposal.Item::requirementId).containsExactly(90418L);
+        assertOnlyRead(90418L);
+    }
+
+    /** Ký hiệu không phải của thẻ cuối hay của lượt này vẫn là lạ: không tra gì. */
+    @Test
+    void aRefThatIsNeitherOnTheLastCardNorIssuedThisTurnIsStillUnknown() {
+        AssistantTurn turn = turn();
+        turn.seedRef("R1", 90417L, "Thế Giới Di Động", null);
+
+        ProposeAssignTool.Result result = propose(turn, "R1", "R2");
+
+        assertThat(result).isEqualTo(new ProposeAssignTool.Result("UNKNOWN_REF", List.of()));
+        assertThat(turn.proposal()).isNull();
+        verifyNoInteractions(requirements, trips);
+    }
+
+    /** Yêu cầu trên thẻ cũ đã vào chuyến: ký hiệu còn dùng được nhưng yêu cầu không còn chờ nên bị bỏ qua, không soạn lại. */
+    @Test
+    void aSeededRequirementThatIsNoLongerPendingIsSkippedNotProposedAgain() {
+        tripIn(TripStatus.DRAFT);
+        stored(DeliveryRequirementResponse.builder().id(90417L).customerName("Thế Giới Di Động")
+                .status(DeliveryRequirementStatus.ASSIGNED).tripId(12L).tripCode("TRIP-OLD")
+                .expectedPackageCount(12).receivedPackageCount(12).build());
+        AssistantTurn turn = turn();
+        turn.seedRef("R1", 90417L, "Thế Giới Di Động", null);
+
+        ProposeAssignTool.Result result = propose(turn, "R1");
+
+        assertThat(result).isEqualTo(new ProposeAssignTool.Result("NOTHING_TO_ASSIGN",
+                List.of(new ProposeAssignTool.Skipped("R1", "NOT_PENDING"))));
+        assertThat(turn.proposal()).isNull();
     }
 
     /** Tên chuyến là thứ màn danh sách chuyến hiển thị ({@code Trip.tripName}); thẻ mang nó để người dùng nhận ra chuyến. */
@@ -598,7 +660,8 @@ class ProposeAssignToolTest {
         assertThat(callback.getToolDefinition().name()).isEqualTo("propose_assign_requirements");
         assertThat(callback.getToolDefinition().description()).isEqualTo(
                 "Soạn một thẻ đề xuất đưa yêu cầu giao vào chuyến; không ghi gì. Người dùng tự kiểm thẻ và bấm Xác nhận. "
-                        + "refs lấy từ list_delivery_requirements (status PENDING) trong lượt này, tối đa 5. Chuyến bỏ "
+                        + "refs lấy từ list_delivery_requirements (status PENDING) trong lượt này, hoặc từ dòng \"Yêu cầu "
+                        + "trên thẻ\" của thẻ gần nhất trong ngữ cảnh, tối đa 5. Chuyến bỏ "
                         + "trống là chuyến đang xem. PROPOSED: thẻ đã soạn; skipped là các yêu cầu không đưa vào được "
                         + "(NOT_PENDING không còn chờ, PACKAGES_INCOMPLETE chưa nhận đủ kiện). TOO_MANY: quá 5, gọi lại "
                         + "với 5 yêu cầu có hạn gần nhất và nói còn bao nhiêu yêu cầu chưa vào thẻ. NOTHING_TO_ASSIGN: "
@@ -606,7 +669,8 @@ class ProposeAssignToolTest {
                         + "hay Đã lập kế hoạch. TRIP_NOT_FOUND, UNKNOWN_REF: không có thẻ. LIMIT_REACHED: lượt này đã có "
                         + "một thẻ và thẻ đó vẫn còn; yêu cầu còn lại để lượt sau.");
         String schema = callback.getToolDefinition().inputSchema();
-        assertThat(schema).contains("\"refs\"").contains("\"tripCode\"")
+        // Ký hiệu có thể lấy từ thẻ gần nhất trong ngữ cảnh (trí nhớ), không chỉ từ lần đọc danh sách trong lượt này
+        assertThat(schema).contains("\"refs\"").contains("\"tripCode\"").contains("Yêu cầu trên thẻ")
                 .doesNotContain("requirementId").doesNotContain("tripId").doesNotContain("ToolContext")
                 .doesNotContain("\"context\"");
         assertThat(callback.getToolDefinition().description()).doesNotContain("requirementId");
@@ -635,6 +699,153 @@ class ProposeAssignToolTest {
         verify(trips).requireTrip(TRIP_CODE, COMPANY);
         verifyNoMoreInteractions(trips);
         assertOnlyRead(90417L, 90418L);
+    }
+
+    // ---- nextSteps: tên loại thẻ của kế hoạch nhiều bước, chỉ khi ứng dụng vẽ được thẻ điều phối ----
+
+    private static AssistantTurn cardsTurnListing(Long requirementId) {
+        AssistantTurn turn = new AssistantTurn(ToolScope.of(UserRole.DISPATCHER).withCards(), "vi", null, false, null,
+                List.of(), null, TRIP_CODE, null);
+        turn.refFor(requirementId, null);
+        return turn;
+    }
+
+    @Test
+    void nextStepsAreKeptAsCardTypeNamesWithoutThisCardsOwnTypeWhenTheAppDrawsDispatchCards() {
+        tripIn(TripStatus.DRAFT);
+        waiting(90417L, "Thế Giới Di Động", 12, 12);
+        AssistantTurn turn = cardsTurnListing(90417L);
+
+        ProposeAssignTool.Result result = tool.propose(List.of("R1"), null,
+                Arrays.asList("optimize_route", "TẠO FILE", "ASSIGN_REQUIREMENTS", "OPTIMIZE_ROUTE", "approve_route"),
+                context(turn));
+
+        assertThat(result.status()).isEqualTo("PROPOSED");
+        assertThat(turn.proposal().nextSteps()).containsExactly("OPTIMIZE_ROUTE", "APPROVE_ROUTE");
+        assertThat(ToolResults.json(result)).doesNotContain("OPTIMIZE_ROUTE");
+    }
+
+    @Test
+    void nextStepsDoNotGoIntoTheCardWhenTheAppOnlyDrawsProposalCards() {
+        tripIn(TripStatus.DRAFT);
+        waiting(90417L, "Thế Giới Di Động", 12, 12);
+        AssistantTurn turn = turnListing(90417L);
+
+        tool.propose(List.of("R1"), null, List.of("OPTIMIZE_ROUTE"), context(turn));
+
+        assertThat(turn.proposal().nextSteps()).isEmpty();
+    }
+
+    @Test
+    void noNextStepsLeavesTheListEmptyAndTheOldCallStillWorks() {
+        tripIn(TripStatus.DRAFT);
+        waiting(90417L, "Thế Giới Di Động", 12, 12);
+        AssistantTurn turn = cardsTurnListing(90417L);
+
+        tool.propose(List.of("R1"), null, context(turn));
+
+        assertThat(turn.proposal().nextSteps()).isEmpty();
+    }
+
+    // ---- Hai bản của công cụ: ứng dụng không có proposal_v2 thấy đúng bản cũ (không nextSteps), có thì thấy bản có nextSteps ----
+
+    private static final ToolScope PROPOSAL_ONLY = ToolScope.of(UserRole.DISPATCHER).withProposals();
+    private static final ToolScope PROPOSAL_V2 = ToolScope.of(UserRole.DISPATCHER).withCards();
+
+    private AssistantToolRegistry bothVariants() {
+        return new AssistantToolRegistry(List.of(tool, new ProposeAssignWithStepsTool(tool)),
+                mock(AssistantToolCallRepository.class), Clock.systemUTC());
+    }
+
+    private static List<String> propertiesOf(ToolCallback callback) {
+        List<String> keys = new ArrayList<>();
+        JSON.readTree(callback.getToolDefinition().inputSchema()).get("properties").properties()
+                .forEach(entry -> keys.add(entry.getKey()));
+        return keys;
+    }
+
+    private static List<String> requiredOf(ToolCallback callback) {
+        List<String> required = new ArrayList<>();
+        JSON.readTree(callback.getToolDefinition().inputSchema()).get("required")
+                .forEach(node -> required.add(node.asString()));
+        return required;
+    }
+
+    @Test
+    void theCardsVariantIsADispatcherToolOnlyForAppsThatDrawDispatchCards() {
+        ProposeAssignWithStepsTool withSteps = new ProposeAssignWithStepsTool(tool);
+
+        assertThat(withSteps.roles()).containsExactly(UserRole.DISPATCHER);
+        assertThat(withSteps.guest()).isFalse();
+        assertThat(withSteps.needsCards()).isTrue();
+        assertThat(tool.needsCards()).isFalse();
+        assertThat(tool.needsProposal()).isTrue();
+    }
+
+    @Test
+    void anAppWithoutProposalV2SeesExactlyTheOldToolDefinitionWithNoNextSteps() {
+        List<ToolCallback> tools = bothVariants().toolsFor(PROPOSAL_ONLY, new ToolCallLog());
+
+        assertThat(tools).hasSize(1);
+        ToolCallback callback = tools.getFirst();
+        assertThat(callback.getToolDefinition().name()).isEqualTo("propose_assign_requirements");
+        assertThat(propertiesOf(callback)).containsExactly("refs", "tripCode");
+        assertThat(requiredOf(callback)).containsExactly("refs");
+        assertThat(callback.getToolDefinition().inputSchema()).doesNotContain("nextSteps")
+                .doesNotContain("OPTIMIZE_ROUTE");
+        assertThat(callback.getToolDefinition().description()).startsWith("Soạn một thẻ đề xuất đưa yêu cầu giao vào chuyến; "
+                        + "không ghi gì.")
+                .endsWith("yêu cầu còn lại để lượt sau.").doesNotContain("nextSteps");
+    }
+
+    @Test
+    void anAppWithProposalV2SeesTheSameToolWithAnOptionalNextStepsListAndTheSameDescription() {
+        AssistantToolRegistry registry = bothVariants();
+        ToolCallback older = registry.toolsFor(PROPOSAL_ONLY, new ToolCallLog()).getFirst();
+
+        List<ToolCallback> tools = registry.toolsFor(PROPOSAL_V2, new ToolCallLog());
+
+        assertThat(tools).hasSize(1);
+        ToolCallback callback = tools.getFirst();
+        assertThat(callback.getToolDefinition().name()).isEqualTo("propose_assign_requirements");
+        assertThat(propertiesOf(callback)).containsExactly("refs", "tripCode", "nextSteps");
+        assertThat(requiredOf(callback)).containsExactly("refs");
+        assertThat(callback.getToolDefinition().description()).isEqualTo(older.getToolDefinition().description());
+        assertThat(callback.getToolDefinition().inputSchema()).doesNotContain("ToolContext").doesNotContain("\"context\"");
+        assertThat(names(registry, ToolScope.of(UserRole.DISPATCHER))).isEmpty();
+        assertThat(names(registry, ToolScope.of(UserRole.MANAGER).withCards())).isEmpty();
+    }
+
+    @Test
+    void calledThroughTheRegistryAnAppWithProposalV2SendsNextStepsIntoTheCard() {
+        tripIn(TripStatus.DRAFT);
+        waiting(90417L, "Thế Giới Di Động", 12, 12);
+        AssistantTurn turn = cardsTurnListing(90417L);
+        ToolCallLog log = new ToolCallLog();
+        ToolCallback callback = bothVariants().toolsFor(turn, log).getFirst();
+
+        String result = callback.call("{\"refs\":[\"R1\"],\"tripCode\":\"" + TRIP_CODE
+                + "\",\"nextSteps\":[\"optimize_route\",\"APPROVE_ROUTE\"]}");
+
+        assertThat(result).isEqualTo("{\"status\":\"PROPOSED\"}");
+        assertThat(turn.proposal().nextSteps()).containsExactly("OPTIMIZE_ROUTE", "APPROVE_ROUTE");
+        assertThat(log.entries()).singleElement().satisfies(entry -> {
+            assertThat(entry.toolName()).isEqualTo("propose_assign_requirements");
+            assertThat(entry.ok()).isTrue();
+        });
+    }
+
+    @Test
+    void calledThroughTheRegistryAnAppWithoutProposalV2GetsACardWithNoNextSteps() {
+        tripIn(TripStatus.DRAFT);
+        waiting(90417L, "Thế Giới Di Động", 12, 12);
+        AssistantTurn turn = turnListing(90417L);
+        ToolCallback callback = bothVariants().toolsFor(turn, new ToolCallLog()).getFirst();
+
+        String result = callback.call("{\"refs\":[\"R1\"],\"tripCode\":\"" + TRIP_CODE + "\"}");
+
+        assertThat(result).isEqualTo("{\"status\":\"PROPOSED\"}");
+        assertThat(turn.proposal().nextSteps()).isEmpty();
     }
 
     private static List<String> names(AssistantToolRegistry registry, ToolScope scope) {

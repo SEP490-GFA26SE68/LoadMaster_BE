@@ -2,11 +2,13 @@ package fu.se184491.loadmaster_be.service.account;
 
 import fu.se184491.loadmaster_be.client.BrevoClient;
 import fu.se184491.loadmaster_be.client.KeycloakAdminClient;
+import fu.se184491.loadmaster_be.client.KeycloakPasswordVerifier;
 import fu.se184491.loadmaster_be.constant.account.UserRole;
 import fu.se184491.loadmaster_be.constant.account.UserStatus;
 import fu.se184491.loadmaster_be.constant.billing.SubscriptionStatus;
 import fu.se184491.loadmaster_be.constant.company.AgreementStatus;
 import fu.se184491.loadmaster_be.dto.PageResponse;
+import fu.se184491.loadmaster_be.dto.request.account.ChangeMyPasswordRequest;
 import fu.se184491.loadmaster_be.dto.request.account.CreateUserRequest;
 import fu.se184491.loadmaster_be.dto.request.account.UpdateUserRequest;
 import fu.se184491.loadmaster_be.dto.request.account.UpdateUserStatusRequest;
@@ -73,6 +75,9 @@ class UserServiceImplTest {
 
     @Mock
     private KeycloakAdminClient keycloakAdminClient;
+
+    @Mock
+    private KeycloakPasswordVerifier keycloakPasswordVerifier;
 
     @Mock
     private CurrentUserService currentUserService;
@@ -855,6 +860,69 @@ class UserServiceImplTest {
 
         assertNotNull(profile);
         assertFalse(profile.subscriptionExpired());
+    }
+
+    @Test
+    @DisplayName("changeMyPassword: sai mật khẩu hiện tại thì từ chối, không đặt mật khẩu mới")
+    void changeMyPassword_whenCurrentPasswordIsWrong_keepsTheOldPassword() {
+        when(userRepository.findByKeycloakId("kc-100")).thenReturn(Optional.of(targetEmployeeInCompany10));
+        when(keycloakPasswordVerifier.matches("driver@acme.vn", "doan-bua")).thenReturn(false);
+
+        AppException error = assertThrows(AppException.class, () -> userService.changeMyPassword(
+                driverJwt(), new ChangeMyPasswordRequest("doan-bua", "MatKhauMoi#1")));
+
+        assertEquals(ErrorCode.PASSWORD_INCORRECT, error.getErrorCode());
+        verify(keycloakAdminClient, never()).setPassword(any(), any(), eq(false));
+    }
+
+    @Test
+    @DisplayName("changeMyPassword: đúng mật khẩu hiện tại thì đặt mật khẩu mới, không phải mật khẩu tạm")
+    void changeMyPassword_whenCurrentPasswordIsRight_setsTheNewPassword() {
+        when(userRepository.findByKeycloakId("kc-100")).thenReturn(Optional.of(targetEmployeeInCompany10));
+        when(keycloakPasswordVerifier.matches("driver@acme.vn", "MatKhauCu#1")).thenReturn(true);
+
+        userService.changeMyPassword(driverJwt(), new ChangeMyPasswordRequest("MatKhauCu#1", "MatKhauMoi#1"));
+
+        verify(keycloakAdminClient).setPassword("kc-100", "MatKhauMoi#1", false);
+    }
+
+    @Test
+    @DisplayName("changeMyPassword: Keycloak không kiểm được mật khẩu thì không đổi và không báo sai mật khẩu")
+    void changeMyPassword_whenKeycloakCannotCheck_changesNothing() {
+        when(userRepository.findByKeycloakId("kc-100")).thenReturn(Optional.of(targetEmployeeInCompany10));
+        when(keycloakPasswordVerifier.matches("driver@acme.vn", "MatKhauCu#1"))
+                .thenThrow(new IllegalStateException("Keycloak không trả lời"));
+
+        AppException error = assertThrows(AppException.class, () -> userService.changeMyPassword(
+                driverJwt(), new ChangeMyPasswordRequest("MatKhauCu#1", "MatKhauMoi#1")));
+
+        assertEquals(ErrorCode.INTERNAL_SERVER_ERROR, error.getErrorCode());
+        verify(keycloakAdminClient, never()).setPassword(any(), any(), eq(false));
+    }
+
+    @Test
+    @DisplayName("changeMyPassword: token không mang tên đăng nhập thì kiểm bằng email trong DB")
+    void changeMyPassword_withoutUsernameInToken_usesTheStoredEmail() {
+        when(userRepository.findByKeycloakId("kc-100")).thenReturn(Optional.of(targetEmployeeInCompany10));
+        when(keycloakPasswordVerifier.matches("driver@acme.vn", "MatKhauCu#1")).thenReturn(true);
+        Jwt jwt = new Jwt("token", Instant.now(), Instant.now().plusSeconds(3600),
+                Map.of("alg", "none"), Map.of("sub", "kc-100"));
+
+        userService.changeMyPassword(jwt, new ChangeMyPasswordRequest("MatKhauCu#1", "MatKhauMoi#1"));
+
+        verify(keycloakAdminClient).setPassword("kc-100", "MatKhauMoi#1", false);
+    }
+
+    /** Tên đăng nhập Keycloak lấy ở token trước: email trong DB có thể lệch với Keycloak. */
+    private Jwt driverJwt() {
+        targetEmployeeInCompany10.setEmail("email-trong-db@acme.vn");
+        return new Jwt(
+                "token",
+                Instant.now(),
+                Instant.now().plusSeconds(3600),
+                Map.of("alg", "none"),
+                Map.of("sub", "kc-100", "preferred_username", "driver@acme.vn")
+        );
     }
 
     @Test
