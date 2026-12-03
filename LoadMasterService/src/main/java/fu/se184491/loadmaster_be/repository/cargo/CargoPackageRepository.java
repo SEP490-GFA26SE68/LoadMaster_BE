@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.repository.cargo;
 
+import fu.se184491.loadmaster_be.constant.cargo.PackageStatus;
 import fu.se184491.loadmaster_be.entity.cargo.CargoPackage;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -7,6 +8,8 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.math.BigDecimal;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -39,7 +42,33 @@ public interface CargoPackageRepository extends JpaRepository<CargoPackage, Long
 
     List<CargoPackage> findByOrderDeliveryStopTripIdOrderByIdAsc(Long tripId);
 
-    /** Kiện của một điểm giao, theo liên kết điểm giao → yêu cầu giao → kiện. */
+
+    interface DroppedRequirementCount {
+        Long getRequirementId();
+
+        Long getDroppedCount();
+    }
+
+    @Query(value = """
+            SELECT
+                p.dropped_requirement_id AS "requirementId",
+                COUNT(*) AS "droppedCount"
+            FROM public.packages p
+            JOIN public.delivery_requirements dr
+              ON dr.id = p.dropped_requirement_id
+            WHERE dr.company_id = :companyId
+              AND p.company_id = :companyId
+              AND p.dropped_requirement_id IN (:requirementIds)
+            GROUP BY p.dropped_requirement_id
+            """, nativeQuery = true)
+    List<DroppedRequirementCount> countDroppedByRequirementIds(
+            @Param("companyId") Long companyId,
+            @Param("requirementIds") Collection<Long> requirementIds
+    );
+
+    /**
+     * Kiện của một điểm giao, theo liên kết điểm giao → yêu cầu giao → kiện.
+     */
     @Query("""
             SELECT DISTINCT p
             FROM DeliveryStop s
@@ -50,7 +79,9 @@ public interface CargoPackageRepository extends JpaRepository<CargoPackage, Long
             """)
     List<CargoPackage> findByRequirementStopId(@Param("stopId") Long stopId);
 
-    /** Kiện của mọi yêu cầu giao đang gán vào chuyến. */
+    /**
+     * Kiện của mọi yêu cầu giao đang gán vào chuyến.
+     */
     @Query("""
             SELECT DISTINCT p
             FROM DeliveryRequirement r
@@ -60,6 +91,82 @@ public interface CargoPackageRepository extends JpaRepository<CargoPackage, Long
             """)
     List<CargoPackage> findByRequirementTripId(@Param("tripId") Long tripId);
 
-    /** Số kiện kho đã bỏ khỏi chuyến (thiếu, hỏng) khi chúng còn thuộc yêu cầu giao này. */
+    /**
+     * Số kiện kho đã bỏ khỏi chuyến (thiếu, hỏng) khi chúng còn thuộc yêu cầu giao này.
+     */
     long countByDroppedRequirementId(Long requirementId);
+
+    interface TripPackageRow {
+        Long getTripId();
+
+        Long getPackageId();
+
+        PackageStatus getPackageStatus();
+
+        BigDecimal getActualWeightKg();
+    }
+
+    @Query("""
+
+            SELECT
+        r.trip.id AS tripId,
+        p.id AS packageId,
+        p.status AS packageStatus,
+        p.actualWeightKg AS actualWeightKg
+    FROM DeliveryRequirement r
+    JOIN r.packages p
+    WHERE r.trip.id IN :tripIds
+    """)
+    List<TripPackageRow> findDashboardPackagesByRequirementTripIds(
+            @Param("tripIds") Collection<Long> tripIds
+    );
+
+    @Query("""
+    SELECT
+        s.trip.id AS tripId,
+        p.id AS packageId,
+        p.status AS packageStatus,
+        p.actualWeightKg AS actualWeightKg
+    FROM CargoPackage p
+    JOIN p.order o
+    JOIN o.deliveryStop s
+    WHERE s.trip.id IN :tripIds
+    """)
+    List<TripPackageRow> findDashboardPackagesByOrderTripIds(
+            @Param("tripIds") Collection<Long> tripIds
+    );
+
+    interface DashboardStopPackageRow {
+        Long getStopId();
+        Long getPackageId();
+        PackageStatus getPackageStatus();
+    }
+
+    @Query("""
+    SELECT
+        s.id AS stopId,
+        p.id AS packageId,
+        p.status AS packageStatus
+    FROM DeliveryStop s
+    JOIN s.deliveryRequirement r
+    JOIN r.packages p
+    WHERE s.id IN :stopIds
+    """)
+    List<DashboardStopPackageRow> findDashboardRequirementStopPackages(
+            @Param("stopIds") Collection<Long> stopIds
+    );
+
+    @Query("""
+    SELECT
+        s.id AS stopId,
+        p.id AS packageId,
+        p.status AS packageStatus
+    FROM CargoPackage p
+    JOIN p.order o
+    JOIN o.deliveryStop s
+    WHERE s.id IN :stopIds
+    """)
+    List<DashboardStopPackageRow> findDashboardOrderStopPackages(
+            @Param("stopIds") Collection<Long> stopIds
+    );
 }

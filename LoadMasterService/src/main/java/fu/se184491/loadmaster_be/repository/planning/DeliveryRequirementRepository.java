@@ -131,6 +131,29 @@ public interface DeliveryRequirementRepository extends JpaRepository<DeliveryReq
             @Param("packageIds") List<Long> packageIds
     );
 
+    interface RequirementPackageInfo {
+        Long getRequirementId();
+        Long getPackageId();
+        String getPackageStatus();
+    }
 
+    @Query(value = """
+            SELECT
+                drp.delivery_requirement_id AS "requirementId",
+                p.id AS "packageId",
+                p.status AS "packageStatus"
+            FROM public.delivery_requirement_packages drp
+            JOIN public.delivery_requirements dr
+                ON dr.id = drp.delivery_requirement_id
+            JOIN public.packages p
+                ON p.id = drp.package_id
+            WHERE dr.company_id = :companyId
+              AND p.company_id = :companyId
+              AND drp.delivery_requirement_id IN (:requirementIds)
+            """, nativeQuery = true)
+    List<RequirementPackageInfo> findPackageInfoByRequirementIds(
+            @Param("companyId") Long companyId,
+            @Param("requirementIds") Collection<Long> requirementIds
+    );
 
 }

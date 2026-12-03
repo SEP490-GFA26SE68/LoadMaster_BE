@@ -83,4 +83,24 @@ public interface LoadPlanRepository extends JpaRepository<LoadPlan, Long> {
             @Param("companyId") Long companyId,
             @Param("tripStatus") TripStatus tripStatus
     );
+
+    @Query("""
+    SELECT j.trip.id, p.volumeUtilization
+    FROM LoadPlan p
+    JOIN p.job j
+    WHERE j.trip.company.id = :companyId
+      AND j.trip.id IN :tripIds
+      AND p.approved = true
+      AND p.id = (
+          SELECT MAX(p2.id)
+          FROM LoadPlan p2
+          JOIN p2.job j2
+          WHERE j2.trip.id = j.trip.id
+            AND p2.approved = true
+      )
+    """)
+    List<Object[]> findDashboardApprovedFillByTripIds(
+            @Param("companyId") Long companyId,
+            @Param("tripIds") List<Long> tripIds
+    );
 }

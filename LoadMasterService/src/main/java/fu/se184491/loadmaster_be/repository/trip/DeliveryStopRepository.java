@@ -38,16 +38,16 @@ public interface DeliveryStopRepository extends JpaRepository<DeliveryStop, Long
     /**
      * Đếm số điểm giao của nhiều chuyến trong một truy vấn.
      * Dùng để hiển thị cột "Điểm giao" trong danh sách chuyến.
-     *
+     * <p>
      * Object[0]: tripId (Long)
      * Object[1]: stopCount (Long)
      */
     @Query("""
-        SELECT ds.trip.id, COUNT(ds.id)
-        FROM DeliveryStop ds
-        WHERE ds.trip.id IN :tripIds
-        GROUP BY ds.trip.id
-        """)
+            SELECT ds.trip.id, COUNT(ds.id)
+            FROM DeliveryStop ds
+            WHERE ds.trip.id IN :tripIds
+            GROUP BY ds.trip.id
+            """)
     List<Object[]> countStopsByTripIds(
             @Param("tripIds") Collection<Long> tripIds
     );
@@ -111,4 +111,24 @@ public interface DeliveryStopRepository extends JpaRepository<DeliveryStop, Long
     @Modifying(flushAutomatically = true)
     @Query("UPDATE TripCargoPackage t SET t.deliveryStop = null WHERE t.deliveryStop.id = :stopId")
     int detachTripCargoPackagesFromStop(@Param("stopId") Long stopId);
+
+    @Query("""
+            SELECT s.trip.id, s
+            FROM DeliveryStop s
+            WHERE s.trip.id IN :tripIds
+            ORDER BY s.trip.id, s.stopSequence, s.id
+            """)
+    List<Object[]> findDashboardStopsByTripIds(
+            @Param("tripIds") Collection<Long> tripIds
+    );
+
+    @Query("""
+            SELECT s
+            FROM DeliveryStop s
+            WHERE s.trip.id IN :tripIds
+            ORDER BY s.trip.id ASC, s.stopSequence ASC
+            """)
+    List<DeliveryStop> findDispatcherStopsByTripIds(
+            @Param("tripIds") List<Long> tripIds
+    );
 }

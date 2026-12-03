@@ -126,7 +126,8 @@ class AlgorithmTierService:
         Các thuật toán sinh phương án mà job được chạy, theo thứ tự (mã của PlanAlgorithm):
           BASIC    → EP_DBLF
           PRO      → EP_DBLF, SA
-          ULTIMATE → EP_DBLF, SA, LUMO_R1, LUMO_R1_1
+          ULTIMATE → EP_DBLF, SA, LUMO_R1, LUMO_R1_1 (+ LUMO_ULTIMATE khi lumo_ultimate_on(): chạy trước, có kết quả
+                     thì thay Lumo-R1 / R1.1 + SA; không có thì các bước đó chạy như cũ)
         Mã AI chỉ là "được phép": thiếu torch hoặc trọng số thì bước đó bị bỏ qua.
 
         D2 (chủ dự án chốt 26/11/2026): gỡ GA, EP_LUMO_R1_1, LUMO_R2 khỏi gói đang bán — đo M7: trong 60 s chúng
@@ -144,4 +145,13 @@ class AlgorithmTierService:
         if family == SubscriptionTier.ULTIMATE.value:
             codes += ([P.EP_LUMO_R1_1.value, P.LUMO_R1.value, P.LUMO_R1_1.value, P.LUMO_R2.value] if legacy
                       else [P.LUMO_R1.value, P.LUMO_R1_1.value])
+            if not legacy and lumo_ultimate_on():
+                codes.append(P.LUMO_ULTIMATE.value)
         return codes
+
+
+def lumo_ultimate_on() -> bool:
+    """Lumo Ultimate được chạy trong gói ULTIMATE: cờ của nó + luật mới + J (điều kiện đã đo, LoadMaster_AI U8)."""
+    from app.config.settings import settings
+
+    return bool(settings.OPTIMIZATION_LUMO_ULTIMATE_ENABLED and settings.PHYSICS_RULES_V2 and settings.PLAN_SCORE_J)

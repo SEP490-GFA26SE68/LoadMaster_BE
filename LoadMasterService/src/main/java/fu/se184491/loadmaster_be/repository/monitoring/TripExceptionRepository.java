@@ -40,4 +40,20 @@ public interface TripExceptionRepository extends JpaRepository<TripException, Lo
             @Param("tripStatus") TripStatus tripStatus,
             @Param("statuses") Collection<TripExceptionStatus> statuses
     );
+
+    @Query("""
+    SELECT e
+    FROM TripException e
+    JOIN FETCH e.trip t
+    LEFT JOIN FETCH e.reportedBy
+    LEFT JOIN FETCH e.resolvedBy
+    LEFT JOIN FETCH e.escalatedBy
+    WHERE t.company.id = :companyId
+      AND t.id IN :tripIds
+    ORDER BY t.id ASC, e.reportedAt ASC
+    """)
+    List<TripException> findMonitoringExceptions(
+            @Param("companyId") Long companyId,
+            @Param("tripIds") Collection<Long> tripIds
+    );
 }

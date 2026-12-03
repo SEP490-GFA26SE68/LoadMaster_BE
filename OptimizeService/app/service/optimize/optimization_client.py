@@ -114,6 +114,8 @@ class OptimizationClient:
           PRO      + SA (metaheuristic.py) từ cách xếp EP tốt nhất, giải mã bằng chính bộ dựng EP + DBLF.
           ULTIMATE + mô hình Lumo-R1 và Lumo-R1.1 tự xếp (lumo_models.py),
                    mọi chỗ đặt của AI được kiểm lại bằng ConstraintEngine.
+                   Lumo Ultimate (lmai_ultimate.py, khi algorithm_tier_service.lumo_ultimate_on()): chạy trước, đã chạy
+                   thì thay Lumo-R1 / R1.1 + SA lmai.
         (D2, 26/11/2026: GA, EP_LUMO_R1_1, LUMO_R2 chỉ chạy khi TIER_LEGACY_ALGORITHMS_ENABLED bật.)
         Mỗi cách xếp mang mã thuật toán đã sinh ra nó (`algorithm_name`). Giới hạn thời gian
         của job áp cho cả lượt: hết giờ thì dừng thử cách mới, cách đầu luôn được chạy.
@@ -204,12 +206,30 @@ class OptimizationClient:
         EP + Lumo-R1.1, rồi GA → SA dùng phần thời gian còn lại (tối đa ngân sách trong settings).
         M10: cờ OPTIMIZATION_LMAI_SA_ENABLED và bước EP đã dựng bằng bộ dựng lmai (`lmai`) → SA tối đa J trên bộ dựng
         lmai thay cho GA + SA cũ (lmai_sa.py).
+        Lumo Ultimate (mã LUMO_ULTIMATE có trong `allowed` và `lmai` đã dựng): chạy đầu tiên; đã chạy (có lượt tìm kiếm)
+        thì trả luôn, không chạy Lumo-R1 / R1.1 và SA lmai (cấu hình đã đo: M9 + Lumo Ultimate); lỗi / không chạy được
+        chuỗi nào thì các bước dưới chạy như cũ.
         Một bước hỏng (thiếu torch, lỗi mô hình) chỉ bị bỏ qua, không làm hỏng job.
         """
         from app.constant.optimization.plan_algorithm import PlanAlgorithm as P
         from app.service.optimize.metaheuristic import run_ga_sa
 
         layouts: list[EngineOptimizationResponse] = []
+        if P.LUMO_ULTIMATE.value in allowed and lmai is not None and time.monotonic() < deadline:
+            # Lumo Ultimate (lmai_ultimate.py): đã chạy thì thay Lumo-R1 / R1.1 + SA (cấu hình đã đo: M9 + Lumo
+            # Ultimate); lỗi hoặc không chạy được chuỗi nào thì các bước dưới chạy như cũ.
+            from app.service.optimize.lmai_ultimate import run_lumo_ultimate
+
+            job_progress.stage(job_progress.IMPROVING, P.LUMO_ULTIMATE.value)
+            try:
+                meta = run_lumo_ultimate(problem, self, lmai, lmai_target(start, deadline) - SA_END_MARGIN_SEC)
+                if meta.tried:
+                    tried.extend(meta.tried)
+                    for layout in meta.layouts:
+                        job_progress.layout_done(layout)
+                    return layouts + meta.layouts
+            except Exception as exc:  # Lumo Ultimate hỏng không được làm hỏng job
+                logger.warning("Lumo Ultimate failed, falling back to Lumo-R1/R1.1 + SA: %s", exc)
         ai_codes = [c for c in allowed if c in (P.LUMO_R1.value, P.LUMO_R1_1.value, P.LUMO_R2.value)]
         if ai_codes:
             try:

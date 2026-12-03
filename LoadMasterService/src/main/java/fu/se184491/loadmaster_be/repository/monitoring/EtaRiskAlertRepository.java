@@ -30,23 +30,42 @@ public interface EtaRiskAlertRepository extends JpaRepository<EtaRiskAlert, Long
      * {@code statuses} cho đúng hạn hiện tại của điểm (hạn đã gia hạn thì cảnh báo cũ không tính). Chỉ đọc.
      */
     @Query("""
-        SELECT t.tripCode AS tripCode, COUNT(DISTINCT a.stopId) AS total
-        FROM EtaRiskAlert a
-        JOIN a.trip t
-        JOIN DeliveryStop s ON s.id = a.stopId
-        WHERE t.company.id = :companyId
-          AND t.status = :tripStatus
-          AND s.trip = t
-          AND a.status IN :statuses
-          AND a.deadline = s.plannedArrival
-          AND s.actualArrival IS NULL
-          AND s.status <> :completed
-        GROUP BY t.tripCode
-        """)
+            SELECT t.tripCode AS tripCode, COUNT(DISTINCT a.stopId) AS total
+            FROM EtaRiskAlert a
+            JOIN a.trip t
+            JOIN DeliveryStop s ON s.id = a.stopId
+            WHERE t.company.id = :companyId
+              AND t.status = :tripStatus
+              AND s.trip = t
+              AND a.status IN :statuses
+              AND a.deadline = s.plannedArrival
+              AND s.actualArrival IS NULL
+              AND s.status <> :completed
+            GROUP BY t.tripCode
+            """)
     List<TripCodeCount> countStopsAtRiskByTrip(
             @Param("companyId") Long companyId,
             @Param("tripStatus") TripStatus tripStatus,
             @Param("statuses") Collection<DeadlineStatus> statuses,
             @Param("completed") DeliveryStopStatus completed
+    );
+
+    @Query("""
+            SELECT a
+            FROM EtaRiskAlert a
+            WHERE a.trip.id IN :tripIds
+            ORDER BY a.trip.id, a.createdAt ASC
+            """)
+    List<EtaRiskAlert> findAllByTripIds(
+            @Param("tripIds") Collection<Long> tripIds
+    );
+
+    @Query("""
+    SELECT a.trip.id, a.stopId, a.status
+    FROM EtaRiskAlert a
+    WHERE a.trip.id IN :tripIds
+    """)
+    List<Object[]> findExistingAlertKeysByTripIds(
+            @Param("tripIds") Collection<Long> tripIds
     );
 }

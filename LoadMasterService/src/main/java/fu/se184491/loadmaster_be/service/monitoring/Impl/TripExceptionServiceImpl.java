@@ -31,12 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
-import java.util.EnumSet;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Optional;
+import java.util.*;
 
 @Service
 @RequiredArgsConstructor
@@ -120,6 +115,37 @@ public class TripExceptionServiceImpl implements TripExceptionService {
                 .build());
 
         return toResponse(exception);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<Long, List<TripExceptionResponse>> listByTripIds(
+            Collection<Long> tripIds,
+            Long companyId
+    ) {
+        Map<Long, List<TripExceptionResponse>> result =
+                new HashMap<>();
+
+        if (tripIds == null || tripIds.isEmpty()) {
+            return result;
+        }
+
+        List<TripException> exceptions =
+                tripExceptionRepository.findMonitoringExceptions(
+                        companyId,
+                        tripIds
+                );
+
+        for (TripException exception : exceptions) {
+            Long tripId = exception.getTrip().getId();
+
+            result.computeIfAbsent(
+                    tripId,
+                    ignored -> new ArrayList<>()
+            ).add(toResponse(exception));
+        }
+
+        return result;
     }
 
     @Override

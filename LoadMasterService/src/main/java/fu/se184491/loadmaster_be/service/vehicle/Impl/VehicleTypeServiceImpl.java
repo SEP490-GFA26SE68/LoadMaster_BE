@@ -28,7 +28,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -364,8 +366,45 @@ public class VehicleTypeServiceImpl implements VehicleTypeService {
                             );
         }
 
-        Page<VehicleTypeResponse> response =
-                result.map(this::toResponse);
+        List<Long> typeIds = result.getContent()
+                .stream()
+                .map(VehicleType::getId)
+                .toList();
+
+        Map<Long, Long> vehicleCounts = new HashMap<>();
+
+        Map<Long, VehicleType> typesWithObstacles = new HashMap<>();
+
+        if (!typeIds.isEmpty()) {
+
+            // 1. Đếm số xe của toàn bộ loại xe trên trang.
+            for (Object[] row : vehicleRepository
+                    .countVehiclesByTypeIds(typeIds)) {
+
+                Long typeId = (Long) row[0];
+                Long count = (Long) row[1];
+
+                vehicleCounts.put(typeId, count);
+            }
+
+            // 2. Tải Obstacles cho toàn bộ loại xe trên trang.
+            for (VehicleType type : vehicleTypeRepository
+                    .findAllWithObstaclesByIds(companyId, typeIds)) {
+
+                typesWithObstacles.put(type.getId(), type);
+            }
+        }
+
+        Page<VehicleTypeResponse> response = result.map(type -> {
+
+            VehicleType loadedType = typesWithObstacles
+                    .getOrDefault(type.getId(), type);
+
+            long vehicleCount = vehicleCounts
+                    .getOrDefault(type.getId(), 0L);
+
+            return toResponse(loadedType, vehicleCount);
+        });
 
         return PageResponse.of(
                 "Vehicle types retrieved successfully",
@@ -374,12 +413,9 @@ public class VehicleTypeServiceImpl implements VehicleTypeService {
     }
 
     private VehicleTypeResponse toResponse(
-            VehicleType vehicleType
+            VehicleType vehicleType,
+            long vehicleCount
     ) {
-        long vehicleCount =
-                vehicleRepository.countByVehicleTypeId(
-                        vehicleType.getId()
-                );
         return VehicleTypeResponse.builder()
                 .id(vehicleType.getId())
                 .name(vehicleType.getName())
@@ -420,5 +456,13 @@ public class VehicleTypeServiceImpl implements VehicleTypeService {
                 )
                 .vehicleCount(vehicleCount)
                 .build();
+    }
+
+    private VehicleTypeResponse toResponse(VehicleType vehicleType) {
+        long vehicleCount = vehicleRepository.countByVehicleTypeId(
+                vehicleType.getId()
+        );
+
+        return toResponse(vehicleType, vehicleCount);
     }
 }

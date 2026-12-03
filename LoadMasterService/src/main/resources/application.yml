@@ -124,7 +124,6 @@ vnpay:
   # Mặc định tắt; chỉ profile dev bật sẵn (application-dev.yml).
   mock: ${VNPAY_MOCK:false}
 
-
 goong:
   api:
     key: ${GOONG_API_KEY:}
