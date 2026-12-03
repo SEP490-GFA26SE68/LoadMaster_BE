@@ -5,7 +5,9 @@ import fu.se184491.loadmaster_be.dto.request.monitoring.ReportExceptionRequest;
 import fu.se184491.loadmaster_be.dto.request.monitoring.ResolveExceptionRequest;
 import fu.se184491.loadmaster_be.dto.response.monitoring.TripExceptionResponse;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 
 public interface TripExceptionService {
 
@@ -49,5 +51,10 @@ public interface TripExceptionService {
             Long companyId,
             RenegotiateDeadlineRequest request,
             Long managerUserId
+    );
+
+    Map<Long, List<TripExceptionResponse>> listByTripIds(
+            Collection<Long> tripIds,
+            Long companyId
     );
 }

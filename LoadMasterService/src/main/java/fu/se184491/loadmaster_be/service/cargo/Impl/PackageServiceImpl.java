@@ -65,9 +65,17 @@ public class PackageServiceImpl implements PackageService {
         CargoPackagePackingProfile profile =
                 packingProfileRepository != null
                         ? packingProfileRepository
-                                .findByCargoPackageId(entity.getId())
-                                .orElse(null)
+                        .findByCargoPackageId(entity.getId())
+                        .orElse(null)
                         : null;
+
+        return mapToResponse(entity, profile);
+    }
+
+    private PackageResponse mapToResponse(
+            CargoPackage entity,
+            CargoPackagePackingProfile profile
+    ) {
 
         PackageResponse.PackageResponseBuilder builder =
                 PackageResponse.builder()
@@ -452,11 +460,11 @@ public class PackageServiceImpl implements PackageService {
 
             Long existingCount = entityManager.createQuery(
                             """
-                            SELECT COUNT(p)
-                            FROM CargoPackage p
-                            WHERE p.company.id = :companyId
-                              AND UPPER(p.packageCode) = :code
-                            """,
+                                    SELECT COUNT(p)
+                                    FROM CargoPackage p
+                                    WHERE p.company.id = :companyId
+                                      AND UPPER(p.packageCode) = :code
+                                    """,
                             Long.class
                     )
                     .setParameter("companyId", companyId)
@@ -885,11 +893,11 @@ public class PackageServiceImpl implements PackageService {
     @Override
     @Transactional(readOnly = true)
     public Page<PackageResponse> searchPackages(Long companyId, Long orderId, Long packageTypeId,
-            String packageCode, String search,
-            fu.se184491.loadmaster_be.constant.cargo.PackageStatus status,
-            fu.se184491.loadmaster_be.constant.cargo.HandlingClass handlingClass, Pageable pageable) {
+                                                String packageCode, String search,
+                                                fu.se184491.loadmaster_be.constant.cargo.PackageStatus status,
+                                                fu.se184491.loadmaster_be.constant.cargo.HandlingClass handlingClass, Pageable pageable) {
         var page = fu.se184491.loadmaster_be.service.cargo.WarehouseListQuery.pageable(
-            pageable, null, null, fu.se184491.loadmaster_be.service.cargo.WarehouseListQuery.PACKAGES);
+                pageable, null, null, fu.se184491.loadmaster_be.service.cargo.WarehouseListQuery.PACKAGES);
         Specification<CargoPackage> spec =
                 (root, query, cb) -> {
 
@@ -938,9 +946,9 @@ public class PackageServiceImpl implements PackageService {
 
         Page<CargoPackage> packagePage =
                 packageRepository.findAll(spec.and(
-                    fu.se184491.loadmaster_be.service.cargo.WarehouseListQuery.packages(
-                        search, status, handlingClass, page.getSort())),
-                    fu.se184491.loadmaster_be.service.cargo.WarehouseListQuery.window(page));
+                                fu.se184491.loadmaster_be.service.cargo.WarehouseListQuery.packages(
+                                        search, status, handlingClass, page.getSort())),
+                        fu.se184491.loadmaster_be.service.cargo.WarehouseListQuery.window(page));
 
         if (packagePage.isEmpty()) {
             return packagePage.map(this::mapToResponse);
@@ -950,6 +958,17 @@ public class PackageServiceImpl implements PackageService {
                 .stream()
                 .map(CargoPackage::getId)
                 .toList();
+
+        Map<Long, CargoPackagePackingProfile> profilesByPackageId =
+                packingProfileRepository == null
+                        ? Map.of()
+                        : packingProfileRepository
+                        .findByCargoPackageIdIn(packageIds)
+                        .stream()
+                        .collect(Collectors.toMap(
+                                profile -> profile.getCargoPackage().getId(),
+                                Function.identity()
+                        ));
 
         Map<Long, DeliveryRequirementRepository.PackageRequirementInfo> infoByPackageId =
                 deliveryRequirementRepository.findPackageRequirementInfo(
@@ -963,7 +982,10 @@ public class PackageServiceImpl implements PackageService {
                         ));
 
         return packagePage.map(pkg -> {
-            PackageResponse response = mapToResponse(pkg);
+            PackageResponse response = mapToResponse(
+                    pkg,
+                    profilesByPackageId.get(pkg.getId())
+            );
 
             var info = infoByPackageId.get(pkg.getId());
 

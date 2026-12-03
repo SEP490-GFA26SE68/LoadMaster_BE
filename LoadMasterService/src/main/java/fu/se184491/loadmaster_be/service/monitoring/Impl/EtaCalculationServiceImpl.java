@@ -47,8 +47,60 @@ public class EtaCalculationServiceImpl implements EtaCalculationService {
 
     @Override
     @Transactional
-    public List<TripLiveStopResponse> recalculateAndAlert(Trip trip, GpsTracking currentLocation) {
-        List<DeliveryStop> allStops = deliveryStopRepository.findByTripIdOrderByStopSequenceAsc(trip.getId());
+    public List<TripLiveStopResponse> recalculateAndAlert(
+            Trip trip,
+            GpsTracking currentLocation
+    ) {
+        return recalculateInternal(
+                trip,
+                currentLocation,
+                null,
+                null
+        );
+    }
+
+    @Override
+    @Transactional
+    public List<TripLiveStopResponse> recalculateAndAlert(
+            Trip trip,
+            GpsTracking currentLocation,
+            Set<AlertKey> existingAlertKeys
+    ) {
+        return recalculateInternal(
+                trip,
+                currentLocation,
+                existingAlertKeys,
+                null
+        );
+    }
+
+    @Override
+    @Transactional
+    public List<TripLiveStopResponse> recalculateAndAlert(
+            Trip trip,
+            GpsTracking currentLocation,
+            Set<AlertKey> existingAlertKeys,
+            List<DeliveryStop> allStops
+    ) {
+        return recalculateInternal(
+                trip,
+                currentLocation,
+                existingAlertKeys,
+                allStops
+        );
+    }
+
+    private List<TripLiveStopResponse> recalculateInternal(
+            Trip trip,
+            GpsTracking currentLocation,
+            Set<AlertKey> existingAlertKeys,
+            List<DeliveryStop> preloadedStops
+    ) {
+        List<DeliveryStop> allStops = preloadedStops != null
+                ? preloadedStops
+                : deliveryStopRepository.findByTripIdOrderByStopSequenceAsc(
+                trip.getId()
+        );
         Set<DeliveryStopStatus> remaining = EnumSet.of(DeliveryStopStatus.PENDING, DeliveryStopStatus.ARRIVED);
         List<DeliveryStop> pendingStops = allStops.stream()
                 .filter(stop -> remaining.contains(stop.getStatus()))
@@ -79,7 +131,14 @@ public class EtaCalculationServiceImpl implements EtaCalculationService {
                 deadlineStatus = resolveDeadlineStatus(clock, stop.getPlannedArrival());
                 deadlineIso = MonitoringTime.toIso(stop.getPlannedArrival());
                 if (deadlineStatus == DeadlineStatus.AT_RISK || deadlineStatus == DeadlineStatus.MISSED) {
-                    upsertAlert(trip, stop, deadlineStatus, clock, stop.getPlannedArrival());
+                    upsertAlert(
+                            trip,
+                            stop,
+                            deadlineStatus,
+                            clock,
+                            stop.getPlannedArrival(),
+                            existingAlertKeys
+                    );
                 }
             }
 
@@ -147,11 +206,29 @@ public class EtaCalculationServiceImpl implements EtaCalculationService {
             DeliveryStop stop,
             DeadlineStatus status,
             LocalDateTime eta,
-            LocalDateTime deadline
+            LocalDateTime deadline,
+            Set<AlertKey> existingAlertKeys
     ) {
-        boolean alreadyLogged = etaRiskAlertRepository
-                .findFirstByTripIdAndStopIdAndStatusOrderByCreatedAtDesc(trip.getId(), stop.getId(), status)
-                .isPresent();
+        AlertKey key = new AlertKey(
+                trip.getId(),
+                stop.getId(),
+                status
+        );
+
+        boolean alreadyLogged;
+
+        if (existingAlertKeys != null) {
+            alreadyLogged = existingAlertKeys.contains(key);
+        } else {
+            alreadyLogged = etaRiskAlertRepository
+                    .findFirstByTripIdAndStopIdAndStatusOrderByCreatedAtDesc(
+                            trip.getId(),
+                            stop.getId(),
+                            status
+                    )
+                    .isPresent();
+        }
+
         if (alreadyLogged) {
             return;
         }
@@ -180,5 +257,9 @@ public class EtaCalculationServiceImpl implements EtaCalculationService {
                 .newValues(values)
                 .createdAt(Instant.now())
                 .build());
+
+        if (existingAlertKeys != null) {
+            existingAlertKeys.add(key);
+        }
     }
 }

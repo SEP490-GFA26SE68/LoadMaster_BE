@@ -33,6 +33,7 @@ import fu.se184491.loadmaster_be.repository.trip.TripRepository;
 import fu.se184491.loadmaster_be.repository.vehicle.VehicleRepository;
 import fu.se184491.loadmaster_be.service.trip.TripService;
 import fu.se184491.loadmaster_be.service.trip.TripStatusService;
+import jakarta.persistence.criteria.JoinType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -231,8 +232,22 @@ public class TripServiceImpl implements TripService {
 
         Long companyId = currentUser.getCompany().getId();
 
-        Specification<Trip> spec = (root, query, cb) ->
-                cb.equal(root.get("company").get("id"), companyId);
+        Specification<Trip> spec = (root, query, cb) -> {
+
+            // Chỉ fetch quan hệ khi lấy danh sách Trips.
+            // Không fetch trong truy vấn COUNT của phân trang.
+            if (query.getResultType() != Long.class
+                    && query.getResultType() != long.class) {
+
+                root.fetch("vehicle", JoinType.LEFT);
+                root.fetch("driver", JoinType.LEFT);
+            }
+
+            return cb.equal(
+                    root.get("company").get("id"),
+                    companyId
+            );
+        };
 
         if (search != null && !search.isBlank()) {
             String keyword = "%" + search.trim().toLowerCase() + "%";
@@ -341,9 +356,9 @@ public class TripServiceImpl implements TripService {
                         new AppException(ErrorCode.TRIP_NOT_FOUND)
                 );
 
-        // Chỉ truy vấn điểm giao sau khi xác nhận quyền xem chuyến.
+        // Lấy Stops cùng Delivery Requirements trong một SELECT.
         List<TripStopResponse> stops = deliveryStopRepository
-                .findByTripIdOrderByStopSequenceAsc(tripId)
+                .findByTripIdWithRequirementOrderByStopSequenceAsc(tripId)
                 .stream()
                 .map(TripStopResponse::fromEntity)
                 .toList();
