@@ -67,11 +67,37 @@ def _contacts(top: Placement, others: Sequence[Placement]):
     return rects, idx
 
 
-def supported(p: Placement, others: Sequence[Placement], ratio: float = SUPPORT_RATIO) -> bool:
-    """HC-05 + HC-06 cho một kiện so với tập kiện còn lại (`ratio` = ρ của kiện, H8)."""
+def _obstacle_rects(top: Placement, obstacles: Sequence = ()) -> List[tuple]:
+    """Mặt đỡ từ nóc vật cản chịu tải (như `check_support_area(obstacles=…)` của backend)."""
+    rects = []
+    for o in obstacles:
+        if not o.load_bearing or abs(o.z + o.h - top.z) > EPS:
+            continue
+        x1, x2 = max(top.x, o.x), min(top.x + top.packed_l, o.x + o.l)
+        y1, y2 = max(top.y, o.y), min(top.y + top.packed_w, o.y + o.w)
+        if x2 > x1 + EPS and y2 > y1 + EPS:
+            rects.append((x1, x2, y1, y2))
+    return rects
+
+
+def obstacle_violation(p: Placement, obstacles: Sequence = ()) -> Optional[str]:
+    """`ConstraintEngine.check_obstacles`: chồng lên vật cản, hay tựa lên vật cản không chịu tải."""
+    for o in obstacles:
+        if o.overlaps(p.x, p.y, p.z, p.packed_l, p.packed_w, p.packed_h):
+            return "OBSTACLE_OVERLAP"
+        xy = (min(p.x + p.packed_l, o.x + o.l) - max(p.x, o.x) > 0
+              and min(p.y + p.packed_w, o.y + o.w) - max(p.y, o.y) > 0)
+        if not o.load_bearing and xy and abs(p.z - o.z - o.h) <= EPS:
+            return "NON_BEARING_SUPPORT"
+    return None
+
+
+def supported(p: Placement, others: Sequence[Placement], ratio: float = SUPPORT_RATIO, obstacles: Sequence = ()) -> bool:
+    """HC-05 + HC-06 cho một kiện so với tập kiện còn lại (`ratio` = ρ của kiện, H8) và vật cản chịu tải."""
     if p.z <= EPS:
         return True
     rects, _ = _contacts(p, others)
+    rects = rects + _obstacle_rects(p, obstacles)
     if not rects:
         return False
     if union_area(rects) / (p.packed_l * p.packed_w) < ratio - 1e-9:
@@ -169,8 +195,9 @@ def unload_check(problem: Problem, pls: List[Placement]) -> Optional[str]:
       và một Z ≥ Z hiện tại (giữ nguyên hoặc nâng lên cao nhất còn lọt cửa), theo một trong hai thứ tự
       "dịch ngang → nâng → kéo +X" hoặc "nâng → dịch ngang → kéo +X". Không hạ kiện xuống.
     - Bỏ một kiện ra, các kiện còn lại vẫn phải đủ đỡ và ổn định (HC-05 + HC-06).
-    - Trước khi tìm: kích thước cửa hợp lệ, kiện nằm trong thùng, không chồng lấn, phương án ban đầu ổn định.
-    Chưa hỗ trợ vật cản trong thùng (Problem.from_request từ chối bài có vật cản).
+    - Trước khi tìm: kích thước cửa hợp lệ, kiện nằm trong thùng, không chồng lấn, không phạm vật cản, phương án ban đầu
+      ổn định.
+    - Vật cản cố định chặn mọi đoạn di chuyển và là mặt đỡ (khi chịu tải) ở mọi trạng thái — như backend.
     """
     v = problem.vehicle
     if not pls:
@@ -198,7 +225,11 @@ def unload_check(problem: Problem, pls: List[Placement]) -> Optional[str]:
             return "INVALID_UNLOAD_DATA"
     if len({p.package_id for p in pls}) != n:
         return "INVALID_UNLOAD_DATA"
+    obstacles = list(v.obstacles or [])
     for i in range(n):
+        code = obstacle_violation(pls[i], obstacles)
+        if code:
+            return code
         a = pls[i]
         for j in range(i + 1, n):
             b = pls[j]
@@ -209,7 +240,7 @@ def unload_check(problem: Problem, pls: List[Placement]) -> Optional[str]:
     # phương án ban đầu phải ổn định (backend: stable_remaining(initial_state))
     rho = [pk[p.package_id].support_ratio(v2) for p in pls]
     for i, p in enumerate(pls):
-        if not supported(p, pls[:i] + pls[i + 1:], rho[i]):
+        if not supported(p, pls[:i] + pls[i + 1:], rho[i], obstacles):
             return "INVALID_UNLOAD_DATA"
 
     # Ai đỡ ai (tính trên phương án đầy đủ). Bỏ một kiện chỉ ảnh hưởng các kiện nó đỡ — tương đương kiểm lại mọi kiện
@@ -224,7 +255,7 @@ def unload_check(problem: Problem, pls: List[Placement]) -> Optional[str]:
     def stable_after_removal(i: int, remaining: frozenset) -> bool:
         for t in above[i]:
             if t in remaining and t != i:
-                if not supported(pls[t], [pls[k] for k in remaining if k not in (i, t)], rho[t]):
+                if not supported(pls[t], [pls[k] for k in remaining if k not in (i, t)], rho[t], obstacles):
                     return False
         return True
 
@@ -240,6 +271,9 @@ def unload_check(problem: Problem, pls: List[Placement]) -> Optional[str]:
             min_x, max_x = min(x1, x2), max(x1, x2) + l
             min_y, max_y = min(y1, y2), max(y1, y2) + w
             min_z, max_z = min(z1, z2), max(z1, z2) + h
+            for o in obstacles:   # vật cản chặn mọi đoạn di chuyển (giao dương, như backend)
+                if o.overlaps(min_x, min_y, min_z, max_x - min_x, max_y - min_y, max_z - min_z):
+                    return False
             for j in remaining:
                 if j == i:
                     continue
@@ -334,22 +368,32 @@ def placement_violations(problem: Problem, pls: List[Placement]) -> List[str]:
             out.append(tag + "ORIENTATION_NOT_ALLOWED")
         if tuple(round(t, 4) for t in pkg.dims(int(p.rotation_type))) != (round(p.packed_l, 4), round(p.packed_w, 4), round(p.packed_h, 4)):
             out.append(tag + "ORIENTATION_DIMENSION_MISMATCH")
-        if not supported(p, placed, pkg.support_ratio(problem.physics_v2)):
+        obstacles = list(v.obstacles or [])
+        code = obstacle_violation(p, obstacles)
+        if code:
+            out.append(tag + code)
+        if not supported(p, placed, pkg.support_ratio(problem.physics_v2), obstacles):
             out.append(tag + "INSUFFICIENT_SUPPORT_OR_STABILITY")
         # HC-09 từng cặp: backend đã bỏ khỏi check_all (chỉ còn bước dỡ cả phương án, xem unload_check)
         placed.append(p)
     # HC-07 + HC-08 (luật mới: H7 + H10): tải chỉ tăng khi thêm kiện, nên kiểm một lần trên phương án cuối là đủ
+    obstacles = list(v.obstacles or [])
     if problem.physics_v2:
         q = v.floor_load_capacity_kg_m2
-        out.extend("PLAN:" + c for c in _pressure_and_floor(placed, pk, None if q is None else float(q)))
+        out.extend("PLAN:" + c for c in _pressure_and_floor(placed, pk, None if q is None else float(q), obstacles))
     else:
-        out.extend("PLAN:" + c for c in _stack_and_fragile(placed, pk))
+        out.extend("PLAN:" + c for c in _stack_and_fragile(placed, pk, obstacles))
     return out
 
 
-def _transfer(placed: List[Placement], pk: Dict):
+def _obstacle_area(top: Placement, obstacles: Sequence) -> float:
+    """Diện tích đáy tựa lên vật cản chịu tải: có trong tổng diện tích chia tải, vật cản gánh phần đó (như backend)."""
+    return sum((r[1] - r[0]) * (r[3] - r[2]) for r in _obstacle_rects(top, obstacles))
+
+
+def _transfer(placed: List[Placement], pk: Dict, obstacles: Sequence = ()):
     """Truyền tải từ trên xuống như `ConstraintEngine.check_stacking`: (tải nhận kg, diện tích mặt trên đang chịu tải
-    cm², lỗi). Lỗi = "INVALID_STACKING_DATA" khi có kiện treo (không có kiện đỡ trực tiếp)."""
+    cm², lỗi). Lỗi = "INVALID_STACKING_DATA" khi có kiện treo (không có kiện hay vật cản chịu tải đỡ trực tiếp)."""
     n = len(placed)
     recv, area = [0.0] * n, [0.0] * n
     for i in sorted(range(n), key=lambda k: placed[k].z, reverse=True):
@@ -357,19 +401,20 @@ def _transfer(placed: List[Placement], pk: Dict):
             continue
         rects, idx = _contacts(placed[i], placed[:i] + placed[i + 1:])
         sups = [((j if j < i else j + 1), (r[1] - r[0]) * (r[3] - r[2])) for r, j in zip(rects, idx)]
-        if not sups:
+        oa = _obstacle_area(placed[i], obstacles)
+        if not sups and oa <= 0:
             return recv, area, "INVALID_STACKING_DATA"
         load = pk[placed[i].package_id].weight + recv[i]
-        tot = sum(a for _, a in sups)
+        tot = sum(a for _, a in sups) + oa
         for j, a in sups:
             recv[j] += load * a / tot
             area[j] += a
     return recv, area, None
 
 
-def _pressure_and_floor(placed: List[Placement], pk: Dict, q: Optional[float]) -> List[str]:
+def _pressure_and_floor(placed: List[Placement], pk: Dict, q: Optional[float], obstacles: Sequence = ()) -> List[str]:
     """H7 + H10 trên cả phương án (như `ConstraintEngine._check_pressure`)."""
-    recv, area, err = _transfer(placed, pk)
+    recv, area, err = _transfer(placed, pk, obstacles)
     if err:
         return [err]
     for i, p in enumerate(placed):
@@ -385,7 +430,7 @@ def _pressure_and_floor(placed: List[Placement], pk: Dict, q: Optional[float]) -
     return []
 
 
-def _stack_and_fragile(placed: List[Placement], pk: Dict) -> List[str]:
+def _stack_and_fragile(placed: List[Placement], pk: Dict, obstacles: Sequence = ()) -> List[str]:
     n = len(placed)
     sups: List[List[tuple]] = []
     for i, p in enumerate(placed):
@@ -411,11 +456,12 @@ def _stack_and_fragile(placed: List[Placement], pk: Dict) -> List[str]:
     for i in sorted(range(n), key=lambda k: placed[k].z, reverse=True):
         if placed[i].z <= EPS:
             continue
-        if not sups[i]:
+        oa = _obstacle_area(placed[i], obstacles)
+        if not sups[i] and oa <= 0:
             errs.append("INVALID_STACKING_DATA")
             break
         load = pk[placed[i].package_id].weight + recv[i]
-        tot = sum(a for _, a in sups[i])
+        tot = sum(a for _, a in sups[i]) + oa
         for j, a in sups[i]:
             recv[j] += load * a / tot
     for i in range(n):
