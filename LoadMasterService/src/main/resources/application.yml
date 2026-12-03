@@ -2,8 +2,6 @@
 # để tạo admin, công ty và dữ liệu mẫu (DevAdminInitializer, DevCompanyInitializer, DevOptimizationMockInitializer);
 # chạy không đặt biến đó thì không ghi dữ liệu mẫu nào vào DB.
 spring:
-  server:
-    address: ${SERVER_ADDRESS}
   servlet:
     multipart:
       max-file-size: 10MB
@@ -123,10 +121,6 @@ vnpay:
   # true: bỏ kiểm chữ ký VNPay và mở /api/payment/mock-checkout (công ty đăng nhập tự đánh dấu giao dịch của mình đã trả).
   # Mặc định tắt; chỉ profile dev bật sẵn (application-dev.yml).
   mock: ${VNPAY_MOCK:false}
-
-logging:
-  level:
-    org.hibernate.SQL: DEBUG
 
 goong:
   api:
