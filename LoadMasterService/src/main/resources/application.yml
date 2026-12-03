@@ -2,8 +2,6 @@
 # để tạo admin, công ty và dữ liệu mẫu (DevAdminInitializer, DevCompanyInitializer, DevOptimizationMockInitializer);
 # chạy không đặt biến đó thì không ghi dữ liệu mẫu nào vào DB.
 spring:
-  server:
-    address: ${SERVER_ADDRESS:172.20.10.12}
   servlet:
     multipart:
       max-file-size: 10MB
@@ -68,7 +66,7 @@ spring:
     open-in-view: true
     hibernate:
       # Shared databases: schema changes require a separately reviewed migration.
-      ddl-auto: update
+      ddl-auto: validate
     properties:
       hibernate:
         format_sql: true
