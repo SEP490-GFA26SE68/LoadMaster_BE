@@ -3,6 +3,8 @@ package fu.se184491.loadmaster_be.controller.company;
 import fu.se184491.loadmaster_be.dto.ApiResponse;
 import fu.se184491.loadmaster_be.dto.request.payroll.CompanyWarehousePayrollRateRequest;
 import fu.se184491.loadmaster_be.dto.request.payroll.WarehouseBaseSalaryRequest;
+import fu.se184491.loadmaster_be.dto.request.payroll.WarehousePayrollLineRequest;
+import fu.se184491.loadmaster_be.dto.request.payroll.WarehousePayrollPenaltyRequest;
 import fu.se184491.loadmaster_be.dto.response.payroll.CompanyWarehousePayrollRateResponse;
 import fu.se184491.loadmaster_be.dto.response.payroll.WarehouseBaseSalaryResponse;
 import fu.se184491.loadmaster_be.dto.response.payroll.WarehousePayrollPeriodResponse;
@@ -77,5 +79,26 @@ public class CompanyWarehousePayrollController {
     @PostMapping("/periods/{period}/unlock")
     public ApiResponse<WarehousePayrollPeriodResponse> unlockPeriod(@PathVariable String period) {
         return ApiResponse.success(payrollService.unlockPeriod(currentUserService.getCurrentCompanyId(), period));
+    }
+
+    @PutMapping("/periods/{period}/workers/{workerId}")
+    public ApiResponse<WarehousePayrollPeriodResponse> updateLine(
+            @PathVariable String period,
+            @PathVariable Long workerId,
+            @Valid @RequestBody WarehousePayrollLineRequest request
+    ) {
+        return ApiResponse.success(payrollService.updateLine(
+                currentUserService.getCurrentCompanyId(), period, workerId, request));
+    }
+
+    /** Tiền phạt quản lý nhập tay cho một nhân viên kho trong tháng (penaltyVnd = 0 là bỏ phạt); chỉ bảng nháp. */
+    @PutMapping("/periods/{period}/workers/{workerId}/penalty")
+    public ApiResponse<WarehousePayrollPeriodResponse> setWarehousePenalty(
+            @PathVariable String period,
+            @PathVariable Long workerId,
+            @Valid @RequestBody WarehousePayrollPenaltyRequest request
+    ) {
+        return ApiResponse.success(payrollService.setWarehousePenalty(
+                currentUserService.getCurrentCompanyId(), period, workerId, request));
     }
 }

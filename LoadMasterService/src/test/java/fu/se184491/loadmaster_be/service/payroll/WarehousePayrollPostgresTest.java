@@ -33,7 +33,6 @@ import jakarta.persistence.EntityManagerFactory;
 import javax.sql.DataSource;
 import java.io.InputStream;
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -49,12 +48,14 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * Lương kho trên PostgreSQL thật: bảng lương kho dựng bằng đúng V54 (không phải ddl-auto) và Hibernate kiểm khớp entity;
- * kg lấy từ xác nhận xếp của nhân viên kho trong tháng, bỏ xác nhận tay còn chờ duyệt và việc của công ty khác.
+ * Lương kho trên PostgreSQL thật: bảng lương kho dựng bằng đúng V54 rồi V68 (penalty), không phải ddl-auto,
+ * và Hibernate kiểm khớp entity; kg lấy từ xác nhận xếp của nhân viên kho trong tháng, bỏ xác nhận tay còn chờ
+ * duyệt và việc của công ty khác.
  */
 class WarehousePayrollPostgresTest {
 
     private static final String V54 = "db/migration/V54__create_warehouse_payroll.sql";
+    private static final String V68 = "db/migration/V68__warehouse_payroll_penalty.sql";
 
     static PostgreSQLContainer postgres;
     static AnnotationConfigApplicationContext context;
@@ -117,14 +118,22 @@ class WarehousePayrollPostgresTest {
         postgres.start();
         context = new AnnotationConfigApplicationContext(Config.class);
         sql = new JdbcTemplate(context.getBean(DataSource.class));
-        // Bảng lương kho do ddl-auto tạo được thay bằng đúng V54, để test chạy trên schema thật của production.
+        // Bảng lương kho do ddl-auto tạo được thay bằng đúng V54 rồi V68, để test chạy trên schema thật của production.
         sql.execute("DROP TABLE warehouse_payroll_trip_lines, warehouse_payrolls, warehouse_payroll_periods,"
                 + " warehouse_base_salary_overrides, company_warehouse_payroll_rates CASCADE");
-        try (InputStream in = WarehousePayrollPostgresTest.class.getClassLoader().getResourceAsStream(V54)) {
-            assertNotNull(in, V54);
-            sql.execute(new String(in.readAllBytes(), StandardCharsets.UTF_8));
-        }
+        applySql(V54);
+        applySql(V68);
         service = context.getBean(WarehousePayrollService.class);
+    }
+
+    private static void applySql(String classpathSql) throws Exception {
+        try (InputStream in = WarehousePayrollPostgresTest.class.getClassLoader().getResourceAsStream(classpathSql);
+                var connection = sql.getDataSource().getConnection()) {
+            assertNotNull(in, classpathSql);
+            org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(
+                    connection,
+                    new org.springframework.core.io.InputStreamResource(in, classpathSql));
+        }
     }
 
     @AfterAll

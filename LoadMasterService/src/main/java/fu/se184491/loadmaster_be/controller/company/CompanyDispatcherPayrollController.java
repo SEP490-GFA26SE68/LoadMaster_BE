@@ -4,6 +4,7 @@ import fu.se184491.loadmaster_be.dto.ApiResponse;
 import fu.se184491.loadmaster_be.dto.request.payroll.CompanyDispatcherPayrollRateRequest;
 import fu.se184491.loadmaster_be.dto.request.payroll.DispatcherBaseSalaryRequest;
 import fu.se184491.loadmaster_be.dto.request.payroll.DispatcherPayrollLineRequest;
+import fu.se184491.loadmaster_be.dto.request.payroll.DispatcherPayrollPenaltyRequest;
 import fu.se184491.loadmaster_be.dto.response.payroll.CompanyDispatcherPayrollRateResponse;
 import fu.se184491.loadmaster_be.dto.response.payroll.DispatcherBaseSalaryResponse;
 import fu.se184491.loadmaster_be.dto.response.payroll.DispatcherPayrollPeriodResponse;
@@ -77,6 +78,17 @@ public class CompanyDispatcherPayrollController {
             @Valid @RequestBody DispatcherPayrollLineRequest request
     ) {
         return ApiResponse.success(payrollService.updateLine(
+                currentUserService.getCurrentCompanyId(), period, dispatcherId, request));
+    }
+
+    /** Tiền phạt quản lý nhập tay cho một điều phối viên trong tháng (penaltyVnd = 0 là bỏ phạt); chỉ bảng nháp. */
+    @PutMapping("/periods/{period}/dispatchers/{dispatcherId}/penalty")
+    public ApiResponse<DispatcherPayrollPeriodResponse> setDispatcherPenalty(
+            @PathVariable String period,
+            @PathVariable Long dispatcherId,
+            @Valid @RequestBody DispatcherPayrollPenaltyRequest request
+    ) {
+        return ApiResponse.success(payrollService.setDispatcherPenalty(
                 currentUserService.getCurrentCompanyId(), period, dispatcherId, request));
     }
 

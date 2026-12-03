@@ -39,12 +39,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.EnumSet;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
+import java.util.*;
 
 @Service
 @RequiredArgsConstructor
@@ -162,6 +157,31 @@ public class RerouteServiceImpl implements RerouteService {
         applyConfirmedRerouteToRoutePlan(trip, latest, selected);
 
         return response;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<Long, TripRerouteResponse> latestConfirmedByTripIds(
+            Collection<Long> tripIds
+    ) {
+        Map<Long, TripRerouteResponse> result = new HashMap<>();
+
+        if (tripIds == null || tripIds.isEmpty()) {
+            return result;
+        }
+
+        List<TripReroute> reroutes =
+                tripRerouteRepository.findLatestConfirmedByTripIds(tripIds);
+
+        for (TripReroute reroute : reroutes) {
+            TripRerouteResponse response = fromEntity(reroute);
+
+            if (response != null) {
+                result.put(reroute.getTrip().getId(), response);
+            }
+        }
+
+        return result;
     }
 
     /**

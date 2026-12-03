@@ -98,4 +98,14 @@ public interface RoutePlanRepository extends JpaRepository<RoutePlan, Long> {
     @Modifying
     @Query("UPDATE RoutePlan rp SET rp.isActive = false WHERE rp.trip.id = :tripId")
     void deactivateAllByTripId(@Param("tripId") Long tripId);
+
+    @Query("""
+    SELECT rp
+    FROM RoutePlan rp
+            WHERE rp.trip.id IN :tripIds
+      AND rp.isActive = true
+    """)
+    List<RoutePlan> findActiveByTripIds(
+            @Param("tripIds") List<Long> tripIds
+    );
 }

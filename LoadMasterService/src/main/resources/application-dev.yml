@@ -3,14 +3,15 @@
 app:
   bootstrap:
     admin:
-      email: ${DEV_ADMIN_EMAIL}
-      password: ${DEV_ADMIN_PASSWORD}
-      full-name: ${DEV_ADMIN_FULL_NAME}
+      # Mặc định khớp LoadMasterService/.env.example — IntelliJ Run không nạp .env nên không được để trống.
+      email: ${DEV_ADMIN_EMAIL:admin@loadmaster.local}
+      password: ${DEV_ADMIN_PASSWORD:your-dev-admin-password}
+      full-name: ${DEV_ADMIN_FULL_NAME:LoadMaster Admin}
       # true: admin trong DB gắn với Keycloak khác thì gắn lại vào Keycloak đang nối (chỉ đổi keycloak_id, không xoá)
       relink: ${DEV_ADMIN_RELINK:false}
     dispatcher:
       email: ${DEV_DISPATCHER_EMAIL:dispatcher@loadmaster.local}
-      password: ${DEV_DISPATCHER_PASSWORD:${DEV_ADMIN_PASSWORD}}
+      password: ${DEV_DISPATCHER_PASSWORD:${DEV_ADMIN_PASSWORD:your-dev-admin-password}}
       full-name: ${DEV_DISPATCHER_FULL_NAME:LoadMaster Dispatcher}
 
 # Máy dev chạy thanh toán giả lập khi VNPAY_MOCK=true. Đặt VNPAY_MOCK=false để mở cổng sandbox VNPay thật.

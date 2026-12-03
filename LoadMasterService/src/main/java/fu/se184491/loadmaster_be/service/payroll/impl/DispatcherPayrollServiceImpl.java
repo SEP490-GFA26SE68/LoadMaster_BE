@@ -7,6 +7,7 @@ import fu.se184491.loadmaster_be.constant.payroll.PayrollPeriodStatus;
 import fu.se184491.loadmaster_be.dto.request.payroll.CompanyDispatcherPayrollRateRequest;
 import fu.se184491.loadmaster_be.dto.request.payroll.DispatcherBaseSalaryRequest;
 import fu.se184491.loadmaster_be.dto.request.payroll.DispatcherPayrollLineRequest;
+import fu.se184491.loadmaster_be.dto.request.payroll.DispatcherPayrollPenaltyRequest;
 import fu.se184491.loadmaster_be.dto.response.payroll.CompanyDispatcherPayrollRateResponse;
 import fu.se184491.loadmaster_be.dto.response.payroll.DispatcherBaseSalaryResponse;
 import fu.se184491.loadmaster_be.dto.response.payroll.DispatcherPayrollPeriodResponse;
@@ -193,7 +194,11 @@ public class DispatcherPayrollServiceImpl implements DispatcherPayrollService {
         if (payrollPeriod.getId() != null) {
             for (DispatcherPayroll line : payrollPeriod.getDispatcherPayrolls()) {
                 preserved.put(line.getDispatcher().getId(),
-                        new LineInputs(line.getOvertimeDays(), kpiAchieved(line.getKpiAmountVnd())));
+                        new LineInputs(
+                                line.getOvertimeDays(),
+                                kpiAchieved(line.getKpiAmountVnd()),
+                                penaltyOf(line),
+                                line.getPenaltyNote()));
             }
             payrollPeriod.getDispatcherPayrolls().clear();
             periodRepository.flush();
@@ -273,6 +278,37 @@ public class DispatcherPayrollServiceImpl implements DispatcherPayrollService {
     }
 
     @Override
+    public DispatcherPayrollPeriodResponse setDispatcherPenalty(
+            Long companyId, String period, Long dispatcherId, DispatcherPayrollPenaltyRequest request) {
+        lockCompanyForPayrollUpdate(companyId);
+        DispatcherPayrollPeriod payrollPeriod = findPeriodForUpdate(companyId, parsePeriod(period).atDay(1));
+        if (payrollPeriod.getStatus() == PayrollPeriodStatus.LOCKED) {
+            throw new AppException(ErrorCode.PAYROLL_PERIOD_LOCKED);
+        }
+        DispatcherPayroll line = payrollPeriod.getDispatcherPayrolls().stream()
+                .filter(item -> item.getDispatcher() != null && Objects.equals(item.getDispatcher().getId(), dispatcherId))
+                .findFirst()
+                .or(() -> dispatcherPayrollRepository.findByPayrollPeriodIdAndDispatcherId(payrollPeriod.getId(), dispatcherId))
+                .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
+
+        BigDecimal penalty = request.penaltyVnd().setScale(0, RoundingMode.HALF_UP);
+        String note = request.note() == null ? "" : request.note().trim();
+        if (penalty.signum() > 0 && note.isEmpty()) {
+            throw new AppException(ErrorCode.PAYROLL_PENALTY_NOTE_REQUIRED);
+        }
+        BigDecimal gross = line.getBaseSalaryVnd().add(line.getOvertimeAmountVnd()).add(line.getKpiAmountVnd());
+        if (penalty.compareTo(gross) > 0) {
+            throw new AppException(ErrorCode.PAYROLL_PENALTY_EXCEEDS_SALARY);
+        }
+
+        line.setPenaltyVnd(penalty);
+        line.setPenaltyNote(penalty.signum() > 0 ? note : null);
+        applyAmounts(line, line.getOvertimeDays(), line.getKpiAmountVnd());
+        dispatcherPayrollRepository.save(line);
+        return periodResponse(payrollPeriod);
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public DispatcherPayrollStatementResponse getCompanyDispatcherStatement(Long companyId, Long dispatcherId, String period) {
         User dispatcher = requireCompanyDispatcher(companyId, dispatcherId);
@@ -319,7 +355,8 @@ public class DispatcherPayrollServiceImpl implements DispatcherPayrollService {
         line.setOvertimeDays(overtimeDays);
         line.setOvertimeAmountVnd(overtimeAmount);
         line.setKpiAmountVnd(kpi);
-        line.setTotalSalaryVnd(line.getBaseSalaryVnd().add(overtimeAmount).add(kpi));
+        line.setTotalSalaryVnd(PayrollMath.netSalary(
+                line.getBaseSalaryVnd(), overtimeAmount, BigDecimal.ZERO, kpi, penaltyOf(line)));
     }
 
     private BigDecimal dispatcherBaseSalary(Long dispatcherId, LocalDate periodStart, CompanyDispatcherPayrollRate rate) {
@@ -348,13 +385,14 @@ public class DispatcherPayrollServiceImpl implements DispatcherPayrollService {
         return new DispatcherPayrollStatementResponse(
                 true, month.toString(), payrollPeriod.getStatus(), dispatcher.getId(), dispatcher.getFullName(),
                 line.getBaseSalaryVnd(), line.getOvertimeVndPerHour(), line.getOvertimeHoursPerDay(),
-                line.getOvertimeDays(), line.getOvertimeAmountVnd(), line.getKpiAmountVnd(), line.getTotalSalaryVnd());
+                line.getOvertimeDays(), line.getOvertimeAmountVnd(), line.getKpiAmountVnd(),
+                penaltyOf(line), line.getPenaltyNote(), line.getTotalSalaryVnd());
     }
 
     private DispatcherPayrollStatementResponse uncalculated(YearMonth month, PayrollPeriodStatus status, User dispatcher) {
         return new DispatcherPayrollStatementResponse(
                 false, month.toString(), status, dispatcher.getId(), dispatcher.getFullName(),
-                null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null);
     }
 
     private DispatcherPayrollPeriodResponse periodResponse(DispatcherPayrollPeriod period) {
@@ -367,6 +405,8 @@ public class DispatcherPayrollServiceImpl implements DispatcherPayrollService {
                         line.getOvertimeDays(),
                         line.getOvertimeAmountVnd(),
                         line.getKpiAmountVnd(),
+                        penaltyOf(line),
+                        line.getPenaltyNote(),
                         line.getTotalSalaryVnd()))
                 .toList();
         return new DispatcherPayrollPeriodResponse(
@@ -448,7 +488,7 @@ public class DispatcherPayrollServiceImpl implements DispatcherPayrollService {
         int days = rate.getOvertimeDaysPerMonth() == null ? 0 : rate.getOvertimeDaysPerMonth();
         if (days < 0) days = 0;
         if (days > month.lengthOfMonth()) days = month.lengthOfMonth();
-        return new LineInputs(days, false);
+        return new LineInputs(days, false, BigDecimal.ZERO, null);
     }
 
     private DispatcherPayroll newLine(
@@ -462,10 +502,16 @@ public class DispatcherPayrollServiceImpl implements DispatcherPayrollService {
                 .dispatcher(dispatcher)
                 .overtimeVndPerHour(rate.getOvertimeVndPerHour())
                 .overtimeHoursPerDay(rate.getOvertimeHoursPerDay())
+                .penaltyVnd(inputs.penaltyVnd())
+                .penaltyNote(inputs.penaltyNote())
                 .build();
         line.setBaseSalaryVnd(dispatcherBaseSalary(dispatcher.getId(), period.getPeriodStart(), rate));
         applyAmounts(line, inputs.overtimeDays(), resolvedKpiAmount(rate, inputs.kpiAchieved()));
         return line;
+    }
+
+    private static BigDecimal penaltyOf(DispatcherPayroll line) {
+        return line.getPenaltyVnd() == null ? BigDecimal.ZERO : line.getPenaltyVnd();
     }
 
     private BigDecimal resolvedKpiAmount(CompanyDispatcherPayrollRate rate, boolean achieved) {
@@ -494,6 +540,6 @@ public class DispatcherPayrollServiceImpl implements DispatcherPayrollService {
         return kpiAmountVnd != null && kpiAmountVnd.signum() > 0;
     }
 
-    private record LineInputs(int overtimeDays, boolean kpiAchieved) {
+    private record LineInputs(int overtimeDays, boolean kpiAchieved, BigDecimal penaltyVnd, String penaltyNote) {
     }
 }

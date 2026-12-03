@@ -322,7 +322,7 @@ class PackingEnv:
                     floor = 1.0 - (pkg.weight / (c.l * c.w / 1e4)) / fq
             elif prob.physics_v2 and c.supporters:
                 direct = dict(c.supporters)
-                for j, d in st._stack_deltas(c.supporters, pkg.weight).items():
+                for j, d in st._stack_deltas(c.supporters, pkg.weight, c.obs_area).items():
                     recv = st.received[j] + d
                     sig = st.sigma[j]
                     if not st.skip_h7:

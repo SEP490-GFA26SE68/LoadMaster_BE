@@ -295,6 +295,28 @@ class UserControllerTest {
     }
 
     @Test
+    @DisplayName("PUT /api/users/{id} - Invalid email returns 400 Bad Request")
+    @WithMockUser(authorities = "USERS_UPDATE")
+    void updateUser_withInvalidEmail_returnsBadRequest() throws Exception {
+        String body = """
+                {
+                  "fullName": "Updated Name",
+                  "phoneNumber": "0912345678",
+                  "role": "DISPATCHER",
+                  "email": "khong-phai-email"
+                }
+                """;
+
+        mockMvc.perform(put("/api/users/100")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success").value(false));
+
+        verify(userService, never()).updateUser(any(), any());
+    }
+
+    @Test
     @DisplayName("PUT /api/users/{id} - Phone number exceeding 20 chars returns 400 Bad Request instead of 500")
     @WithMockUser(authorities = "USERS_UPDATE")
     void updateUser_withTooLongPhoneNumber_returnsBadRequest() throws Exception {

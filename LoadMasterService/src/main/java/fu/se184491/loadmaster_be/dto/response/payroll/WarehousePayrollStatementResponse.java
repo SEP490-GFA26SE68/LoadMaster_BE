@@ -23,6 +23,8 @@ public record WarehousePayrollStatementResponse(
         BigDecimal kpiTargetKg,
         Boolean kpiAchieved,
         BigDecimal kpiBonusVnd,
+        BigDecimal penaltyVnd,
+        String penaltyNote,
         BigDecimal totalSalaryVnd,
         List<WarehousePayrollTripLineResponse> trips
 ) {

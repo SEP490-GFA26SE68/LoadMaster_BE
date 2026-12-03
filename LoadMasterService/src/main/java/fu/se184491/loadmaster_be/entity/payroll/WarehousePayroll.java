@@ -47,7 +47,7 @@ public class WarehousePayroll {
     @Column(name = "loaded_amount_vnd", nullable = false, precision = 15, scale = 0)
     private BigDecimal loadedAmountVnd;
 
-    /** Có đạt chỉ tiêu KPI tháng này không (hệ thống tự tính từ tổng kg). */
+    /** Có đạt KPI tháng này không: lần tính đầu theo tổng kg; quản lý có thể chỉnh, giữ nguyên khi tính lại. */
     @Builder.Default
     @Column(name = "kpi_achieved", nullable = false)
     private boolean kpiAchieved = false;
@@ -55,6 +55,15 @@ public class WarehousePayroll {
     @Builder.Default
     @Column(name = "kpi_bonus_vnd", nullable = false, precision = 15, scale = 0)
     private BigDecimal kpiBonusVnd = BigDecimal.ZERO;
+
+    /** Tiền phạt quản lý công ty nhập tay cho nhân viên kho này trong tháng (V68); giữ nguyên khi tính lại bảng lương. */
+    @Builder.Default
+    @Column(name = "penalty_vnd", nullable = false, precision = 15, scale = 0)
+    private BigDecimal penaltyVnd = BigDecimal.ZERO;
+
+    /** Lý do phạt, bắt buộc khi có phạt; null khi không phạt. */
+    @Column(name = "penalty_note", length = 200)
+    private String penaltyNote;
 
     @Column(name = "total_salary_vnd", nullable = false, precision = 15, scale = 0)
     private BigDecimal totalSalaryVnd;

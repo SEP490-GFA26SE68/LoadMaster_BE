@@ -34,6 +34,24 @@ DEFAULT_SUPPORT_RATIO = 0.70   # H8: ρ khi kiện không khai (= hằng HC-05 c
 
 
 @dataclass
+class Obstacle:
+    """Vật cản cố định trong thùng (hốc bánh, dàn lạnh…), cm. Như `ObstacleData` của OptimizeService."""
+    x: float
+    y: float
+    z: float
+    l: float
+    w: float
+    h: float
+    load_bearing: bool = False
+
+    def overlaps(self, x: float, y: float, z: float, l: float, w: float, h: float) -> bool:
+        """Giao dương trên cả ba trục (chạm mặt không tính) — `ConstraintEngine.obstacle_overlaps_bounds`."""
+        return (min(x + l, self.x + self.l) - max(x, self.x) > 0.0
+                and min(y + w, self.y + self.w) - max(y, self.y) > 0.0
+                and min(z + h, self.z + self.h) - max(z, self.z) > 0.0)
+
+
+@dataclass
 class Vehicle:
     inner_l: float
     inner_w: float
@@ -55,6 +73,7 @@ class Vehicle:
     # False: request không khai cửa → backend chặn mọi kiện (DOOR_CONFIG_MISSING). Hình học cửa vẫn điền bằng thùng
     # để bộ dựng không vỡ, nhưng validate.input_violations coi mọi phương án là không hợp lệ.
     door_declared: bool = True
+    obstacles: List[Obstacle] = field(default_factory=list)
 
     @property
     def volume(self) -> float:
@@ -160,6 +179,8 @@ class Problem:
     # Luật ràng buộc dùng để dựng / chấm bài này (= cờ PHYSICS_RULES_V2 của backend). Không gửi cho service: backend dùng
     # cờ của nó — khi so với backend phải đặt cờ backend cùng giá trị (tests/test_parity_v2.py).
     physics_v2: bool = False
+    # Kiện ghim (U7, Lumo-U): vị trí cố định, có mặt từ đầu, bộ dựng xếp phần còn lại quanh chúng. Rỗng = như cũ.
+    pinned: List["Placement"] = field(default_factory=list)
 
     @property
     def cargo_volume(self) -> float:
@@ -174,10 +195,11 @@ class Problem:
     @staticmethod
     def from_request(d: dict, physics_v2: bool = False) -> "Problem":
         v = d["vehicle"]
-        if v.get("obstacles"):
-            # lmai chưa mô hình vật cản trong thùng (bộ dựng lẫn bộ kiểm) → không xếp sai âm thầm.
-            raise ValueError("lmai chưa hỗ trợ vehicle.obstacles (vật cản trong thùng)")
-        veh = Vehicle(**{k: v.get(k) for k in Vehicle.__dataclass_fields__ if k in v and k != "door_declared"})
+        veh = Vehicle(**{k: v.get(k) for k in Vehicle.__dataclass_fields__
+                         if k in v and k not in ("door_declared", "obstacles")})
+        veh.obstacles = [Obstacle(float(o["x"]), float(o["y"]), float(o["z"]), float(o["length"]), float(o["width"]),
+                                  float(o["height"]), bool(o.get("load_bearing", False)))
+                         for o in (v.get("obstacles") or [])]
         if veh.door_w is None or veh.door_h is None:
             veh.door_declared = False
         if veh.door_w is None:
@@ -198,18 +220,22 @@ class Problem:
                 for p in d["packages"]]
         stops = [Stop(id=str(s["id"]), sequence=int(s["sequence"])) for s in d.get("stops", [])]
         return Problem(veh, pkgs, stops, d.get("objective", "MAX_VOLUME_UTIL"), int(d.get("time_limit_sec", 60)), d.get("seed"),
-                       physics_v2=bool(physics_v2))
+                       physics_v2=bool(physics_v2), pinned=_pinned(d.get("pinned") or [], pkgs))
 
     def to_request(self) -> dict:
         v = asdict(self.vehicle)
         v.pop("name", None)
         if not v.pop("door_declared", True):
             v["door_w"] = v["door_h"] = None
+        v["obstacles"] = [{"id": i + 1, "type": "OBSTACLE", "x": o.x, "y": o.y, "z": o.z, "length": o.l, "width": o.w,
+                           "height": o.h, "load_bearing": o.load_bearing}
+                          for i, o in enumerate(self.vehicle.obstacles)]
         return {
             "vehicle": v,
             "packages": [asdict(p) for p in self.packages],
             "stops": [asdict(s) for s in self.stops],
-            "pinned": [],
+            "pinned": [{"package_id": p.package_id, "pos_x": p.x, "pos_y": p.y, "pos_z": p.z, "rotation_type": p.rotation_type,
+                        "packed_l": p.packed_l, "packed_w": p.packed_w, "packed_h": p.packed_h} for p in self.pinned],
             "objective": self.objective,
             "time_limit_sec": self.time_limit_sec,
             "seed": self.seed,
@@ -218,6 +244,22 @@ class Problem:
 
 def _opt_float(x) -> Optional[float]:
     return None if x is None else float(x)
+
+
+def _pinned(pins: list, pkgs: List[Package]) -> List["Placement"]:
+    """Như `OptimizationClient._pinned_placements` của backend: bỏ kiện lạ và kiện trùng; thiếu kích thước thì suy từ hướng."""
+    by_id, out, seen = {p.id: p for p in pkgs}, [], set()
+    for q in pins:
+        key = str(q["package_id"])
+        if key not in by_id or key in seen:
+            continue
+        seen.add(key)
+        rot = int(q.get("rotation_type") or 0)
+        size = by_id[key].dims(rot if rot in ROTATIONS else 0)
+        dims = [float(q[k]) if q.get(k) is not None else float(s) for k, s in zip(("packed_l", "packed_w", "packed_h"), size)]
+        out.append(Placement(key, float(q["pos_x"]), float(q["pos_y"]), float(q["pos_z"]), *dims, rot, len(out) + 1,
+                             str(by_id[key].stop_index)))
+    return out
 
 
 @dataclass

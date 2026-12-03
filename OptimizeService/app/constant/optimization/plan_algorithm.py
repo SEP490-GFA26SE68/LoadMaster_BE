@@ -20,5 +20,7 @@ class PlanAlgorithm(str, Enum):
     # Mô hình học tăng cường tự xếp cả phương án (suy luận, không huấn luyện).
     LUMO_R1 = "LUMO_R1"
     LUMO_R1_1 = "LUMO_R1_1"
+    # Lumo Ultimate: tìm kiếm dựng lại phần đuôi trên bộ dựng lmai, xuất phát từ kho lời giải học từ dữ liệu (gói ULTIMATE).
+    LUMO_ULTIMATE = "LUMO_ULTIMATE"
     # Bản thử nghiệm: chưa qua tiêu chí phát hành.
     LUMO_R2 = "LUMO_R2"

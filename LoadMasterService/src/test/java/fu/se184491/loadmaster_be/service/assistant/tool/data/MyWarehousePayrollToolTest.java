@@ -95,7 +95,7 @@ class MyWarehousePayrollToolTest {
         when(payroll.getWorkerStatement(7L, 42L, "2026-10")).thenReturn(new WarehousePayrollStatementResponse(true,
                 "2026-10", PayrollPeriodStatus.LOCKED, 42L, "Đỗ Thị Mai", new BigDecimal("7000000"), 105,
                 new BigDecimal("4200"), new BigDecimal("200"), new BigDecimal("840000"), new BigDecimal("4000"), true,
-                new BigDecimal("500000"), new BigDecimal("8340000"), lines));
+                new BigDecimal("500000"), BigDecimal.ZERO, null, new BigDecimal("8340000"), lines));
 
         String json = ToolResults.json(new MyWarehousePayrollTool(currentUser, payroll).getMyWarehousePayroll("2026-10"));
         JsonNode out = JSON.readTree(json);

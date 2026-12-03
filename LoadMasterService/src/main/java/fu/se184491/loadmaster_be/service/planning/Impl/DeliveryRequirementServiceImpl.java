@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.service.planning.Impl;
 
+import fu.se184491.loadmaster_be.constant.cargo.PackageStatus;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.dto.request.planning.DeliveryRequirementRequest;
 import fu.se184491.loadmaster_be.dto.request.planning.ExtendDeliveryDeadlineRequest;
@@ -26,6 +27,7 @@ import fu.se184491.loadmaster_be.repository.trip.DeliveryStopRepository;
 import fu.se184491.loadmaster_be.service.planning.DeliveryRequirementService;
 import fu.se184491.loadmaster_be.service.planning.RequirementPackageResolver;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.data.domain.Page;
@@ -35,6 +37,9 @@ import org.springframework.data.jpa.domain.Specification;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.stream.Collectors;
+
+import static fu.se184491.loadmaster_be.constant.cargo.PackageStatus.RETURNED;
 
 @Service
 @RequiredArgsConstructor
@@ -48,6 +53,12 @@ public class DeliveryRequirementServiceImpl implements DeliveryRequirementServic
     private final UserRepository userRepository;
     private final CargoPackageRepository cargoPackageRepository;
     private final RequirementPackageResolver requirementPackageResolver;
+
+
+    private record PackageSummary(
+            Long packageId,
+            boolean returned
+    ) {}
 
     @Override
     @Transactional
@@ -113,8 +124,69 @@ public class DeliveryRequirementServiceImpl implements DeliveryRequirementServic
         fu.se184491.loadmaster_be.service.planning.RequirementListQuery.validate(status, priority, deadlineFrom, deadlineTo, pageable);
         var spec = fu.se184491.loadmaster_be.service.planning.RequirementListQuery.spec(
                 companyId, search, status, priority, deadlineFrom, deadlineTo, exclusive, pageable.getSort());
-        return deliveryRequirementRepository.findAll(spec,
-                org.springframework.data.domain.PageRequest.of(pageable.getPageNumber(), pageable.getPageSize())).map(this::toResponse);
+        Page<DeliveryRequirement> page =
+                deliveryRequirementRepository.findAll(
+                        spec,
+                        PageRequest.of(
+                                pageable.getPageNumber(),
+                                pageable.getPageSize()
+                        )
+                );
+
+        if (page.isEmpty()) {
+            return page.map(this::toResponse);
+        }
+
+        List<Long> requirementIds = page.getContent()
+                .stream()
+                .map(DeliveryRequirement::getId)
+                .toList();
+
+        Map<Long, List<PackageSummary>> packagesByRequirementId =
+                new HashMap<>();
+
+        for (var row : deliveryRequirementRepository
+                .findPackageInfoByRequirementIds(companyId, requirementIds)) {
+
+            packagesByRequirementId
+                    .computeIfAbsent(
+                            row.getRequirementId(),
+                            ignored -> new ArrayList<>()
+                    )
+                    .add(new PackageSummary(
+                            row.getPackageId(),
+                            PackageStatus.RETURNED.name()
+                                    .equals(row.getPackageStatus())
+                    ));
+        }
+
+        Map<Long, Long> droppedByRequirementId =
+                cargoPackageRepository
+                        .countDroppedByRequirementIds(
+                                companyId,
+                                requirementIds
+                        )
+                        .stream()
+                        .collect(Collectors.toMap(
+                                CargoPackageRepository
+                                        .DroppedRequirementCount
+                                        ::getRequirementId,
+                                CargoPackageRepository
+                                        .DroppedRequirementCount
+                                        ::getDroppedCount
+                        ));
+
+        return page.map(requirement ->
+                toResponse(
+                        requirement,
+                        droppedByRequirementId.getOrDefault(
+                                requirement.getId(), 0L
+                        ),
+                        packagesByRequirementId.getOrDefault(
+                                requirement.getId(), List.of()
+                        )
+                )
+        );
     }
 
 
@@ -473,24 +545,46 @@ public class DeliveryRequirementServiceImpl implements DeliveryRequirementServic
         }
     }
 
-
     private DeliveryRequirementResponse toResponse(
             DeliveryRequirement requirement
     ) {
+        long dropped = cargoPackageRepository != null
+                && requirement.getId() != null
+                ? cargoPackageRepository.countByDroppedRequirementId(
+                requirement.getId())
+                : 0;
+
+        return toResponse(requirement, dropped);
+    }
+
+    private DeliveryRequirementResponse toResponse(
+            DeliveryRequirement requirement,
+            long dropped
+    ) {
+        List<PackageSummary> summaries = requirement.getPackages()
+                .stream()
+                .map(pkg -> new PackageSummary(
+                        pkg.getId(),
+                        pkg.getStatus() == PackageStatus.RETURNED
+                ))
+                .toList();
+
+        return toResponse(requirement, dropped, summaries);
+    }
+    private DeliveryRequirementResponse toResponse(
+            DeliveryRequirement requirement,
+            long dropped,
+            List<PackageSummary> packageSummaries
+    ) {
         Customer customer = requirement.getCustomer();
 
-        List<Long> packageIds = requirement.getPackages()
-                .stream()
-                .map(CargoPackage::getId)
+        List<Long> packageIds = packageSummaries.stream()
+                .map(PackageSummary::packageId)
                 .sorted()
                 .toList();
-        long dropped = cargoPackageRepository != null && requirement.getId() != null
-                ? cargoPackageRepository.countByDroppedRequirementId(requirement.getId())
-                : 0;
-        // Kiện hoàn trả (khách từ chối, sự cố lúc giao) cũng làm yêu cầu thành giao thiếu, như kiện bị bỏ lại kho.
-        long returned = requirement.getPackages()
-                .stream()
-                .filter(p -> p.getStatus() == fu.se184491.loadmaster_be.constant.cargo.PackageStatus.RETURNED)
+
+        long returned = packageSummaries.stream()
+                .filter(PackageSummary::returned)
                 .count();
 
         return DeliveryRequirementResponse.builder()
