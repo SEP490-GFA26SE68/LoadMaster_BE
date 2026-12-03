@@ -124,6 +124,9 @@ vnpay:
   # Mặc định tắt; chỉ profile dev bật sẵn (application-dev.yml).
   mock: ${VNPAY_MOCK:false}
 
+logging:
+  level:
+    org.hibernate.SQL: DEBUG
 
 goong:
   api:

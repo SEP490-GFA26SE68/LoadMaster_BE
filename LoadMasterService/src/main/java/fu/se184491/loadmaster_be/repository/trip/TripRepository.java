@@ -62,12 +62,14 @@ public interface TripRepository extends
 
     /** Chuyến của công ty có giờ xuất phát trong [start, end). */
     @Query("""
-        SELECT t
-        FROM Trip t
-        WHERE t.company.id = :companyId
-          AND t.departureTime >= :start
-          AND t.departureTime < :end
-        """)
+            SELECT t
+            FROM Trip t
+            LEFT JOIN FETCH t.vehicle
+            LEFT JOIN FETCH t.driver
+            WHERE t.company.id = :companyId
+              AND t.departureTime >= :start
+              AND t.departureTime < :end
+            """)
     List<Trip> findDepartingBetween(
             @Param("companyId") Long companyId,
             @Param("start") java.time.LocalDateTime start,
@@ -120,5 +122,19 @@ public interface TripRepository extends
             @Param("companyId") Long companyId,
             @Param("start") java.time.LocalDateTime start,
             @Param("end") java.time.LocalDateTime end
+    );
+
+    @Query("""
+            SELECT t
+            FROM Trip t
+            LEFT JOIN FETCH t.vehicle v
+            LEFT JOIN FETCH v.vehicleType
+            LEFT JOIN FETCH t.driver
+            WHERE t.company.id = :companyId
+              AND t.status = :status
+            """)
+    List<Trip> findDispatcherBoardTrips(
+            @Param("companyId") Long companyId,
+            @Param("status") TripStatus status
     );
 }
