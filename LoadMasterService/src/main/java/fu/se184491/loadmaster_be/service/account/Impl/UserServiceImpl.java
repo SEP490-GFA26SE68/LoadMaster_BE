@@ -533,7 +533,7 @@ public class UserServiceImpl implements UserService {
 
     private String buildEmployeePasswordResetEmailHtml(Company company, User employee, String temporaryPassword) {
         String webLoginUrl = FrontendUrls.join(frontendUrl, "/login");
-        String companyName = company.getCompanyName() != null ? company.getCompanyName() : "";
+        String companyName = company != null && company.getCompanyName() != null ? company.getCompanyName() : "";
         String employeeName = employee.getFullName() != null ? employee.getFullName() : employee.getEmail();
 
         var items = java.util.List.of(
@@ -715,6 +715,7 @@ public class UserServiceImpl implements UserService {
         Map<String, Object> before = accountSnapshot(targetUser);
         targetUser.setFullName(request.fullName());
         targetUser.setPhoneNumber(request.phoneNumber());
+        boolean emailChanged = applyEmailChange(targetUser, request.email());
 
         if (request.role() != null) {
             if (callerRole == UserRole.ADMIN
@@ -749,8 +750,36 @@ public class UserServiceImpl implements UserService {
 
         targetUser.preUpdate();
         User saved = userRepository.save(targetUser);
+        if (emailChanged && saved.getKeycloakId() != null && !saved.getKeycloakId().isBlank()) {
+            keycloakAdminClient.updateUserProfile(saved.getKeycloakId(), saved.getFullName(), saved.getEmail());
+            // Mail cũ sai / chưa đổi mật khẩu tạm: cấp mật khẩu tạm mới và gửi tới email vừa sửa.
+            reissueTemporaryPassword(currentUser, saved);
+        }
         logChanges(ACTION_USER_UPDATED, currentUser, saved, before, accountSnapshot(saved));
         return toUserListItemResponse(saved);
+    }
+
+    /** {@code email} trống thì giữ nguyên. Trùng DB hoặc Keycloak thì {@code EMAIL_ALREADY_EXISTS}. */
+    private boolean applyEmailChange(User target, String requestedEmail) {
+        if (requestedEmail == null || requestedEmail.isBlank()) {
+            return false;
+        }
+        String next = requestedEmail.trim();
+        if (next.equals(target.getEmail())) {
+            return false;
+        }
+        if (userRepository.existsByEmail(next)) {
+            throw new AppException(ErrorCode.EMAIL_ALREADY_EXISTS);
+        }
+        String occupied = keycloakAdminClient.findUserIdByEmail(next);
+        if (occupied != null && !occupied.equals(target.getKeycloakId())) {
+            throw new AppException(
+                    ErrorCode.EMAIL_ALREADY_EXISTS,
+                    "Email '" + next + "' đã được sử dụng cho một tài khoản khác trong hệ thống."
+            );
+        }
+        target.setEmail(next);
+        return true;
     }
 
     @Override
@@ -867,24 +896,33 @@ public class UserServiceImpl implements UserService {
         User currentUser = currentUserService.getCurrentUser();
         User targetUser = getScopedTargetUser(currentUser, id);
 
-        String temporaryPassword = temporaryPasswordGenerator.generate();
-        keycloakAdminClient.setPassword(targetUser.getKeycloakId(), temporaryPassword, true);
-        // Không ghi mật khẩu vào nhật ký.
-        logAccount(ACTION_USER_PASSWORD_RESET, currentUser, targetUser, null, null);
-
-        if (targetUser.getCompany() != null && brevoClient != null) {
-            String subject = "[LoadMaster] Cấp lại mật khẩu tạm thời / Temporary Password Reissuance";
-            String htmlContent = buildEmployeePasswordResetEmailHtml(targetUser.getCompany(), targetUser, temporaryPassword);
-            String recipient = targetUser.getEmail();
-            AfterCommit.run("email đặt lại mật khẩu nhân viên",
-                    () -> brevoClient.sendEmail(recipient, subject, htmlContent));
-        }
+        String temporaryPassword = reissueTemporaryPassword(currentUser, targetUser);
 
         return new ResetPasswordResponse(
                 targetUser.getId(),
                 toUserListItemResponse(targetUser),
                 temporaryPassword
         );
+    }
+
+    /** Cấp mật khẩu tạm mới trên Keycloak và gửi tới email hiện tại. Không ghi mật khẩu vào nhật ký. */
+    private String reissueTemporaryPassword(User actor, User target) {
+        String temporaryPassword = temporaryPasswordGenerator.generate();
+        keycloakAdminClient.setPassword(target.getKeycloakId(), temporaryPassword, true);
+        logAccount(ACTION_USER_PASSWORD_RESET, actor, target, null, null);
+        emailTemporaryPassword(target, temporaryPassword);
+        return temporaryPassword;
+    }
+
+    private void emailTemporaryPassword(User target, String temporaryPassword) {
+        if (brevoClient == null || target.getEmail() == null || target.getEmail().isBlank()) {
+            return;
+        }
+        String subject = "[LoadMaster] Cấp lại mật khẩu tạm thời / Temporary Password Reissuance";
+        String htmlContent = buildEmployeePasswordResetEmailHtml(target.getCompany(), target, temporaryPassword);
+        String recipient = target.getEmail();
+        AfterCommit.run("email mật khẩu tạm",
+                () -> brevoClient.sendEmail(recipient, subject, htmlContent));
     }
 
     private User getScopedTargetUser(User currentUser, Long targetUserId) {

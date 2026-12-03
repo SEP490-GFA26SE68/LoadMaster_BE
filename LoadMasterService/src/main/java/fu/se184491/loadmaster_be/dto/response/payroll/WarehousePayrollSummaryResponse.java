@@ -12,6 +12,8 @@ public record WarehousePayrollSummaryResponse(
         BigDecimal loadedAmountVnd,
         boolean kpiAchieved,
         BigDecimal kpiBonusVnd,
+        BigDecimal penaltyVnd,
+        String penaltyNote,
         BigDecimal totalSalaryVnd
 ) {
 }

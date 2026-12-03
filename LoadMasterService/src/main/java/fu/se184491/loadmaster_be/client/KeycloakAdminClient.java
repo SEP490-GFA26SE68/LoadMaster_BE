@@ -81,6 +81,14 @@ public class KeycloakAdminClient {
     }
 
     public void updateUserProfile(String keycloakUserId, String fullName) {
+        updateUserProfile(keycloakUserId, fullName, null);
+    }
+
+    /**
+     * Cập nhật tên trên Keycloak. {@code email} khác null thì đổi email; không gửi username vì realm khóa trường đó
+     * ({@code error-user-attribute-read-only}). Đăng nhập bằng email mới nếu realm bật login with email.
+     */
+    public void updateUserProfile(String keycloakUserId, String fullName, String email) {
         String token = serviceTokenProvider.getKeycloakAdminToken();
         String firstName = "";
         String lastName = "";
@@ -100,6 +108,10 @@ public class KeycloakAdminClient {
         body.put("firstName", firstName);
         body.put("lastName", lastName);
         body.put("requiredActions", java.util.List.of());
+        if (email != null && !email.isBlank()) {
+            body.put("email", email.trim());
+            body.put("emailVerified", true);
+        }
 
         keycloakAdminRestClient
                 .put()

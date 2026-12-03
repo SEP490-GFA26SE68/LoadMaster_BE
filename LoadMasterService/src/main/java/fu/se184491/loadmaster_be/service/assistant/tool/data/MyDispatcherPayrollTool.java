@@ -34,7 +34,7 @@ public class MyDispatcherPayrollTool implements AssistantTool {
     public record Statement(boolean calculated, String period, PayrollPeriodStatus periodStatus,
                             BigDecimal baseSalaryVnd, BigDecimal overtimeVndPerHour, BigDecimal overtimeHoursPerDay,
                             Integer overtimeDays, BigDecimal overtimeAmountVnd, BigDecimal kpiAmountVnd,
-                            BigDecimal totalSalaryVnd) {
+                            BigDecimal penaltyVnd, String penaltyNote, BigDecimal totalSalaryVnd) {
     }
 
     @Override
@@ -44,9 +44,10 @@ public class MyDispatcherPayrollTool implements AssistantTool {
 
     @Tool(name = "get_my_dispatcher_payroll", description = """
             Phiếu lương một tháng của chính điều phối viên đang hỏi: lương cứng, tiền tăng ca (đơn giá mỗi giờ × số \
-            giờ mỗi ngày × số ngày tăng ca), tiền KPI quản lý ghi cho kỳ và tổng lương = lương cứng + tăng ca + KPI. \
-            periodStatus DRAFT là bảng nháp, quản lý còn sửa được; LOCKED là đã chốt. calculated = false nghĩa là \
-            quản lý chưa tính kỳ này: chưa có số nào — không tự tính. Dùng khi điều phối viên hỏi lương của mình.""")
+            giờ mỗi ngày × số ngày tăng ca), tiền KPI quản lý ghi cho kỳ, tiền phạt (penaltyVnd, lý do ở penaltyNote) \
+            và tổng lương = lương cứng + tăng ca + KPI - phạt. periodStatus DRAFT là bảng nháp, quản lý còn sửa được; \
+            LOCKED là đã chốt. calculated = false nghĩa là quản lý chưa tính kỳ này: chưa có số nào — không tự tính. \
+            Dùng khi điều phối viên hỏi lương của mình.""")
     public Statement getMyDispatcherPayroll(
             @ToolParam(description = "Kỳ lương dạng yyyy-MM, ví dụ 2026-11 (\"tháng này\" là tháng của hôm nay)")
             String period) {
@@ -57,6 +58,6 @@ public class MyDispatcherPayrollTool implements AssistantTool {
         return new Statement(statement.calculated(), statement.period(), statement.status(),
                 statement.baseSalaryVnd(), statement.overtimeVndPerHour(), statement.overtimeHoursPerDay(),
                 statement.overtimeDays(), statement.overtimeAmountVnd(), statement.kpiAmountVnd(),
-                statement.totalSalaryVnd());
+                statement.penaltyVnd(), statement.penaltyNote(), statement.totalSalaryVnd());
     }
 }

@@ -3,6 +3,7 @@ package fu.se184491.loadmaster_be.service.payroll;
 import fu.se184491.loadmaster_be.dto.request.payroll.CompanyDispatcherPayrollRateRequest;
 import fu.se184491.loadmaster_be.dto.request.payroll.DispatcherBaseSalaryRequest;
 import fu.se184491.loadmaster_be.dto.request.payroll.DispatcherPayrollLineRequest;
+import fu.se184491.loadmaster_be.dto.request.payroll.DispatcherPayrollPenaltyRequest;
 import fu.se184491.loadmaster_be.dto.response.payroll.CompanyDispatcherPayrollRateResponse;
 import fu.se184491.loadmaster_be.dto.response.payroll.DispatcherBaseSalaryResponse;
 import fu.se184491.loadmaster_be.dto.response.payroll.DispatcherPayrollPeriodResponse;
@@ -30,6 +31,9 @@ public interface DispatcherPayrollService {
 
     DispatcherPayrollPeriodResponse updateLine(
             Long companyId, String period, Long dispatcherId, DispatcherPayrollLineRequest request);
+
+    DispatcherPayrollPeriodResponse setDispatcherPenalty(
+            Long companyId, String period, Long dispatcherId, DispatcherPayrollPenaltyRequest request);
 
     DispatcherPayrollStatementResponse getCompanyDispatcherStatement(Long companyId, Long dispatcherId, String period);
 

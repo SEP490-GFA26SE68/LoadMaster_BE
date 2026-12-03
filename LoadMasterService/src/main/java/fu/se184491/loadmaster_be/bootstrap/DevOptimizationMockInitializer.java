@@ -102,13 +102,13 @@ public class DevOptimizationMockInitializer implements ApplicationRunner {
     private final CompanySubscriptionRepository companySubscriptionRepository;
     private final PlatformTransactionManager transactionManager;
 
-    @Value("${app.bootstrap.dispatcher.email}")
+    @Value("${app.bootstrap.dispatcher.email:dispatcher@loadmaster.local}")
     private String dispatcherEmail;
 
-    @Value("${app.bootstrap.dispatcher.password}")
+    @Value("${app.bootstrap.dispatcher.password:your-dev-admin-password}")
     private String dispatcherPassword;
 
-    @Value("${app.bootstrap.dispatcher.full-name}")
+    @Value("${app.bootstrap.dispatcher.full-name:LoadMaster Dispatcher}")
     private String dispatcherFullName;
 
     @Override

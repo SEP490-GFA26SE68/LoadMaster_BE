@@ -7,6 +7,7 @@ import fu.se184491.loadmaster_be.constant.payroll.PayrollPeriodStatus;
 import fu.se184491.loadmaster_be.dto.request.payroll.CompanyDispatcherPayrollRateRequest;
 import fu.se184491.loadmaster_be.dto.request.payroll.DispatcherBaseSalaryRequest;
 import fu.se184491.loadmaster_be.dto.request.payroll.DispatcherPayrollLineRequest;
+import fu.se184491.loadmaster_be.dto.request.payroll.DispatcherPayrollPenaltyRequest;
 import fu.se184491.loadmaster_be.dto.response.payroll.DispatcherPayrollPeriodResponse;
 import fu.se184491.loadmaster_be.entity.account.User;
 import fu.se184491.loadmaster_be.entity.company.Company;
@@ -15,6 +16,7 @@ import fu.se184491.loadmaster_be.entity.payroll.DispatcherBaseSalaryOverride;
 import fu.se184491.loadmaster_be.entity.payroll.DispatcherPayroll;
 import fu.se184491.loadmaster_be.entity.payroll.DispatcherPayrollPeriod;
 import fu.se184491.loadmaster_be.exception.AppException;
+import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.repository.account.UserRepository;
 import fu.se184491.loadmaster_be.repository.company.CompanyRepository;
 import fu.se184491.loadmaster_be.repository.payroll.CompanyDispatcherPayrollRateRepository;
@@ -39,6 +41,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
@@ -68,6 +71,7 @@ class DispatcherPayrollServiceImplTest {
         company = Company.builder().id(10L).companyName("Công ty TNHH Vận tải Long Bình").build();
         lenient().when(companyRepository.findByIdForPayrollUpdate(10L)).thenReturn(Optional.of(company));
         lenient().when(dispatcherPayrollRepository.save(any(DispatcherPayroll.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        lenient().when(dispatcherPayrollRepository.findByPayrollPeriodIdAndDispatcherId(any(), any())).thenReturn(Optional.empty());
         dispatcher = dispatcher(31L, "Nguyễn Thanh Tùng", company);
         rate = CompanyDispatcherPayrollRate.builder()
                 .id(4L)
@@ -527,6 +531,126 @@ class DispatcherPayrollServiceImplTest {
         assertEquals(PayrollPeriodStatus.DRAFT, response.status());
         assertEquals(null, locked.getLockedAt());
         verify(periodRepository).save(locked);
+    }
+
+    @Test
+    void penaltyIsSubtractedFromTheDispatchersSalaryAndTheTrimmedReasonIsKept() {
+        stubNovemberDraft(novemberLine(BigDecimal.ZERO, null));
+
+        var response = service.setDispatcherPenalty(10L, "2026-11", 31L,
+                new DispatcherPayrollPenaltyRequest(new BigDecimal("50000"), "  Đi muộn ca điều phối  "));
+
+        var line = response.dispatchers().getFirst();
+        assertEquals(new BigDecimal("50000"), line.penaltyVnd());
+        assertEquals("Đi muộn ca điều phối", line.penaltyNote());
+        assertEquals(new BigDecimal("9950000"), line.totalSalaryVnd());
+    }
+
+    @Test
+    void penaltyNeedsAReasonThatIsNotJustSpaces() {
+        stubNovemberDraft(novemberLine(BigDecimal.ZERO, null));
+
+        AppException error = assertThrows(AppException.class, () -> service.setDispatcherPenalty(10L, "2026-11", 31L,
+                new DispatcherPayrollPenaltyRequest(new BigDecimal("50000"), "   ")));
+
+        assertEquals(ErrorCode.PAYROLL_PENALTY_NOTE_REQUIRED, error.getErrorCode());
+    }
+
+    @Test
+    void penaltyCannotExceedTheDispatchersOwnSalaryButMayEqualIt() {
+        stubNovemberDraft(novemberLine(BigDecimal.ZERO, null));
+
+        AppException error = assertThrows(AppException.class, () -> service.setDispatcherPenalty(10L, "2026-11", 31L,
+                new DispatcherPayrollPenaltyRequest(new BigDecimal("10000001"), "Làm mất phiếu")));
+        assertEquals(ErrorCode.PAYROLL_PENALTY_EXCEEDS_SALARY, error.getErrorCode());
+
+        var response = service.setDispatcherPenalty(10L, "2026-11", 31L,
+                new DispatcherPayrollPenaltyRequest(new BigDecimal("10000000"), "Làm mất phiếu"));
+        assertEquals(new BigDecimal("0"), response.dispatchers().getFirst().totalSalaryVnd());
+    }
+
+    @Test
+    void penaltyCannotBeChangedOnALockedPayroll() {
+        DispatcherPayrollPeriod locked = novemberPeriod(PayrollPeriodStatus.LOCKED, novemberLine(BigDecimal.ZERO, null));
+        when(periodRepository.findByCompanyIdAndPeriodStartForUpdate(10L, LocalDate.of(2026, 11, 1)))
+                .thenReturn(Optional.of(locked));
+
+        AppException error = assertThrows(AppException.class, () -> service.setDispatcherPenalty(10L, "2026-11", 31L,
+                new DispatcherPayrollPenaltyRequest(new BigDecimal("50000"), "Đi muộn")));
+
+        assertEquals(ErrorCode.PAYROLL_PERIOD_LOCKED, error.getErrorCode());
+    }
+
+    @Test
+    void settingPenaltyBackToZeroRemovesItAndItsReason() {
+        stubNovemberDraft(novemberLine(new BigDecimal("50000"), "Đi muộn"));
+
+        var response = service.setDispatcherPenalty(10L, "2026-11", 31L,
+                new DispatcherPayrollPenaltyRequest(BigDecimal.ZERO, "Đi muộn"));
+
+        var line = response.dispatchers().getFirst();
+        assertEquals(BigDecimal.ZERO, line.penaltyVnd());
+        assertNull(line.penaltyNote());
+        assertEquals(new BigDecimal("10000000"), line.totalSalaryVnd());
+    }
+
+    @Test
+    void penaltyForADispatcherWithoutALineInThatMonthIsRefused() {
+        stubNovemberDraft(novemberLine(BigDecimal.ZERO, null));
+
+        AppException error = assertThrows(AppException.class, () -> service.setDispatcherPenalty(10L, "2026-11", 99L,
+                new DispatcherPayrollPenaltyRequest(new BigDecimal("50000"), "Đi muộn")));
+
+        assertEquals(ErrorCode.USER_NOT_FOUND, error.getErrorCode());
+    }
+
+    @Test
+    void recalculatingThePayrollKeepsTheEnteredPenalty() {
+        LocalDate periodStart = LocalDate.of(2026, 11, 1);
+        DispatcherPayrollPeriod existing = novemberPeriod(
+                PayrollPeriodStatus.DRAFT, novemberLine(new BigDecimal("50000"), "Đi muộn"));
+        stubCalculate(periodStart, Optional.of(existing));
+        when(periodRepository.save(any(DispatcherPayrollPeriod.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var line = service.calculatePeriod(10L, "2026-11").dispatchers().getFirst();
+
+        assertEquals(new BigDecimal("50000"), line.penaltyVnd());
+        assertEquals("Đi muộn", line.penaltyNote());
+        assertEquals(new BigDecimal("9950000"), line.totalSalaryVnd());
+    }
+
+    private DispatcherPayroll novemberLine(BigDecimal penalty, String note) {
+        return DispatcherPayroll.builder()
+                .id(101L)
+                .dispatcher(dispatcher)
+                .baseSalaryVnd(new BigDecimal("10000000"))
+                .overtimeVndPerHour(new BigDecimal("50000"))
+                .overtimeHoursPerDay(new BigDecimal("2.00"))
+                .overtimeDays(0)
+                .overtimeAmountVnd(BigDecimal.ZERO)
+                .kpiAmountVnd(BigDecimal.ZERO)
+                .penaltyVnd(penalty)
+                .penaltyNote(note)
+                .totalSalaryVnd(new BigDecimal("10000000").subtract(penalty))
+                .build();
+    }
+
+    private DispatcherPayrollPeriod novemberPeriod(PayrollPeriodStatus status, DispatcherPayroll line) {
+        DispatcherPayrollPeriod period = DispatcherPayrollPeriod.builder()
+                .id(8L)
+                .company(company)
+                .payrollRate(rate)
+                .periodStart(LocalDate.of(2026, 11, 1))
+                .status(status)
+                .dispatcherPayrolls(new ArrayList<>(List.of(line)))
+                .build();
+        line.setPayrollPeriod(period);
+        return period;
+    }
+
+    private void stubNovemberDraft(DispatcherPayroll line) {
+        when(periodRepository.findByCompanyIdAndPeriodStartForUpdate(10L, LocalDate.of(2026, 11, 1)))
+                .thenReturn(Optional.of(novemberPeriod(PayrollPeriodStatus.DRAFT, line)));
     }
 
     private void stubCalculate(LocalDate periodStart, Optional<DispatcherPayrollPeriod> existing) {

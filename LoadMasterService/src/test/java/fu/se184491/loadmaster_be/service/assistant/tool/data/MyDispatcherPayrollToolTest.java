@@ -73,7 +73,7 @@ class MyDispatcherPayrollToolTest {
         when(payroll.getDispatcherStatement(7L, 9L, "2026-10")).thenReturn(new DispatcherPayrollStatementResponse(true,
                 "2026-10", PayrollPeriodStatus.DRAFT, 9L, "Lê Thu Trang", new BigDecimal("12000000"),
                 new BigDecimal("60000"), new BigDecimal("2"), 5, new BigDecimal("600000"), new BigDecimal("1000000"),
-                new BigDecimal("13600000")));
+                BigDecimal.ZERO, null, new BigDecimal("13600000")));
 
         String json = ToolResults.json(new MyDispatcherPayrollTool(currentUser, payroll)
                 .getMyDispatcherPayroll(" 2026-10 "));

@@ -18,6 +18,8 @@ public record DispatcherPayrollStatementResponse(
         Integer overtimeDays,
         BigDecimal overtimeAmountVnd,
         BigDecimal kpiAmountVnd,
+        BigDecimal penaltyVnd,
+        String penaltyNote,
         BigDecimal totalSalaryVnd
 ) {
 }

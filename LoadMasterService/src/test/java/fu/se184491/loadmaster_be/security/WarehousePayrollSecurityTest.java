@@ -56,7 +56,7 @@ class WarehousePayrollSecurityTest {
                 .thenReturn(new WarehousePayrollPeriodResponse("2026-10", PayrollPeriodStatus.DRAFT, List.of()));
         when(payroll.getWorkerStatement(anyLong(), anyLong(), anyString()))
                 .thenReturn(new WarehousePayrollStatementResponse(false, "2026-10", PayrollPeriodStatus.DRAFT, 31L, "Kho Một",
-                        new BigDecimal("5000000"), null, null, null, null, null, null, null, null, List.of()));
+                        new BigDecimal("5000000"), null, null, null, null, null, null, null, null, null, null, List.of()));
     }
 
     private static String bearer(String role) throws Exception {
