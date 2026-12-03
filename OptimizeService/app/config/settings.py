@@ -120,6 +120,17 @@ class Settings(BaseSettings):
     # trước job_start + LMAI_JOB_TARGET_SEC (vẫn trong hạn của request) để còn dư khi máy chủ yếu hơn máy đo
     # (chủ dự án 27/11: 45 s; giả định máy chủ 2–4 nhân tới khi có Q-D6). Không đổi các bước cũ.
     LMAI_JOB_TARGET_SEC: float = 45.0
+    # Lumo Ultimate (LoadMaster_AI models/Lumo-Ultimate, tên nghiên cứu Lumo-U; app/service/optimize/lmai_ultimate.py):
+    # gói ULTIMATE thay Lumo-R1 / R1.1 + SA lmai bằng tìm kiếm dựng lại phần đuôi trên bộ dựng lmai, xuất phát từ kho 72
+    # lời giải học từ dữ liệu — một chuỗi cho mỗi hồ sơ A / B / C, LUMO_ULTIMATE_SEC_PER_PROFILE giây mỗi chuỗi (trong
+    # hạn job_start + LMAI_JOB_TARGET_SEC). Chỉ chạy khi PHYSICS_RULES_V2 và PLAN_SCORE_J bật (điều kiện đã đo) và bộ
+    # dựng M9 đã chạy; lỗi / không ra cách xếp nào qua kiểm / bài có kiện ghim → lùi về ULTIMATE cũ (Lumo-R1/R1.1 + SA).
+    # Không cần torch (kho đọc từ JSON). Bật mặc định 03/12/2026 (chủ dự án): đo 1.040 bài rb-v2 + rb-v3, so với PRO
+    # +4,93 J [+4,37; +5,49], so với ULTIMATE cũ (PRO + Lumo-R1.1) +4,53 J [+3,97; +5,08], hợp lệ 100 %, p95 job 38,6 s
+    # ở bài rất lớn (một luồng) — LoadMaster_AI runs/lumo-u-20261201/bao-cao.md.
+    OPTIMIZATION_LUMO_ULTIMATE_ENABLED: bool = True
+    LUMO_ULTIMATE_PATH: str = "app/ml/models/Lumo-Ultimate.kho.json"
+    LUMO_ULTIMATE_SEC_PER_PROFILE: float = 10.0
 
     LOADMASTER_SERVICE_URL: str = "http://localhost:8080"
     REDIS_URL: str = "redis://localhost:6379"

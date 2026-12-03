@@ -1,0 +1,122 @@
+"""
+Lumo Ultimate cho gói ULTIMATE (LoadMaster_AI `models/Lumo-Ultimate`, tên nghiên cứu Lumo-U; bản chép
+`app/ml/lmai/lumo_ultimate.py`, `u_lns.py`, `u_search.py`).
+
+Cờ OPTIMIZATION_LUMO_ULTIMATE_ENABLED, chỉ chạy khi PHYSICS_RULES_V2 và PLAN_SCORE_J cùng bật (điều kiện đã đo) và bước EP
+đã dựng bằng bộ dựng lmai (M9). Mỗi hồ sơ A / B / C một chuỗi tìm kiếm dựng lại phần đuôi trên bộ dựng lmai:
+
+  - điểm xuất phát: cách xếp M9 tốt nhất theo hồ sơ (Heuristic-4 / EP-DBLF đã dựng) + 5 lời giải đầu của kho 72 lời giải
+    học từ dữ liệu chuyên gia (`LUMO_ULTIMATE_PATH`, JSON — không cần torch); 30 % lượt thử lấy lời giải từ kho;
+  - LUMO_ULTIMATE_SEC_PER_PROFILE giây mỗi chuỗi, trong hạn min(hạn job, job_start + LMAI_JOB_TARGET_SEC) trừ phần giữ
+    cho bước kiểm;
+  - phương án tốt nhất của chuỗi, khi hơn cách xếp M9 tốt nhất của hồ sơ đó, được kiểm bằng luật của service
+    (`evaluate_fixed_layout`, như M9 / M10); qua kiểm thì vào danh sách cách xếp với mã LUMO_ULTIMATE.
+
+Có cách xếp qua kiểm → `_advanced_layouts` bỏ Lumo-R1 / R1.1 và SA lmai (cấu hình đã đo ở U8 là M9 + Lumo Ultimate).
+Không có (lỗi, hết giờ, mọi chuỗi không hơn M9) → các bước đó chạy như cũ.
+"""
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from pathlib import Path
+
+from app.config.settings import settings
+from app.constant.optimization.plan_algorithm import PlanAlgorithm
+from app.service.optimize import plan_score
+
+logger = logging.getLogger(__name__)
+
+MIN_CHAIN_SEC = 0.5        # chuỗi ngắn hơn thì không chạy
+CHECK_MARGIN = 1.5         # phần giữ cho mỗi lần kiểm = CHECK_MARGIN × lần kiểm lâu nhất của M9
+
+_lock = threading.Lock()
+_model = None
+
+
+def get_model():
+    """Nạp kho một lần cho cả tiến trình (vài chục KB JSON)."""
+    global _model
+    with _lock:
+        if _model is None:
+            from app.ml.lmai.lumo_ultimate import LumoUltimate
+
+            path = Path(settings.LUMO_ULTIMATE_PATH)
+            _model = LumoUltimate.load(str(path), {"seconds": float(settings.LUMO_ULTIMATE_SEC_PER_PROFILE)})
+            logger.info("Lumo Ultimate: nạp %d lời giải từ %s", len(_model.kho), path)
+        return _model
+
+
+def _starts(built):
+    """Cách xếp M9 đã dựng dưới dạng (lời giải sa.Sol, PlanResult) — như lmai_sa."""
+    from app.ml.lmai.sa import PRESET_DBLF, Sol
+    from app.ml.lmai.teacher import PRESETS
+
+    out = [(Sol.of(PRESETS[int(name[-1])]), res) for name, res in built.lm_results.items() if name.startswith("H4-")]
+    dblf = built.lm_results.get("EP-DBLF")
+    if dblf is not None:
+        out.append((Sol.of(PRESET_DBLF, buf=1, rot=21), dblf))
+    return out
+
+
+def run_lumo_ultimate(problem, client, built, deadline: float):
+    """`built`: LmaiBuild của M9. Trả MetaResult (layouts mã LUMO_ULTIMATE, tried, evaluations)."""
+    from app.ml.lmai.sa import key_of
+    from app.service.optimize.lmai_builder import _to_placements, signature
+    from app.service.optimize.lmai_sa import _lmai_profile
+    from app.service.optimize.metaheuristic import MetaResult
+
+    out = MetaResult()
+    if built is None or built.lm_problem is None or not plan_score.enabled():
+        return out
+    starts = _starts(built)
+    if not starts:   # bài lớn: chưa kịp dựng cách nào của M9 thì cũng không đủ giờ để tìm kiếm
+        logger.info("Lumo Ultimate skipped: no M9 start")
+        return out
+    model = get_model()
+    codes = list(plan_score.CANDIDATE_PROFILES)
+    reserve = len(codes) * CHECK_MARGIN * max(built.check_sec, 0.5)
+    per_cap = float(settings.LUMO_ULTIMATE_SEC_PER_PROFILE)
+    found = []
+    evaluations = 0
+    t_start = time.monotonic()
+    for i, code in enumerate(codes):
+        left = deadline - reserve - time.monotonic()
+        per = min(per_cap, left / (len(codes) - i))
+        if per < MIN_CHAIN_SEC:
+            logger.info("Lumo Ultimate[%s] skipped: %.1fs left", code, left)
+            continue
+        profile = _lmai_profile(code)
+        t0 = time.monotonic()
+        best, st = model.search(built.lm_problem, profile, t0 + per, starts, seed=i + 1)
+        evaluations += st.evaluations
+        base = max(key_of(res, profile) for _, res in starts)
+        mine = key_of(best, profile) if best is not None else None
+        logger.info("Lumo Ultimate[%s]: %d lượt, khoá M9 %s → %s, %.1fs", code, st.evaluations, base, mine,
+                    time.monotonic() - t0)
+        if best is not None and best.verdict.valid and best.placements and mine > base:
+            found.append((code, best, time.monotonic() - t0))
+    out.evaluations[PlanAlgorithm.LUMO_ULTIMATE.value] = evaluations
+    if evaluations:
+        out.tried.append(PlanAlgorithm.LUMO_ULTIMATE.value)
+    seen = set(built.signatures)
+    for code, res, sec in found:
+        sig = signature(res)
+        if sig in seen:
+            continue
+        seen.add(sig)
+        if time.monotonic() >= deadline:
+            logger.warning("Lumo Ultimate[%s]: hết giờ trước khi kiểm", code)
+            break
+        layout, reason = client.evaluate_fixed_layout(
+            problem, _to_placements(res), PlanAlgorithm.LUMO_ULTIMATE.value, started_at=time.time() - sec,
+            deadline=deadline,
+        )
+        if layout is None:
+            logger.warning("Lumo Ultimate[%s]: bỏ cách xếp vì luật của service từ chối (%s)", code, reason)
+            continue
+        out.layouts.append(layout)
+    logger.info("Lumo Ultimate: %d cách xếp mới qua kiểm, %d lượt, %.1fs", len(out.layouts), evaluations,
+                time.monotonic() - t_start)
+    return out

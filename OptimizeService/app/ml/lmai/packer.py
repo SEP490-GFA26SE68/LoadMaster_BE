@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 from collections import deque
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -37,31 +37,54 @@ def unique_rows(a: np.ndarray) -> np.ndarray:
     return s[keep]
 
 
+# Thứ tự xét kiện trong một vùng (Lumo-U): khoá càng lớn càng xét trước; hoà thì theo thể tích rồi khối lượng. "vol" là
+# thứ tự cũ của OptimizeService.
+ORDERS: Dict[str, Callable] = {
+    "vol": lambda p: p.volume,
+    "volasc": lambda p: -p.volume,
+    "face": lambda p: max(p.l * p.w, p.l * p.h, p.w * p.h),
+    "long": lambda p: max(p.l, p.w, p.h),
+    "height": lambda p: p.h,
+    "weight": lambda p: p.weight,
+    "dens": lambda p: p.weight / max(1e-9, p.volume),
+    "sigma": lambda p: -1.0 if p.sigma is None else min(float(p.sigma), 1e6),
+    "prio": lambda p: float(p.priority or 0),
+}
+
+
 @dataclass
 class PackConfig:
     buffer_k: int = 5          # số kiện trong hàng chờ AI được chọn
     per_rot: int = 6           # tối đa ứng viên giữ lại cho mỗi (kiện, hướng)
     max_candidates: int = 128  # tối đa ứng viên đưa vào mô hình
+    order: str = "vol"         # thứ tự xét kiện trong vùng (ORDERS) — Lumo-U; mặc định như cũ
+    onoise: float = 0.0        # nhiễu của thứ tự: khoá × e^{onoise·N(0,1)} (khoá âm: chia), theo hạt giống oseed
+    oseed: int = 0
 
 
 class Packer:
     def __init__(self, problem: Problem, cfg: PackConfig = PackConfig()):
         self.problem = problem
         self.cfg = cfg
-        self.state = LoadState(problem)
         self.zones: List[Zone] = compute_zones(problem)
         self.zone_of_stop: Dict[int, Zone] = {z.stop_index: z for z in self.zones}
+        # kiện ghim (U7): đã nằm trong thùng từ đầu; thấp trước để kiện đỡ luôn đứng trước kiện nó đỡ
+        pinned = sorted(problem.pinned, key=lambda p: (p.z, p.x, p.y))
+        self.state = LoadState.from_placements(problem, pinned) if pinned else LoadState(problem)
+        self.pinned = {int(i) for i in self.state.pkg_of[: self.state.n]}
         v = problem.vehicle
         # vùng Y được đặt: khung cửa, hoặc cả bề rộng thùng khi bật thí nghiệm P18 (state.OUTSIDE_DOOR_FRAME)
         self.dy0, self.dy1 = (0.0, v.inner_w) if OUTSIDE_DOOR_FRAME else (v.door_y_min, v.door_y_max)
         self.zone_i = 0
+        self._rank = None if cfg.order == "vol" and cfg.onoise <= 0 else self._ranks(cfg)
         # lượt 0 = chỉ kiện must_load (khi bật bộ dựng biết H13), lượt 1 = phần còn lại / mọi kiện
-        self.phase = 0 if (H13_TWO_PASS and problem.physics_v2 and any(p.must_load for p in problem.packages)) else 1
-        self.two_pass = self.phase == 0   # → result.finish đánh lại step_sequence theo thứ tự bốc (load_order)
+        self.phase = 0 if (H13_TWO_PASS and problem.physics_v2 and any(
+            p.must_load for i, p in enumerate(problem.packages) if i not in self.pinned)) else 1
+        self.two_pass = self.phase == 0 or bool(pinned)   # → result.finish đánh lại step_sequence theo thứ tự bốc (load_order)
         self.queue: deque = deque()
         self.buffer: List[int] = []
         self.unplaced: List[int] = []
-        self.rehandling = 0
+        self.rehandling = sum(1 for p in pinned if not self._inside_zone(p))
         self.candidates: List[Candidate] = []
         self.cand_oz: List[bool] = []  # ứng viên nằm ngoài vùng
         for z in self.zones:  # điểm khởi đầu mỗi vùng: góc sâu, giữa vùng
@@ -70,18 +93,35 @@ class Packer:
         self._load_zone()
         self.refresh()
 
+    def _inside_zone(self, p) -> bool:
+        st = next(q.stop_index for q in self.problem.packages if q.id == p.package_id)
+        z = self.zone_of_stop[st]
+        return z.x0 - EPS <= p.x and p.x + p.packed_l <= z.x1 + EPS
+
     # ---------------------------------------------------------------- hàng chờ
+    def _ranks(self, cfg: PackConfig) -> List[tuple]:
+        f = ORDERS[cfg.order]
+        pk = self.problem.packages
+        keys = np.array([float(f(p)) for p in pk])
+        if cfg.onoise > 0:
+            e = np.exp(cfg.onoise * np.random.default_rng(cfg.oseed).standard_normal(len(pk)))
+            keys = np.where(keys >= 0, keys * e, keys / e)
+        return [(float(k), p.volume, p.weight) for k, p in zip(keys, pk)]
+
     def _load_zone(self) -> None:
         if self.phase == 0 and self.zone_i >= len(self.zones):   # hết lượt kiện bắt buộc → lượt phần còn lại
             self.phase, self.zone_i = 1, 0
         while self.zone_i < len(self.zones):
             s = self.zones[self.zone_i].stop_index
-            idx = [i for i, p in enumerate(self.problem.packages) if p.stop_index == s]
+            idx = [i for i, p in enumerate(self.problem.packages) if p.stop_index == s and i not in self.pinned]
             if self.phase == 0:
                 idx = [i for i in idx if self.problem.packages[i].must_load]
             elif self.problem.physics_v2 and H13_TWO_PASS:
                 idx = [i for i in idx if not self.problem.packages[i].must_load]
-            idx.sort(key=lambda i: (self.problem.packages[i].volume, self.problem.packages[i].weight), reverse=True)
+            if self._rank is None:
+                idx.sort(key=lambda i: (self.problem.packages[i].volume, self.problem.packages[i].weight), reverse=True)
+            else:
+                idx.sort(key=lambda i: self._rank[i], reverse=True)
             if self.problem.physics_v2:
                 # H13 (như backend solve_in_process): kiện must_load xét trước, giữ thứ tự còn lại
                 idx.sort(key=lambda i: not self.problem.packages[i].must_load)
