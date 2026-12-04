@@ -424,7 +424,10 @@ class LoadPlanReadRepositoryTest {
         assertThat(json.get("duplicateOf").asString()).isEqualTo("A");
         JsonNode score = json.get("planScore");
         assertThat(fieldNames(score)).containsExactlyInAnyOrder("profile", "profileName", "assumedWeights", "j", "uVol",
-                "uN", "wVol", "wN", "components");
+                "uN", "wVol", "wN", "components", "bestLabel", "bestJ");
+        // Phương án là cách tốt nhất của chính hồ sơ: hai trường của phương án thay thế vẫn gửi, giá trị null.
+        assertThat(score.get("bestLabel").isNull()).isTrue();
+        assertThat(score.get("bestJ").isNull()).isTrue();
         assertThat(score.get("uVol").asDouble()).isEqualTo(0.4);
         assertThat(score.get("wN").asDouble()).isEqualTo(0.5);
         assertThat(fieldNames(score.get("components").get(0)))
