@@ -7,8 +7,8 @@ Cờ OPTIMIZATION_LUMO_ULTIMATE_ENABLED, chỉ chạy khi PHYSICS_RULES_V2 và P
 
   - điểm xuất phát: cách xếp M9 tốt nhất theo hồ sơ (Heuristic-4 / EP-DBLF đã dựng) + 5 lời giải đầu của kho 72 lời giải
     học từ dữ liệu chuyên gia (`LUMO_ULTIMATE_PATH`, JSON — không cần torch); 30 % lượt thử lấy lời giải từ kho;
-  - LUMO_ULTIMATE_SEC_PER_PROFILE giây mỗi chuỗi, trong hạn min(hạn job, job_start + LMAI_JOB_TARGET_SEC) trừ phần giữ
-    cho bước kiểm;
+  - LUMO_ULTIMATE_SEC_PER_PROFILE giây mỗi chuỗi (chuyến ≤ SMALL_TRIP_PACKAGES kiện: SMALL_TRIP_SEC giây —
+    `seconds_per_profile`), trong hạn min(hạn job, job_start + LMAI_JOB_TARGET_SEC) trừ phần giữ cho bước kiểm;
   - phương án tốt nhất của chuỗi, khi hơn cách xếp M9 tốt nhất của hồ sơ đó, được kiểm bằng luật của service
     (`evaluate_fixed_layout`, như M9 / M10); qua kiểm thì vào danh sách cách xếp với mã LUMO_ULTIMATE.
 
@@ -30,6 +30,19 @@ logger = logging.getLogger(__name__)
 
 MIN_CHAIN_SEC = 0.5        # chuỗi ngắn hơn thì không chạy
 CHECK_MARGIN = 1.5         # phần giữ cho mỗi lần kiểm = CHECK_MARGIN × lần kiểm lâu nhất của M9
+# Chuyến nhỏ không cần đủ LUMO_ULTIMATE_SEC_PER_PROFILE mỗi hồ sơ. Đo 04/12/2026 trên bài dev của LoadMaster_AI (seed
+# 6.960.000+, cùng seed, so với 10 s): ≤ 12 kiện chạy 4 s giữ 93–96 % phần J hơn M9, J kém 0,3–0,4 (dưới độ lệch giữa
+# hai seed cùng chạy 10 s: 1,3–1,7) và không xếp thiếu kiện nào; 3 s có ca kém 11,7 J. 13–20 kiện chạy 4 s chỉ giữ 71 %
+# và có ca xếp thiếu kiện nên giữ đủ thời gian. Lumo Ultimate hơn M9 ở gần mọi bài nhỏ nên không bỏ bước này.
+SMALL_TRIP_PACKAGES = 12
+SMALL_TRIP_SEC = 4.0
+
+
+def seconds_per_profile(n_packages: int, cap: float) -> float:
+    """Thời gian mỗi chuỗi theo số kiện của chuyến: chuyến nhỏ SMALL_TRIP_SEC, không bao giờ quá `cap`."""
+    if n_packages <= SMALL_TRIP_PACKAGES:
+        return min(cap, SMALL_TRIP_SEC)
+    return cap
 
 _lock = threading.Lock()
 _model = None
@@ -77,7 +90,7 @@ def run_lumo_ultimate(problem, client, built, deadline: float):
     model = get_model()
     codes = list(plan_score.CANDIDATE_PROFILES)
     reserve = len(codes) * CHECK_MARGIN * max(built.check_sec, 0.5)
-    per_cap = float(settings.LUMO_ULTIMATE_SEC_PER_PROFILE)
+    per_cap = seconds_per_profile(len(built.lm_problem.packages), float(settings.LUMO_ULTIMATE_SEC_PER_PROFILE))
     found = []
     evaluations = 0
     t_start = time.monotonic()

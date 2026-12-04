@@ -87,6 +87,35 @@ def test_respects_deadline(monkeypatch, on):
     assert time.monotonic() - t0 < 3.0 + 1.0
 
 
+@pytest.mark.parametrize("n,cap,want", [
+    (0, 10.0, 4.0), (3, 10.0, 4.0), (12, 10.0, 4.0), (13, 10.0, 10.0), (40, 10.0, 10.0), (250, 10.0, 10.0),
+    (3, 1.5, 1.5), (30, 1.5, 1.5),
+])
+def test_seconds_per_profile_short_for_small_trips(n, cap, want):
+    assert LU.seconds_per_profile(n, cap) == pytest.approx(want)
+
+
+@pytest.mark.parametrize("n,want", [(4, 4.0), (12, 4.0), (13, 10.0)])
+def test_chain_budget_follows_package_count(monkeypatch, on, n, want):
+    monkeypatch.setattr(settings, "LUMO_ULTIMATE_SEC_PER_PROFILE", 10.0)
+    request = _random_problem(31, n=n)
+    client = OptimizationClient()
+    built = LB.build_layouts(request, client, time.monotonic() + 60)
+    model = LU.get_model()
+    real = model.search
+    budgets = []
+
+    def spy(prob, profile, deadline, starts, seed):
+        budgets.append(deadline - time.monotonic())
+        return real(prob, profile, time.monotonic() + 0.2, starts, seed=seed)   # chạy ngắn cho test nhanh
+
+    monkeypatch.setattr(model, "search", spy)
+    out = LU.run_lumo_ultimate(request, client, built, time.monotonic() + 60)
+    assert out.tried == [P.LUMO_ULTIMATE.value]
+    assert len(budgets) == len(plan_score.CANDIDATE_PROFILES)
+    assert budgets == pytest.approx([want] * len(budgets), abs=0.1)
+
+
 def test_skips_without_start_budget_or_j(monkeypatch, on):
     request = _random_problem(10, n=15)
     client = OptimizationClient()
