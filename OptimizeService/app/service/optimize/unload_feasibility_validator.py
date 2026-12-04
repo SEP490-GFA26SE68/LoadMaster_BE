@@ -330,7 +330,8 @@ class UnloadFeasibilityValidator:
         box_z1 = np.array([float(p.z + p.packed_h) for p in placements])
         bit = [1 << i for i in range(len(placements))]
         segment_cache: Dict[tuple, Optional[int]] = {}
-        route_cache: Dict[int, List[int]] = {}
+        route_cache: Dict[int, tuple] = {}
+        route_masks: Dict[Tuple[int, int], Optional[int]] = {}
 
         def mask_of(indices) -> int:
             mask = 0
@@ -375,13 +376,11 @@ class UnloadFeasibilityValidator:
             segment_cache[key] = result
             return result
 
-        def routes(index: int) -> List[int]:
-            """Tập kiện chặn của từng lộ trình ra cửa không chạm vật cản (cùng vị trí đích và hai thứ tự di chuyển như
-            trước); [] khi kiện không lọt cửa hoặc không có lộ trình nào."""
+        def routes(index: int) -> tuple:
+            """(l, w, h, các lộ trình ra cửa): mỗi lộ trình là ba đoạn (start, end), cùng vị trí đích và hai thứ tự di
+            chuyển, cùng thứ tự thử như trước; không có lộ trình khi kiện không lọt cửa."""
             if index in route_cache:
                 return route_cache[index]
-            out: List[int] = []
-            route_cache[index] = out
 
             p = placements[index]
 
@@ -393,19 +392,22 @@ class UnloadFeasibilityValidator:
             w = float(p.packed_w)
             h = float(p.packed_h)
 
+            out: List[tuple] = []
+            route_cache[index] = (l, w, h, out)
+
             # Kiện ở hướng xếp hiện tại phải lọt cửa.
             # Xoay khi dỡ sẽ bổ sung ở bước sau.
             if w > door_w + cls.EPSILON:
-                return out
+                return route_cache[index]
             if h > door_h + cls.EPSILON:
-                return out
+                return route_cache[index]
 
             # Các vị trí Y phù hợp với cửa giữa xe.
             min_door_y = door_y_min
             max_door_y = door_y_max - w
 
             if max_door_y < min_door_y - cls.EPSILON:
-                return out
+                return route_cache[index]
 
             target_y_candidates = {
                 min_door_y,
@@ -422,7 +424,7 @@ class UnloadFeasibilityValidator:
                 )
 
             if max_target_z < z - cls.EPSILON:
-                return out
+                return route_cache[index]
 
             target_z_candidates = {
                 z,
@@ -454,14 +456,9 @@ class UnloadFeasibilityValidator:
 
                     # Phương án A: dịch ngang -> nâng -> kéo ra; phương án B: nâng -> dịch ngang -> kéo ra
                     for via in ((x, target_y, z), (x, y, target_z)):
-                        masks = [
-                            blockers(index, a, b, l, w, h)
-                            for a, b in ((start, via), (via, aligned), (aligned, exit_position))
-                        ]
-                        if None not in masks:
-                            out.append(masks[0] | masks[1] | masks[2])
+                        out.append(((start, via), (via, aligned), (aligned, exit_position)))
 
-            return out
+            return route_cache[index]
 
         def can_extract(
                 index: int,
@@ -473,7 +470,32 @@ class UnloadFeasibilityValidator:
                 return False
             if remaining_mask is None:
                 remaining_mask = mask_of(remaining)
-            return any(not (route & remaining_mask) for route in routes(index))
+            l, w, h, paths = routes(index)
+            for k, segments in enumerate(paths):
+                key = (index, k)
+                if key in route_masks:   # đã tính đủ ba đoạn: None = chạm vật cản
+                    mask = route_masks[key]
+                    if mask is not None and not (mask & remaining_mask):
+                        return True
+                    continue
+                # Tính từng đoạn khi cần, dừng ở đoạn đầu bị chặn như path_clear cũ (phương án dễ không phải dựng mọi đoạn).
+                mask: Optional[int] = 0
+                clear = True
+                for start, end in segments:
+                    seg = blockers(index, start, end, l, w, h)
+                    if seg is None:
+                        mask = None
+                        break
+                    mask |= seg
+                    if seg & remaining_mask:
+                        clear = False
+                        break
+                if mask is None:
+                    route_masks[key] = None
+                elif clear:
+                    route_masks[key] = mask
+                    return True
+            return False
 
         lifo_code = LIFO_BLOCKED if ConstraintEngine.physics_v2() else "MULTI_DROP_LIFO_VIOLATION"
 
