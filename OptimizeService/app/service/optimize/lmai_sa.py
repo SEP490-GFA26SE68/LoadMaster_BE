@@ -30,6 +30,7 @@ from app.config.settings import settings
 from app.constant.optimization.plan_algorithm import PlanAlgorithm
 from app.ml import lmai_worker
 from app.service.optimize import parallel_pool, plan_score
+from app.service.optimize.run_seed import chain_seed
 
 logger = logging.getLogger(__name__)
 
@@ -47,8 +48,8 @@ def _lmai_profile(code):
 
 def _anneal_inline(anneal, lm_problem, codes, indices, starts, per: float, chains_end: float, env_cfg,
                    max_evals: Optional[int], where: str = "") -> dict:
-    """Các chuỗi `indices` lần lượt trong luồng này, mỗi chuỗi tới min(bây giờ + per, `chains_end`); seed = vị trí trong
-    `codes` + 1. Cờ OPTIMIZATION_PARALLEL_WORKERS = 0 gọi với mọi chuỗi — đúng vòng lặp lần lượt trước đây.
+    """Các chuỗi `indices` lần lượt trong luồng này, mỗi chuỗi tới min(bây giờ + per, `chains_end`); seed =
+    `chain_seed(seed của job, vị trí trong codes)` — job không có seed thì vị trí + 1 như trước. Cờ OPTIMIZATION_PARALLEL_WORKERS = 0 gọi với mọi chuỗi — đúng vòng lặp lần lượt trước đây.
     Trả {vị trí: (mã, phương án, SAStats, nơi chạy)}."""
     chains = {}
     for i in indices:
@@ -56,10 +57,10 @@ def _anneal_inline(anneal, lm_problem, codes, indices, starts, per: float, chain
         profile = _lmai_profile(code) if code else None
         if max_evals is None:
             chain_end = min(time.monotonic() + per, chains_end)
-            best, _, st = anneal(lm_problem, profile, chain_end, starts=starts, seed=i + 1, env_cfg=env_cfg)
+            best, _, st = anneal(lm_problem, profile, chain_end, starts=starts, seed=chain_seed(lm_problem.seed, i), env_cfg=env_cfg)
         else:   # chỉ cho test: dừng theo số lần giải mã, không theo giờ
             best, _, st = anneal(lm_problem, profile, time.monotonic() + lmai_worker.NO_DEADLINE_SEC, starts=starts,
-                                 seed=i + 1, env_cfg=env_cfg, max_evals=max_evals)
+                                 seed=chain_seed(lm_problem.seed, i), env_cfg=env_cfg, max_evals=max_evals)
         chains[i] = (code, best, st, where)
     return chains
 
@@ -78,8 +79,8 @@ def _anneal_parallel(anneal, lm_problem, codes, starts, per: float, chains_end: 
     wall = time.time()
     sent = {}
     for i in range(len(codes)):
-        fut = parallel_pool.submit(lmai_worker.sa_chain, lm_problem, profiles[i], seconds, hard, wall, starts, i + 1,
-                                   env_cfg, max_evals)
+        fut = parallel_pool.submit(lmai_worker.sa_chain, lm_problem, profiles[i], seconds, hard, wall, starts,
+                                   chain_seed(lm_problem.seed, i), env_cfg, max_evals)
         if fut is None:   # hết chỗ: các chuỗi còn lại chạy tại chỗ
             break
         sent[i] = fut
