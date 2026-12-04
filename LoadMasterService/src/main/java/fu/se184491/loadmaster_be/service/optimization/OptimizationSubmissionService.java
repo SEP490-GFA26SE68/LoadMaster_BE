@@ -19,7 +19,15 @@ public class OptimizationSubmissionService {
 
     public ApiResponse<Map<String, String>> submitInitial(Long tripId, String key) {
         // Separate proxied service: transaction commits here before Python can see the job.
-        var job = admission.reserve(tripId, null, OptimizationObjective.MAX_VOLUME, 60, null, key);
+        return dispatch(tripId, admission.reserve(tripId, null, OptimizationObjective.MAX_VOLUME, 60, null, key));
+    }
+
+    /** "Chạy lại tối ưu": job có seed do máy chủ sinh (1 credit), rồi gửi sang OptimizeService như lần chạy đầu. */
+    public ApiResponse<Map<String, String>> submitRerun(Long tripId, String key) {
+        return dispatch(tripId, admission.reserveRerun(tripId, OptimizationObjective.MAX_VOLUME, 60, key));
+    }
+
+    private ApiResponse<Map<String, String>> dispatch(Long tripId, fu.se184491.loadmaster_be.entity.optimization.OptimizationJob job) {
         long dispatchStarted = System.nanoTime();
         String dispatch = "ALREADY_ACCEPTED";
         if (job.getStatus() == OptimizationJobStatus.PENDING) {
@@ -27,6 +35,8 @@ public class OptimizationSubmissionService {
             try {
                 var request = new java.util.HashMap<String, Object>();
                 request.put("trip_id", tripId); request.put("job_uuid", job.getJobUuid());
+                // OptimizeService đọc seed của job trong DB; gửi kèm để yêu cầu nói rõ đây là lần chạy lại.
+                if (job.getSeed() != null) request.put("seed", job.getSeed());
                 boolean v2 = job.getExecutionGeneration() != null;
                 if (v2) request.put("protocol_version", 2);
                 var response = client.createJob(request);

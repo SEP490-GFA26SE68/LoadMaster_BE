@@ -36,4 +36,6 @@ public class OptimizationJobStatusResponse {
     private Long elapsedMs;
     /** Tiến độ sống do OptimizeService báo; null khi job chưa báo gì (PENDING, engine từ xa, job cũ). */
     private OptimizationJobProgressResponse progress;
+    /** Job do "Chạy lại tối ưu" tạo (máy chủ sinh seed cho job); lần chạy đầu là false. */
+    private boolean rerun;
 }

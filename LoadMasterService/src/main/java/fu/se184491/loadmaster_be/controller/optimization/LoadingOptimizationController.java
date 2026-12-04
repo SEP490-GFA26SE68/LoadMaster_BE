@@ -42,16 +42,20 @@ public class LoadingOptimizationController {
             @org.springframework.web.bind.annotation.RequestBody(required = false)
             fu.se184491.loadmaster_be.dto.request.optimization.OptimizeLoadingRequest request
     ) {
+        boolean rerun = request != null && request.isRerun();
         if (request != null && request.keepPinsFromPlanId() != null) {
-            throw new fu.se184491.loadmaster_be.exception.AppException(
-                    fu.se184491.loadmaster_be.exception.ErrorCode.OPTIMIZATION_RERUN_UNAVAILABLE);
+            // "Chạy lại tối ưu" và "giữ kiện ghim" là hai lối khác nhau: gửi cả hai là yêu cầu sai.
+            throw new fu.se184491.loadmaster_be.exception.AppException(rerun
+                    ? fu.se184491.loadmaster_be.exception.ErrorCode.INVALID_INPUT
+                    : fu.se184491.loadmaster_be.exception.ErrorCode.OPTIMIZATION_RERUN_UNAVAILABLE);
         }
-        var result = submission.submitInitial(tripId, key);
+        var result = rerun ? submission.submitRerun(tripId, key) : submission.submitInitial(tripId, key);
         java.util.Map<String, Object> data = new java.util.LinkedHashMap<>(result.getData());
         // Preserve the team's camelCase reader alongside the reserved-job contract.
         data.put("jobId", data.get("job_id"));
         data.put("tripId", tripId);
         data.put("pinnedCount", 0);
+        data.put("rerun", rerun);
         return ResponseEntity.status(HttpStatus.ACCEPTED).header("Idempotency-Key", key)
                 .body(ApiResponse.success("Optimization action reserved", data));
     }
