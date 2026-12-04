@@ -472,6 +472,22 @@ class UnloadFeasibilityValidator:
                         return True
 
             return False
+
+        lifo_code = LIFO_BLOCKED if ConstraintEngine.physics_v2() else "MULTI_DROP_LIFO_VIOLATION"
+
+        # Loại sớm kiện bị chặn vĩnh viễn (04/12/2026): thử lấy từng kiện ra khi trong xe chỉ còn chính nó (vật cản cố
+        # định và khung cửa vẫn còn). can_extract chỉ có thể đúng hơn khi bớt kiện: cửa và vật cản không đổi, mọi đoạn
+        # đường kiểm va chạm với đúng các kiện còn lại. Nên kiện rớt ở đây thì rớt ở mọi trạng thái của tìm kiếm → không có
+        # trình tự dỡ nào, trả ngay mã LIFO thay vì DFS tới MAX_SEARCH_STATES (bài có vật cản từng mất ~64 s một lần kiểm).
+        for i, p in enumerate(placements):
+            if expired():
+                return timeout()
+            if not can_extract(i, frozenset((i,))):
+                return fail(
+                    lifo_code,
+                    f"Package {p.package_id} cannot reach the cargo door even with every other package removed",
+                )
+
         # 4. Tìm một trình tự dỡ hàng hợp lệ.
         #
         # Dùng DFS + memoization:
@@ -559,7 +575,7 @@ class UnloadFeasibilityValidator:
 
             return fail(
                 # H12: luật mới ghi mã mới; mã cũ là bí danh (violation_codes.canonical).
-                LIFO_BLOCKED if ConstraintEngine.physics_v2() else "MULTI_DROP_LIFO_VIOLATION",
+                lifo_code,
                 (
                     "No feasible straight-X unloading sequence "
                     "exists for the delivery stop order"
