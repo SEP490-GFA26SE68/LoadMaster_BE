@@ -7,6 +7,7 @@ bước loại sớm.
 Số phương án ngẫu nhiên: biến môi trường UNLOAD_EQUIV_PLANS (mặc định 600 cho CI; đã chạy 3.000 ở máy khi làm PR)."""
 import os
 import random
+import sys
 from collections import Counter
 
 import pytest
@@ -131,3 +132,42 @@ def test_package_blocked_forever_fails_before_search(monkeypatch, v2, code):
     assert old.violation_code == "UNLOAD_SEARCH_LIMIT_REACHED"
     assert (new.passed, new.violation_code) == (False, code)
     assert "TALL" in new.detail
+
+
+def _deep_plan(n_cols=120, per_col=4):
+    """480 kiện nhỏ một điểm giao, xếp cột 4 tầng trên lưới — dỡ được."""
+    pkgs, pls = [], []
+    for c in range(n_cols):
+        x0, y0 = (c % 30) * 20, (c // 30) * 20
+        for k in range(per_col):
+            p = package(f"D{c}-{k}", stop=1, l=20, w=20, h=20, max_stack_weight_kg=5000)
+            pkgs.append(p)
+            pls.append(placement(p, x0, y0, 20 * k))
+    return pls, {str(p.id): p for p in pkgs}, vehicle()
+
+
+def test_greedy_unloads_plan_deeper_than_recursion_limit():
+    """Thử tham lam chạy bằng vòng lặp: DFS đệ quy sâu bằng số kiện nên phương án dỡ được cỡ 1.000 kiện chạm giới hạn
+    đệ quy mặc định (1.000) của Python. Test hạ giới hạn xuống 300 để dùng phương án 480 kiện cho nhanh."""
+    pls, pkmap, veh = _deep_plan()
+    limit = sys.getrecursionlimit()
+    sys.setrecursionlimit(300)
+    try:
+        with pytest.raises(RecursionError):
+            V0.validate(pls, pkmap, veh)
+        result = V.validate(pls, pkmap, veh)
+    finally:
+        sys.setrecursionlimit(limit)
+    assert result.passed and len(result.unload_sequence) == len(pls)
+
+
+def test_greedy_returns_the_dfs_sequence(monkeypatch):
+    """Khi tham lam đi hết, trình tự là đúng nhánh đầu tiên của DFS: cùng trình tự với bản cũ trên phương án đậu."""
+    rng = random.Random(7)
+    checked = 0
+    while checked < 40:
+        pls, pkmap, veh, _ = random_plan(rng, n_max=20)
+        old, new = compare(pls, pkmap, veh)
+        if old.passed:
+            assert new.unload_sequence == old.unload_sequence
+            checked += 1

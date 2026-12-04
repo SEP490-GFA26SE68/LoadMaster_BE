@@ -559,7 +559,54 @@ class UnloadFeasibilityValidator:
             impossible_states.add(remaining)
             return None
 
-        sequence = search(initial_state)
+        def greedy() -> Optional[Tuple[int, ...]]:
+            """
+            Thử tham lam trước (04/12/2026): mỗi điểm giao lấy kiện gần cửa nhất (x lớn nhất) dỡ được, không quay lui.
+            Đây đúng là nhánh DFS đi đầu tiên — cùng thứ tự ứng viên, cùng các tập `remaining` — nên khi đi hết thì là
+            đúng trình tự `search` trả về (DFS đi nhánh đầu qua đúng len(placements) trạng thái, nên chỉ dùng khi số đó
+            không vượt MAX_SEARCH_STATES). Bế tắc → None, chạy DFS như cũ. Chạy bằng vòng lặp: phương án dỡ được cỡ
+            1.000 kiện không còn chạm giới hạn đệ quy của Python như DFS.
+            """
+            remaining = initial_state
+            order: List[int] = []
+
+            while remaining:
+                if expired():
+                    return None
+
+                current_stop = min(stops[i] for i in remaining)
+                remaining_mask = mask_of(remaining)
+
+                candidates = [
+                    i for i in remaining
+                    if stops[i] == current_stop
+                ]
+                candidates.sort(
+                    key=lambda i: float(placements[i].x),
+                    reverse=True,
+                )
+
+                for i in candidates:
+                    if not can_extract(i, remaining, remaining_mask):
+                        continue
+
+                    next_remaining = remaining - {i}
+
+                    if not stable_after_removal(next_remaining, i):
+                        continue
+
+                    order.append(i)
+                    remaining = next_remaining
+                    break
+                else:
+                    return None
+
+            return tuple(order)
+
+        sequence = greedy() if len(placements) <= cls.MAX_SEARCH_STATES else None
+
+        if sequence is None and not expired():
+            sequence = search(initial_state)
 
         if expired():
             return timeout()
