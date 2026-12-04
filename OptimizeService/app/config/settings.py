@@ -131,6 +131,12 @@ class Settings(BaseSettings):
     OPTIMIZATION_LUMO_ULTIMATE_ENABLED: bool = True
     LUMO_ULTIMATE_PATH: str = "app/ml/models/Lumo-Ultimate.kho.json"
     LUMO_ULTIMATE_SEC_PER_PROFILE: float = 10.0
+    # Chạy song song các việc độc lập của một job tối ưu (app/service/optimize/parallel_pool.py): chuỗi Lumo Ultimate A / B /
+    # C, chuỗi SA lmai A / B / C, các lượt dựng M9 — mỗi chuỗi vẫn cùng ngân sách, cùng seed, kết quả giống hệt chạy lần
+    # lượt, chỉ ngắn thời gian của job. Số = tối đa bấy nhiêu tiến trình phụ cho cả tiến trình uvicorn (mọi job cộng lại);
+    # việc không xin được chỗ ngay thì chạy lần lượt như cũ. 0 = tắt: lần lượt, không tạo tiến trình nào. Đề xuất VPS
+    # 5 nhân: 3 (chừa nhân cho LoadMasterService) — chỉ bật sau khi đo trên chính máy đó.
+    OPTIMIZATION_PARALLEL_WORKERS: int = 0
 
     LOADMASTER_SERVICE_URL: str = "http://localhost:8080"
     REDIS_URL: str = "redis://localhost:6379"

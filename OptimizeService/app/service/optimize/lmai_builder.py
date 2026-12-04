@@ -18,6 +18,9 @@ tiếp theo. Không mở lượt dựng mới khi thời gian còn lại ít hơ
 Heuristic-4; lượt Heuristic-4 đầu tiên ước bằng H4_OVER_EP × lượt EP lâu nhất). Khi chưa có cách xếp nào qua
 kiểm mà còn cách khác chờ, một lần kiểm chỉ được dùng FIRST_CHECK_SHARE thời gian còn lại (để còn cách rẻ hơn thử).
 
+Cờ OPTIMIZATION_PARALLEL_WORKERS > 0 (`_plans_parallel`): trong lúc dựng lượt đầu và kiểm từng cách, các lượt sau xin
+được chỗ trong nhóm tiến trình (parallel_pool) thì dựng trước ở tiến trình phụ; thứ tự sinh và kiểm giữ như `_plans`.
+
 Không dùng được (bài có kiện ghim — lmai không giữ ghim; thiếu numpy; không cách xếp nào qua kiểm) → trả rỗng và
 bước EP chạy bộ dựng cũ như khi tắt cờ.
 """
@@ -31,6 +34,7 @@ from typing import Optional
 from app.constant.optimization.plan_algorithm import PlanAlgorithm
 from app.dto.optimization.engine.engine_response import EngineOptimizationResponse, PlacementData
 from app.dto.optimization.engine.problem_request import ProblemRequest
+from app.service.optimize import parallel_pool
 from app.service.optimize.constraint_engine import ConstraintEngine
 
 logger = logging.getLogger(__name__)
@@ -90,17 +94,10 @@ def _to_placements(result) -> list[PlacementData]:
 
 
 def _build(lm_problem, name: str):
-    import numpy as np
+    """Một lượt dựng tại chỗ — cùng hàm tiến trình phụ chạy khi song song (app/ml/lmai_worker.build)."""
+    from app.ml.lmai_worker import build
 
-    from app.ml.lmai.env import EnvConfig
-    from app.ml.lmai.heuristics import ep_center, ep_dblf
-    from app.ml.lmai.teacher import PRESETS, _rollout
-
-    if name == "EP-DBLF":
-        return ep_dblf(lm_problem)
-    if name == "EP-trong-tam":
-        return ep_center(lm_problem)
-    return _rollout(lm_problem, EnvConfig(), PRESETS[int(name[-1])], 0.0, np.random.default_rng(0)).result
+    return build(lm_problem, name)
 
 
 # Heuristic-4 xét nhiều ứng viên hơn EP (buffer 5 kiện × 6 hướng): đo rat_lon 2–4 lần lâu hơn một lượt EP.
@@ -128,6 +125,54 @@ def _plans(lm_problem, deadline: float):
         yield name, strategy, res, sec
 
 
+def _plans_parallel(lm_problem, deadline: float, stats: dict):
+    """Như `_plans` (cùng thứ tự sinh, cùng luật ước giờ cho lượt dựng tại chỗ) khi cờ OPTIMIZATION_PARALLEL_WORKERS > 0.
+
+    Lượt đầu luôn dựng tại chỗ như `_plans`. Trước mỗi lượt, các lượt sau còn chỗ trong nhóm (parallel_pool) và còn kịp
+    theo thời gian ước thì gửi trước sang tiến trình phụ — chúng dựng trong lúc luồng này dựng lượt đầu và build_layouts
+    kiểm từng cách. Tới lượt một lượt đã gửi: chờ kết quả tới `deadline` (chưa xong thì dừng, như `_plans` không mở lượt
+    không kịp xong); lỗi ở tiến trình phụ thì dựng lại tại chỗ. Lượt không xin được chỗ dựng tại chỗ khi tới lượt.
+    `stats["pool"]`: số lượt sinh ra từ tiến trình phụ (để ghi log)."""
+    from app.ml import lmai_worker
+
+    longest = {"EP": 0.0, "H4": 0.0}
+    sent = {}
+
+    def estimate(i: int) -> float:
+        fam = _family(BUILDS[i][0])
+        return longest[fam] or (H4_OVER_EP * longest["EP"] if fam == "H4" else max(longest.values()))
+
+    def send_ahead(i: int) -> None:
+        for j in range(i + 1, len(BUILDS)):
+            if j in sent:
+                continue
+            if time.monotonic() + estimate(j) >= deadline:
+                return
+            fut = parallel_pool.submit(lmai_worker.build_timed, lm_problem, BUILDS[j][0])
+            if fut is None:
+                return
+            sent[j] = fut
+
+    for i, (name, strategy) in enumerate(BUILDS):
+        send_ahead(i)
+        done = False
+        if i in sent:
+            got, failed = parallel_pool.gather({i: sent[i]}, deadline, "M9 " + name)
+            if i in got:
+                (res, sec), done = got[i], True
+                stats["pool"] = stats.get("pool", 0) + 1
+            elif not failed:
+                return
+        if not done:
+            if i and time.monotonic() + estimate(i) >= deadline:
+                return
+            t0 = time.monotonic()
+            res = _build(lm_problem, name)
+            sec = time.monotonic() - t0
+        longest[_family(name)] = max(longest[_family(name)], sec)
+        yield name, strategy, res, sec
+
+
 def build_layouts(problem: ProblemRequest, client, deadline: float) -> LmaiBuild:
     """Dựng + kiểm các cách xếp lmai cho bước EP của job. `deadline`: lúc phải dừng (đã trừ phần giữ cho bước sau)."""
     out = LmaiBuild()
@@ -144,7 +189,11 @@ def build_layouts(problem: ProblemRequest, client, deadline: float) -> LmaiBuild
 
     seen: set[tuple] = out.signatures
     built = 0
-    for name, strategy, res, sec in _plans(lm_problem, deadline):
+    t_start = time.monotonic()
+    check_total = 0.0
+    stats: dict = {}
+    plans = _plans_parallel(lm_problem, deadline, stats) if parallel_pool.enabled() else _plans(lm_problem, deadline)
+    for name, strategy, res, sec in plans:
         built += 1
         if not res.verdict.valid or not res.placements:
             out.rejected[name] = "LMAI_INVALID:" + ",".join(res.verdict.reasons()[:2])
@@ -167,6 +216,7 @@ def build_layouts(problem: ProblemRequest, client, deadline: float) -> LmaiBuild
             deadline=check_deadline,
         )
         out.check_sec = max(out.check_sec, time.monotonic() - t_check)
+        check_total += time.monotonic() - t_check
         if layout is None:
             out.rejected[name] = reason or "REJECTED"
             logger.warning("lmai %s: bỏ cách xếp vì luật của service từ chối (%s)", name, reason)
@@ -174,4 +224,6 @@ def build_layouts(problem: ProblemRequest, client, deadline: float) -> LmaiBuild
         out.layouts.append(layout)
         out.ep_runs.append((strategy, layout))
         logger.info("lmai %s: %d/%d kiện, dựng %.2fs", name, len(layout.placements), len(problem.packages), sec)
+    logger.info("lmai M9: %d cách xếp qua kiểm / %d lượt dựng (%d ở tiến trình phụ), %.1fs (kiểm %.1fs)",
+                len(out.layouts), built, stats.get("pool", 0), time.monotonic() - t_start, check_total)
     return out

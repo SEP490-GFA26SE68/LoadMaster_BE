@@ -17,15 +17,19 @@ bộ dựng EP của service, vài giây một lần, đo M7: PRO không hơn BA
 Ngân sách: min(LMAI_SA_BUDGET_SEC = 15, thời gian còn lại tới hạn − phần giữ cho bước kiểm), chia đều cho các chuỗi.
 Hạn ở đây là min(hạn job, lúc bắt đầu job + LMAI_JOB_TARGET_SEC = 45) — `optimization_client.lmai_target`.
 GA không chạy khi cờ bật (D2, 26/11/2026: GA không cải thiện EP; code GA giữ cho thí nghiệm R9).
+Cờ OPTIMIZATION_PARALLEL_WORKERS > 0: các chuỗi chạy cùng lúc ở nhóm tiến trình dùng chung (parallel_pool), mỗi chuỗi
+vẫn ngân sách / số chuỗi như trên, cùng seed — bước này ngắn từ cả ngân sách xuống ~một phần ngân sách.
 """
 from __future__ import annotations
 
 import logging
 import time
+from typing import Optional
 
 from app.config.settings import settings
 from app.constant.optimization.plan_algorithm import PlanAlgorithm
-from app.service.optimize import plan_score
+from app.ml import lmai_worker
+from app.service.optimize import parallel_pool, plan_score
 
 logger = logging.getLogger(__name__)
 
@@ -41,8 +45,60 @@ def _lmai_profile(code):
     return LmaiProfile(p.code, p.name, p.w_vol, p.w_n, tuple(p.weights), p.assumed)
 
 
-def run_lmai_sa(problem, client, built, deadline: float):
-    """`built`: LmaiBuild của M9 (lm_problem, lm_results, check_sec). Trả MetaResult (layouts mã SA, tried, evaluations)."""
+def _anneal_inline(anneal, lm_problem, codes, indices, starts, per: float, chains_end: float, env_cfg,
+                   max_evals: Optional[int], where: str = "") -> dict:
+    """Các chuỗi `indices` lần lượt trong luồng này, mỗi chuỗi tới min(bây giờ + per, `chains_end`); seed = vị trí trong
+    `codes` + 1. Cờ OPTIMIZATION_PARALLEL_WORKERS = 0 gọi với mọi chuỗi — đúng vòng lặp lần lượt trước đây.
+    Trả {vị trí: (mã, phương án, SAStats, nơi chạy)}."""
+    chains = {}
+    for i in indices:
+        code = codes[i]
+        profile = _lmai_profile(code) if code else None
+        if max_evals is None:
+            chain_end = min(time.monotonic() + per, chains_end)
+            best, _, st = anneal(lm_problem, profile, chain_end, starts=starts, seed=i + 1, env_cfg=env_cfg)
+        else:   # chỉ cho test: dừng theo số lần giải mã, không theo giờ
+            best, _, st = anneal(lm_problem, profile, time.monotonic() + lmai_worker.NO_DEADLINE_SEC, starts=starts,
+                                 seed=i + 1, env_cfg=env_cfg, max_evals=max_evals)
+        chains[i] = (code, best, st, where)
+    return chains
+
+
+def _anneal_parallel(anneal, lm_problem, codes, starts, per: float, chains_end: float, until: float, env_cfg,
+                     max_evals: Optional[int]) -> tuple[dict, int, int]:
+    """Cờ OPTIMIZATION_PARALLEL_WORKERS > 0: các chuỗi chạy cùng lúc ở nhóm tiến trình dùng chung (parallel_pool), mỗi
+    chuỗi vẫn `per` giây (không quá `chains_end`); tiến trình phụ nhận số giây và tự tính hạn. Chuỗi không xin được chỗ
+    chạy tại chỗ ngay, chuỗi lỗi ở tiến trình phụ chạy lại tại chỗ, chuỗi chưa xong lúc `until` bị bỏ. Cùng seed, cùng
+    điểm xuất phát với chạy lần lượt. Trả (như `_anneal_inline`, số chuỗi bị bỏ vì muộn, số chuỗi xong ở tiến trình phụ)."""
+    profiles = [_lmai_profile(code) if code else None for code in codes]
+    if max_evals is None:
+        seconds, hard = per, chains_end - time.monotonic()
+    else:
+        seconds = hard = lmai_worker.NO_DEADLINE_SEC
+    wall = time.time()
+    sent = {}
+    for i in range(len(codes)):
+        fut = parallel_pool.submit(lmai_worker.sa_chain, lm_problem, profiles[i], seconds, hard, wall, starts, i + 1,
+                                   env_cfg, max_evals)
+        if fut is None:   # hết chỗ: các chuỗi còn lại chạy tại chỗ
+            break
+        sent[i] = fut
+    chains = _anneal_inline(anneal, lm_problem, codes, [i for i in range(len(codes)) if i not in sent], starts, per,
+                            chains_end, env_cfg, max_evals, " (tại chỗ)")
+    got, failed = parallel_pool.gather(sent, None if max_evals is not None else until, "SA lmai")
+    for i, (best, st) in got.items():
+        chains[i] = (codes[i], best, st, " (tiến trình phụ)")
+    chains.update(_anneal_inline(anneal, lm_problem, codes, failed, starts, per, chains_end, env_cfg, max_evals,
+                                 " (chạy lại tại chỗ)"))
+    return chains, len(sent) - len(got) - len(failed), len(got)
+
+
+def run_lmai_sa(problem, client, built, deadline: float, max_evals: Optional[int] = None):
+    """`built`: LmaiBuild của M9 (lm_problem, lm_results, check_sec). Trả MetaResult (layouts mã SA, tried, evaluations).
+
+    Cờ OPTIMIZATION_PARALLEL_WORKERS > 0: các chuỗi chạy cùng lúc ở tiến trình phụ (`_anneal_parallel`), kết quả như
+    chạy lần lượt; 0: lần lượt như trước. `max_evals` (chỉ cho test): mỗi chuỗi dừng sau từng ấy lần giải mã thay vì
+    theo giờ → kết quả tất định, so được hai cách chạy."""
     from app.service.optimize.lmai_builder import _to_placements, signature
     from app.service.optimize.metaheuristic import MetaResult
 
@@ -72,17 +128,24 @@ def run_lmai_sa(problem, client, built, deadline: float):
     found = []
     evaluations = 0
     t_start = time.monotonic()
-    for i, code in enumerate(codes):
-        profile = _lmai_profile(code) if code else None
-        chain_end = min(time.monotonic() + per, deadline - reserve)
-        best, _, st = anneal(built.lm_problem, profile, chain_end, starts=starts, seed=i + 1, env_cfg=env_cfg)
+    late = pooled = 0
+    if parallel_pool.enabled():
+        until = min(deadline, deadline - reserve + parallel_pool.WAIT_GRACE_SEC)
+        chains, late, pooled = _anneal_parallel(anneal, built.lm_problem, codes, starts, per, deadline - reserve, until,
+                                                env_cfg, max_evals)
+    else:
+        chains = _anneal_inline(anneal, built.lm_problem, codes, range(len(codes)), starts, per, deadline - reserve,
+                                env_cfg, max_evals)
+    for i in sorted(chains):
+        code, best, st, where = chains[i]
         evaluations += st.evaluations
-        logger.info("lmai SA[%s]: %d lần giải mã, %d lần hơn, khoá %.2f → %.2f, %.1fs",
-                    code or "-", st.evaluations, st.improved, st.start_key, st.best_key, st.seconds)
+        logger.info("lmai SA[%s]: %d lần giải mã, %d lần hơn, khoá %.2f → %.2f, %.1fs%s",
+                    code or "-", st.evaluations, st.improved, st.start_key, st.best_key, st.seconds, where)
         if best is not None and best.verdict.valid and best.placements and st.best_key > st.start_key + 1e-9:
             found.append((code, best, st.seconds))
+    t_search = time.monotonic() - t_start
     out.evaluations[PlanAlgorithm.SA.value] = evaluations
-    if evaluations:
+    if evaluations or late:   # chuỗi bị bỏ vì muộn vẫn đã chạy
         out.tried.append(PlanAlgorithm.SA.value)
     seen = set(built.signatures)
     for code, res, sec in found:
@@ -100,6 +163,8 @@ def run_lmai_sa(problem, client, built, deadline: float):
             logger.warning("lmai SA[%s]: bỏ cách xếp vì luật của service từ chối (%s)", code, reason)
             continue
         out.layouts.append(layout)
-    logger.info("lmai SA: %d cách xếp mới qua kiểm, %d lần giải mã, %.1fs", len(out.layouts), evaluations,
-                time.monotonic() - t_start)
+    total = time.monotonic() - t_start
+    logger.info("lmai SA: %d cách xếp mới qua kiểm, %d lần giải mã, %.1fs (tìm %.1fs, %d/%d chuỗi ở tiến trình phụ, "
+                "%d bỏ vì muộn; kiểm %.1fs)", len(out.layouts), evaluations, total, t_search, pooled, len(codes), late,
+                total - t_search)
     return out
