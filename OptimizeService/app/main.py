@@ -25,13 +25,17 @@ _docs_enabled = settings.api_docs_enabled()
 async def lifespan(app):
     import asyncio
     from app.controller.optimization.optimization_router import get_async_runner
+    from app.service.optimize import parallel_pool
     from app.service.optimize.pending_job_recovery import recovery_loop
     startup_identity(__file__)
+    # OPTIMIZATION_PARALLEL_WORKERS > 0: khởi động sẵn nhóm tiến trình phụ ở luồng nền (0: không làm gì).
+    parallel_pool.start_warm_up()
     recover = asyncio.create_task(recovery_loop(get_async_runner()))
     try:
         yield
     finally:
         recover.cancel()
+        parallel_pool.shutdown()
 
 
 app = FastAPI(
