@@ -313,10 +313,75 @@ class UnloadFeasibilityValidator:
             )
 
 
-        def can_extract(
-                index: int,
-                remaining: frozenset[int],
-        ) -> bool:
+        # Đường ra của từng kiện (04/12/2026; trước đây path_clear so tuần tự với mọi kiện còn lại ở mỗi trạng thái của
+        # DFS — gần hết thời gian kiểm). Một đoạn đường (bao quét của kiện khi tịnh tiến) chạm kiện j hay chạm vật cản chỉ
+        # phụ thuộc hình học, không phụ thuộc trạng thái tìm kiếm. Nên mỗi đoạn chỉ so một lần: vật cản bằng
+        # obstacle_overlaps_bounds như cũ; kiện bằng một phép so numpy trên mảng toạ độ, lọc trước theo X (chỉ kiện có mép
+        # sau nằm phía cửa so với kiện đang dỡ), cùng công thức và EPSILON như cũ → tập kiện chặn dạng bitmask. Một lộ
+        # trình (dịch ngang / nâng / kéo ra) thông khi cả ba đoạn không chạm vật cản và tập kiện chặn của nó không giao
+        # các kiện còn trong xe — đúng kết luận của path_clear cũ.
+        import numpy as np
+
+        box_x0 = np.array([float(p.x) for p in placements])
+        box_y0 = np.array([float(p.y) for p in placements])
+        box_z0 = np.array([float(p.z) for p in placements])
+        box_x1 = np.array([float(p.x + p.packed_l) for p in placements])
+        box_y1 = np.array([float(p.y + p.packed_w) for p in placements])
+        box_z1 = np.array([float(p.z + p.packed_h) for p in placements])
+        bit = [1 << i for i in range(len(placements))]
+        segment_cache: Dict[tuple, Optional[int]] = {}
+        route_cache: Dict[int, tuple] = {}
+        route_masks: Dict[Tuple[int, int], Optional[int]] = {}
+
+        def mask_of(indices) -> int:
+            mask = 0
+            for i in indices:
+                mask |= bit[i]
+            return mask
+
+        def blockers(index: int, start, end, l: float, w: float, h: float) -> Optional[int]:
+            """Bitmask các kiện (khác `index`) chạm đoạn start → end; None khi đoạn chạm vật cản cố định."""
+            key = (index, start, end)
+            if key in segment_cache:
+                return segment_cache[key]
+
+            x1, y1, z1 = start
+            x2, y2, z2 = end
+
+            # Bao hình học quét của một hộp
+            # tịnh tiến theo một trục.
+            min_x, max_x = min(x1, x2), max(x1, x2) + l
+            min_y, max_y = min(y1, y2), max(y1, y2) + w
+            min_z, max_z = min(z1, z2), max(z1, z2) + h
+
+            result: Optional[int] = 0
+            # Fixed obstacles persist in every DFS state and block every movement segment.
+            for obstacle in vehicle.obstacles:
+                if ConstraintEngine.obstacle_overlaps_bounds(obstacle,
+                        (min_x, min_y, min_z), (max_x, max_y, max_z)):
+                    result = None
+                    break
+
+            if result is not None:
+                # Mép sau x1 ≤ min_x thì giao theo X ≤ 0: không thể chạm, bỏ trước khi so.
+                near = np.flatnonzero(box_x1 > min_x)
+                if near.size:
+                    hit = near[
+                        (np.minimum(max_x, box_x1[near]) - np.maximum(min_x, box_x0[near]) > cls.EPSILON)
+                        & (np.minimum(max_y, box_y1[near]) - np.maximum(min_y, box_y0[near]) > cls.EPSILON)
+                        & (np.minimum(max_z, box_z1[near]) - np.maximum(min_z, box_z0[near]) > cls.EPSILON)
+                    ]
+                    result = mask_of(j for j in hit.tolist() if j != index)
+
+            segment_cache[key] = result
+            return result
+
+        def routes(index: int) -> tuple:
+            """(l, w, h, các lộ trình ra cửa): mỗi lộ trình là ba đoạn (start, end), cùng vị trí đích và hai thứ tự di
+            chuyển, cùng thứ tự thử như trước; không có lộ trình khi kiện không lọt cửa."""
+            if index in route_cache:
+                return route_cache[index]
+
             p = placements[index]
 
             x = float(p.x)
@@ -327,84 +392,22 @@ class UnloadFeasibilityValidator:
             w = float(p.packed_w)
             h = float(p.packed_h)
 
+            out: List[tuple] = []
+            route_cache[index] = (l, w, h, out)
+
             # Kiện ở hướng xếp hiện tại phải lọt cửa.
             # Xoay khi dỡ sẽ bổ sung ở bước sau.
             if w > door_w + cls.EPSILON:
-                return False
+                return route_cache[index]
             if h > door_h + cls.EPSILON:
-                return False
-
-            # Kiểm tra va chạm trên cả đoạn di chuyển.
-            def path_clear(start, end) -> bool:
-                x1, y1, z1 = start
-                x2, y2, z2 = end
-
-                # Bao hình học quét của một hộp
-                # tịnh tiến theo một trục.
-                min_x = min(x1, x2)
-                max_x = max(x1, x2) + l
-
-                min_y = min(y1, y2)
-                max_y = max(y1, y2) + w
-
-                min_z = min(z1, z2)
-                max_z = max(z1, z2) + h
-
-                # Fixed obstacles persist in every DFS state and block every movement segment.
-                for obstacle in vehicle.obstacles:
-                    if expired():
-                        return False
-                    if ConstraintEngine.obstacle_overlaps_bounds(obstacle,
-                            (min_x, min_y, min_z), (max_x, max_y, max_z)):
-                        return False
-
-                for j in remaining:
-                    if expired():
-                        return False
-                    if j == index:
-                        continue
-
-                    other = placements[j]
-
-                    overlap_x = (
-                            min(
-                                max_x,
-                                float(other.x + other.packed_l),
-                            )
-                            - max(min_x, float(other.x))
-                    )
-
-                    overlap_y = (
-                            min(
-                                max_y,
-                                float(other.y + other.packed_w),
-                            )
-                            - max(min_y, float(other.y))
-                    )
-
-                    overlap_z = (
-                            min(
-                                max_z,
-                                float(other.z + other.packed_h),
-                            )
-                            - max(min_z, float(other.z))
-                    )
-
-                    if (
-                            overlap_x > cls.EPSILON
-                            and overlap_y > cls.EPSILON
-                            and overlap_z > cls.EPSILON
-                    ):
-                        return False
-
-                return True
+                return route_cache[index]
 
             # Các vị trí Y phù hợp với cửa giữa xe.
             min_door_y = door_y_min
             max_door_y = door_y_max - w
 
             if max_door_y < min_door_y - cls.EPSILON:
-                return False
+                return route_cache[index]
 
             target_y_candidates = {
                 min_door_y,
@@ -421,7 +424,7 @@ class UnloadFeasibilityValidator:
                 )
 
             if max_target_z < z - cls.EPSILON:
-                return False
+                return route_cache[index]
 
             target_z_candidates = {
                 z,
@@ -451,27 +454,64 @@ class UnloadFeasibilityValidator:
                         target_z,
                     )
 
-                    # Phương án A: dịch ngang -> nâng -> kéo ra
-                    via_y = (x, target_y, z)
+                    # Phương án A: dịch ngang -> nâng -> kéo ra; phương án B: nâng -> dịch ngang -> kéo ra
+                    for via in ((x, target_y, z), (x, y, target_z)):
+                        out.append(((start, via), (via, aligned), (aligned, exit_position)))
 
-                    if (
-                            path_clear(start, via_y)
-                            and path_clear(via_y, aligned)
-                            and path_clear(aligned, exit_position)
-                    ):
+            return route_cache[index]
+
+        def can_extract(
+                index: int,
+                remaining: frozenset[int],
+                remaining_mask: Optional[int] = None,
+        ) -> bool:
+            """Kiện `index` ra được cửa khi các kiện `remaining` còn trong xe (`remaining_mask`: bitmask của chúng)."""
+            if expired():
+                return False
+            if remaining_mask is None:
+                remaining_mask = mask_of(remaining)
+            l, w, h, paths = routes(index)
+            for k, segments in enumerate(paths):
+                key = (index, k)
+                if key in route_masks:   # đã tính đủ ba đoạn: None = chạm vật cản
+                    mask = route_masks[key]
+                    if mask is not None and not (mask & remaining_mask):
                         return True
-
-                    # Phương án B: nâng -> dịch ngang -> kéo ra
-                    via_z = (x, y, target_z)
-
-                    if (
-                            path_clear(start, via_z)
-                            and path_clear(via_z, aligned)
-                            and path_clear(aligned, exit_position)
-                    ):
-                        return True
-
+                    continue
+                # Tính từng đoạn khi cần, dừng ở đoạn đầu bị chặn như path_clear cũ (phương án dễ không phải dựng mọi đoạn).
+                mask: Optional[int] = 0
+                clear = True
+                for start, end in segments:
+                    seg = blockers(index, start, end, l, w, h)
+                    if seg is None:
+                        mask = None
+                        break
+                    mask |= seg
+                    if seg & remaining_mask:
+                        clear = False
+                        break
+                if mask is None:
+                    route_masks[key] = None
+                elif clear:
+                    route_masks[key] = mask
+                    return True
             return False
+
+        lifo_code = LIFO_BLOCKED if ConstraintEngine.physics_v2() else "MULTI_DROP_LIFO_VIOLATION"
+
+        # Loại sớm kiện bị chặn vĩnh viễn (04/12/2026): thử lấy từng kiện ra khi trong xe chỉ còn chính nó (vật cản cố
+        # định và khung cửa vẫn còn). can_extract chỉ có thể đúng hơn khi bớt kiện: cửa và vật cản không đổi, mọi đoạn
+        # đường kiểm va chạm với đúng các kiện còn lại. Nên kiện rớt ở đây thì rớt ở mọi trạng thái của tìm kiếm → không có
+        # trình tự dỡ nào, trả ngay mã LIFO thay vì DFS tới MAX_SEARCH_STATES (bài có vật cản từng mất ~64 s một lần kiểm).
+        for i, p in enumerate(placements):
+            if expired():
+                return timeout()
+            if not can_extract(i, frozenset((i,))):
+                return fail(
+                    lifo_code,
+                    f"Package {p.package_id} cannot reach the cargo door even with every other package removed",
+                )
+
         # 4. Tìm một trình tự dỡ hàng hợp lệ.
         #
         # Dùng DFS + memoization:
@@ -505,6 +545,7 @@ class UnloadFeasibilityValidator:
                 return None
 
             current_stop = min(stops[i] for i in remaining)
+            remaining_mask = mask_of(remaining)
 
             candidates = [
                 i for i in remaining
@@ -519,7 +560,7 @@ class UnloadFeasibilityValidator:
             )
 
             for i in candidates:
-                if not can_extract(i, remaining):
+                if not can_extract(i, remaining, remaining_mask):
                     continue
 
                 next_remaining = remaining - {i}
@@ -540,7 +581,54 @@ class UnloadFeasibilityValidator:
             impossible_states.add(remaining)
             return None
 
-        sequence = search(initial_state)
+        def greedy() -> Optional[Tuple[int, ...]]:
+            """
+            Thử tham lam trước (04/12/2026): mỗi điểm giao lấy kiện gần cửa nhất (x lớn nhất) dỡ được, không quay lui.
+            Đây đúng là nhánh DFS đi đầu tiên — cùng thứ tự ứng viên, cùng các tập `remaining` — nên khi đi hết thì là
+            đúng trình tự `search` trả về (DFS đi nhánh đầu qua đúng len(placements) trạng thái, nên chỉ dùng khi số đó
+            không vượt MAX_SEARCH_STATES). Bế tắc → None, chạy DFS như cũ. Chạy bằng vòng lặp: phương án dỡ được cỡ
+            1.000 kiện không còn chạm giới hạn đệ quy của Python như DFS.
+            """
+            remaining = initial_state
+            order: List[int] = []
+
+            while remaining:
+                if expired():
+                    return None
+
+                current_stop = min(stops[i] for i in remaining)
+                remaining_mask = mask_of(remaining)
+
+                candidates = [
+                    i for i in remaining
+                    if stops[i] == current_stop
+                ]
+                candidates.sort(
+                    key=lambda i: float(placements[i].x),
+                    reverse=True,
+                )
+
+                for i in candidates:
+                    if not can_extract(i, remaining, remaining_mask):
+                        continue
+
+                    next_remaining = remaining - {i}
+
+                    if not stable_after_removal(next_remaining, i):
+                        continue
+
+                    order.append(i)
+                    remaining = next_remaining
+                    break
+                else:
+                    return None
+
+            return tuple(order)
+
+        sequence = greedy() if len(placements) <= cls.MAX_SEARCH_STATES else None
+
+        if sequence is None and not expired():
+            sequence = search(initial_state)
 
         if expired():
             return timeout()
@@ -559,7 +647,7 @@ class UnloadFeasibilityValidator:
 
             return fail(
                 # H12: luật mới ghi mã mới; mã cũ là bí danh (violation_codes.canonical).
-                LIFO_BLOCKED if ConstraintEngine.physics_v2() else "MULTI_DROP_LIFO_VIOLATION",
+                lifo_code,
                 (
                     "No feasible straight-X unloading sequence "
                     "exists for the delivery stop order"

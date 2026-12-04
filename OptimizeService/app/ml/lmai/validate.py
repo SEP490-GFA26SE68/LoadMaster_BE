@@ -1,4 +1,4 @@
-# Chép từ LoadMaster_AI/lmai/validate.py (E:/SEP490/LoadMaster_AI) để OptimizeService chạy suy luận Lumo — không sửa nội dung, sửa ở dự án gốc rồi chép lại.
+# Chép từ LoadMaster_AI/lmai/validate.py (E:/SEP490/LoadMaster_AI). Riêng `unload_check` đã sửa TẠI ĐÂY ngày 04/12/2026 (tăng tốc, cùng kết luận — PR #172) và chưa chép ngược về dự án gốc: chép lại file này từ LoadMaster_AI thì phải mang phần sửa đó theo.
 """Chấm một phương án hoàn chỉnh theo đúng luật của OptimizeService (đối chiếu `develop b0f79a4`, 25/11/2026).
 
 - Kiểm đầu vào: xe thiếu / sai cửa hoặc 6 thông số trục → mọi phương án bị chặn (như `LoadBalanceSearch.input_violations`
@@ -189,8 +189,9 @@ def unload_feasible(problem: Problem, pls: List[Placement]) -> bool:
 def unload_check(problem: Problem, pls: List[Placement]) -> Optional[str]:
     """HC-09 cả phương án, cùng thuật toán `UnloadFeasibilityValidator` của backend (`b0f79a4`). None = dỡ được.
 
-    - Dỡ theo thứ tự điểm giao (stop nhỏ trước); trong một điểm giao thử kiện gần cửa trước, DFS + ghi nhớ trạng thái
-      không thể, tối đa MAX_SEARCH_STATES trạng thái.
+    - Dỡ theo thứ tự điểm giao (stop nhỏ trước); trong một điểm giao thử kiện gần cửa trước: tham lam không quay lui
+      trước, bế tắc thì DFS + ghi nhớ trạng thái không thể, tối đa MAX_SEARCH_STATES trạng thái.
+    - Kiện không ra được cửa ngay cả khi trong xe chỉ còn nó (vật cản / khung cửa chặn) → không dỡ được, trả mã LIFO ngay.
     - Một kiện ra được nếu (không xoay) lọt cửa và có đường đi không chạm kiện còn lại: tới một Y nằm trong khung cửa
       và một Z ≥ Z hiện tại (giữ nguyên hoặc nâng lên cao nhất còn lọt cửa), theo một trong hai thứ tự
       "dịch ngang → nâng → kéo +X" hoặc "nâng → dịch ngang → kéo +X". Không hạ kiện xuống.
@@ -259,38 +260,65 @@ def unload_check(problem: Problem, pls: List[Placement]) -> Optional[str]:
                     return False
         return True
 
-    def can_extract(i: int, remaining: frozenset) -> bool:
-        p = pls[i]
-        x, y, z, l, w, h = p.x, p.y, p.z, p.packed_l, p.packed_w, p.packed_h
-        if w > door_w + EPS or h > door_h + EPS:
-            return False
+    # Đường ra của từng kiện (04/12/2026, như UnloadFeasibilityValidator backend PR #172; trước đây path_clear so tuần
+    # tự với mọi kiện còn lại ở mỗi trạng thái của DFS — có phương án mất 24 s một lần kiểm, làm job Lumo Ultimate vượt
+    # 60 s). Một đoạn đường (bao quét của kiện khi tịnh tiến) chạm kiện j hay vật cản chỉ phụ thuộc hình học, không phụ
+    # thuộc trạng thái tìm kiếm → mỗi đoạn chỉ so một lần (cùng công thức và EPS), ra tập kiện chặn dạng bitmask; ở mỗi
+    # trạng thái chỉ còn AND bit với tập kiện còn trong xe. Đoạn tính khi cần, đúng thứ tự và cách dừng sớm như cũ.
+    bit = [1 << i for i in range(n)]
+    segment_cache: Dict[tuple, Optional[int]] = {}
+    route_cache: Dict[int, tuple] = {}
+    route_masks: Dict[tuple, Optional[int]] = {}
 
-        def path_clear(start, end) -> bool:
-            x1, y1, z1 = start
-            x2, y2, z2 = end
-            min_x, max_x = min(x1, x2), max(x1, x2) + l
-            min_y, max_y = min(y1, y2), max(y1, y2) + w
-            min_z, max_z = min(z1, z2), max(z1, z2) + h
-            for o in obstacles:   # vật cản chặn mọi đoạn di chuyển (giao dương, như backend)
-                if o.overlaps(min_x, min_y, min_z, max_x - min_x, max_y - min_y, max_z - min_z):
-                    return False
-            for j in remaining:
-                if j == i:
+    def mask_of(indices) -> int:
+        m = 0
+        for i in indices:
+            m |= bit[i]
+        return m
+
+    def blockers(i: int, start, end, l: float, w: float, h: float) -> Optional[int]:
+        """Bitmask các kiện (khác i) chạm đoạn start → end; None khi đoạn chạm vật cản cố định."""
+        key = (i, start, end)
+        if key in segment_cache:
+            return segment_cache[key]
+        x1, y1, z1 = start
+        x2, y2, z2 = end
+        min_x, max_x = min(x1, x2), max(x1, x2) + l
+        min_y, max_y = min(y1, y2), max(y1, y2) + w
+        min_z, max_z = min(z1, z2), max(z1, z2) + h
+        res: Optional[int] = 0
+        for o in obstacles:   # vật cản chặn mọi đoạn di chuyển (giao dương, như backend)
+            if o.overlaps(min_x, min_y, min_z, max_x - min_x, max_y - min_y, max_z - min_z):
+                res = None
+                break
+        if res is not None:
+            for j, o in enumerate(pls):
+                if j == i or o.x + o.packed_l <= min_x:   # mép sau không qua min_x: giao theo X ≤ 0, không thể chạm
                     continue
-                o = pls[j]
                 if (min(max_x, o.x + o.packed_l) - max(min_x, o.x) > EPS
                         and min(max_y, o.y + o.packed_w) - max(min_y, o.y) > EPS
                         and min(max_z, o.z + o.packed_h) - max(min_z, o.z) > EPS):
-                    return False
-            return True
+                    res |= bit[j]
+        segment_cache[key] = res
+        return res
 
+    def routes(i: int) -> tuple:
+        """(l, w, h, các lộ trình ra cửa): mỗi lộ trình ba đoạn (start, end), cùng đích và thứ tự thử như trước."""
+        if i in route_cache:
+            return route_cache[i]
+        p = pls[i]
+        x, y, z, l, w, h = p.x, p.y, p.z, p.packed_l, p.packed_w, p.packed_h
+        out: List[tuple] = []
+        route_cache[i] = (l, w, h, out)
+        if w > door_w + EPS or h > door_h + EPS:
+            return route_cache[i]
         min_door_y, max_door_y = door_y_min, door_y_max - w
         if max_door_y < min_door_y - EPS:
-            return False
+            return route_cache[i]
         target_ys = {min_door_y, max_door_y, (min_door_y + max_door_y) / 2.0, min(max(y, min_door_y), max_door_y)}
         max_target_z = min(door_h - h, inner_h - h)
         if max_target_z < z - EPS:
-            return False
+            return route_cache[i]
         target_zs = {z, max_target_z}
         start = (x, y, z)
         for ty in sorted(target_ys):
@@ -300,13 +328,65 @@ def unload_check(problem: Problem, pls: List[Placement]) -> Optional[str]:
                 if tz < z - EPS or tz + h > inner_h + EPS:
                     continue
                 aligned, exit_pos = (x, ty, tz), (inner_l, ty, tz)
-                via_y = (x, ty, z)  # A: dịch ngang → nâng → kéo ra
-                if path_clear(start, via_y) and path_clear(via_y, aligned) and path_clear(aligned, exit_pos):
+                # A: dịch ngang → nâng → kéo ra; B: nâng → dịch ngang → kéo ra
+                for via in ((x, ty, z), (x, y, tz)):
+                    out.append(((start, via), (via, aligned), (aligned, exit_pos)))
+        return route_cache[i]
+
+    def can_extract(i: int, remaining_mask: int) -> bool:
+        l, w, h, paths = routes(i)
+        for k, segments in enumerate(paths):
+            key = (i, k)
+            if key in route_masks:   # đã tính đủ ba đoạn: None = chạm vật cản
+                m = route_masks[key]
+                if m is not None and not (m & remaining_mask):
                     return True
-                via_z = (x, y, tz)  # B: nâng → dịch ngang → kéo ra
-                if path_clear(start, via_z) and path_clear(via_z, aligned) and path_clear(aligned, exit_pos):
-                    return True
+                continue
+            m: Optional[int] = 0
+            clear = True
+            for a, b in segments:
+                seg = blockers(i, a, b, l, w, h)
+                if seg is None:
+                    m = None
+                    break
+                m |= seg
+                if seg & remaining_mask:
+                    clear = False
+                    break
+            if m is None:
+                route_masks[key] = None
+            elif clear:
+                route_masks[key] = m
+                return True
         return False
+
+    lifo_code = "LIFO_BLOCKED" if v2 else "MULTI_DROP_LIFO_VIOLATION"
+    # Loại sớm kiện bị chặn vĩnh viễn: thử lấy từng kiện ra khi trong xe chỉ còn chính nó (vật cản và khung cửa vẫn còn).
+    # Bớt kiện chỉ làm đường thoáng hơn, nên kiện rớt ở đây thì rớt ở mọi trạng thái → không có trình tự dỡ nào.
+    for i in range(n):
+        if not can_extract(i, bit[i]):
+            return lifo_code
+
+    def candidates(remaining: frozenset) -> List[int]:
+        cur = min(stops[i] for i in remaining)
+        return sorted((i for i in remaining if stops[i] == cur), key=lambda i: pls[i].x, reverse=True)
+
+    def greedy() -> bool:
+        """Mỗi điểm giao lấy kiện gần cửa nhất dỡ được, không quay lui — đúng nhánh DFS đi đầu tiên (đi hết thì DFS
+        cũng trả dỡ được sau đúng n trạng thái). Bế tắc → False, chạy DFS như cũ."""
+        remaining = frozenset(range(n))
+        while remaining:
+            mask = mask_of(remaining)
+            for i in candidates(remaining):
+                if can_extract(i, mask) and stable_after_removal(i, remaining):
+                    remaining = remaining - {i}
+                    break
+            else:
+                return False
+        return True
+
+    if n <= MAX_SEARCH_STATES and greedy():
+        return None
 
     impossible = set()
     explored = [0]
@@ -322,10 +402,9 @@ def unload_check(problem: Problem, pls: List[Placement]) -> Optional[str]:
         if explored[0] > MAX_SEARCH_STATES:
             limit_hit[0] = True
             return False
-        cur = min(stops[i] for i in remaining)
-        cands = sorted((i for i in remaining if stops[i] == cur), key=lambda i: pls[i].x, reverse=True)
-        for i in cands:
-            if not can_extract(i, remaining):
+        mask = mask_of(remaining)
+        for i in candidates(remaining):
+            if not can_extract(i, mask):
                 continue
             if not stable_after_removal(i, remaining):
                 continue
@@ -338,7 +417,7 @@ def unload_check(problem: Problem, pls: List[Placement]) -> Optional[str]:
 
     if search(frozenset(range(n))):
         return None
-    return "UNLOAD_SEARCH_LIMIT_REACHED" if limit_hit[0] else ("LIFO_BLOCKED" if v2 else "MULTI_DROP_LIFO_VIOLATION")
+    return "UNLOAD_SEARCH_LIMIT_REACHED" if limit_hit[0] else lifo_code
 
 
 def placement_violations(problem: Problem, pls: List[Placement]) -> List[str]:
