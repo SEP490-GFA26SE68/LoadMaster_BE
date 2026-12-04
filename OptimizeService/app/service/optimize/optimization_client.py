@@ -330,9 +330,11 @@ class OptimizationClient:
                    + [str(p.package_id) for p in plan_result.unplaced])
             if len(ids) != len(set(ids)) or set(ids) != set(metadata):
                 raise ValueError("Remote result has invalid package partition")
+        # Một hạn cho cả bước kiểm (mọi phương án), tính một lần: trước 04/12/2026 mỗi phương án được hạn mới nên kiểm
+        # dỡ hàng chậm có thể kéo bước này tới ~4 × time_limit_sec. Hết giờ → validate_plan trả mã lỗi → không nhận.
+        deadline = time.monotonic() + max(float(problem.time_limit_sec or 60), 1)
         for placements in [result.placements, *[candidate.result.placements for candidate in result.candidates]]:
-            violations = validate_plan(placements, problem.vehicle, metadata,
-                                       time.monotonic() + max(float(problem.time_limit_sec or 60), 1))
+            violations = validate_plan(placements, problem.vehicle, metadata, deadline)
             if violations:
                 raise ValueError("Remote result violates hard constraints: " + ",".join(violations))
             if placements and ConstraintEngine.physics_v2() and must_load_missing(problem, placements):

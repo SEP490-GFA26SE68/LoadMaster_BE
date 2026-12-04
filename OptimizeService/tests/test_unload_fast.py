@@ -171,3 +171,21 @@ def test_greedy_returns_the_dfs_sequence(monkeypatch):
         if old.passed:
             assert new.unload_sequence == old.unload_sequence
             checked += 1
+
+
+def test_remote_result_checks_share_one_deadline(monkeypatch):
+    """Kết quả của bộ giải từ xa (OPTIMIZATION_ENGINE_URL): mọi phương án (chính + A / B / C) kiểm trong cùng một hạn
+    time_limit_sec tính một lần — trước đây mỗi phương án được hạn mới, kiểm dỡ hàng chậm thì kéo tới ~4 × time_limit."""
+    from app.service.optimize import optimization_client as OC
+    from tests.test_load_balance_search import problem
+
+    request = problem([package(f"P{i}", stop=1 + i % 2) for i in range(6)], time_limit_sec=30)
+    result = OC.OptimizationClient(engine_url="").solve_candidates(request)
+    assert result.candidates
+    deadlines = []
+    monkeypatch.setattr(OC, "validate_plan", lambda pls, veh, meta, deadline, **kw: deadlines.append(deadline) or [])
+    clock = iter(range(1000, 100000))   # đồng hồ đổi sau mỗi lần đọc (monotonic trên Windows chỉ đổi mỗi ~15 ms)
+    monkeypatch.setattr(OC.time, "monotonic", lambda: float(next(clock)))
+    OC.OptimizationClient._validated_remote(request, result)
+    assert len(deadlines) == 1 + len(result.candidates)
+    assert len(set(deadlines)) == 1
