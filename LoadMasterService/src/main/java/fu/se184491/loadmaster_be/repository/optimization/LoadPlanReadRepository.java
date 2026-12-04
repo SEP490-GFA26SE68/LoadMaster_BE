@@ -114,7 +114,7 @@ public class LoadPlanReadRepository {
         List<OptimizationJobStatusResponse> rows = jdbc.query("""
                         SELECT j.id, j.job_uuid, j.trip_id, j.objective, j.time_limit_sec, j.status,
                                j.computation_ms, j.created_at, j.algorithm_name, j.failure_code, j.data_warnings,
-                               j.progress,
+                               j.progress, (j.seed IS NOT NULL) AS rerun,
                                CASE WHEN j.status = 'RUNNING' AND j.execution_started_at IS NOT NULL
                                     THEN CAST(EXTRACT(EPOCH FROM (clock_timestamp() - j.execution_started_at)) * 1000 AS BIGINT)
                                END AS elapsed_ms,
@@ -158,6 +158,7 @@ public class LoadPlanReadRepository {
                             .dataWarnings(dataWarnings(rs))
                             .elapsedMs(nullableLong(rs, "elapsed_ms"))
                             .progress(progress(rs))
+                            .rerun(rs.getBoolean("rerun"))
                             .build();
                 });
         return rows.stream().findFirst();

@@ -489,6 +489,7 @@ public class CreditServiceTest {
         assertEquals(new BigDecimal("263"), pricing.getTierPrices().get(SubscriptionTier.ULTIMATE));
         assertEquals(2, pricing.getOptimizationCost());
         assertEquals(1, pricing.getRerunCost());
+        assertEquals(1, pricing.getRerunOptimizationCost(), "Chạy lại tối ưu: 1 credit");
         assertEquals(1, pricing.getMinTopUpCredits());
         assertNull(pricing.getMaxTopUpCredits());
         assertFalse(pricing.getUnlimited());

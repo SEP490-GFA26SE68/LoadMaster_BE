@@ -34,6 +34,20 @@ class OptimizationSubmissionTest {
         service.submitInitial(7L,"key");
         verify(client).createJob(Map.of("trip_id",7L,"job_uuid","job-1"));
     }
+    @Test void rerunReservesWithServerSeedAndSendsItToPython() {
+        when(admission.reserveRerun(7L,OptimizationObjective.MAX_VOLUME,60,"key"))
+                .thenReturn(OptimizationJob.builder().jobUuid("job-2").seed(424242).status(OptimizationJobStatus.PENDING).build());
+        assertEquals("job-2",service.submitRerun(7L,"key").getData().get("job_id"));
+        verify(client).createJob(Map.of("trip_id",7L,"job_uuid","job-2","seed",424242));
+        verify(admission,never()).reserve(anyLong(),any(),any(),anyInt(),any(),anyString());
+    }
+    @Test void initialRunNeverSendsSeed() {
+        when(admission.reserve(7L,null,OptimizationObjective.MAX_VOLUME,60,null,"key"))
+                .thenReturn(OptimizationJob.builder().jobUuid("job-1").status(OptimizationJobStatus.PENDING).build());
+        service.submitInitial(7L,"key");
+        verify(client).createJob(argThat(request -> !((Map<?,?>) request).containsKey("seed")));
+        verify(admission,never()).reserveRerun(anyLong(),any(),anyInt(),anyString());
+    }
     @Test void alreadyRunningRetryDoesNotDispatchAgain() {
         when(admission.reserve(7L,null,OptimizationObjective.MAX_VOLUME,60,null,"key"))
                 .thenReturn(OptimizationJob.builder().jobUuid("job-1").status(OptimizationJobStatus.RUNNING).build());

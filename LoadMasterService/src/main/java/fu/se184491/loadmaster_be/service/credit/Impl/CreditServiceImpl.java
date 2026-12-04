@@ -49,7 +49,10 @@ public class CreditServiceImpl implements CreditService {
     @jakarta.persistence.PersistenceContext
     private jakarta.persistence.EntityManager entityManager;
 
-    /** Mỗi lần tối ưu 3D (ba phương án ứng viên) xài 2 credit; chạy lại tốn 1 credit. */
+    /**
+     * Mỗi lần tối ưu 3D (ba phương án ứng viên) xài 2 credit; chạy lại tốn 1 credit — "Chạy lại tối ưu" (job có seed
+     * do máy chủ sinh) và job có phương án cha.
+     */
     public static final int INITIAL_OPTIMIZATION_CREDIT_COST = 2;
     public static final int RERUN_OPTIMIZATION_CREDIT_COST = 1;
     /** Ngưỡng "Sắp hết credit" = 25 % credit tháng của gói hiện tại (làm tròn lên). */
@@ -113,6 +116,7 @@ public class CreditServiceImpl implements CreditService {
                 .tierPrices(prices)
                 .optimizationCost(INITIAL_OPTIMIZATION_CREDIT_COST)
                 .rerunCost(RERUN_OPTIMIZATION_CREDIT_COST)
+                .rerunOptimizationCost(RERUN_OPTIMIZATION_CREDIT_COST)
                 .minTopUpCredits(MIN_TOPUP_CREDITS)
                 .maxTopUpCredits(null)
                 .unlimited(false)
@@ -254,7 +258,9 @@ public class CreditServiceImpl implements CreditService {
                 || !companyId.equals(job.getTrip().getCompany().getId())) {
             throw new org.springframework.security.access.AccessDeniedException("Job belongs to another company");
         }
-        return job.getParentPlanId() == null ? INITIAL_OPTIMIZATION_CREDIT_COST : RERUN_OPTIMIZATION_CREDIT_COST;
+        // Seed chỉ do OptimizationAdmissionService.reserveRerun đặt ("Chạy lại tối ưu"); lần chạy đầu không có seed.
+        boolean rerun = job.getParentPlanId() != null || job.getSeed() != null;
+        return rerun ? RERUN_OPTIMIZATION_CREDIT_COST : INITIAL_OPTIMIZATION_CREDIT_COST;
     }
 
     /** Sự kiện của hệ thống (không người làm), thuộc công ty: nguồn của thông báo "Sắp hết credit". */

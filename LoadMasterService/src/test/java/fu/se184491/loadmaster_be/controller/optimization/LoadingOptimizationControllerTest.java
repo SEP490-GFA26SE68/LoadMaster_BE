@@ -24,6 +24,12 @@ import java.time.Instant;
 
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -101,6 +107,78 @@ class LoadingOptimizationControllerTest {
                 .andExpect(jsonPath("$.data.packedPlanCount").value(3))
                 .andExpect(jsonPath("$.data.job_uuid").doesNotExist())
                 .andExpect(jsonPath("$.data.time_limit_sec").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("GET job: trường rerun (job do Chạy lại tối ưu tạo) có mặt, mặc định false")
+    @WithMockUser(roles = "DISPATCHER")
+    void jobStatusCarriesRerunFlag() throws Exception {
+        when(loadingOptimizationService.getJobStatus(JOB)).thenReturn(OptimizationJobStatusResponse.builder()
+                .jobId(JOB).status("RUNNING").rerun(true).build());
+        mockMvc.perform(get("/api/trips/optimization-jobs/" + JOB))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.rerun").value(true));
+
+        when(loadingOptimizationService.getJobStatus(JOB)).thenReturn(OptimizationJobStatusResponse.builder()
+                .jobId(JOB).status("RUNNING").build());
+        mockMvc.perform(get("/api/trips/optimization-jobs/" + JOB))
+                .andExpect(jsonPath("$.data.rerun").value(false));
+    }
+
+    private static fu.se184491.loadmaster_be.dto.ApiResponse<java.util.Map<String, String>> reserved(String jobId) {
+        return fu.se184491.loadmaster_be.dto.ApiResponse.success("Optimization action reserved",
+                java.util.Map.of("job_id", jobId, "dispatch_status", "ACCEPTED"));
+    }
+
+    @Test
+    @DisplayName("POST optimize-loading {rerun:true}: đi lối chạy lại, phản hồi rerun=true")
+    @WithMockUser(roles = "DISPATCHER")
+    void rerunBodyUsesRerunAdmission() throws Exception {
+        when(submission.submitRerun(10L, "k-1")).thenReturn(reserved(JOB));
+        mockMvc.perform(post("/api/trips/10/optimize-loading").header("Idempotency-Key", "k-1")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content("{\"rerun\":true}"))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.data.jobId").value(JOB))
+                .andExpect(jsonPath("$.data.rerun").value(true));
+        verify(submission, never()).submitInitial(anyLong(), anyString());
+    }
+
+    @Test
+    @DisplayName("POST optimize-loading không thân hay rerun:false: lần chạy thường")
+    @WithMockUser(roles = "DISPATCHER")
+    void withoutRerunUsesInitialAdmission() throws Exception {
+        when(submission.submitInitial(10L, "k-2")).thenReturn(reserved(JOB));
+        mockMvc.perform(post("/api/trips/10/optimize-loading").header("Idempotency-Key", "k-2")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content("{\"rerun\":false}"))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.data.rerun").value(false));
+        mockMvc.perform(post("/api/trips/10/optimize-loading").header("Idempotency-Key", "k-2"))
+                .andExpect(status().isAccepted());
+        verify(submission, never()).submitRerun(anyLong(), anyString());
+    }
+
+    @Test
+    @DisplayName("POST optimize-loading có cả rerun và keepPinsFromPlanId: 400 INVALID_INPUT, không tạo job")
+    @WithMockUser(roles = "DISPATCHER")
+    void rerunWithPinsIsRejected() throws Exception {
+        mockMvc.perform(post("/api/trips/10/optimize-loading").header("Idempotency-Key", "k-3")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{\"rerun\":true,\"keepPinsFromPlanId\":5}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+        verifyNoInteractions(submission);
+    }
+
+    @Test
+    @DisplayName("Chạy lại khi chưa có lần chạy thành công: 409 OPTIMIZATION_RERUN_NOT_AVAILABLE")
+    @WithMockUser(roles = "DISPATCHER")
+    void rerunNotAvailableIsConflict() throws Exception {
+        when(submission.submitRerun(10L, "k-4"))
+                .thenThrow(new AppException(ErrorCode.OPTIMIZATION_RERUN_NOT_AVAILABLE));
+        mockMvc.perform(post("/api/trips/10/optimize-loading").header("Idempotency-Key", "k-4")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content("{\"rerun\":true}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("OPTIMIZATION_RERUN_NOT_AVAILABLE"));
     }
 
     @Test

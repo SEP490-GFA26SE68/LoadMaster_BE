@@ -30,6 +30,7 @@ from app.config.settings import settings
 from app.constant.optimization.plan_algorithm import PlanAlgorithm
 from app.ml import lmai_worker
 from app.service.optimize import parallel_pool, plan_score
+from app.service.optimize.run_seed import chain_seed
 
 logger = logging.getLogger(__name__)
 
@@ -91,8 +92,8 @@ def _search_one(model, lm_problem, profile, deadline: float, starts, seed: int, 
 def _search_inline(model, lm_problem, codes, indices, starts, chains_end: float, per_cap: float,
                    max_evals: Optional[int], where: str = "") -> dict:
     """Các chuỗi `indices` lần lượt trong luồng này: chuỗi thứ k được min(per_cap, phần còn lại tới `chains_end` / số
-    chuỗi còn lại), ngắn hơn MIN_CHAIN_SEC thì bỏ; seed = vị trí trong `codes` + 1. Cờ OPTIMIZATION_PARALLEL_WORKERS = 0
-    gọi với mọi chuỗi — đúng vòng lặp lần lượt trước đây. Trả {vị trí: (mã, hồ sơ, phương án, số lượt, giây, nơi chạy)}."""
+    chuỗi còn lại), ngắn hơn MIN_CHAIN_SEC thì bỏ; seed = `chain_seed(seed của job, vị trí trong codes)` (job không
+    có seed: vị trí + 1 như trước). Cờ OPTIMIZATION_PARALLEL_WORKERS = 0 gọi với mọi chuỗi — đúng vòng lặp lần lượt trước đây. Trả {vị trí: (mã, hồ sơ, phương án, số lượt, giây, nơi chạy)}."""
     from app.service.optimize.lmai_sa import _lmai_profile
 
     chains = {}
@@ -105,7 +106,8 @@ def _search_inline(model, lm_problem, codes, indices, starts, chains_end: float,
             continue
         profile = _lmai_profile(code)
         t0 = time.monotonic()
-        best, evaluations = _search_one(model, lm_problem, profile, t0 + per, starts, i + 1, max_evals)
+        best, evaluations = _search_one(model, lm_problem, profile, t0 + per, starts,
+                                        chain_seed(lm_problem.seed, i), max_evals)
         chains[i] = (code, profile, best, evaluations, time.monotonic() - t0, where)
     return chains
 
@@ -127,7 +129,7 @@ def _search_parallel(model, lm_problem, codes, starts, chains_end: float, per_ca
         wall = time.time()
         for i in range(len(codes)):
             fut = parallel_pool.submit(lmai_worker.ultimate_chain, model, lm_problem, profiles[i], seconds, hard, wall,
-                                       starts, i + 1, max_evals)
+                                       starts, chain_seed(lm_problem.seed, i), max_evals)
             if fut is None:   # hết chỗ: các chuỗi còn lại chạy tại chỗ
                 break
             sent[i] = fut
