@@ -41,6 +41,23 @@ public interface LoadPlanRepository extends JpaRepository<LoadPlan, Long> {
     int markStaleByTripId(@Param("tripId") Long tripId);
 
     /**
+     * Số phương án còn hiệu lực (chưa lỗi thời) của chuyến thuộc một job ở một trong các trạng thái
+     * {@code jobStatuses} — khác 0 là điều kiện để "Chạy lại tối ưu". Chỉ đọc.
+     */
+    @Query("""
+        SELECT COUNT(p)
+        FROM LoadPlan p
+        JOIN p.job j
+        WHERE j.trip.id = :tripId
+          AND j.status IN :jobStatuses
+          AND (p.stale IS NULL OR p.stale = false)
+        """)
+    long countFreshPlansOfTrip(
+            @Param("tripId") Long tripId,
+            @Param("jobStatuses") java.util.Collection<fu.se184491.loadmaster_be.constant.optimization.OptimizationJobStatus> jobStatuses
+    );
+
+    /**
      * Mã các chuyến của công ty ở trạng thái {@code tripStatus} có phương án còn hiệu lực mà chưa phương án nào được
      * duyệt. Chỉ đọc.
      */

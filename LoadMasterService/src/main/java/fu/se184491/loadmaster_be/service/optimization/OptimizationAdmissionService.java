@@ -35,9 +35,30 @@ public class OptimizationAdmissionService {
     @org.springframework.beans.factory.annotation.Value("${app.optimization.lifecycle-v2.dispatch-deadline-seconds:120}")
     private long dispatchDeadlineSeconds;
 
+    /** Phương án của các job ở các trạng thái này là "lần chạy thành công" để cho phép chạy lại. */
+    private static final List<OptimizationJobStatus> FINISHED_WITH_PLANS =
+            List.of(OptimizationJobStatus.COMPLETED, OptimizationJobStatus.PARTIAL);
+
     @Transactional
     public OptimizationJob reserve(Long tripId, Long parentPlanId, OptimizationObjective objective,
                                    int seconds, Integer seed, String key) {
+        return admit(tripId, parentPlanId, objective, seconds, seed, false, key);
+    }
+
+    /**
+     * "Chạy lại tối ưu": như lần chạy đầu nhưng máy chủ tự sinh seed (int dương) cho job — OptimizeService đọc seed
+     * của job nên các chuỗi tìm kiếm đi đường khác lần trước — và giá {@code RERUN_OPTIMIZATION_CREDIT_COST}
+     * (CreditServiceImpl nhận ra job chạy lại qua seed khác null). Chỉ khi chuyến Đã lập kế hoạch và đã có phương án
+     * còn hiệu lực của một job COMPLETED / PARTIAL; không thì 409 {@code OPTIMIZATION_RERUN_NOT_AVAILABLE}, không
+     * tạo job, không trừ credit. Lặp cùng Idempotency-Key trả đúng job cũ (seed cũ), không sinh seed mới.
+     */
+    @Transactional
+    public OptimizationJob reserveRerun(Long tripId, OptimizationObjective objective, int seconds, String key) {
+        return admit(tripId, null, objective, seconds, null, true, key);
+    }
+
+    private OptimizationJob admit(Long tripId, Long parentPlanId, OptimizationObjective objective,
+                                  int seconds, Integer seed, boolean rerun, String key) {
         if (key == null || key.isBlank() || key.length() > 128 || seconds < 10 || seconds > 600) {
             throw new AppException(ErrorCode.VALIDATION_ERROR);
         }
@@ -75,11 +96,20 @@ public class OptimizationAdmissionService {
             if (j.getTrip() == null || !tripId.equals(j.getTrip().getId())
                     || !companyId.toString().equals(j.getCompanyId())
                     || !Objects.equals(parentPlanId, j.getParentPlanId()) || j.getObjective() != objective
-                    || !Objects.equals(seconds, j.getTimeLimitSec()) || !Objects.equals(seed, j.getSeed())) {
+                    || !Objects.equals(seconds, j.getTimeLimitSec())
+                    // Chạy lại: seed do máy chủ sinh lúc tạo job, lần lặp chỉ cần job cũ cũng là job chạy lại.
+                    || (rerun ? j.getSeed() == null : !Objects.equals(seed, j.getSeed()))) {
                 throw new AppException(ErrorCode.OPTIMIZATION_IDEMPOTENCY_CONFLICT);
             }
             credits.deductCredit(companyId, uuid); // verifies committed USAGE under lock; cannot charge twice.
             return j;
+        }
+        if (rerun) {
+            if (trip.getStatus() != fu.se184491.loadmaster_be.constant.trip.TripStatus.PLANNED
+                    || plans.countFreshPlansOfTrip(tripId, FINISHED_WITH_PLANS) == 0) {
+                throw new AppException(ErrorCode.OPTIMIZATION_RERUN_NOT_AVAILABLE);
+            }
+            seed = newRerunSeed();
         }
         var sub = entitlements.requireActive(companyId);
         SubscriptionTier tier = sub.getPlan().getTier();
@@ -98,5 +128,10 @@ public class OptimizationAdmissionService {
         credits.deductCredit(companyId, uuid);
         // Job + account + USAGE commit together, before any network/solver call.
         return job;
+    }
+
+    /** Seed của một lần chạy lại: int dương ngẫu nhiên (OptimizeService dựng hạt giống từng chuỗi từ nó). */
+    static int newRerunSeed() {
+        return java.util.concurrent.ThreadLocalRandom.current().nextInt(1, Integer.MAX_VALUE);
     }
 }

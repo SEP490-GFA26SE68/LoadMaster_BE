@@ -24,6 +24,8 @@ public class CreditPricingResponse {
     private Integer optimizationCost;
     /** Credit một lần chạy lại một phương án. */
     private Integer rerunCost;
+    /** Credit một lần "Chạy lại tối ưu" ({@code optimize-loading} kèm {@code rerun: true}); cùng số với {@code rerunCost}. */
+    private Integer rerunOptimizationCost;
     private Integer minTopUpCredits;
     /** {@code null}: không có trần. */
     private Integer maxTopUpCredits;

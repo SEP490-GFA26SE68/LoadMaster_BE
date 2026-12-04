@@ -279,7 +279,10 @@ def run_lumo_models(
         out.tried.append(code)
 
     # Lượt 2: vài lượt lấy mẫu theo xác suất, lần lượt từng mô hình, khi còn thời gian.
-    generator = torch.Generator(device="cpu").manual_seed(1)
+    # Job không có seed: hạt giống 1 như trước; "chạy lại tối ưu" (job có seed) lấy mẫu theo đường khác.
+    from app.service.optimize.run_seed import chain_seed
+
+    generator = torch.Generator(device="cpu").manual_seed(chain_seed(lm_problem.seed, 0))
     for _ in range(max(samples, 0)):
         for code in list(best):
             if time.monotonic() + cost[code] > end:

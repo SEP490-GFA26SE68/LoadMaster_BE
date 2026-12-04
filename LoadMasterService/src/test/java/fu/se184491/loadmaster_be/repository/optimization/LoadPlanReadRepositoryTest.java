@@ -129,6 +129,17 @@ class LoadPlanReadRepositoryTest {
     }
 
     @Test
+    void jobStatusReadsRerunFromSeed() throws SQLException {
+        ResultSet rerun = mock(ResultSet.class);
+        when(rerun.getBoolean("rerun")).thenReturn(true);
+        rows(rerun);
+        assertThat(repository.findJobStatus(1L)).hasValueSatisfying(job -> assertThat(job.isRerun()).isTrue());
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).query(sql.capture(), anyMap(), any(RowMapper.class));
+        assertThat(sql.getValue()).contains("(j.seed IS NOT NULL) AS rerun");
+    }
+
+    @Test
     void jobStatusReadsColumnsAndCountsPackedPlans() throws SQLException {
         ResultSet rs = mock(ResultSet.class);
         when(rs.getLong("id")).thenReturn(42L);

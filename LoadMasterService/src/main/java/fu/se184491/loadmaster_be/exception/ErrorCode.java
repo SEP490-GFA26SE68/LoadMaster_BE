@@ -162,6 +162,7 @@ public enum ErrorCode {
     OPTIMIZATION_TIER_INVALID("Subscription algorithm configuration is invalid", HttpStatus.FORBIDDEN),
     OPTIMIZATION_IDEMPOTENCY_CONFLICT("Idempotency key was used for a different optimization action", HttpStatus.CONFLICT),
     OPTIMIZATION_RERUN_UNAVAILABLE("Optimization engine does not implement pinned rerun; no credits charged", HttpStatus.SERVICE_UNAVAILABLE),
+    OPTIMIZATION_RERUN_NOT_AVAILABLE("Chỉ chạy lại tối ưu được khi chuyến Đã lập kế hoạch và đã có phương án còn hiệu lực; không trừ credit", HttpStatus.CONFLICT),
     SUBSCRIPTION_NOT_FOUND("Không tìm thấy thông tin gói dịch vụ", HttpStatus.NOT_FOUND),
     SUBSCRIPTION_PLAN_ALREADY_EXISTS("Mã gói dịch vụ đã tồn tại", HttpStatus.CONFLICT),
     SUBSCRIPTION_TIER_ALREADY_EXISTS("Đã có một gói dịch vụ khác đang kích hoạt cho Tier này", HttpStatus.CONFLICT),

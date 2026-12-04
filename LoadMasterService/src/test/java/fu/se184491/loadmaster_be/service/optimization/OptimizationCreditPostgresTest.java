@@ -132,6 +132,67 @@ class OptimizationCreditPostgresTest {
         admission.reserve(7L,47L,OptimizationObjective.MAX_VOLUME,60,null,"rerun");
         assertEquals(7,balance());assertEquals(2,usages());
     }
+    /** Chuyến 7 Đã lập kế hoạch, có một lần chạy {@code status} với một phương án ({@code stale}). */
+    OptimizationJob succeededRun(String status, Boolean stale) {
+        var first=reserve("initial");
+        sql.update("UPDATE optimization_jobs SET status=? WHERE id=?",status,first.getId());
+        sql.update("INSERT INTO load_plans(id,job_id,is_stale) VALUES(47,?,?)",first.getId(),stale);
+        sql.update("UPDATE trips SET status='PLANNED' WHERE id=7");
+        return first;
+    }
+    OptimizationJob rerun(String key){return admission.reserveRerun(7L,OptimizationObjective.MAX_VOLUME,60,key);}
+    @Test void initialRunHasNoSeed() {
+        assertNull(reserve("initial").getSeed());
+        assertNull(sql.queryForObject("SELECT seed FROM optimization_jobs",Integer.class));
+    }
+    @Test void rerunWithoutSuccessfulRunIsRejectedWithoutJobOrCharge() {
+        var e=assertThrows(AppException.class,()->rerun("no-run"));
+        assertEquals(ErrorCode.OPTIMIZATION_RERUN_NOT_AVAILABLE,e.getErrorCode());
+        assertEquals(0,jobs());assertEquals(0,usages());assertEquals(10,balance());
+    }
+    @Test void rerunNeedsPlannedTripFreshPlanAndFinishedJob() {
+        succeededRun("COMPLETED",false);
+        sql.update("UPDATE trips SET status='DRAFT' WHERE id=7");
+        assertEquals(ErrorCode.OPTIMIZATION_RERUN_NOT_AVAILABLE,assertThrows(AppException.class,()->rerun("draft")).getErrorCode());
+        sql.update("UPDATE trips SET status='PLANNED' WHERE id=7");
+        sql.update("UPDATE load_plans SET is_stale=true");
+        assertEquals(ErrorCode.OPTIMIZATION_RERUN_NOT_AVAILABLE,assertThrows(AppException.class,()->rerun("stale")).getErrorCode());
+        sql.update("UPDATE load_plans SET is_stale=NULL");
+        sql.update("UPDATE optimization_jobs SET status='FAILED'");
+        assertEquals(ErrorCode.OPTIMIZATION_RERUN_NOT_AVAILABLE,assertThrows(AppException.class,()->rerun("failed")).getErrorCode());
+        assertEquals(1,jobs());assertEquals(1,usages());assertEquals(8,balance());
+    }
+    @Test void rerunCostsOneCreditAndGetsServerSeed() {
+        succeededRun("PARTIAL",null);
+        var j=rerun("rerun-1");
+        assertNotNull(j.getSeed());assertTrue(j.getSeed()>0);
+        assertNull(j.getParentPlanId());
+        assertEquals(j.getSeed(),sql.queryForObject("SELECT seed FROM optimization_jobs WHERE job_uuid=?",Integer.class,j.getJobUuid()));
+        assertEquals(7,balance());assertEquals(2,usages());
+        assertEquals(-1,sql.queryForObject("SELECT amount FROM credit_transactions WHERE reference=? AND type='USAGE'",Integer.class,j.getJobUuid()));
+        credits.refundCredit(1L,j.getJobUuid());
+        assertEquals(8,balance(),"hoàn đúng 1 credit");
+    }
+    @Test void rerunRetryWithSameKeyReturnsSameJobAndSeed() {
+        succeededRun("COMPLETED",false);
+        var first=rerun("rerun-same");
+        var again=rerun("rerun-same");
+        assertEquals(first.getJobUuid(),again.getJobUuid());assertEquals(first.getSeed(),again.getSeed());
+        assertEquals(2,jobs());assertEquals(2,usages());assertEquals(7,balance());
+    }
+    @Test void keyOfNormalRunCannotBeReusedForRerunAndBack() {
+        succeededRun("COMPLETED",false);
+        assertEquals(ErrorCode.OPTIMIZATION_IDEMPOTENCY_CONFLICT,assertThrows(AppException.class,()->rerun("initial")).getErrorCode());
+        rerun("rerun-key");
+        assertEquals(ErrorCode.OPTIMIZATION_IDEMPOTENCY_CONFLICT,assertThrows(AppException.class,()->reserve("rerun-key")).getErrorCode());
+        assertEquals(2,jobs());assertEquals(7,balance());
+    }
+    @Test void rerunStillChargesWhenBalanceIsShort() {
+        succeededRun("COMPLETED",false);
+        sql.update("UPDATE credit_accounts SET balance=0");
+        assertThrows(InsufficientCreditsException.class,()->rerun("poor"));
+        assertEquals(1,jobs());assertEquals(0,balance());
+    }
     @Test void insufficientCreditRollsBackJobAndLedger() {
         sql.update("UPDATE credit_accounts SET balance=1");
         assertThrows(InsufficientCreditsException.class,()->reserve("poor"));

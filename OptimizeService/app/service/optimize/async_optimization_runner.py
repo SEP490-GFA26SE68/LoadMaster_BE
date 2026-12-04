@@ -106,6 +106,8 @@ class AsyncOptimizationRunner:
             job.time_limit_sec,
             db,
             algorithm_name=getattr(job, "algorithm_name", None),
+            # Java chỉ đặt seed cho "chạy lại tối ưu" (job thường: None) — các chuỗi tìm kiếm đi theo đường khác lần trước.
+            seed=getattr(job, "seed", None),
         )
 
     def build_problem_request_for_trip(
@@ -115,6 +117,7 @@ class AsyncOptimizationRunner:
         time_limit_sec: Optional[int],
         db: Session,
         algorithm_name: Optional[str] = None,
+        seed: Optional[int] = None,
     ) -> ProblemRequest:
         """
         Xây dựng ProblemRequest từ chuyến, không cần job trong DB.
@@ -480,6 +483,7 @@ class AsyncOptimizationRunner:
             objective=job.objective or "MAX_VOLUME_UTIL",
             time_limit_sec=job.time_limit_sec or 60,
             algorithm_name=job.algorithm_name,
+            seed=seed,
             data_warnings=data_warnings,
         )
 
