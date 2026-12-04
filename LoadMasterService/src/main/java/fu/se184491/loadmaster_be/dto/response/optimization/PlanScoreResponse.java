@@ -17,6 +17,9 @@ import java.util.List;
  * @param wVol           trọng số của uVol
  * @param wN             trọng số của uN
  * @param components     từng thành phần phạt Vₖ, wₖ và đóng góp −100·wₖ·Vₖ
+ * @param bestLabel      phương án thay thế: nhãn (A | B | C) đang giữ cách xếp tốt nhất theo hồ sơ này; trống khi phương
+ *                       án là cách tốt nhất của chính hồ sơ
+ * @param bestJ          J của cách xếp tốt nhất đó theo hồ sơ này (≥ j); trống cùng lúc với bestLabel
  */
 public record PlanScoreResponse(
         String profile,
@@ -28,5 +31,13 @@ public record PlanScoreResponse(
         @JsonProperty("uN") Double uN,
         @JsonProperty("wVol") Double wVol,
         @JsonProperty("wN") Double wN,
-        List<PlanScoreComponentResponse> components) {
+        List<PlanScoreComponentResponse> components,
+        String bestLabel,
+        Double bestJ) {
+
+    /** Phương án là cách xếp tốt nhất của chính hồ sơ: không có nhãn nào để dẫn tới. */
+    public PlanScoreResponse(String profile, String profileName, Boolean assumedWeights, Double j, Double uVol, Double uN,
+                             Double wVol, Double wN, List<PlanScoreComponentResponse> components) {
+        this(profile, profileName, assumedWeights, j, uVol, uN, wVol, wN, components, null, null);
+    }
 }
