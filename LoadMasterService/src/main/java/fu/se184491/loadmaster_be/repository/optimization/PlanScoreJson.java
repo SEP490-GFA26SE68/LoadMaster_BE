@@ -38,7 +38,7 @@ final class PlanScoreJson {
         }
         return new PlanScoreResponse(text(node, "profile"), text(node, "profile_name"), bool(node, "assumed_weights"),
                 number(node, "j"), number(node, "u_vol"), number(node, "u_n"), number(node, "w_vol"), number(node, "w_n"),
-                List.copyOf(components));
+                List.copyOf(components), text(node, "best_label"), number(node, "best_j"));
     }
 
     /** Mã lý do đặt theo thứ tự đã lưu; cột trống là null (khác danh sách rỗng: phương án không có lý do). */

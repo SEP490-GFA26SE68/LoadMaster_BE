@@ -329,6 +329,25 @@ class LoadPlanReadRepositoryTest {
     }
 
     @Test
+    void alternativePlanNamesTheLabelHoldingTheBestLayoutOfItsProfile() throws SQLException {
+        ResultSet alternative = planRow(2, "AXLE_BALANCE", "B", "MAX_VOLUME");
+        when(alternative.getString("plan_score")).thenReturn(
+                "{\"profile\": \"B\", \"j\": 44.91, \"best_label\": \"A\", \"best_j\": 47.63}");
+        ResultSet own = planRow(3, "MIN_REHANDLING", "C", "MAX_VOLUME");
+        when(own.getString("plan_score")).thenReturn(
+                "{\"profile\": \"C\", \"j\": 39.4, \"best_label\": null, \"best_j\": null}");
+        rows(alternative, own);
+
+        List<LoadPlanDetailResponse> plans = repository.findPlansByJob(7L);
+
+        assertThat(plans.get(0).getPlanScore().bestLabel()).isEqualTo("A");
+        assertThat(plans.get(0).getPlanScore().bestJ()).isEqualTo(47.63);
+        assertThat(plans.get(0).getPlanScore().j()).isEqualTo(44.91);
+        assertThat(plans.get(1).getPlanScore().bestLabel()).isNull();
+        assertThat(plans.get(1).getPlanScore().bestJ()).isNull();
+    }
+
+    @Test
     void planWithoutScoreOrWithBrokenScoreJsonHasNoScore() throws SQLException {
         ResultSet old = planRow(1, null, null, "MAX_VOLUME");
         ResultSet broken = planRow(2, null, null, "MAX_VOLUME");

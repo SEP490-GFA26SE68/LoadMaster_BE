@@ -131,31 +131,59 @@ def _best(indexes: list[int], key) -> int:
     return min(indexes, key=lambda i: (key(i), i))
 
 
+def _layout_key(result: EngineOptimizationResponse) -> tuple:
+    """Hai cách xếp là một khi mọi kiện nằm đúng cùng chỗ, cùng hướng (thuật toán sinh ra nó không tính)."""
+    return tuple(sorted((str(p.package_id), p.x, p.y, p.z, p.rotation_type) for p in result.placements or []))
+
+
 def pick_candidates_by_j(layouts: list[EngineOptimizationResponse], problem) -> list[CandidatePlanData]:
     """
     Cờ PLAN_SCORE_J (spec 6.3): A / B / C = cách xếp có J cao nhất theo hồ sơ mẫu A / B / C (phương án rỗng — vi
     phạm ràng buộc cứng — đứng sau mọi phương án có kiện; `pack_count_first`: so số kiện trước; hoà thì cách đứng
-    trước). Hai hồ sơ chọn trùng một cách
-    xếp thì nhãn sau ghi `duplicate_of` = nhãn trước, không sửa số cho khác đi.
+    trước).
+
+    Ba nhãn là ba cách xếp khác nhau khi job có đủ cách xếp (04/12/2026): cách tốt nhất của một hồ sơ đã thuộc nhãn
+    đứng trước thì nhãn này lấy cách tốt nhất kế tiếp theo chính hồ sơ đó, trong các cách chưa thuộc nhãn nào, có kiện
+    và không ít kiện hơn cách tốt nhất. Điểm của nó vẫn là J của chính nó; `best_label` + `best_j` ghi nhãn đang giữ
+    cách tốt nhất và J của cách đó theo hồ sơ này, để màn nói thật là phương án kia vẫn hơn. Không còn cách nào như
+    vậy thì nhãn dùng lại cách tốt nhất và ghi `duplicate_of` = nhãn trước, không sửa số cho khác đi.
     """
     from app.service.optimize import plan_score
 
     known = plan_score.profiles()
     indexes = list(range(len(layouts)))
+    keys = [_layout_key(layout) for layout in layouts]
+    count_first = plan_score.pack_count_first()
     chosen: dict[str, int] = {}
     scores: dict[str, plan_score.PlanScore] = {}
+    winners: dict[str, tuple[str, float]] = {}
     for label in plan_score.CANDIDATE_PROFILES:
         profile = known[label]
         per = {i: plan_score.score(problem, layouts[i].placements, profile) for i in indexes}
-        count_first = plan_score.pack_count_first()
-        chosen[label] = _best(indexes, lambda i: (not layouts[i].placements,
-                                                  -len(layouts[i].placements) if count_first else 0, -per[i].j))
-        scores[label] = per[chosen[label]]
+
+        def rank(i: int):
+            return (not layouts[i].placements, -len(layouts[i].placements) if count_first else 0, -per[i].j)
+
+        best = _best(indexes, rank)
+        pick = best
+        holder = next((prev for prev, j in chosen.items() if keys[j] == keys[best]), None)
+        if holder is not None:
+            taken = {keys[j] for j in chosen.values()}
+            others = [i for i in indexes if layouts[i].placements and keys[i] not in taken
+                      and len(layouts[i].placements) >= len(layouts[best].placements)]
+            if others:
+                pick = _best(others, rank)
+                winners[label] = (holder, per[best].j)
+        chosen[label] = pick
+        scores[label] = per[pick]
     out: list[CandidatePlanData] = []
     for label, objective in CANDIDATE_OBJECTIVES:
         index = chosen[label]
-        duplicate = next((prev.label for prev in out if chosen[prev.label] == index), None)
-        result = layouts[index].model_copy(update={"plan_score": plan_score.to_data(scores[label])})
+        duplicate = next((prev.label for prev in out if keys[chosen[prev.label]] == keys[index]), None)
+        data = plan_score.to_data(scores[label])
+        if label in winners:
+            data.best_label, data.best_j = winners[label]
+        result = layouts[index].model_copy(update={"plan_score": data})
         out.append(CandidatePlanData(label=label, objective=objective, result=result, profile=label,
                                      duplicate_of=duplicate))
     return out

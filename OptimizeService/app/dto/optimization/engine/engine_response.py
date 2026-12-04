@@ -71,6 +71,11 @@ class PlanScoreData(BaseModel):
     w_vol: float
     w_n: float
     components: List[PlanScoreComponentData] = Field(default_factory=list)
+    # Phương án thay thế (candidate_plans.pick_candidates_by_j): cách xếp tốt nhất theo hồ sơ này đã thuộc một nhãn đứng
+    # trước, nên nhãn này lấy cách tốt nhất kế tiếp. `best_label` = nhãn đang giữ cách tốt nhất, `best_j` = J của cách đó
+    # theo hồ sơ này (≥ j). Trống khi phương án là cách tốt nhất của chính hồ sơ.
+    best_label: Optional[str] = None
+    best_j: Optional[float] = None
 
 
 class EngineOptimizationResponse(BaseModel):
