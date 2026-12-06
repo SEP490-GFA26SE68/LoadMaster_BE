@@ -20,6 +20,7 @@ from app.dto.optimization.engine.problem_request import (
 from app.exception.app_exception import AppException
 from app.exception.error_code import ErrorCode
 from app.dto.optimization.engine.packing_profile_orientation import parse_profile_orientation
+from app.service.optimize import packing_profile_rules as profile_rules
 from app.service.optimize.engine_exception_handler import EngineExceptionHandler, TerminalStatusPersistenceError
 from app.service.optimize.optimization_client import OptimizationClient
 from app.service.optimize.optimization_job_service import JobAlreadyFinishedError, OptimizationJobService
@@ -70,12 +71,7 @@ class AsyncOptimizationRunner:
 
     @staticmethod
     def restrict_profile_rotations(allowed, profile):
-        if profile is None:
-            return allowed
-        profile_codes = parse_profile_orientation(profile.orientation)
-        return [code for code in allowed
-                if (profile_codes is None or code in profile_codes)
-                and (profile.upright_only is not True or code in (0, 1))]
+        return profile_rules.restrict_rotations(allowed, profile)
 
     @staticmethod
     def validate_trip_profile_orientations(trip_id, db):
@@ -420,25 +416,27 @@ class AsyncOptimizationRunner:
 
             else:
                 fragile = False
-
-                # Không tự cho phép xoay khi thiếu PackageType
-                allowed_rotations = [0]
-                rot_allowed = False
-
                 max_stack = None
 
-
-            allowed_rotations = self.restrict_profile_rotations(allowed_rotations, pkg.packing_profile)
-
-            # Spec ràng buộc vật lý 8.1: hồ sơ kiện > loại kiện > trống (không mặc định ngầm — Q-D2).
+            # Hồ sơ kiện > loại kiện > mặc định cũ (packing_profile_rules; hồ sơ trống thì y như trước).
             profile = pkg.packing_profile
-            sigma = _first_float(getattr(profile, "top_load_capacity_kg_m2", None),
-                                 getattr(pt, "top_load_capacity_kg_m2", None) if pt else None)
+            if pt:
+                # Loại kiện sinh hướng, hồ sơ chỉ thu hẹp.
+                allowed_rotations = profile_rules.restrict_rotations(allowed_rotations, profile)
+            else:
+                # Không loại kiện: hướng theo hồ sơ nếu có, không thì chỉ hướng gốc [0] như cũ.
+                allowed_rotations, rot_allowed = profile_rules.rotations_without_type(profile)
+            fragile = profile_rules.resolve_fragile(fragile, profile)
+            max_stack = profile_rules.resolve_max_stack(max_stack, profile, w)
+            # Spec ràng buộc vật lý 8.1: không mặc định ngầm (Q-D2).
+            sigma = profile_rules.resolve_sigma(getattr(pt, "top_load_capacity_kg_m2", None) if pt else None,
+                                                profile, l, width, w)
             support = _first_float(getattr(profile, "min_support_ratio", None),
                                    getattr(pt, "min_support_ratio", None) if pt else None)
             if sigma is None:
                 missing_sigma.append(str(pkg.id))
-            if pt is None:
+            # Cảnh báo "chưa gắn loại kiện nên không xoay": kiện có hướng đặt riêng trong hồ sơ vẫn xoay được.
+            if pt is None and not profile_rules.profile_gives_rotations(profile):
                 missing_type.append(str(pkg.id))
 
             package_items.append(
