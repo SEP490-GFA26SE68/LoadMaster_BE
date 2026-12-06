@@ -72,4 +72,61 @@ class OptimizationSubmissionSecurityTest {
             .andExpect(jsonPath("$.data").doesNotExist());
         verify(admission,times(1)).reserve(7L,null,OptimizationObjective.MAX_VOLUME,60,null,"orientation-key");
     }
+    @Test void invalidPackageOrientationPreflightReturnsPackageListWithoutCallingPython() throws Exception {
+        // Lỗi dựng bằng chính lớp kiểm của máy chủ, trên dữ liệu giả.
+        var packages=mock(fu.se184491.loadmaster_be.repository.cargo.CargoPackageRepository.class);
+        var profiles=mock(fu.se184491.loadmaster_be.repository.cargo.CargoPackagePackingProfileRepository.class);
+        var bad=fu.se184491.loadmaster_be.entity.cargo.CargoPackage.builder().id(52L).packageCode("PKG-52").build();
+        var noCode=fu.se184491.loadmaster_be.entity.cargo.CargoPackage.builder().id(9L).build();
+        when(packages.findByRequirementTripId(7L)).thenReturn(java.util.List.of(bad,noCode));
+        when(profiles.findByCargoPackageIdIn(anyCollection())).thenReturn(java.util.List.of(
+            fu.se184491.loadmaster_be.entity.cargo.CargoPackagePackingProfile.builder().cargoPackage(bad).orientation("LWH|WLH").build(),
+            fu.se184491.loadmaster_be.entity.cargo.CargoPackagePackingProfile.builder().cargoPackage(noCode).orientation("0;1").build()));
+        var preflight=new OptimizationOrientationPreflight(packages,profiles);
+        when(admission.reserve(7L,null,OptimizationObjective.MAX_VOLUME,60,null,"bad-orientation"))
+            .thenAnswer(call->{preflight.check(7L);return null;});
+        mvc.perform(post("/api/trips/7/optimize-loading").header("Idempotency-Key","bad-orientation")
+            .header("Authorization","Bearer "+TestJwtSupport.userToken("u","DISPATCHER")))
+            .andExpect(status().isBadRequest())
+            .andExpect(content().json("""
+                {"success":false,"code":"PACKAGE_ORIENTATION_INVALID",
+                 "errors":{"tripId":7,"packageIds":[9,52],"packageCodes":["9","PKG-52"],"invalidCount":2}}
+                """))
+            .andExpect(jsonPath("$.data").doesNotExist());
+        verifyNoInteractions(client);
+    }
+    @Test void mustLoadExceedingVehicleReturnsWholeCapacityCheckWithoutCallingPython() throws Exception {
+        // Dữ liệu chuyến 22 giả, kiểm bằng chính lớp của máy chủ.
+        var trip22=new fu.se184491.loadmaster_be.service.optimization.capacity.Trip22Fixture();
+        var packages=mock(fu.se184491.loadmaster_be.repository.cargo.CargoPackageRepository.class);
+        var profiles=mock(fu.se184491.loadmaster_be.repository.cargo.CargoPackagePackingProfileRepository.class);
+        when(packages.findByRequirementTripId(22L)).thenReturn(trip22.packages);
+        when(profiles.findByCargoPackageIdIn(anyCollection())).thenReturn(trip22.profiles);
+        var capacity=new fu.se184491.loadmaster_be.service.optimization.capacity.TripCapacityCheckService(
+            mock(fu.se184491.loadmaster_be.repository.trip.TripRepository.class),packages,profiles,
+            mock(fu.se184491.loadmaster_be.helpers.CurrentUserService.class));
+        when(admission.reserve(22L,null,OptimizationObjective.MAX_VOLUME,60,null,"too-much"))
+            .thenAnswer(call->{capacity.requireNoBlocking(trip22.trip);return null;});
+        mvc.perform(post("/api/trips/22/optimize-loading").header("Idempotency-Key","too-much")
+            .header("Authorization","Bearer "+TestJwtSupport.userToken("u","DISPATCHER")))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.data").doesNotExist())
+            .andExpect(content().json("""
+                {"success":false,"code":"MUST_LOAD_EXCEEDS_VEHICLE","errors":{
+                 "tripId":22,"vehicleId":4,"vehicleName":"Isuzu NQR 550",
+                 "vehicleVolumeM3":25.74,"vehiclePayloadKg":5500.0,"floorAreaM2":11.97,
+                 "cargoCount":872,"cargoVolumeM3":75.7,"cargoWeightKg":6432.0,
+                 "mustLoadCount":460,"mustLoadVolumeM3":32.2,"mustLoadWeightKg":3220.0,
+                 "nonStackableCount":816,"nonStackableFootprintM2":181.0,"mustLoadNonStackableFootprintM2":92.0,
+                 "issues":[
+                  {"code":"MUST_LOAD_VOLUME_EXCEEDS","severity":"BLOCKING","mustLoadVolumeM3":32.2,"vehicleVolumeM3":25.74,"overM3":6.46},
+                  {"code":"MUST_LOAD_FLOOR_EXCEEDS","severity":"BLOCKING","mustLoadNonStackableFootprintM2":92.0,"floorAreaM2":11.97,"overM2":80.03},
+                  {"code":"CARGO_VOLUME_EXCEEDS","severity":"WARNING","cargoVolumeM3":75.7,"vehicleVolumeM3":25.74,"overM3":49.96},
+                  {"code":"CARGO_WEIGHT_EXCEEDS","severity":"WARNING","cargoWeightKg":6432.0,"vehiclePayloadKg":5500.0,"overKg":932.0},
+                  {"code":"NON_STACKABLE_FLOOR_EXCEEDS","severity":"WARNING","nonStackableFootprintM2":181.0,"floorAreaM2":11.97,"overM2":169.03}]}}
+                """))
+            .andExpect(jsonPath("$.errors.length()").value(16))
+            .andExpect(jsonPath("$.errors.issues.length()").value(5));
+        verifyNoInteractions(client);
+    }
 }

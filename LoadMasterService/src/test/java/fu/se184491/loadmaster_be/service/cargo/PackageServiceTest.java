@@ -176,6 +176,21 @@ public class PackageServiceTest {
     }
 
     @Test
+    void createUpdateAndBatch_RejectOrientationOptimizeServiceCannotRead() {
+        request.setOrientation("LWH|WLH");
+
+        AppException create = assertThrows(AppException.class, () -> packageService.createPackage(1L, request));
+        AppException batch = assertThrows(AppException.class, () -> packageService.createPackages(1L, request));
+        AppException update = assertThrows(AppException.class, () -> packageService.updatePackage(1L, 100L, request));
+
+        for (AppException ex : List.of(create, batch, update)) {
+            assertEquals(ErrorCode.PACKAGE_ORIENTATION_INVALID, ex.getErrorCode());
+        }
+        verify(packageRepository, never()).save(any());
+        verifyNoInteractions(orderRepository, packageTypeRepository);
+    }
+
+    @Test
     void updatePackage_Success_RecalculatesOrderTotalWeight() {
         when(packageRepository.findByIdAndCompany_Id(100L, 1L)).thenReturn(Optional.of(cargoPackage));
         when(orderRepository.findById(10L)).thenReturn(Optional.of(order));

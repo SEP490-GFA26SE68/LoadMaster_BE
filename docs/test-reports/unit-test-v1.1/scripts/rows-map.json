@@ -1,0 +1,83 @@
+[
+ {"code":"RerunOptimization","uc":"UC-23","files":[
+  ["be","LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/optimization/LoadingOptimizationControllerTest.java"],
+  ["be","LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/optimization/OptimizationSubmissionTest.java"],
+  ["be","LoadMasterService/src/test/java/fu/se184491/loadmaster_be/repository/optimization/LoadPlanReadRepositoryTest.java"],
+  ["be","LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/credit/CreditServiceTest.java"],
+  ["be","OptimizeService/tests/test_run_seed.py"],
+  ["fe","src/features/trips/RunRerun.backend.dom.test.tsx"],
+  ["fe","src/features/optimization/optimization-credit-api.test.ts"],
+  ["fe","src/features/optimization/optimization-backend-api.test.ts"],
+  ["fe","src/features/optimization/BackendOptimizationSetupPage.dom.test.tsx"],
+  ["fe","src/features/optimization/BackendOptimizationSetupPage.backend.dom.test.tsx"],
+  ["fe","src/features/optimization/OptimizationSetupPage.credit.dom.test.tsx"]]},
+ {"code":"CompareDistinctPlansABC","uc":"UC-22","files":[
+  ["be","OptimizeService/tests/test_phuong_an_khac_nhau.py"],
+  ["fe","src/features/optimization/plan-score.backend.test.ts"],
+  ["fe","src/features/trips/PlanScore.backend.dom.test.tsx"],
+  ["fe","src/features/optimization/ServerAlgorithms.backend.dom.test.tsx"]]},
+ {"code":"SolverObstaclesUltimateTier","uc":"UC-18","files":[
+  ["be","OptimizeService/tests/test_lmai_obstacles.py"],
+  ["be","OptimizeService/tests/test_lmai_ultimate.py"]]},
+ {"code":"ParallelCandidateSolving","uc":"UC-18","files":[
+  ["be","OptimizeService/tests/test_toi_uu_song_song.py"]]},
+ {"code":"FastUnloadFeasibilityCheck","uc":"UC-25","files":[
+  ["be","OptimizeService/tests/test_unload_fast.py"],
+  ["be","OptimizeService/tests/test_lmai_unload_fast.py"]]},
+ {"code":"ManageWarehousePayroll","uc":"UC-106, UC-107","files":[
+  ["be","LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/company/CompanyWarehousePayrollControllerTest.java"],
+  ["be","LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/WarehousePayrollServiceImplTest.java"],
+  ["fe","src/features/payroll/PayrollPage.warehouse.backend.dom.test.tsx"],
+  ["fe","src/features/payroll/warehouse-payroll-api.backend.test.ts"],
+  ["mobile","src/features/payroll/WarehousePayrollScreen.test.tsx"],
+  ["mobile","src/features/payroll/company/company-warehouse-payroll-http.test.ts"]]},
+ {"code":"ManageDispatcherPayroll","uc":"UC-104, UC-105","files":[
+  ["be","LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/company/CompanyDispatcherPayrollControllerTest.java"],
+  ["be","LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/DispatcherPayrollServiceImplTest.java"],
+  ["fe","src/features/payroll/PayrollPage.dispatcher.backend.dom.test.tsx"],
+  ["fe","src/features/payroll/dispatcher-payroll-api.backend.test.ts"],
+  ["mobile","src/features/payroll/dispatcher-payroll.test.ts"],
+  ["mobile","src/features/payroll/company/company-dispatcher-payroll-http.test.ts"]]},
+ {"code":"PlannerAutoReplay3D","uc":"UC-33","files":[
+  ["fe","src/features/viewer3d/ViewerPage.autoplay.dom.test.tsx"],
+  ["fe","src/features/viewer3d/useLoadPlanViewer.dom.test.tsx"],
+  ["fe","tests/viewer-cargo-entry.test.ts"],
+  ["fe","tests/viewer-physics.test.ts"]]},
+ {"code":"VanTruck3DModel","uc":"UC-32","files":[
+  ["fe","tests/viewer-van-doors.test.ts"],
+  ["fe","tests/viewer-van-mesh.test.ts"],
+  ["fe","tests/viewer-van-skin.test.ts"],
+  ["fe","tests/viewer-van-surface.test.ts"],
+  ["fe","tests/viewer-van-shape.test.ts"],
+  ["fe","tests/viewer-inset-fit.test.ts"],
+  ["fe","tests/viewer-truck-layout.test.ts"],
+  ["fe","src/features/fleet/backend/VehicleDetailPage.backend.dom.test.tsx"]]},
+ {"code":"PublicPricingPage","uc":"UC-90","files":[
+  ["fe","src/features/marketing/PricingPage.dom.test.tsx"],
+  ["fe","src/features/marketing/PricingPage.catalogue.backend.dom.test.tsx"],
+  ["fe","src/features/marketing/plan-figures.test.ts"],
+  ["fe","src/features/marketing/plan-load.test.ts"],
+  ["fe","src/features/marketing/plan-names.test.ts"],
+  ["fe","src/features/marketing/truck-geometry.test.ts"],
+  ["fe","src/features/marketing/footer/PublicFooter.dom.test.tsx"]]},
+ {"code":"ConfirmVehiclePresence","uc":"UC-111","files":[
+  ["fe","src/features/warehouse/WarehouseVehiclesPage.backend.dom.test.tsx"],
+  ["fe","src/features/warehouse/presence-view.test.ts"]]},
+ {"code":"ViewManageProfile","uc":"UC-2, UC-3","files":[
+  ["be","LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/account/UserControllerTest.java"],
+  ["be","LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/account/UserServiceImplTest.java"],
+  ["be","LoadMasterService/src/test/java/fu/se184491/loadmaster_be/client/KeycloakAdminClientTest.java"],
+  ["fe","src/features/profile/ProfileCards.dom.test.tsx"],
+  ["fe","src/features/profile/ProfilePage.dom.test.tsx"],
+  ["fe","src/features/admin/users-api.test.ts"]]},
+ {"code":"ExecutiveAnalyticsKPI (+1 in v1.1)","uc":"UC-67","files":[
+  ["be","LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/dashboard/ManagerDashboardServiceTest.java"]]},
+ {"code":"MobileReadableText","uc":"NFR Usability","files":[
+  ["mobile","src/components/AppText.test.tsx"],
+  ["mobile","src/theme/fonts.test.ts"],
+  ["mobile","src/lib/split-affix.test.ts"],
+  ["mobile","src/components/ShareBar.test.ts"]]},
+ {"code":"LoadEnvironmentConfig","uc":"NFR Deployment","files":[
+  ["be","LoadMasterService/src/test/java/fu/se184491/loadmaster_be/config/DotenvEnvironmentPostProcessorTest.java"],
+  ["be","LoadMasterService/src/test/java/fu/se184491/loadmaster_be/config/LoadMasterDotenvTest.java"]]}
+]

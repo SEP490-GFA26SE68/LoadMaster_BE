@@ -64,6 +64,10 @@ class OptimizationCreditPostgresTest {
             return bean;
         }
         @Bean PlatformTransactionManager transactionManager(EntityManagerFactory factory) {return new JpaTransactionManager(factory);}
+        // Kiểm hướng đặt phía Java bị bỏ qua (mock không làm gì): các test ở đây và OrientationIntegrationPostgresTest
+        // đo lưới an toàn của OptimizeService (PACKING_PROFILE_ORIENTATION_INVALID). Kiểm phía Java có test riêng.
+        @Bean OptimizationOrientationPreflight orientationPreflight(){return mock(OptimizationOrientationPreflight.class);}
+        @Bean fu.se184491.loadmaster_be.service.optimization.capacity.TripCapacityCheckService capacityCheck(){return mock(fu.se184491.loadmaster_be.service.optimization.capacity.TripCapacityCheckService.class);}
         @Bean fu.se184491.loadmaster_be.repository.common.AuditLogRepository audit(){ return mock(fu.se184491.loadmaster_be.repository.common.AuditLogRepository.class); }
         @Bean fu.se184491.loadmaster_be.service.payment.PaymentGatewayService payment(){return mock(fu.se184491.loadmaster_be.service.payment.PaymentGatewayService.class); }
         @Bean CurrentUserService currentUserService() {return mock(CurrentUserService.class);}
