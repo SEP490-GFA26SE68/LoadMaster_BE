@@ -183,10 +183,10 @@ public enum ErrorCode {
     // Import batch validation - row level
     // -------------------------------------------------------------------------
     IMPORT_DUPLICATE_CODE("Mã kiện bị trùng lặp trong cùng file", HttpStatus.BAD_REQUEST),
-    IMPORT_INVALID_LENGTH("Chiều dài phải là số dương (> 0 cm)", HttpStatus.BAD_REQUEST),
-    IMPORT_INVALID_WIDTH("Chiều rộng phải là số dương (> 0 cm)", HttpStatus.BAD_REQUEST),
-    IMPORT_INVALID_HEIGHT("Chiều cao phải là số dương (> 0 cm)", HttpStatus.BAD_REQUEST),
-    IMPORT_INVALID_WEIGHT("Khối lượng phải là số dương (> 0 kg)", HttpStatus.BAD_REQUEST),
+    IMPORT_INVALID_LENGTH("Chiều dài phải lớn hơn 0 và không quá 1500 cm", HttpStatus.BAD_REQUEST),
+    IMPORT_INVALID_WIDTH("Chiều rộng phải lớn hơn 0 và không quá 1500 cm", HttpStatus.BAD_REQUEST),
+    IMPORT_INVALID_HEIGHT("Chiều cao phải lớn hơn 0 và không quá 1500 cm", HttpStatus.BAD_REQUEST),
+    IMPORT_INVALID_WEIGHT("Khối lượng phải lớn hơn 0 và không quá 20000 kg", HttpStatus.BAD_REQUEST),
     IMPORT_INVALID_HANDLING_CLASS("Loại hàng không hợp lệ. Chỉ chấp nhận: STANDARD, FRAGILE", HttpStatus.BAD_REQUEST),
     IMPORT_BLANK_DESTINATION("Điểm đến / nơi nhận hàng không được để trống", HttpStatus.BAD_REQUEST),
 
@@ -202,15 +202,15 @@ public enum ErrorCode {
             HttpStatus.BAD_REQUEST),
 
     IMPORT_INVALID_FRAGILITY_LEVEL(
-            "Mức dễ vỡ không hợp lệ",
+            "Mức dễ vỡ phải là số nguyên từ 0 đến 5",
             HttpStatus.BAD_REQUEST),
 
     IMPORT_INVALID_MAX_TOP_LOAD(
-            "Tải trọng đặt phía trên phải lớn hơn hoặc bằng 0 kg",
+            "Tải trên tối đa phải từ 0 đến 50000 kg",
             HttpStatus.BAD_REQUEST),
 
     IMPORT_INVALID_MAX_LAYERS(
-            "Số tầng tối đa phải là số nguyên lớn hơn hoặc bằng 1",
+            "Số tầng tối đa phải là số nguyên từ 1 đến 20",
             HttpStatus.BAD_REQUEST),
 
     IMPORT_INVALID_MIN_SUPPORT_RATIO(
@@ -218,7 +218,7 @@ public enum ErrorCode {
             HttpStatus.BAD_REQUEST),
 
     IMPORT_INVALID_PRIORITY(
-            "Độ ưu tiên không hợp lệ",
+            "Độ ưu tiên phải là số nguyên từ 1 đến 4",
             HttpStatus.BAD_REQUEST),
 
     IMPORT_INVALID_ORIENTATION(

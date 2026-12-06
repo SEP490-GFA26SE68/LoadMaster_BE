@@ -8,6 +8,7 @@ import fu.se184491.loadmaster_be.dto.response.RowWarning;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.repository.cargo.CargoPackageRepository;
 import fu.se184491.loadmaster_be.repository.cargo.PackageTypeRepository;
+import fu.se184491.loadmaster_be.service.cargo.PackageLimits;
 import fu.se184491.loadmaster_be.service.cargo.PackageOrientation;
 import fu.se184491.loadmaster_be.service.import_.PackageImportValidatorService;
 import jakarta.persistence.EntityManager;
@@ -67,19 +68,19 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
 
             // Validate dimensions (lengthCm, widthCm, heightCm) & weightKg:
             // Must be valid number, > 0, and at most 2 decimal places after comma/dot
-            if (validateDimensionOrWeight(row.rowIndex(), "lengthCm", row.lengthCm(), ErrorCode.IMPORT_INVALID_LENGTH, errors)) {
+            if (validateDimensionOrWeight(row.rowIndex(), "lengthCm", row.lengthCm(), PackageLimits.MAX_DIMENSION_CM_VALUE, ErrorCode.IMPORT_INVALID_LENGTH, errors)) {
                 hasError = true;
             }
 
-            if (validateDimensionOrWeight(row.rowIndex(), "widthCm", row.widthCm(), ErrorCode.IMPORT_INVALID_WIDTH, errors)) {
+            if (validateDimensionOrWeight(row.rowIndex(), "widthCm", row.widthCm(), PackageLimits.MAX_DIMENSION_CM_VALUE, ErrorCode.IMPORT_INVALID_WIDTH, errors)) {
                 hasError = true;
             }
 
-            if (validateDimensionOrWeight(row.rowIndex(), "heightCm", row.heightCm(), ErrorCode.IMPORT_INVALID_HEIGHT, errors)) {
+            if (validateDimensionOrWeight(row.rowIndex(), "heightCm", row.heightCm(), PackageLimits.MAX_DIMENSION_CM_VALUE, ErrorCode.IMPORT_INVALID_HEIGHT, errors)) {
                 hasError = true;
             }
 
-            if (validateDimensionOrWeight(row.rowIndex(), "weightKg", row.weightKg(), ErrorCode.IMPORT_INVALID_WEIGHT, errors)) {
+            if (validateDimensionOrWeight(row.rowIndex(), "weightKg", row.weightKg(), PackageLimits.MAX_WEIGHT_KG_VALUE, ErrorCode.IMPORT_INVALID_WEIGHT, errors)) {
                 hasError = true;
             }
 
@@ -137,9 +138,10 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
                 hasError = true;
             }
 
-            // Fragility level cannot be negative
+            // Mức dễ vỡ: số nguyên 0–5
             if (row.fragilityLevel() != null
-                    && row.fragilityLevel() < 0) {
+                    && (row.fragilityLevel() < PackageLimits.MIN_FRAGILITY_LEVEL
+                    || row.fragilityLevel() > PackageLimits.MAX_FRAGILITY_LEVEL)) {
                 addError(errors, new RowError(
                         row.rowIndex(),
                         "fragilityLevel",
@@ -148,10 +150,10 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
                 hasError = true;
             }
 
-            // Maximum top load cannot be negative
+            // Tải trên tối đa: 0–50000 kg
             if (row.maxTopLoadKg() != null
-                    && row.maxTopLoadKg()
-                    .compareTo(BigDecimal.ZERO) < 0) {
+                    && (row.maxTopLoadKg().compareTo(BigDecimal.ZERO) < 0
+                    || row.maxTopLoadKg().compareTo(PackageLimits.MAX_TOP_LOAD_VALUE) > 0)) {
                 addError(errors, new RowError(
                         row.rowIndex(),
                         "maxTopLoadKg",
@@ -160,13 +162,26 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
                 hasError = true;
             }
 
-            // Maximum layers must be >= 1 when provided
+            // Số tầng tối đa: số nguyên 1–20
             if (row.maxLayers() != null
-                    && row.maxLayers() < 1) {
+                    && (row.maxLayers() < PackageLimits.MIN_LAYERS
+                    || row.maxLayers() > PackageLimits.MAX_LAYERS)) {
                 addError(errors, new RowError(
                         row.rowIndex(),
                         "maxLayers",
                         ErrorCode.IMPORT_INVALID_MAX_LAYERS
+                ));
+                hasError = true;
+            }
+
+            // Độ ưu tiên: số nguyên 1–4
+            if (row.priority() != null
+                    && (row.priority() < PackageLimits.MIN_PRIORITY
+                    || row.priority() > PackageLimits.MAX_PRIORITY)) {
+                addError(errors, new RowError(
+                        row.rowIndex(),
+                        "priority",
+                        ErrorCode.IMPORT_INVALID_PRIORITY
                 ));
                 hasError = true;
             }
@@ -378,6 +393,7 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
             int rowIndex,
             String fieldName,
             BigDecimal value,
+            BigDecimal max,
             ErrorCode nonPositiveErrorCode,
             List<RowError> errors
     ) {
@@ -390,7 +406,8 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
             return true;
         }
 
-        if (value == null || value.compareTo(BigDecimal.ZERO) <= 0) {
+        // Ngoài khoảng (0, max]: cùng mã lỗi của ô, câu lỗi nói cả hai biên.
+        if (value == null || value.compareTo(BigDecimal.ZERO) <= 0 || value.compareTo(max) > 0) {
             addError(errors, new RowError(
                     rowIndex,
                     fieldName,
