@@ -27,6 +27,7 @@ public class OptimizationAdmissionService {
     private final OptimizationEntitlementService entitlements;
     private final CreditService credits;
     private final OptimizationOrientationPreflight orientationPreflight;
+    private final fu.se184491.loadmaster_be.service.optimization.capacity.TripCapacityCheckService capacityCheck;
 
     @jakarta.persistence.PersistenceContext
     private jakarta.persistence.EntityManager entityManager;
@@ -115,6 +116,8 @@ public class OptimizationAdmissionService {
         // Hành động mới: kiện có hướng đặt sai định dạng thì OptimizeService từ chối cả lần chạy. Báo ngay, kèm mã
         // kiện, trước khi tạo job hay trừ credit. Lặp lại một hành động đã giữ chỗ (nhánh trên) không kiểm lại.
         orientationPreflight.check(tripId);
+        // Hàng bắt buộc xếp vượt xe trên tổng số: không cách xếp nào chở đủ, không giữ job, không trừ credit.
+        capacityCheck.requireNoBlocking(trip);
         var sub = entitlements.requireActive(companyId);
         SubscriptionTier tier = sub.getPlan().getTier();
         var job = OptimizationJob.builder().trip(trip).jobUuid(uuid).parentPlanId(parentPlanId).vehicleId(OptimizationJob.vehicleIdOf(trip))

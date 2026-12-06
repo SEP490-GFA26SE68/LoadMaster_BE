@@ -40,8 +40,10 @@ class OptimizationAdmissionOrientationTest {
     private final OptimizationEntitlementService entitlements = mock(OptimizationEntitlementService.class);
     private final CreditService credits = mock(CreditService.class);
     private final OptimizationOrientationPreflight preflight = mock(OptimizationOrientationPreflight.class);
+    private final fu.se184491.loadmaster_be.service.optimization.capacity.TripCapacityCheckService capacity =
+            mock(fu.se184491.loadmaster_be.service.optimization.capacity.TripCapacityCheckService.class);
     private final OptimizationAdmissionService admission = new OptimizationAdmissionService(
-            user, companies, trips, plans, jobs, entitlements, credits, preflight);
+            user, companies, trips, plans, jobs, entitlements, credits, preflight, capacity);
 
     private final Company company = Company.builder().id(1L).status(CompanyStatus.ACTIVE).build();
     private final Trip trip = Trip.builder().id(7L).company(company).build();
@@ -70,6 +72,7 @@ class OptimizationAdmissionOrientationTest {
                 () -> admission.reserve(7L, null, OptimizationObjective.MAX_VOLUME, 60, null, "new-key"));
         assertSame(invalid, error);
         verify(preflight).check(7L);
+        verifyNoInteractions(capacity);
         assertNothingReserved();
     }
 
@@ -93,6 +96,6 @@ class OptimizationAdmissionOrientationTest {
         when(jobs.findByJobUuid(uuid)).thenReturn(Optional.of(existing));
 
         assertSame(existing, admission.reserve(7L, null, OptimizationObjective.MAX_VOLUME, 60, null, "same-key"));
-        verifyNoInteractions(preflight);
+        verifyNoInteractions(preflight, capacity);
     }
 }

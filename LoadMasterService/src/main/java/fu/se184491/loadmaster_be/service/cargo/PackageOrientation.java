@@ -4,7 +4,9 @@ import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
 
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * Định dạng hướng đặt của thông số xếp hàng riêng ({@code cargo_package_packing_profiles.orientation}).
@@ -53,6 +55,30 @@ public final class PackageOrientation {
         }
         return allIds || allNames;
     }
+
+    /**
+     * Mã hướng của bộ giải (0=LWH, 1=WLH, 2=LHW, 3=WHL, 4=HLW, 5=HWL) mà giá trị cho phép, như
+     * {@code parse_profile_orientation}: mã hồ sơ {@code 0..5} theo thứ tự LWH, LHW, WLH, WHL, HLW, HWL nên mã hồ sơ 1
+     * là mã bộ giải 2 và ngược lại. {@code null} khi giá trị trống (không giới hạn) hoặc không hợp lệ (bộ giải từ chối
+     * cả lần chạy; nơi gọi kiểm bằng {@link #isValid} trước).
+     */
+    public static Set<Integer> solverCodes(String value) {
+        if (value == null || !isValid(value) || pythonStrip(value).isEmpty()) {
+            return null;
+        }
+        Set<Integer> codes = new TreeSet<>();
+        for (String raw : value.split(",", -1)) {
+            String token = pythonStrip(raw);
+            Integer fromId = PROFILE_ID_TO_SOLVER.get(token);
+            codes.add(fromId != null ? fromId : NAME_TO_SOLVER.get(token.toUpperCase(Locale.ROOT)));
+        }
+        return codes;
+    }
+
+    private static final Map<String, Integer> PROFILE_ID_TO_SOLVER =
+            Map.of("0", 0, "1", 2, "2", 1, "3", 3, "4", 4, "5", 5);
+    private static final Map<String, Integer> NAME_TO_SOLVER =
+            Map.of("LWH", 0, "WLH", 1, "LHW", 2, "WHL", 3, "HLW", 4, "HWL", 5);
 
     /** Ném {@link ErrorCode#PACKAGE_ORIENTATION_INVALID} khi giá trị không hợp lệ. */
     public static void requireValid(String value) {
