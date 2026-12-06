@@ -1,0 +1,64 @@
+﻿No,Function code,Use case (SRS),Passed,Failed,Untested,N,A,B,Total Test Cases,Version
+1,SignIn,UC-95,57,0,0,28,28,1,57,v1.0
+2,ForgotPass,UC-96,23,0,0,2,15,6,23,v1.0
+3,ResetPass,"UC-97, UC-98",13,0,0,2,5,6,13,v1.0
+4,GuestInquiry,UC-91,12,0,0,8,4,0,12,v1.0
+5,TrialRequest,UC-94,15,0,0,7,7,1,15,v1.0
+6,TrialApprove,"UC-79, UC-83",15,0,0,3,10,2,15,v1.0
+7,SignAgreement,UC-56,13,0,0,9,3,1,13,v1.0
+8,SelfRegister,UC-92,35,0,0,16,17,2,35,v1.0
+9,CreateUserAccount,UC-58,17,0,0,5,9,3,17,v1.0
+10,UpdateUserStatus,UC-59,3,0,0,2,1,0,3,v1.0
+11,ResetUserPassword,UC-59,2,0,0,1,1,0,2,v1.0
+12,UpdateCompanyProfile,UC-55,7,0,0,3,3,1,7,v1.0
+13,CreateWarehouse (no automated unit test),UC-70,0,0,0,0,0,0,0,v1.0
+14,ManageWarehouseCustomers,UC-40,1,0,0,0,1,0,1,v1.0
+15,SubscribePlanVNPay,UC-61,40,0,0,31,8,1,40,v1.0
+16,PaymentWebhook,UC-63,24,0,0,16,8,0,24,v1.0
+17,DeductRefundCredits,"UC-60, UC-62",27,0,0,17,7,3,27,v1.0
+18,CreateVehicleType3D,UC-9,26,0,0,11,7,8,26,v1.0
+19,RegisterVehicle,UC-10,6,0,0,2,4,0,6,v1.0
+20,UpdateVehicleStatus,UC-10,10,0,0,6,4,0,10,v1.0
+21,CreateCustomer,UC-8,7,0,0,6,1,0,7,v1.0
+22,DeliveryRequirements,UC-11,22,0,0,11,10,1,22,v1.0
+23,PackageStackingRule,UC-36,25,0,0,14,11,0,25,v1.0
+24,CreateCargoPackage,UC-37,18,0,0,5,10,3,18,v1.0
+25,BulkImportCSV,UC-38,17,0,0,6,5,6,17,v1.0
+26,CreateTrip,UC-14,7,0,0,5,0,2,7,v1.0
+27,AssignPackagesToTrip (only Docker integration tests; no unit test),UC-12,0,0,0,0,0,0,0,v1.0
+28,OptimizeRouteGoongMaps,UC-15,17,0,0,13,4,0,17,v1.0
+29,TripPreValidation,UC-19,24,0,0,11,11,2,24,v1.0
+30,Solve3DLoadOptimization,UC-18,23,0,0,16,7,0,23,v1.0
+31,ManualNudge3DPlan,UC-24,13,0,0,12,1,0,13,v1.0
+32,Approve3DLoadPlan,UC-25,34,0,0,11,23,0,34,v1.0
+33,WarehouseBayScanStaging,UC-42,18,0,0,10,8,0,18,v1.0
+34,PlacementGuided3D,UC-43,26,0,0,4,13,9,26,v1.0
+35,DeviationShortage,UC-44,15,0,0,8,6,1,15,v1.0
+36,CompleteLoadingAndSeal,UC-45,8,0,0,6,2,0,8,v1.0
+37,StreamRealtimeGPS,UC-49,5,0,0,2,3,0,5,v1.0
+38,ConfirmUnloadPOD,UC-48,31,0,0,18,12,1,31,v1.0
+39,ReportRoadException,UC-52,5,0,0,2,3,0,5,v1.0
+40,RerouteTripDynamic,UC-27,9,0,0,6,3,0,9,v1.0
+41,CreateSupportTicket,UC-7,30,0,0,14,15,1,30,v1.0
+42,ResolveSupportTicket,UC-85,5,0,0,2,3,0,5,v1.0
+43,ExecutiveAnalyticsKPI (+1 in v1.1),UC-67,14,0,0,8,3,3,14,v1.0
+44,OnRoadPickupSubmit (feature removed from product; no test),–,0,0,0,0,0,0,0,v1.0
+45,Evaluate10PickupRules (feature removed from product; no test),–,0,0,0,0,0,0,0,v1.0
+46,ConfigurePayrollRates,UC-72,56,0,0,8,22,26,56,v1.0
+47,LockMonthlyPayroll,UC-74,59,0,0,28,26,5,59,v1.0
+48,InAppNotifications,UC-6,31,0,0,19,11,1,31,v1.0
+49,"RerunOptimization (1 credit, new seed)",UC-23,31,0,0,15,10,6,31,v1.1 (new)
+50,CompareDistinctPlansABC,UC-22,10,0,0,6,0,4,10,v1.1 (new)
+51,SolverObstaclesUltimateTier,UC-18,57,0,0,32,6,19,57,v1.1 (new)
+52,ParallelCandidateSolving,UC-18,81,0,0,71,4,6,81,v1.1 (new)
+53,FastUnloadFeasibilityCheck,UC-25,9,0,0,3,4,2,9,v1.1 (new)
+54,"ManageWarehousePayroll (penalty, KPI)","UC-106, UC-107",19,0,0,8,7,4,19,v1.1 (new)
+55,ManageDispatcherPayroll (penalty),"UC-104, UC-105",14,0,0,5,6,3,14,v1.1 (new)
+56,PlannerAutoReplay3D,UC-33,7,0,0,3,0,4,7,v1.1 (new)
+57,VanTruck3DModel,UC-32,427,0,0,249,1,177,427,v1.1 (new)
+58,PublicPricingPage,UC-90,27,0,0,12,1,14,27,v1.1 (new)
+59,ConfirmVehiclePresence,UC-111,8,0,0,4,3,1,8,v1.1 (new)
+60,ViewManageProfile (email change),"UC-2, UC-3",10,0,0,5,3,2,10,v1.1 (new)
+61,"MobileReadableText (fonts, amounts)",NFR Usability,17,0,0,8,1,8,17,v1.1 (new)
+62,LoadEnvironmentConfig,NFR Deployment,11,0,0,5,0,6,11,v1.1 (new)
+Total,All mapped functions,,1593,0,0,840,401,352,1593,
