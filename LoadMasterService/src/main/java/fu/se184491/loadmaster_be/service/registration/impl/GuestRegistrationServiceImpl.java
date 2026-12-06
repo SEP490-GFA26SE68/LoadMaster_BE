@@ -248,6 +248,12 @@ public class GuestRegistrationServiceImpl implements GuestRegistrationService {
     @Override
     @Transactional(noRollbackFor = AppException.class)
     public GuestRegistrationSessionResponse acceptPolicy(AcceptPolicyRequest request, String ipAddress) {
+        return acceptPolicy(request, ipAddress, null);
+    }
+
+    @Override
+    @Transactional(noRollbackFor = AppException.class)
+    public GuestRegistrationSessionResponse acceptPolicy(AcceptPolicyRequest request, String ipAddress, String signerDevice) {
         GuestRegistrationSession session = sessionRepository.findByToken(request.getToken())
                 .orElseThrow(() -> new AppException(ErrorCode.REGISTRATION_SESSION_NOT_FOUND));
 
@@ -257,13 +263,21 @@ public class GuestRegistrationServiceImpl implements GuestRegistrationService {
             throw new AppException(ErrorCode.REGISTRATION_SESSION_EXPIRED);
         }
 
-        if (session.getStatus() != RegistrationStatus.EMAIL_VERIFIED) {
+        if (session.getStatus() != RegistrationStatus.EMAIL_VERIFIED
+                && session.getStatus() != RegistrationStatus.POLICY_ACCEPTED
+                && session.getStatus() != RegistrationStatus.PAYMENT_PENDING) {
             throw new AppException(ErrorCode.REGISTRATION_INVALID_STATUS, "Chỉ có thể ký thỏa thuận khi đã xác thực email thành công.");
         }
 
-        session.setStatus(RegistrationStatus.POLICY_ACCEPTED);
+        if (session.getStatus() == RegistrationStatus.EMAIL_VERIFIED) {
+            session.setStatus(RegistrationStatus.POLICY_ACCEPTED);
+        }
         session.setPolicyAcceptedAt(LocalDateTime.now());
         session.setIpAddress(ipAddress);
+        if (signerDevice != null && !signerDevice.isBlank()) {
+            String trimmed = signerDevice.trim();
+            session.setSignerDevice(trimmed.length() > 255 ? trimmed.substring(0, 255) : trimmed);
+        }
         GuestRegistrationSession saved = sessionRepository.save(session);
 
         return mapToResponse(saved, "Đã ghi nhận đồng ý thỏa thuận điều khoản dịch vụ. Vui lòng chọn gói và tiến hành thanh toán.");
@@ -463,6 +477,7 @@ public class GuestRegistrationServiceImpl implements GuestRegistrationService {
                 .companyCode(savedCompany.getCompanyCode())
                 .taxCode(savedCompany.getTaxCode())
                 .ipAddress(session.getIpAddress())
+                .signerDevice(session.getSignerDevice())
                 .build();
         companyAgreementRepository.save(agreement);
 
@@ -506,44 +521,30 @@ public class GuestRegistrationServiceImpl implements GuestRegistrationService {
             java.math.BigDecimal amount,
             String paymentRef
     ) {
-        try (java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
-            com.itextpdf.text.Document document = new com.itextpdf.text.Document();
-            com.itextpdf.text.pdf.PdfWriter.getInstance(document, out);
-            document.open();
-
-            com.itextpdf.text.Font titleFont = com.itextpdf.text.FontFactory.getFont(com.itextpdf.text.FontFactory.HELVETICA_BOLD, 18);
-            com.itextpdf.text.Font boldFont = com.itextpdf.text.FontFactory.getFont(com.itextpdf.text.FontFactory.HELVETICA_BOLD, 12);
-            com.itextpdf.text.Font normalFont = com.itextpdf.text.FontFactory.getFont(com.itextpdf.text.FontFactory.HELVETICA, 10);
-
-            com.itextpdf.text.Paragraph title = new com.itextpdf.text.Paragraph("LOADMASTER - HOA DON THANH TOAN / INVOICE", titleFont);
-            title.setAlignment(com.itextpdf.text.Element.ALIGN_CENTER);
-            title.setSpacingAfter(20);
-            document.add(title);
-
-            document.add(new com.itextpdf.text.Paragraph("Ma giao dich / Transaction Ref: " + paymentRef, boldFont));
-            document.add(new com.itextpdf.text.Paragraph("Ngay / Date: " + java.time.LocalDate.now(), normalFont));
-            document.add(new com.itextpdf.text.Paragraph("Cong ty / Company: " + company.getCompanyName(), normalFont));
-            document.add(new com.itextpdf.text.Paragraph("Ma so thue / Tax Code: " + company.getTaxCode(), normalFont));
-            document.add(new com.itextpdf.text.Paragraph("Email: " + company.getBillingEmail(), normalFont));
-            document.add(new com.itextpdf.text.Paragraph("Dai dien / Representative: " + user.getFullName(), normalFont));
-            document.add(new com.itextpdf.text.Paragraph("----------------------------------------------------------------------------------------------------", normalFont));
-
-            document.add(new com.itextpdf.text.Paragraph("Goi dich vu / Plan: " + (plan != null ? plan.getName() : "SaaS Plan"), boldFont));
-            document.add(new com.itextpdf.text.Paragraph("Chu ky / Billing Cycle: " + (billingCycle != null ? billingCycle.name() : "MONTHLY"), normalFont));
-            document.add(new com.itextpdf.text.Paragraph("Tong tien / Amount: " + String.format("%,.0f VND", amount != null ? amount : java.math.BigDecimal.ZERO), boldFont));
-            document.add(new com.itextpdf.text.Paragraph("Trang thai / Status: DA THANH TOAN (PAID)", boldFont));
-
-            document.add(new com.itextpdf.text.Paragraph("----------------------------------------------------------------------------------------------------", normalFont));
-            com.itextpdf.text.Paragraph footer = new com.itextpdf.text.Paragraph("Cam on ban da su dung dich vu cua LoadMaster Platform!\nWebsite: " + FrontendUrls.join(frontendUrl, ""), normalFont);
-            footer.setSpacingBefore(30);
-            document.add(footer);
-
-            document.close();
-            return out.toByteArray();
-        } catch (Exception e) {
-            log.error("Failed to generate invoice PDF", e);
-            return new byte[0];
-        }
+        java.time.ZoneId vnZone = java.time.ZoneId.of("Asia/Ho_Chi_Minh");
+        LocalDateTime now = LocalDateTime.now(vnZone);
+        int months = billingCycle == fu.se184491.loadmaster_be.constant.billing.BillingCycle.YEARLY ? 12 : 1;
+        java.time.format.DateTimeFormatter df = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy");
+        String periodText = (billingCycle != null ? billingCycle.name() : "MONTHLY")
+                + " (" + now.format(df) + " - " + now.plusMonths(months).format(df) + ")";
+        String planName = plan != null ? plan.getName() : "SaaS Plan";
+        return fu.se184491.loadmaster_be.service.billing.InvoicePdfGenerator.generate(
+                new fu.se184491.loadmaster_be.service.billing.InvoicePdfGenerator.InvoicePdfData(
+                        paymentRef,
+                        paymentRef,
+                        now,
+                        "VNPay",
+                        company != null ? company.getCompanyName() : null,
+                        company != null ? company.getCompanyCode() : null,
+                        company != null ? company.getTaxCode() : null,
+                        company != null ? company.getBillingEmail() : null,
+                        user != null ? user.getFullName() : null,
+                        "Đăng ký mới gói dịch vụ: " + planName,
+                        periodText,
+                        amount,
+                        FrontendUrls.join(frontendUrl, "")
+                )
+        );
     }
 
     private void sendWelcomeEmailWithInvoice(

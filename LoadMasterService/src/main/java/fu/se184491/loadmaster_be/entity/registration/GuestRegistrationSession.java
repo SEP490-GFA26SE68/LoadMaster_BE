@@ -86,6 +86,9 @@ public class GuestRegistrationSession {
     @Column(name = "ip_address", length = 100)
     private String ipAddress;
 
+    @Column(name = "signer_device", length = 255)
+    private String signerDevice;
+
     @Column(name = "payment_ref", length = 100)
     private String paymentRef;
 

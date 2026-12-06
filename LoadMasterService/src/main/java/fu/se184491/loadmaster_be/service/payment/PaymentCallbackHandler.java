@@ -1,11 +1,5 @@
 package fu.se184491.loadmaster_be.service.payment;
 
-import com.itextpdf.text.Document;
-import com.itextpdf.text.Element;
-import com.itextpdf.text.Font;
-import com.itextpdf.text.FontFactory;
-import com.itextpdf.text.Paragraph;
-import com.itextpdf.text.pdf.PdfWriter;
 import fu.se184491.loadmaster_be.client.BrevoClient;
 import fu.se184491.loadmaster_be.client.VnPayClient;
 import fu.se184491.loadmaster_be.constant.billing.BillingCycle;
@@ -17,6 +11,7 @@ import fu.se184491.loadmaster_be.entity.company.Company;
 import fu.se184491.loadmaster_be.helpers.EmailTemplateBuilder;
 import fu.se184491.loadmaster_be.helpers.LogMasks;
 import fu.se184491.loadmaster_be.repository.billing.PaymentTransactionRepository;
+import fu.se184491.loadmaster_be.service.billing.InvoicePdfGenerator;
 import fu.se184491.loadmaster_be.service.billing.InvoiceService;
 import fu.se184491.loadmaster_be.service.billing.InvoiceService.SubscriptionPeriod;
 import fu.se184491.loadmaster_be.service.credit.CreditService;
@@ -26,9 +21,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
-import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -264,56 +260,36 @@ public class PaymentCallbackHandler {
             Invoice invoice,
             SubscriptionPeriod period
     ) {
-        try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            Document document = new Document();
-            PdfWriter.getInstance(document, out);
-            document.open();
-
-            Font titleFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 18);
-            Font boldFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 12);
-            Font normalFont = FontFactory.getFont(FontFactory.HELVETICA, 10);
-
-            Paragraph title = new Paragraph("LOADMASTER - HOA DON THANH TOAN / INVOICE", titleFont);
-            title.setAlignment(Element.ALIGN_CENTER);
-            title.setSpacingAfter(20);
-            document.add(title);
-
-            document.add(new Paragraph("So hoa don / Invoice Number: " + invoice.getInvoiceNumber(), boldFont));
-            document.add(new Paragraph("Ma giao dich / Transaction Ref: " + txn.getGatewayTransactionId(), normalFont));
-            document.add(new Paragraph("Ngay / Date: " + LocalDate.now(), normalFont));
-            document.add(new Paragraph("Cong ty / Company: " + (company != null ? company.getCompanyName() : "LoadMaster Customer"), normalFont));
-            if (company != null && company.getTaxCode() != null && !company.getTaxCode().isBlank()) {
-                document.add(new Paragraph("Ma so thue / Tax Code: " + company.getTaxCode(), normalFont));
+        String itemDescription;
+        String periodText = invoice.getBillingPeriod();
+        if ("CREDIT_TOPUP".equalsIgnoreCase(txn.getOrderType())) {
+            itemDescription = "Nạp Credit tối ưu hóa (" + (txn.getTargetId() != null ? txn.getTargetId() : 0) + " credits)";
+            if (periodText == null || periodText.isBlank()) {
+                periodText = "Nạp bổ sung / Top-up";
             }
-            if (company != null && company.getBillingEmail() != null && !company.getBillingEmail().isBlank()) {
-                document.add(new Paragraph("Email: " + company.getBillingEmail(), normalFont));
+        } else {
+            SubscriptionPlan plan = period != null ? period.plan() : null;
+            itemDescription = "Gói dịch vụ: " + (plan != null ? plan.getName() : txn.getOrderType());
+            if (period != null && period.start() != null && period.end() != null) {
+                DateTimeFormatter df = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+                periodText = period.start().format(df) + " - " + period.end().format(df);
             }
-            document.add(new Paragraph("----------------------------------------------------------------------------------------------------", normalFont));
-
-            String itemDescription;
-            if ("CREDIT_TOPUP".equalsIgnoreCase(txn.getOrderType())) {
-                itemDescription = "Nap Credit toi uu hoa (" + (txn.getTargetId() != null ? txn.getTargetId() : 0) + " credits)";
-            } else {
-                SubscriptionPlan plan = period != null ? period.plan() : null;
-                itemDescription = "Goi dich vu: " + (plan != null ? plan.getName() : txn.getOrderType());
-            }
-            document.add(new Paragraph("Dich vu / Service: " + itemDescription, boldFont));
-            if (invoice.getBillingPeriod() != null && !invoice.getBillingPeriod().isBlank()) {
-                document.add(new Paragraph("Ky thanh toan / Billing Period: " + invoice.getBillingPeriod(), normalFont));
-            }
-            document.add(new Paragraph("Tong tien / Total Amount: " + String.format("%,.0f VND", invoice.getTotalAmount() != null ? invoice.getTotalAmount() : BigDecimal.ZERO), boldFont));
-            document.add(new Paragraph("Trang thai / Status: DA THANH TOAN (PAID)", boldFont));
-
-            document.add(new Paragraph("----------------------------------------------------------------------------------------------------", normalFont));
-            Paragraph footer = new Paragraph("Cam on ban da su dung dich vu cua LoadMaster Platform!\nSupport: support@loadmaster.vn", normalFont);
-            footer.setSpacingBefore(30);
-            document.add(footer);
-
-            document.close();
-            return out.toByteArray();
-        } catch (Exception e) {
-            log.error("Failed to generate invoice PDF for invoice {}", invoice.getInvoiceNumber(), e);
-            return new byte[0];
         }
+        String gatewayName = txn.getGateway() != null ? txn.getGateway().name() : "VNPay";
+        return InvoicePdfGenerator.generate(new InvoicePdfGenerator.InvoicePdfData(
+                invoice.getInvoiceNumber(),
+                txn.getGatewayTransactionId(),
+                LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh")),
+                gatewayName,
+                company != null ? company.getCompanyName() : null,
+                company != null ? company.getCompanyCode() : null,
+                company != null ? company.getTaxCode() : null,
+                company != null ? company.getBillingEmail() : null,
+                null,
+                itemDescription,
+                periodText,
+                invoice.getTotalAmount(),
+                null
+        ));
     }
 }

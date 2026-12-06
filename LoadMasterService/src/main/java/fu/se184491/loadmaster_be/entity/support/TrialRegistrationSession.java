@@ -41,6 +41,9 @@ public class TrialRegistrationSession {
     @Column(name = "company_name", nullable = false, length = 200)
     private String companyName;
 
+    @Column(name = "company_code", length = 50)
+    private String companyCode;
+
     @Column(name = "tax_code", nullable = false, length = 50)
     private String taxCode;
 
