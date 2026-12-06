@@ -8,6 +8,7 @@ import fu.se184491.loadmaster_be.dto.response.RowWarning;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.repository.cargo.CargoPackageRepository;
 import fu.se184491.loadmaster_be.repository.cargo.PackageTypeRepository;
+import fu.se184491.loadmaster_be.service.cargo.PackageOrientation;
 import fu.se184491.loadmaster_be.service.import_.PackageImportValidatorService;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
@@ -195,10 +196,8 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
                 hasError = true;
             }
 
-            // Orientation length matches the entity.
-            // Allowed orientation values will be checked later.
-            if (row.orientation() != null
-                    && row.orientation().length() > 100) {
+            // Hướng đặt: cùng định dạng mà OptimizeService đọc được (gồm giới hạn 100 ký tự của cột).
+            if (!PackageOrientation.isValid(row.orientation())) {
                 addError(errors, new RowError(
                         row.rowIndex(),
                         "orientation",

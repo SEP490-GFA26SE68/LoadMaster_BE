@@ -72,4 +72,27 @@ class OptimizationSubmissionSecurityTest {
             .andExpect(jsonPath("$.data").doesNotExist());
         verify(admission,times(1)).reserve(7L,null,OptimizationObjective.MAX_VOLUME,60,null,"orientation-key");
     }
+    @Test void invalidPackageOrientationPreflightReturnsPackageListWithoutCallingPython() throws Exception {
+        // Lỗi dựng bằng chính lớp kiểm của máy chủ, trên dữ liệu giả.
+        var packages=mock(fu.se184491.loadmaster_be.repository.cargo.CargoPackageRepository.class);
+        var profiles=mock(fu.se184491.loadmaster_be.repository.cargo.CargoPackagePackingProfileRepository.class);
+        var bad=fu.se184491.loadmaster_be.entity.cargo.CargoPackage.builder().id(52L).packageCode("PKG-52").build();
+        var noCode=fu.se184491.loadmaster_be.entity.cargo.CargoPackage.builder().id(9L).build();
+        when(packages.findByRequirementTripId(7L)).thenReturn(java.util.List.of(bad,noCode));
+        when(profiles.findByCargoPackageIdIn(anyCollection())).thenReturn(java.util.List.of(
+            fu.se184491.loadmaster_be.entity.cargo.CargoPackagePackingProfile.builder().cargoPackage(bad).orientation("LWH|WLH").build(),
+            fu.se184491.loadmaster_be.entity.cargo.CargoPackagePackingProfile.builder().cargoPackage(noCode).orientation("0;1").build()));
+        var preflight=new OptimizationOrientationPreflight(packages,profiles);
+        when(admission.reserve(7L,null,OptimizationObjective.MAX_VOLUME,60,null,"bad-orientation"))
+            .thenAnswer(call->{preflight.check(7L);return null;});
+        mvc.perform(post("/api/trips/7/optimize-loading").header("Idempotency-Key","bad-orientation")
+            .header("Authorization","Bearer "+TestJwtSupport.userToken("u","DISPATCHER")))
+            .andExpect(status().isBadRequest())
+            .andExpect(content().json("""
+                {"success":false,"code":"PACKAGE_ORIENTATION_INVALID",
+                 "errors":{"tripId":7,"packageIds":[9,52],"packageCodes":["9","PKG-52"],"invalidCount":2}}
+                """))
+            .andExpect(jsonPath("$.data").doesNotExist());
+        verifyNoInteractions(client);
+    }
 }
