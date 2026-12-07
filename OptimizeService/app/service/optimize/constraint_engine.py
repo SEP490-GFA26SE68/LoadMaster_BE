@@ -8,6 +8,37 @@ from app.config.settings import settings
 from app.constant.optimization import violation_codes as VC
 
 
+class _TopFaceIndex:
+    """
+    Tìm nhanh các hộp có mặt trên ở cao độ z (± tol) và hình chiếu X có thể giao đoạn (x0, x1) — tập rộng hơn điều kiện
+    "đỡ trực tiếp" của ConstraintEngine (|mặt trên − z| ≤ ε và giao X > 0), nên nơi dùng vẫn áp nguyên điều kiện cũ.
+    Trả chỉ số tăng dần (đúng thứ tự duyệt `enumerate` của vòng cũ). Hộp: có x, z, packed_l, packed_h (cm).
+    """
+
+    def __init__(self, boxes, tol: float):
+        self.tol = tol
+        by_level: Dict[float, list] = {}
+        for i, b in enumerate(boxes):
+            by_level.setdefault(float(b.z) + float(b.packed_h), []).append((float(b.x), float(b.packed_l), i))
+        self.levels = sorted(by_level)
+        self.groups = {}
+        for level, items in by_level.items():
+            items.sort()
+            self.groups[level] = ([x for x, _, _ in items], [i for _, _, i in items], max(l for _, l, _ in items))
+
+    def near(self, z: float, x0: float, x1: float) -> List[int]:
+        from bisect import bisect_left, bisect_right
+
+        tol = self.tol
+        found: List[int] = []
+        for level in self.levels[bisect_left(self.levels, z - tol):bisect_right(self.levels, z + tol)]:
+            xs, ids, longest = self.groups[level]
+            # Giao X > 0 cần x_dưới < x1 và x_dưới + l_dưới > x0, mà l_dưới ≤ longest.
+            found.extend(ids[bisect_left(xs, x0 - longest - tol):bisect_right(xs, x1 + tol)])
+        found.sort()
+        return found
+
+
 class ConstraintEngine:
     """
     Engine kiểm tra tất cả ràng buộc vật lý khi xếp package vào vị trí đề xuất:
@@ -287,6 +318,12 @@ class ConstraintEngine:
             reverse=True,
         )
 
+        # Chỉ mục mặt trên (07/12/2026): trước đây mỗi kiện so với mọi kiện để tìm kiện đỡ — O(n²) mỗi lần gọi, O(n³)
+        # cho một lượt kiểm từng chỗ đặt (bài 500 kiện: hàng chục giây, job hết giờ). Giờ chỉ xét các kiện mà mặt trên
+        # có thể chạm đáy kiện đang xét (_TopFaceIndex: tập rộng hơn điều kiện bên dưới), theo đúng thứ tự chỉ số như
+        # vòng cũ, rồi áp nguyên điều kiện cũ: cùng tập kiện đỡ, cùng thứ tự cộng → cùng kết quả.
+        faces = _TopFaceIndex(all_placements, 2 * cls.EPSILON)
+
         for top_idx in sorted_indices:
             top = all_placements[top_idx]
 
@@ -302,7 +339,8 @@ class ConstraintEngine:
             # Tìm các kiện đỡ trực tiếp.
             supports = []
 
-            for bottom_idx, bottom in enumerate(all_placements):
+            for bottom_idx in faces.near(float(top.z), float(top.x), float(top.x) + float(top.packed_l)):
+                bottom = all_placements[bottom_idx]
                 if top_idx == bottom_idx:
                     continue
 

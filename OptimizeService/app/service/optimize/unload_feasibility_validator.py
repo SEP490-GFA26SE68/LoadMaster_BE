@@ -230,11 +230,22 @@ class UnloadFeasibilityValidator:
         def stable_one(i: int, indices: frozenset[int]) -> bool:
             """Kiện i (thuộc `indices`) thỏa HC-05 và HC-06 khi các kiện `indices` còn trong xe."""
             p = placements[i]
-            others = [
-                placements[j]
-                for j in indices
-                if j != i
-            ]
+            if incremental:
+                # Chỉ các kiện có thể đỡ trực tiếp kiện i (07/12/2026). check_support_area / check_stability chỉ dùng kiện
+                # có mặt trên chạm đáy i và giao XY > 0 — `supporters[i]` là tập rộng hơn của đúng những kiện đó (vòng
+                # kiểm dữ liệu của các kiện khác luôn qua, đã kiểm ở bước 2) → cùng kết quả. Trước đây mỗi lần gọi duyệt
+                # mọi kiện còn trong xe: bài 500 kiện mất hơn 30 s chỉ ở bước tìm trình tự dỡ.
+                others = [
+                    placements[j]
+                    for j in supporters[i]
+                    if j in indices
+                ]
+            else:
+                others = [
+                    placements[j]
+                    for j in indices
+                    if j != i
+                ]
 
             if not ConstraintEngine.check_support_area(
                     p, others, obstacles=vehicle.obstacles,
@@ -287,6 +298,11 @@ class UnloadFeasibilityValidator:
                             and ay0 <= by1 + tol and by0 <= ay1 + tol
                     ):
                         dependents[i].append(k)
+        # Chiều ngược của `dependents`: supporters[k] = các kiện i có thể đỡ trực tiếp k (dùng ở stable_one).
+        supporters: List[List[int]] = [[] for _ in placements]
+        for i, above in enumerate(dependents):
+            for k in above:
+                supporters[k].append(i)
 
         def stable_after_removal(next_remaining: frozenset[int], removed: int) -> bool:
             """= stable_remaining(next_remaining) khi next_remaining ∪ {removed} đã ổn định (bất biến của search)."""
