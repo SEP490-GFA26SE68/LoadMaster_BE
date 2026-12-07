@@ -101,7 +101,8 @@ def test_empty_plan_has_no_score():
     assert PS.score(problem, []).j == 0.0
 
 
-def test_abc_by_j_marks_duplicates(j_on):
+def test_abc_by_j_marks_duplicates(j_on, monkeypatch):
+    monkeypatch.setattr(settings, "PLAN_ALTERNATIVE_MAX_FEWER", 0)   # luật cũ; thiếu kiện xem test_phuong_an_it_kien.py
     problem, placements = hand_example()
     full = EngineOptimizationResponse(placements=placements)
     fewer = EngineOptimizationResponse(placements=placements[:2])
