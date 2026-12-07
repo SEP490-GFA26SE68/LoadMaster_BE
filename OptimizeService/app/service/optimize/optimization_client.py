@@ -56,6 +56,7 @@ def _lifo_code() -> str:
 
 
 SA_END_MARGIN_SEC = 1.0   # M10: SA lmai (gồm bước kiểm của nó) xong trước hạn chót của job ít nhất từng ấy giây
+LMAI_TARGET_BASE_LIMIT_SEC = 60.0   # giới hạn job mà LMAI_JOB_TARGET_SEC được đo
 
 
 def check_reserve_sec(problem: ProblemRequest) -> float:
@@ -69,8 +70,14 @@ def check_reserve_sec(problem: ProblemRequest) -> float:
 
 
 def lmai_target(start: float, deadline: float) -> float:
-    """Hạn cho các bước tối ưu thêm mới (SA lmai, biết tính trước): min(hạn job, lúc bắt đầu job + LMAI_JOB_TARGET_SEC)."""
-    return min(deadline, start + float(settings.LMAI_JOB_TARGET_SEC))
+    """Hạn cho các bước tối ưu thêm mới (SA lmai, biết tính trước, Lumo Ultimate): min(hạn job, lúc bắt đầu job +
+    LMAI_JOB_TARGET_SEC × max(1, giới hạn của job / LMAI_TARGET_BASE_LIMIT_SEC)).
+    LMAI_JOB_TARGET_SEC (45 s) được đo với giới hạn 60 s; LoadMasterService cho giới hạn tăng theo số kiện (07/12/2026:
+    90 / 120 / 180 s) thì mục tiêu giãn cùng tỉ lệ (120 s → 90 s, 180 s → 135 s) để các bước này dùng được phần thời gian
+    thêm. Giới hạn ≤ 60 s: như trước."""
+    limit = max(0.0, deadline - start)
+    scale = max(1.0, limit / LMAI_TARGET_BASE_LIMIT_SEC)
+    return min(deadline, start + float(settings.LMAI_JOB_TARGET_SEC) * scale)
 
 
 class OptimizationClient:
@@ -174,6 +181,8 @@ class OptimizationClient:
             layouts += self._advanced_layouts(problem, allowed, ep_runs, start, deadline, tried,
                                               lmai=built if lmai_built else None)
 
+        layouts = self._fill_time_limited(problem, layouts, deadline)
+
         job_progress.stage(job_progress.SELECTING)
         selection_start = time.perf_counter()
         candidates = pick_candidates(layouts, problem.vehicle, problem, deadline=deadline)
@@ -207,6 +216,38 @@ class OptimizationClient:
             "candidates": candidates,
             "algorithms_tried": tried,
         })
+
+    def _fill_time_limited(
+        self,
+        problem: ProblemRequest,
+        layouts: list[EngineOptimizationResponse],
+        deadline: float,
+    ) -> list[EngineOptimizationResponse]:
+        """
+        Xếp nốt (fill_remaining.py, 07/12/2026): cách xếp nhiều kiện nhất trong số các cách còn kiện bị bỏ vì hết giờ
+        được xếp nốt bằng lượt tham lam nhanh và kiểm lại toàn bộ; qua thì thay cách xếp đó. Chạy tới hạn job + grace
+        (đã quá hạn thì từ lúc này + grace), grace = min(OPTIMIZATION_FILL_GRACE_SEC, OPTIMIZATION_FILL_GRACE_RATIO ×
+        time_limit_sec) — job vượt giới hạn không quá 10 % (60 s → 6 s). Grace = 0 tắt. Lỗi không làm hỏng job.
+        """
+        limit = max(float(problem.time_limit_sec or 60), 1)
+        grace = min(float(settings.OPTIMIZATION_FILL_GRACE_SEC), float(settings.OPTIMIZATION_FILL_GRACE_RATIO) * limit)
+        if grace <= 0 or not layouts:
+            return layouts
+        from app.service.optimize.fill_remaining import fill_remaining, time_limited
+
+        pending = [i for i, layout in enumerate(layouts) if time_limited(layout)]
+        if not pending:
+            return layouts
+        best = max(pending, key=lambda i: (len(layouts[i].placements), -i))
+        try:
+            filled = fill_remaining(problem, layouts[best], self, max(deadline, time.monotonic()) + grace)
+        except Exception as exc:  # xếp nốt hỏng không được làm hỏng job
+            logger.warning("fill remaining failed: %s", exc)
+            return layouts
+        if filled is None:
+            return layouts
+        job_progress.layout_done(filled)
+        return [filled if i == best else layout for i, layout in enumerate(layouts)]
 
     def _advanced_layouts(
         self,
@@ -431,6 +472,7 @@ class OptimizationClient:
         vt = problem.vehicle
         placements: list[PlacementData] = []
         unplaced: list[UnplacedData] = []
+        reached: set[str] = set()   # kiện bộ dựng đã bắt đầu xét (còn lại: chưa kịp xét vì hết giờ)
 
         total_placed_weight = 0.0
         total_placed_volume = 0.0
@@ -646,6 +688,7 @@ class OptimizationClient:
 
             for pkg in sorted_pkgs:
                 if time.monotonic() >= build_deadline: break
+                reached.add(str(pkg.id))
                 if vt.max_payload_kg > 0 and (total_placed_weight + pkg.weight > vt.max_payload_kg):
                     unplaced.append(UnplacedData(
                         package_id=pkg.id,
@@ -916,10 +959,15 @@ class OptimizationClient:
                             if npt not in ep_list:
                                 ep_list.append(npt)
                 else:
+                    # Hết giờ giữa lúc tìm chỗ cho kiện này: lý do là hết giờ (chưa xét hết chỗ đặt), để bước xếp nốt
+                    # (fill_remaining.py) còn thử lại nó.
                     unplaced.append(UnplacedData(
                         package_id=pkg.id,
                         reason="CONSTRAINT_VIOLATED",
-                        violated_constraints=last_violations or ["NO_FEASIBLE_SPACE"],
+                        violated_constraints=(
+                            ["OPTIMIZATION_TIME_LIMIT_REACHED"] if time.monotonic() >= build_deadline
+                            else last_violations or ["NO_FEASIBLE_SPACE"]
+                        ),
                     ))
 
 
@@ -965,8 +1013,10 @@ class OptimizationClient:
         placed_ids = {str(p.package_id) for p in placements}
         expired = time.monotonic() >= deadline
         fallback_codes = ["OPTIMIZATION_TIME_LIMIT_REACHED"] if expired else codes or search.last_violations or ["NO_FEASIBLE_SPACE"]
+        # Kiện bộ dựng chưa kịp xét (hết giờ dựng) mang mã hết giờ, không phải lý do của kiện khác (07/12/2026).
         unplaced = [previous.get(str(pkg.id),UnplacedData(package_id=pkg.id,
-                    reason="CONSTRAINT_VIOLATED",violated_constraints=fallback_codes))
+                    reason="CONSTRAINT_VIOLATED",violated_constraints=(fallback_codes if str(pkg.id) in reached
+                                                                       else ["OPTIMIZATION_TIME_LIMIT_REACHED"])))
                     for pkg in problem.packages if str(pkg.id) not in placed_ids]
         total_placed_weight = sum(float(packages_map[str(p.package_id)].weight) for p in placements)
         total_placed_volume = sum(p.packed_l*p.packed_w*p.packed_h for p in placements)
