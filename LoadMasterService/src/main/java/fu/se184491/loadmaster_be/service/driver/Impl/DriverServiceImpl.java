@@ -372,10 +372,14 @@ public class DriverServiceImpl implements DriverService {
         }
 
         // Sự cố chỉ là ghi nhận: mọi kiện của điểm vẫn phải dỡ và giao cho bên nhận — không giữ trên xe
+        List<CargoPackage> stopPackages = tripPackageResolver.packagesOfStop(stopId);
+        List<Long> packageIds = stopPackages.stream().map(CargoPackage::getId).toList();
+        Set<Long> confirmedIds = packageIds.isEmpty() ? Set.of()
+                : Set.copyOf(unloadConfirmationRepository.findConfirmedPackageIds(packageIds));
         int unconfirmedCount = 0;
         int deliveredCount = 0;
-        for (CargoPackage pkg : tripPackageResolver.packagesOfStop(stopId)) {
-            if (unloadConfirmationRepository.existsByCargoPackageId(pkg.getId())) {
+        for (CargoPackage pkg : stopPackages) {
+            if (confirmedIds.contains(pkg.getId())) {
                 deliveredCount++;
             } else {
                 unconfirmedCount++;

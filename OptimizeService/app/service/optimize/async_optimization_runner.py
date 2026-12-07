@@ -4,7 +4,7 @@ import logging
 from types import SimpleNamespace
 from typing import Optional, Union, Any, Callable
 from uuid import UUID
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.config.database import SessionLocal
@@ -241,6 +241,7 @@ class AsyncOptimizationRunner:
                 DeliveryRequirement,
                 DeliveryStop,
             )
+            .options(joinedload(CargoPackage.package_type), selectinload(CargoPackage.packing_profile))
             .join(
                 DeliveryRequirementPackage,
                 DeliveryRequirementPackage.package_id
