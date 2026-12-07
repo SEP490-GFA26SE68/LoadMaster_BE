@@ -1,6 +1,6 @@
 """A / B / C là ba cách xếp khác nhau khi job có đủ cách xếp (04/12/2026, quyết định của chủ sản phẩm: hội đồng phải thấy
 ba phương án khác nhau). Hồ sơ nào có cách xếp tốt nhất đã thuộc nhãn đứng trước thì lấy cách tốt nhất kế tiếp theo chính
-hồ sơ đó — không bao giờ ít kiện hơn — và điểm của nó ghi lại nhãn + J của cách tốt nhất (`best_label`, `best_j`) để màn
+hồ sơ đó — ưu tiên cách đủ kiện; thiếu kiện xem test_phuong_an_it_kien.py — và điểm của nó ghi lại nhãn + J của cách tốt nhất (`best_label`, `best_j`) để màn
 nói thật. Không còn cách xếp nào khác thì vẫn ghi `duplicate_of` như trước."""
 import pytest
 
@@ -92,7 +92,8 @@ def test_same_placements_twice_is_not_another_layout():
     assert [c.duplicate_of for c in out] == [None, "A", "A"]
 
 
-def test_alternative_never_places_fewer_packages():
+def test_limit_zero_never_places_fewer_packages(monkeypatch):
+    monkeypatch.setattr(settings, "PLAN_ALTERNATIVE_MAX_FEWER", 0)
     problem, named = layouts_one_winner()
     out = pick_candidates([EngineOptimizationResponse(placements=named["good"][:2]),
                            EngineOptimizationResponse(placements=named["good"])], problem.vehicle, problem)

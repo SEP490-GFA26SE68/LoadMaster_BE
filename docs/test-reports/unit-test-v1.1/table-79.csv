@@ -1,0 +1,6 @@
+﻿No,Subsystem / Repository,Technology Stack,Test Runner,Test Suites,Total Tests,Passed,Failed,Status
+1,LoadMaster_BE (Backend Services),"Spring Boot 4.1.1, Java 21",JUnit Jupiter 6.0.3 + Mockito 5.23 (Maven Surefire),305 unit test classes,"3,090","3,090",0,Passed – 0 failures (full run 05/12/2026)
+2,OptimizeService (3D Solver Engine),"FastAPI 0.162, Python 3.12 (Dockerfile)",Pytest 9.2.0,92 test files,"1,165","1,165",0,Passed – 0 failures (full run 05/12/2026)
+3,LoadMaster_FE (Web Portal),"React 19.2, TypeScript 6.0, Vite 8",Vitest 5 + React Testing Library 16,636 test files,"5,556","5,556",0,Passed – 0 failures (full run 05/12/2026)
+4,LoadMaster_Mobile (Mobile App),"React Native 0.86.3, Expo SDK 57",Jest 29.7 (jest-expo) + RNTL 14,241 suites,"1,840","1,840",0,Passed – 0 failures (full run 05/12/2026)
+Total,Total Full-Stack Solution,Multi-Stack Unified Platform,All Test Frameworks,"1,274 test files","11,651 unit tests","11,651",0,All unit tests passed

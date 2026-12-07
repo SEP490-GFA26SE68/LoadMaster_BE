@@ -33,7 +33,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 /** Only the newly created disposable container is reachable; no Spring application/profile is loaded. */
 class UserTimestampPostgresTest {
     @Test
-    void validatesV19LocalStringsRoundTripsSecondsAndGeneratesNoTypeAlter() throws Exception {
+    void validatesV71TimestampsRoundTripsSecondsAndGeneratesNoTypeAlter() throws Exception {
         assumeTrue(DockerClientFactory.instance().isDockerAvailable(), "Docker is required for PostgreSQL verification");
         try (var postgres = new PostgreSQLContainer("postgres:17-alpine")) {
             postgres.start();
@@ -43,7 +43,6 @@ class UserTimestampPostgresTest {
             settings.put("hibernate.connection.username", postgres.getUsername());
             settings.put("hibernate.connection.password", postgres.getPassword());
             settings.put("hibernate.hbm2ddl.auto", "validate");
-            settings.put("hibernate.jdbc.time_zone", "UTC");
             var registry = new StandardServiceRegistryBuilder().applySettings(settings).build();
             try {
                 var metadata = new MetadataSources(registry)
@@ -51,9 +50,7 @@ class UserTimestampPostgresTest {
                 for (String name : new String[]{"created_at", "updated_at"}) {
                     var column = metadata.getEntityBinding(User.class.getName()).getTable()
                             .getColumn(new org.hibernate.mapping.Column(name));
-                    assertEquals(19L, column.getLength());
-                    assertEquals(19L, column.getColumnSize(metadata.getDatabase().getDialect(), metadata).getLength());
-                    assertEquals(java.sql.Types.VARCHAR, column.getSqlTypeCode(metadata));
+                    assertEquals(java.sql.Types.TIMESTAMP, column.getSqlTypeCode(metadata));
                 }
                 // The scoped string descriptor must not affect genuine SQL temporal mappings.
                 var companyCreated = metadata.getEntityBinding(Company.class.getName())
@@ -109,7 +106,7 @@ class UserTimestampPostgresTest {
                              """)) {
                     int count = 0;
                     while (rows.next()) {
-                        assertEquals("character varying", rows.getString(1));
+                        assertEquals("timestamp without time zone", rows.getString(1));
                         count++;
                     }
                     assertEquals(2, count);
@@ -140,7 +137,7 @@ class UserTimestampPostgresTest {
                 try (var factory = metadata.buildSessionFactory(); var session = factory.openSession()) {
                     session.beginTransaction();
                     var repository = new JpaRepositoryFactory(session).getRepository(UserRepository.class);
-                    // Query cutoff follows the current LocalDateTime/VARCHAR entity contract.
+                    // Query cutoff follows the LocalDateTime/timestamp(0) entity contract (V71).
                     assertTrue(repository.findByStatusAndUpdatedAtBefore(UserStatus.ACTIVE, LocalDateTime.now().plusSeconds(10))
                             .stream().anyMatch(found -> Long.valueOf(1).equals(found.getId())));
                     session.getTransaction().rollback();
@@ -175,6 +172,11 @@ class UserTimestampPostgresTest {
                             '2026-11-04T22:00:00.123456+07','2026-11-04T22:00:01.654321+07')
                     """);
             try (var input = UserTimestampPostgresTest.class.getResourceAsStream("/db/migration/V19__format_users_created_updated_at.sql")) {
+                assertNotNull(input);
+                statement.execute(new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+            }
+            // V71: varchar(19) của V19 thành timestamp(0) giờ VN, giá trị giữ nguyên
+            try (var input = UserTimestampPostgresTest.class.getResourceAsStream("/db/migration/V71__thoi_gian_dong_nhat.sql")) {
                 assertNotNull(input);
                 statement.execute(new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
             }

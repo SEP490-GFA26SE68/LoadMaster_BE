@@ -22,6 +22,7 @@ import fu.se184491.loadmaster_be.repository.common.AuditLogRepository;
 import fu.se184491.loadmaster_be.repository.company.CompanyRepository;
 import fu.se184491.loadmaster_be.repository.order.OrderRepository;
 import fu.se184491.loadmaster_be.repository.planning.DeliveryRequirementRepository;
+import fu.se184491.loadmaster_be.service.cargo.PackageOrientation;
 import fu.se184491.loadmaster_be.service.cargo.PackageService;
 import fu.se184491.loadmaster_be.service.cargo.TrackingBarcodeAllocator;
 
@@ -300,6 +301,9 @@ public class PackageServiceImpl implements PackageService {
     ) {
         request.validatePackingClearFields();
 
+        // Hướng đặt sai định dạng làm cả lần tối ưu của chuyến bị từ chối: chặn ngay khi ghi.
+        PackageOrientation.requireValid(request.getOrientation());
+
         // API hiện tại chỉ trả về một PackageResponse.
 // Chưa hỗ trợ tạo nhiều kiện trong một request.
         if (request.getQuantity() == null
@@ -390,6 +394,7 @@ public class PackageServiceImpl implements PackageService {
             PackageRequest request
     ) {
         request.validatePackingClearFields();
+        PackageOrientation.requireValid(request.getOrientation());
         Integer quantity = request.getQuantity();
 
         if (quantity == null || quantity < 1 || quantity > 1000) {
@@ -579,8 +584,8 @@ public class PackageServiceImpl implements PackageService {
             Long companyId,
             Long id,
             PackageRequest request
-    ) {
-        request.validatePackingClearFields();
+    ) {        request.validatePackingClearFields();
+        PackageOrientation.requireValid(request.getOrientation());
         CargoPackage cargoPackage = getOwnedPackage(
                 companyId,
                 id

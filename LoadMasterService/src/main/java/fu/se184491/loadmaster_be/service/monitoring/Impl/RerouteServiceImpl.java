@@ -77,7 +77,7 @@ public class RerouteServiceImpl implements RerouteService {
             throw new AppException(ErrorCode.GPS_TRIP_NOT_IN_TRANSIT);
         }
 
-        GpsTracking gps = gpsTrackingRepository.findFirstByTripIdOrderByRecordedAtDesc(trip.getId())
+        GpsTracking gps = gpsTrackingRepository.findFirstByTripIdOrderByRecordedAtDescIdDesc(trip.getId())
                 .orElseThrow(() -> new AppException(ErrorCode.NO_GPS_LOCATION));
 
         DeliveryStop nextStop = deliveryStopRepository.findByTripIdOrderByStopSequenceAsc(trip.getId()).stream()
@@ -117,7 +117,7 @@ public class RerouteServiceImpl implements RerouteService {
     @Transactional
     public TripRerouteResponse confirm(String tripIdOrCode, int routeIndex, Long companyId, Long confirmerUserId) {
         Trip trip = tripLookupHelper.requireTrip(tripIdOrCode, companyId);
-        TripReroute latest = tripRerouteRepository.findFirstByTripIdOrderByRequestedAtDesc(trip.getId())
+        TripReroute latest = tripRerouteRepository.findFirstByTripIdOrderByRequestedAtDescIdDesc(trip.getId())
                 .orElseThrow(() -> new AppException(ErrorCode.INVALID_REROUTE_INDEX));
 
         if (latest.getConfirmedAt() != null) {
@@ -266,7 +266,7 @@ public class RerouteServiceImpl implements RerouteService {
 
     @Override
     public Optional<TripRerouteResponse> latestConfirmed(Long tripId) {
-        return tripRerouteRepository.findFirstByTripIdAndConfirmedAtIsNotNullOrderByConfirmedAtDesc(tripId)
+        return tripRerouteRepository.findFirstByTripIdAndConfirmedAtIsNotNullOrderByConfirmedAtDescIdDesc(tripId)
                 .map(this::fromEntity);
     }
 
@@ -389,7 +389,7 @@ public class RerouteServiceImpl implements RerouteService {
         if (end == null || end.getLatitude() == null || end.getLongitude() == null) {
             return null;
         }
-        GpsTracking gps = gpsTrackingRepository.findFirstByTripIdOrderByRecordedAtDesc(trip.getId()).orElse(null);
+        GpsTracking gps = gpsTrackingRepository.findFirstByTripIdOrderByRecordedAtDescIdDesc(trip.getId()).orElse(null);
         if (gps == null || gps.getLatitude() == null || gps.getLongitude() == null) {
             return null;
         }

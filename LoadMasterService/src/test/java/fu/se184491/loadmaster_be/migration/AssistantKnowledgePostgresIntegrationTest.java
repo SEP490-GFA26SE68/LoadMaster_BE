@@ -19,6 +19,7 @@ import org.testcontainers.DockerClientFactory;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -47,6 +48,8 @@ class AssistantKnowledgePostgresIntegrationTest {
             jdbc.execute("CREATE TABLE users (id BIGSERIAL PRIMARY KEY)");
             new ResourceDatabasePopulator(new ClassPathResource("db/migration/V53__assistant_tables.sql"),
                     new ClassPathResource("db/migration/V63__assistant_learning.sql")).execute(dataSource);
+            // Code đọc ghi giờ VN không múi giờ (V71): schema test phải ở kiểu sau V71 như DB thật
+            fu.se184491.loadmaster_be.support.TimestampMigration.apply(jdbc);
             DataSourceTransactionManager transactions = new DataSourceTransactionManager(dataSource);
             KnowledgeStore store = new JdbcKnowledgeStore(jdbc, transactions,
                     new JdbcLearningStore(jdbc, transactions));
@@ -55,7 +58,8 @@ class AssistantKnowledgePostgresIntegrationTest {
             Entry draft = store.create(AssistantChannel.APP, "Nhập kho", "Quét mã QR.", "Nhập kho?", null, 3, REVIEWER, T0);
             assertThat(store.find(draft.id()).orElseThrow()).isEqualTo(draft);
             assertThat(draft.sourceCount()).isEqualTo(3);
-            assertThat(draft.createdAt()).isEqualTo(T0);
+            // Cột thời gian giữ tới giây, giờ VN (V71): giờ ghi đã cắt phần lẻ giây
+            assertThat(draft.createdAt()).isEqualTo(T0.truncatedTo(ChronoUnit.SECONDS));
 
             assertThat(store.approve(draft.id(), draft.updatedAt().minusSeconds(1), REVIEWER, LIMITS, T0.plusSeconds(5)).result())
                     .as("phiên bản cũ thì thua").isEqualTo(Result.WRONG_STATE);

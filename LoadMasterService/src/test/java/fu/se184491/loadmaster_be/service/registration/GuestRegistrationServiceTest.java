@@ -113,7 +113,7 @@ class GuestRegistrationServiceTest {
         when(userRepository.existsByEmail("guest@company.com")).thenReturn(false);
         when(companyRepository.existsByCompanyCode("ABC_LOG")).thenReturn(false);
         when(companyRepository.existsByTaxCode("0101234567")).thenReturn(false);
-        when(sessionRepository.findFirstByEmailAndStatusInOrderByCreatedAtDesc(eq("guest@company.com"), anyList()))
+        when(sessionRepository.findFirstByEmailAndStatusInOrderByCreatedAtDescIdDesc(eq("guest@company.com"), anyList()))
                 .thenReturn(Optional.empty());
         when(otpHasher.hash(eq("guest@company.com"), anyString())).thenReturn("hashed_otp");
         when(sessionRepository.save(any(GuestRegistrationSession.class))).thenAnswer(invocation -> {
@@ -503,6 +503,32 @@ class GuestRegistrationServiceTest {
         assertThat(session.getBillingCycle()).isEqualTo(fu.se184491.loadmaster_be.constant.billing.BillingCycle.MONTHLY);
         assertThat(session.getPaymentGateway()).isEqualTo(fu.se184491.loadmaster_be.constant.billing.PaymentGateway.VNPAY);
         assertThat(session.getExpiresAt()).isAfter(LocalDateTime.now().plusHours(2));
+        verify(sessionRepository).save(session);
+    }
+
+    @Test
+    @DisplayName("acceptPolicy: cho phép ký lại khi phiên đang ở PAYMENT_PENDING và lưu signerDevice")
+    void acceptPolicy_whenPaymentPending_succeedsAndPreservesStatusWithSignerDevice() {
+        fu.se184491.loadmaster_be.dto.request.registration.AcceptPolicyRequest request =
+                new fu.se184491.loadmaster_be.dto.request.registration.AcceptPolicyRequest("valid-token");
+
+        GuestRegistrationSession session = GuestRegistrationSession.builder()
+                .token("valid-token")
+                .email("guest@company.com")
+                .status(RegistrationStatus.PAYMENT_PENDING)
+                .expiresAt(LocalDateTime.now().plusHours(2))
+                .build();
+
+        when(sessionRepository.findByToken("valid-token")).thenReturn(Optional.of(session));
+        when(sessionRepository.save(any(GuestRegistrationSession.class))).thenAnswer(i -> i.getArgument(0));
+
+        fu.se184491.loadmaster_be.dto.response.registration.GuestRegistrationSessionResponse res =
+                service.acceptPolicy(request, "203.0.113.5", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+
+        assertThat(res.getStatus()).isEqualTo(RegistrationStatus.PAYMENT_PENDING);
+        assertThat(session.getIpAddress()).isEqualTo("203.0.113.5");
+        assertThat(session.getSignerDevice()).isEqualTo("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+        assertThat(session.getPolicyAcceptedAt()).isNotNull();
         verify(sessionRepository).save(session);
     }
 

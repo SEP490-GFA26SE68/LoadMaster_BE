@@ -1,6 +1,7 @@
 package fu.se184491.loadmaster_be.dto.request.cargo;
 
 import fu.se184491.loadmaster_be.constant.cargo.HandlingClass;
+import fu.se184491.loadmaster_be.service.cargo.PackageLimits;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
@@ -36,7 +37,6 @@ public class PackageRequest {
     @Positive
     private Long deliveryRequirementId;
 
-
     // Mã và tên kiện
     @Size(max = 100, message = "PACKAGE_CODE_TOO_LONG")
     private String packageCode;
@@ -52,20 +52,24 @@ public class PackageRequest {
     @JsonDeserialize(using = PackageIntegerDeserializer.class)
     private Integer quantity = 1;
 
-    @Positive
+    @Positive(message = "Chiều dài phải lớn hơn 0 cm")
+    @DecimalMax(value = PackageLimits.MAX_DIMENSION_CM, message = "Chiều dài không quá 1500 cm")
     @Digits(integer = 8, fraction = 2)
     private BigDecimal actualLength;
 
-    @Positive
+    @Positive(message = "Chiều rộng phải lớn hơn 0 cm")
+    @DecimalMax(value = PackageLimits.MAX_DIMENSION_CM, message = "Chiều rộng không quá 1500 cm")
     @Digits(integer = 8, fraction = 2)
     private BigDecimal actualWidth;
 
-    @Positive
+    @Positive(message = "Chiều cao phải lớn hơn 0 cm")
+    @DecimalMax(value = PackageLimits.MAX_DIMENSION_CM, message = "Chiều cao không quá 1500 cm")
     @Digits(integer = 8, fraction = 2)
     private BigDecimal actualHeight;
 
     @NotNull(message = "Khối lượng kiện không được để trống")
     @Positive(message = "Khối lượng kiện phải lớn hơn 0")
+    @DecimalMax(value = PackageLimits.MAX_WEIGHT_KG, message = "Khối lượng kiện không quá 20000 kg")
     @Digits(integer = 8, fraction = 2)
     private BigDecimal actualWeightKg;
 
@@ -88,36 +92,36 @@ public class PackageRequest {
 
     private Boolean uprightOnly;
 
-    @Min(value = 0, message = "IMPORT_INVALID_FRAGILITY_LEVEL")
-    @Max(value = 5, message = "IMPORT_INVALID_FRAGILITY_LEVEL")
+    @Min(value = PackageLimits.MIN_FRAGILITY_LEVEL, message = "IMPORT_INVALID_FRAGILITY_LEVEL")
+    @Max(value = PackageLimits.MAX_FRAGILITY_LEVEL, message = "IMPORT_INVALID_FRAGILITY_LEVEL")
     @JsonDeserialize(using = PackageIntegerDeserializer.class)
     private Integer fragilityLevel;
-
     private Boolean stackable;
 
-    @DecimalMin(value = "0.0",
-            message = "Tải trên tối đa không được âm")
+    @DecimalMin(value = "0.0", message = "Tải trên tối đa không được âm")
+    @DecimalMax(value = PackageLimits.MAX_TOP_LOAD, message = "Tải trên tối đa không quá 50000 kg")
     @Digits(integer = 8, fraction = 2)
     private BigDecimal maxTopLoadKg;
 
     // σ riêng của kiện, kg/m² (spec H7); ghi đè σ của loại kiện. Tuỳ chọn.
     @DecimalMin(value = "0.0", message = "Sức chịu nén mặt trên không được âm")
+    @DecimalMax(value = PackageLimits.MAX_TOP_LOAD_CAPACITY_KG_M2,
+        message = "Sức chịu nén mặt trên không quá 50000 kg/m²")
     @Digits(integer = 10, fraction = 2)
     private BigDecimal topLoadCapacityKgM2;
 
-    @Min(value = 1, message = "Số tầng tối đa phải >= 1")
+    @Min(value = PackageLimits.MIN_LAYERS, message = "Số tầng tối đa phải là số nguyên từ 1 đến 20")
+    @Max(value = PackageLimits.MAX_LAYERS, message = "Số tầng tối đa phải là số nguyên từ 1 đến 20")
     @JsonDeserialize(using = PackageIntegerDeserializer.class)
     private Integer maxLayers;
 
-    @DecimalMin(value = "0.0",
-            message = "Tỷ lệ đỡ đáy không được âm")
-    @DecimalMax(value = "1.0",
-            message = "Tỷ lệ đỡ đáy không vượt quá 1")
+    @DecimalMin(value = "0.0", message = "Tỷ lệ đỡ đáy không được âm")
+    @DecimalMax(value = "1.0", message = "Tỷ lệ đỡ đáy không vượt quá 1")
     @Digits(integer = 1, fraction = 4)
     private BigDecimal minSupportRatio;
 
-    @Min(value = 0, message = "IMPORT_INVALID_PRIORITY")
-    @Max(value = 5, message = "IMPORT_INVALID_PRIORITY")
+    @Min(value = PackageLimits.MIN_PRIORITY, message = "IMPORT_INVALID_PRIORITY")
+    @Max(value = PackageLimits.MAX_PRIORITY, message = "IMPORT_INVALID_PRIORITY")
     @JsonDeserialize(using = PackageIntegerDeserializer.class)
     private Integer priority;
 
@@ -125,15 +129,20 @@ public class PackageRequest {
 
     @Size(max = 100)
     private String packingGroup;
-    /** Explicit clearing is opt-in; legacy null values still mean preserve on update. */
+    /**
+     * Explicit clearing is opt-in; legacy null values still mean preserve on
+     * update.
+     */
     @Size(max = 11)
     private List<String> clearFields;
 
     @AssertTrue(message = "INVALID_INPUT")
     @JsonIgnore
     public boolean isPackingClearValid() {
-        if (clearFields == null) return true;
-        if (clearFields.size() > 11 || new HashSet<>(clearFields).size() != clearFields.size()) return false;
+        if (clearFields == null)
+            return true;
+        if (clearFields.size() > 11 || new HashSet<>(clearFields).size() != clearFields.size())
+            return false;
         return clearFields.stream().allMatch(field -> field != null && switch (field) {
             case "orientation" -> orientation == null;
             case "uprightOnly" -> uprightOnly == null;
@@ -152,6 +161,7 @@ public class PackageRequest {
 
     /** Also enforce the contract for direct service callers before any writes. */
     public void validatePackingClearFields() {
-        if (!isPackingClearValid()) throw new IllegalArgumentException("INVALID_INPUT");
+        if (!isPackingClearValid())
+            throw new IllegalArgumentException("INVALID_INPUT");
     }
 }

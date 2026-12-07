@@ -185,10 +185,10 @@ public enum ErrorCode {
     PACKAGE_CODE_ALREADY_EXISTS("Mã kiện này đã tồn tại. Vui lòng nhập mã kiện khác.", HttpStatus.CONFLICT),
     PACKAGE_CODE_TOO_LONG("Mã kiện được tạo không được vượt quá 100 ký tự", HttpStatus.BAD_REQUEST),
     IMPORT_DUPLICATE_CODE("Mã kiện bị trùng lặp trong cùng file", HttpStatus.BAD_REQUEST),
-    IMPORT_INVALID_LENGTH("Chiều dài phải là số dương (> 0 cm)", HttpStatus.BAD_REQUEST),
-    IMPORT_INVALID_WIDTH("Chiều rộng phải là số dương (> 0 cm)", HttpStatus.BAD_REQUEST),
-    IMPORT_INVALID_HEIGHT("Chiều cao phải là số dương (> 0 cm)", HttpStatus.BAD_REQUEST),
-    IMPORT_INVALID_WEIGHT("Khối lượng phải là số dương (> 0 kg)", HttpStatus.BAD_REQUEST),
+    IMPORT_INVALID_LENGTH("Chiều dài phải lớn hơn 0 và không quá 1500 cm", HttpStatus.BAD_REQUEST),
+    IMPORT_INVALID_WIDTH("Chiều rộng phải lớn hơn 0 và không quá 1500 cm", HttpStatus.BAD_REQUEST),
+    IMPORT_INVALID_HEIGHT("Chiều cao phải lớn hơn 0 và không quá 1500 cm", HttpStatus.BAD_REQUEST),
+    IMPORT_INVALID_WEIGHT("Khối lượng phải lớn hơn 0 và không quá 20000 kg", HttpStatus.BAD_REQUEST),
     IMPORT_INVALID_HANDLING_CLASS("Loại hàng không hợp lệ. Chỉ chấp nhận: STANDARD, FRAGILE", HttpStatus.BAD_REQUEST),
     IMPORT_BLANK_DESTINATION("Điểm đến / nơi nhận hàng không được để trống", HttpStatus.BAD_REQUEST),
 
@@ -208,15 +208,15 @@ public enum ErrorCode {
             HttpStatus.BAD_REQUEST),
 
     IMPORT_INVALID_MAX_TOP_LOAD(
-            "Tải trọng đặt phía trên phải lớn hơn hoặc bằng 0 kg",
+            "Tải trên tối đa phải từ 0 đến 50000 kg",
             HttpStatus.BAD_REQUEST),
 
     IMPORT_INVALID_TOP_LOAD_CAPACITY(
-            "Sức chịu nén mặt trên phải từ 0 đến 9999999999.99 kg/m² và tối đa 2 chữ số thập phân",
+            "Sức chịu nén mặt trên phải từ 0 đến 50000 kg/m² và tối đa 2 chữ số thập phân",
             HttpStatus.BAD_REQUEST),
 
     IMPORT_INVALID_MAX_LAYERS(
-            "Số tầng tối đa phải là số nguyên lớn hơn hoặc bằng 1",
+            "Số tầng tối đa phải là số nguyên từ 1 đến 20",
             HttpStatus.BAD_REQUEST),
 
     IMPORT_INVALID_MIN_SUPPORT_RATIO(
@@ -224,8 +224,8 @@ public enum ErrorCode {
             HttpStatus.BAD_REQUEST),
 
     IMPORT_INVALID_PRIORITY(
-            "Độ ưu tiên phải là số nguyên từ 0 đến 5",
-            HttpStatus.BAD_REQUEST),
+        "Độ ưu tiên phải là số nguyên từ 0 đến 5",
+        HttpStatus.BAD_REQUEST),
 
     IMPORT_INVALID_ORIENTATION(
             "Hướng đặt kiện không hợp lệ",
@@ -278,6 +278,8 @@ public enum ErrorCode {
     OPTIMIZATION_SERVICE_UNAVAILABLE("Dịch vụ tối ưu xếp hàng không khả dụng", HttpStatus.SERVICE_UNAVAILABLE),
     INSUFFICIENT_CREDITS("Công ty không đủ credit để chạy tối ưu xếp hàng", HttpStatus.PAYMENT_REQUIRED),
     PACKING_PROFILE_ORIENTATION_INVALID("Packing profile orientation is invalid", HttpStatus.BAD_REQUEST),
+    PACKAGE_ORIENTATION_INVALID("Hướng đặt kiện không hợp lệ: để trống, hoặc danh sách mã 0–5 hay tên LWH, WLH, LHW, WHL, HLW, HWL ngăn bằng dấu phẩy", HttpStatus.BAD_REQUEST),
+    MUST_LOAD_EXCEEDS_VEHICLE("Hàng bắt buộc xếp của chuyến vượt sức chứa của xe; chưa chạy tối ưu và không trừ credit", HttpStatus.BAD_REQUEST),
     PINNED_SET_INVALID("Bộ kiện đã ghim không đứng vững; chưa chạy tối ưu và không trừ credit", HttpStatus.BAD_REQUEST),
     PLAN_STALE("Phương án lỗi thời: hàng, xe hoặc điểm giao của chuyến đã đổi sau khi tối ưu", HttpStatus.CONFLICT),
     MANUAL_EDIT_INVALID("Bản chỉnh tay không hợp lệ", HttpStatus.BAD_REQUEST),

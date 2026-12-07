@@ -101,7 +101,8 @@ def test_empty_plan_has_no_score():
     assert PS.score(problem, []).j == 0.0
 
 
-def test_abc_by_j_marks_duplicates(j_on):
+def test_abc_by_j_marks_duplicates(j_on, monkeypatch):
+    monkeypatch.setattr(settings, "PLAN_ALTERNATIVE_MAX_FEWER", 0)   # luật cũ; thiếu kiện xem test_phuong_an_it_kien.py
     problem, placements = hand_example()
     full = EngineOptimizationResponse(placements=placements)
     fewer = EngineOptimizationResponse(placements=placements[:2])
@@ -130,11 +131,25 @@ def test_pure_j_may_leave_a_package_behind(j_on, monkeypatch):
     assert [len(c.result.placements) for c in out] == [3, 2, 2]
 
 
-def test_flag_off_keeps_old_selection():
+def test_flag_off_keeps_old_selection(monkeypatch):
+    monkeypatch.setattr(settings, "PLAN_SCORE_J", False)
+
     assert settings.PLAN_SCORE_J is False
+
     problem, placements = hand_example()
-    out = pick_candidates([EngineOptimizationResponse(placements=placements)], problem.vehicle, problem)
-    assert all(c.profile is None and c.duplicate_of is None and c.result.plan_score is None for c in out)
+
+    out = pick_candidates(
+        [EngineOptimizationResponse(placements=placements)],
+        problem.vehicle,
+        problem
+    )
+
+    assert all(
+        c.profile is None
+        and c.duplicate_of is None
+        and c.result.plan_score is None
+        for c in out
+    )
 
 
 def test_placement_facts():

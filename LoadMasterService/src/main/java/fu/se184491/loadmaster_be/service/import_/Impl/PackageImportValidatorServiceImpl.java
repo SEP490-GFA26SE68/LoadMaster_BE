@@ -8,6 +8,8 @@ import fu.se184491.loadmaster_be.dto.response.RowWarning;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.repository.cargo.CargoPackageRepository;
 import fu.se184491.loadmaster_be.repository.cargo.PackageTypeRepository;
+import fu.se184491.loadmaster_be.service.cargo.PackageLimits;
+import fu.se184491.loadmaster_be.service.cargo.PackageOrientation;
 import fu.se184491.loadmaster_be.service.import_.PackageImportValidatorService;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
@@ -31,7 +33,8 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
     @Override
     public ImportPreviewResult validate(List<PackageImportRow> rows, Long companyId) {
         if (rows == null || rows.isEmpty()) {
-            return new ImportPreviewResult(0, 0, Collections.emptyList(), Collections.emptyList(), Collections.emptyList());
+            return new ImportPreviewResult(0, 0, Collections.emptyList(), Collections.emptyList(),
+                    Collections.emptyList());
         }
 
         List<RowError> errors = new ArrayList<>();
@@ -52,8 +55,7 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
                             row.rowIndex(),
                             "packageCode",
                             ErrorCode.IMPORT_DUPLICATE_CODE,
-                            "trùng với dòng " + originalRowIndex
-                    ));
+                            "trùng với dòng " + originalRowIndex));
                 } else {
                     seenCodes.put(code, row.rowIndex());
                 }
@@ -66,19 +68,23 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
 
             // Validate dimensions (lengthCm, widthCm, heightCm) & weightKg:
             // Must be valid number, > 0, and at most 2 decimal places after comma/dot
-            if (validateDimensionOrWeight(row.rowIndex(), "lengthCm", row.lengthCm(), ErrorCode.IMPORT_INVALID_LENGTH, errors)) {
+            if (validateDimensionOrWeight(row.rowIndex(), "lengthCm", row.lengthCm(),
+                    PackageLimits.MAX_DIMENSION_CM_VALUE, ErrorCode.IMPORT_INVALID_LENGTH, errors)) {
                 hasError = true;
             }
 
-            if (validateDimensionOrWeight(row.rowIndex(), "widthCm", row.widthCm(), ErrorCode.IMPORT_INVALID_WIDTH, errors)) {
+            if (validateDimensionOrWeight(row.rowIndex(), "widthCm", row.widthCm(),
+                    PackageLimits.MAX_DIMENSION_CM_VALUE, ErrorCode.IMPORT_INVALID_WIDTH, errors)) {
                 hasError = true;
             }
 
-            if (validateDimensionOrWeight(row.rowIndex(), "heightCm", row.heightCm(), ErrorCode.IMPORT_INVALID_HEIGHT, errors)) {
+            if (validateDimensionOrWeight(row.rowIndex(), "heightCm", row.heightCm(),
+                    PackageLimits.MAX_DIMENSION_CM_VALUE, ErrorCode.IMPORT_INVALID_HEIGHT, errors)) {
                 hasError = true;
             }
 
-            if (validateDimensionOrWeight(row.rowIndex(), "weightKg", row.weightKg(), ErrorCode.IMPORT_INVALID_WEIGHT, errors)) {
+            if (validateDimensionOrWeight(row.rowIndex(), "weightKg", row.weightKg(), PackageLimits.MAX_WEIGHT_KG_VALUE,
+                    ErrorCode.IMPORT_INVALID_WEIGHT, errors)) {
                 hasError = true;
             }
 
@@ -91,8 +97,7 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
                             row.rowIndex(),
                             "handlingClass",
                             ErrorCode.IMPORT_INVALID_HANDLING_CLASS,
-                            "'" + row.handlingClass() + "'"
-                    ));
+                            "'" + row.handlingClass() + "'"));
                     hasError = true;
                 }
             }
@@ -109,8 +114,7 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
                 addError(errors, new RowError(
                         row.rowIndex(),
                         "packageCode",
-                        ErrorCode.IMPORT_BLANK_PACKAGE_CODE
-                ));
+                        ErrorCode.IMPORT_BLANK_PACKAGE_CODE));
                 hasError = true;
             }
 
@@ -120,8 +124,7 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
                 addError(errors, new RowError(
                         row.rowIndex(),
                         "packageName",
-                        ErrorCode.IMPORT_INVALID_PACKAGE_NAME
-                ));
+                        ErrorCode.IMPORT_INVALID_PACKAGE_NAME));
                 hasError = true;
             }
 
@@ -131,66 +134,70 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
                 addError(errors, new RowError(
                         row.rowIndex(),
                         "quantity",
-                        ErrorCode.IMPORT_INVALID_QUANTITY
-                ));
+                        ErrorCode.IMPORT_INVALID_QUANTITY));
                 hasError = true;
             }
 
-            // Fragility level cannot be negative
+            // Mức dễ vỡ: số nguyên 0–5
             if (row.fragilityLevel() != null
-                    && (row.fragilityLevel() < 0 || row.fragilityLevel() > 5)) {
+                    && (row.fragilityLevel() < PackageLimits.MIN_FRAGILITY_LEVEL
+                            || row.fragilityLevel() > PackageLimits.MAX_FRAGILITY_LEVEL)) {
                 addError(errors, new RowError(
                         row.rowIndex(),
                         "fragilityLevel",
-                        ErrorCode.IMPORT_INVALID_FRAGILITY_LEVEL
-                ));
+                        ErrorCode.IMPORT_INVALID_FRAGILITY_LEVEL));
                 hasError = true;
             }
 
-            if (row.priority() != null && (row.priority() < 0 || row.priority() > 5)) {
-                addError(errors, new RowError(row.rowIndex(), "priority", ErrorCode.IMPORT_INVALID_PRIORITY));
-                hasError = true;
-            }
-
-            // Maximum top load cannot be negative
+            // Tải trên tối đa: 0–50000 kg
             if (row.maxTopLoadKg() != null
-                    && row.maxTopLoadKg()
-                    .compareTo(BigDecimal.ZERO) < 0) {
+                    && (row.maxTopLoadKg().compareTo(BigDecimal.ZERO) < 0
+                            || row.maxTopLoadKg().compareTo(PackageLimits.MAX_TOP_LOAD_VALUE) > 0)) {
                 addError(errors, new RowError(
                         row.rowIndex(),
                         "maxTopLoadKg",
-                        ErrorCode.IMPORT_INVALID_MAX_TOP_LOAD
-                ));
+                        ErrorCode.IMPORT_INVALID_MAX_TOP_LOAD));
                 hasError = true;
             }
 
-            // Maximum layers must be >= 1 when provided
+            // Số tầng tối đa: số nguyên 1–20
             if (row.maxLayers() != null
-                    && row.maxLayers() < 1) {
+                    && (row.maxLayers() < PackageLimits.MIN_LAYERS
+                            || row.maxLayers() > PackageLimits.MAX_LAYERS)) {
                 addError(errors, new RowError(
                         row.rowIndex(),
                         "maxLayers",
-                        ErrorCode.IMPORT_INVALID_MAX_LAYERS
-                ));
+                        ErrorCode.IMPORT_INVALID_MAX_LAYERS));
+                hasError = true;
+            }
+
+            // Độ ưu tiên: số nguyên 0–5
+            if (row.priority() != null
+                    && (row.priority() < PackageLimits.MIN_PRIORITY
+                            || row.priority() > PackageLimits.MAX_PRIORITY)) {
+                addError(errors, new RowError(
+                        row.rowIndex(),
+                        "priority",
+                        ErrorCode.IMPORT_INVALID_PRIORITY));
                 hasError = true;
             }
 
             // Support ratio must be between 0 and 1
             if (row.minSupportRatio() != null
                     && (row.minSupportRatio()
-                    .compareTo(BigDecimal.ZERO) < 0
-                    || row.minSupportRatio()
-                    .compareTo(BigDecimal.ONE) > 0)) {
+                            .compareTo(BigDecimal.ZERO) < 0
+                            || row.minSupportRatio()
+                                    .compareTo(BigDecimal.ONE) > 0)) {
                 addError(errors, new RowError(
                         row.rowIndex(),
                         "minSupportRatio",
-                        ErrorCode.IMPORT_INVALID_MIN_SUPPORT_RATIO
-                ));
+                        ErrorCode.IMPORT_INVALID_MIN_SUPPORT_RATIO));
                 hasError = true;
             }
 
             if (row.minSupportRatio() != null && row.minSupportRatio().stripTrailingZeros().scale() > 4) {
-                addError(errors, new RowError(row.rowIndex(), "minSupportRatio", ErrorCode.IMPORT_INVALID_MIN_SUPPORT_RATIO));
+                addError(errors,
+                        new RowError(row.rowIndex(), "minSupportRatio", ErrorCode.IMPORT_INVALID_MIN_SUPPORT_RATIO));
                 hasError = true;
             }
             if (row.maxTopLoadKg() != null && (row.maxTopLoadKg().stripTrailingZeros().scale() > 2
@@ -200,10 +207,13 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
             }
 
             BigDecimal sigma = row.topLoadCapacityKgM2();
+
             if (sigma != null && (sigma.signum() < 0
-                    || sigma.compareTo(new BigDecimal("9999999999.99")) > 0
+                    || sigma.compareTo(PackageLimits.MAX_TOP_LOAD_CAPACITY_VALUE) > 0
                     || sigma.scale() > 2)) {
-                addError(errors, new RowError(row.rowIndex(), "topLoadCapacityKgM2",
+                addError(errors, new RowError(
+                        row.rowIndex(),
+                        "topLoadCapacityKgM2",
                         ErrorCode.IMPORT_INVALID_TOP_LOAD_CAPACITY));
                 hasError = true;
             }
@@ -214,21 +224,16 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
                 addError(errors, new RowError(
                         row.rowIndex(),
                         "packingGroup",
-                        ErrorCode.IMPORT_INVALID_PACKING_GROUP
-                ));
+                        ErrorCode.IMPORT_INVALID_PACKING_GROUP));
                 hasError = true;
             }
 
-            // Orientation length matches the entity.
-            // Allowed orientation values will be checked later.
-            if (row.orientation() != null
-                    && (row.orientation().length() > 100 || !row.orientation().matches(
-                    fu.se184491.loadmaster_be.dto.request.cargo.PackageRequest.ORIENTATION_PATTERN))) {
+            // Hướng đặt: cùng định dạng mà OptimizeService đọc được
+            if (!PackageOrientation.isValid(row.orientation())) {
                 addError(errors, new RowError(
                         row.rowIndex(),
                         "orientation",
-                        ErrorCode.IMPORT_INVALID_ORIENTATION
-                ));
+                        ErrorCode.IMPORT_INVALID_ORIENTATION));
                 hasError = true;
             }
             if (row.packageCode() != null
@@ -237,8 +242,7 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
                         row.rowIndex(),
                         "packageCode",
                         ErrorCode.INVALID_INPUT,
-                        "Mã kiện vượt quá 100 ký tự"
-                ));
+                        "Mã kiện vượt quá 100 ký tự"));
                 hasError = true;
             }
 
@@ -248,8 +252,7 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
                         row.rowIndex(),
                         "destination",
                         ErrorCode.INVALID_INPUT,
-                        "Điểm đến vượt quá 255 ký tự"
-                ));
+                        "Điểm đến vượt quá 255 ký tự"));
                 hasError = true;
             }
 
@@ -261,18 +264,16 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
 
                 boolean exists = companyId != null
                         && packageTypeRepository
-                        .existsByCompanyIdAndTypeCodeIgnoreCase(
-                                companyId,
-                                typeCode
-                        );
+                                .existsByCompanyIdAndTypeCodeIgnoreCase(
+                                        companyId,
+                                        typeCode);
 
                 if (!exists) {
                     addError(errors, new RowError(
                             row.rowIndex(),
                             "packageTypeCode",
                             ErrorCode.IMPORT_PACKAGE_TYPE_NOT_FOUND,
-                            "'" + typeCode + "'"
-                    ));
+                            "'" + typeCode + "'"));
                     hasError = true;
                 }
             }
@@ -281,7 +282,6 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
                 validRows.add(row);
             }
         }
-
 
         // 3. Validate generated physical package codes.
         // Must follow the same naming convention as Confirm Import.
@@ -310,8 +310,7 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
                         row.rowIndex(),
                         "quantity",
                         ErrorCode.BATCH_SIZE_LIMIT_EXCEEDED,
-                        "Tổng số kiện vật lý vượt quá 1000"
-                ));
+                        "Tổng số kiện vật lý vượt quá 1000"));
                 generatedCodeErrorRows.add(row.rowIndex());
                 continue;
             }
@@ -321,16 +320,14 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
                 String generatedCode = buildPhysicalPackageCode(
                         row.packageCode(),
                         quantity,
-                        i
-                );
+                        i);
 
                 if (generatedCode.length() > 100) {
                     addError(errors, new RowError(
                             row.rowIndex(),
                             "packageCode",
                             ErrorCode.INVALID_INPUT,
-                            "Mã kiện sau khi sinh vượt quá 100 ký tự"
-                    ));
+                            "Mã kiện sau khi sinh vượt quá 100 ký tự"));
                     generatedCodeErrorRows.add(row.rowIndex());
                     break;
                 }
@@ -341,8 +338,7 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
                 // Duplicate generated code within this import file.
                 Integer originalRow = generatedCodeOwners.putIfAbsent(
                         normalizedCode,
-                        row.rowIndex()
-                );
+                        row.rowIndex());
 
                 if (originalRow != null) {
                     addError(errors, new RowError(
@@ -350,8 +346,7 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
                             "packageCode",
                             ErrorCode.IMPORT_DUPLICATE_GENERATED_CODE,
                             "'" + generatedCode
-                                    + "' trùng với dòng " + originalRow
-                    ));
+                                    + "' trùng với dòng " + originalRow));
                     generatedCodeErrorRows.add(row.rowIndex());
                     continue;
                 }
@@ -359,14 +354,13 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
                 // Duplicate generated code in this company's DB.
                 if (companyId != null) {
                     Long existingCount = entityManager.createQuery(
-                                    """
+                            """
                                     SELECT COUNT(p)
                                     FROM CargoPackage p
                                     WHERE p.company.id = :companyId
                                       AND UPPER(p.packageCode) = :code
                                     """,
-                                    Long.class
-                            )
+                            Long.class)
                             .setParameter("companyId", companyId)
                             .setParameter("code", normalizedCode)
                             .getSingleResult();
@@ -377,8 +371,7 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
                                 "packageCode",
                                 ErrorCode.IMPORT_DUPLICATE_GENERATED_CODE,
                                 "'" + generatedCode
-                                        + "' đã tồn tại trong hệ thống"
-                        ));
+                                        + "' đã tồn tại trong hệ thống"));
                         generatedCodeErrorRows.add(row.rowIndex());
                     }
                 }
@@ -387,41 +380,37 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
 
         // Remove rows with generated-code errors from validRows.
         validRows.removeIf(
-                row -> generatedCodeErrorRows.contains(row.rowIndex())
-        );
-
+                row -> generatedCodeErrorRows.contains(row.rowIndex()));
 
         return new ImportPreviewResult(
                 rows.size(),
                 validRows.size(),
                 errors,
                 warnings,
-                validRows
-        );
+                validRows);
     }
 
     private boolean validateDimensionOrWeight(
             int rowIndex,
             String fieldName,
             BigDecimal value,
+            BigDecimal max,
             ErrorCode nonPositiveErrorCode,
-            List<RowError> errors
-    ) {
+            List<RowError> errors) {
         if (PackageImportRow.INVALID_NUMBER_SENTINEL.equals(value)) {
             addError(errors, new RowError(
                     rowIndex,
                     fieldName,
-                    ErrorCode.IMPORT_INVALID_NUMBER_FORMAT
-            ));
+                    ErrorCode.IMPORT_INVALID_NUMBER_FORMAT));
             return true;
         }
 
-        if (value == null || value.compareTo(BigDecimal.ZERO) <= 0) {
+        // Ngoài khoảng (0, max]: cùng mã lỗi của ô, câu lỗi nói cả hai biên.
+        if (value == null || value.compareTo(BigDecimal.ZERO) <= 0 || value.compareTo(max) > 0) {
             addError(errors, new RowError(
                     rowIndex,
                     fieldName,
-                    nonPositiveErrorCode
-            ));
+                    nonPositiveErrorCode));
             return true;
         }
 
@@ -430,8 +419,7 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
                     rowIndex,
                     fieldName,
                     ErrorCode.IMPORT_DECIMAL_SCALE_EXCEEDED,
-                    "'" + value.toPlainString() + "'"
-            ));
+                    "'" + value.toPlainString() + "'"));
             return true;
         }
 
@@ -449,15 +437,13 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
                 error.rowIndex(),
                 error.field(),
                 error.errorCode().name(),
-                error.message()
-        );
+                error.message());
     }
 
     private static String buildPhysicalPackageCode(
             String baseCode,
             int quantity,
-            int index
-    ) {
+            int index) {
         String code = baseCode.trim();
 
         if (quantity == 1) {
@@ -467,7 +453,6 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
         return code + "-" + String.format(
                 Locale.ROOT,
                 "%03d",
-                index
-        );
+                index);
     }
 }

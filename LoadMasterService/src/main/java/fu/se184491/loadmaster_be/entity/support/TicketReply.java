@@ -33,7 +33,6 @@ public class TicketReply {
     @Column(name = "message", columnDefinition = "TEXT", nullable = false)
     private String message;
 
-    @Convert(converter = SupportTicket.LocalDateTimeSecondsConverter.class)
-    @Column(name = "created_at", length = 19, columnDefinition = "varchar(19)", nullable = false)
+    @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 }

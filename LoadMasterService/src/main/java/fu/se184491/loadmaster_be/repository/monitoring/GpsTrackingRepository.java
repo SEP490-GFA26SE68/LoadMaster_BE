@@ -13,7 +13,7 @@ import java.util.Optional;
 @Repository
 public interface GpsTrackingRepository extends JpaRepository<GpsTracking, Long> {
 
-    Optional<GpsTracking> findFirstByTripIdOrderByRecordedAtDesc(Long tripId);
+    Optional<GpsTracking> findFirstByTripIdOrderByRecordedAtDescIdDesc(Long tripId);
 
     List<GpsTracking> findByTripIdOrderByRecordedAtAsc(Long tripId);
 

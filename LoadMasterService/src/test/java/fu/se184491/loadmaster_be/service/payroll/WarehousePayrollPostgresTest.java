@@ -118,11 +118,13 @@ class WarehousePayrollPostgresTest {
         postgres.start();
         context = new AnnotationConfigApplicationContext(Config.class);
         sql = new JdbcTemplate(context.getBean(DataSource.class));
-        // Bảng lương kho do ddl-auto tạo được thay bằng đúng V54 rồi V68, để test chạy trên schema thật của production.
+        // Bảng lương kho do ddl-auto tạo được thay bằng đúng V54, V68 rồi V71, để test chạy trên schema thật của production.
         sql.execute("DROP TABLE warehouse_payroll_trip_lines, warehouse_payrolls, warehouse_payroll_periods,"
                 + " warehouse_base_salary_overrides, company_warehouse_payroll_rates CASCADE");
         applySql(V54);
         applySql(V68);
+        // V71: cột thời gian varchar(19) của V54 thành timestamp(0) giờ VN, như trên production
+        fu.se184491.loadmaster_be.support.TimestampMigration.apply(sql);
         service = context.getBean(WarehousePayrollService.class);
     }
 
@@ -154,7 +156,7 @@ class WarehousePayrollPostgresTest {
                 {20L, 2L, "WAREHOUSE_WORKER", "ACTIVE"}, {21L, 2L, "DRIVER", "ACTIVE"}};
         for (Object[] u : users) {
             sql.update("INSERT INTO users(id,company_id,keycloak_id,email,full_name,user_role_type,status,created_at,updated_at)"
-                    + " VALUES(?,?,?,?,?,?,?,?,?)", u[0], u[1], "kc-" + u[0], u[0] + "@example.test", "Người " + u[0],
+                    + " VALUES(?,?,?,?,?,?,?,CAST(? AS timestamp),CAST(? AS timestamp))", u[0], u[1], "kc-" + u[0], u[0] + "@example.test", "Người " + u[0],
                     u[2], u[3], stamp, stamp);
         }
         sql.update("INSERT INTO vehicle_types(id,company_id,name,inner_length,inner_width,inner_height,max_payload_kg,"

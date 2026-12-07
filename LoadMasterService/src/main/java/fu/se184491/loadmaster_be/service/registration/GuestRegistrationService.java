@@ -20,6 +20,10 @@ public interface GuestRegistrationService {
 
     GuestRegistrationSessionResponse acceptPolicy(AcceptPolicyRequest request, String ipAddress);
 
+    default GuestRegistrationSessionResponse acceptPolicy(AcceptPolicyRequest request, String ipAddress, String signerDevice) {
+        return acceptPolicy(request, ipAddress);
+    }
+
     PaymentLinkResponse initPayment(InitPaymentRequest request, String ipAddress);
 
     Map<String, String> handlePaymentCallback(Map<String, String> params);

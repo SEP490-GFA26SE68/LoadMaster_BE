@@ -52,7 +52,8 @@ public class GuestRegistrationController {
             HttpServletRequest servletRequest
     ) {
         String ipAddress = clientIpResolver.resolveIpv4(servletRequest);
-        GuestRegistrationSessionResponse response = guestRegistrationService.acceptPolicy(request, ipAddress);
+        String userAgent = servletRequest.getHeader("User-Agent");
+        GuestRegistrationSessionResponse response = guestRegistrationService.acceptPolicy(request, ipAddress, userAgent);
         return ResponseEntity.ok(response);
     }
 

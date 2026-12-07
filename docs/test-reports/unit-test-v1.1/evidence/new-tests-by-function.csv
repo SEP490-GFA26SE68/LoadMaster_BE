@@ -1,0 +1,730 @@
+﻿Function code,Use case (SRS),Repository,Test file,Test name,Status
+RerunOptimization,UC-23,LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/optimization/LoadingOptimizationControllerTest.java,withoutRerunUsesInitialAdmission,passed
+RerunOptimization,UC-23,LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/optimization/LoadingOptimizationControllerTest.java,jobStatusCarriesRerunFlag,passed
+RerunOptimization,UC-23,LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/optimization/LoadingOptimizationControllerTest.java,rerunBodyUsesRerunAdmission,passed
+RerunOptimization,UC-23,LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/optimization/LoadingOptimizationControllerTest.java,rerunWithPinsIsRejected,passed
+RerunOptimization,UC-23,LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/optimization/LoadingOptimizationControllerTest.java,rerunNotAvailableIsConflict,passed
+RerunOptimization,UC-23,LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/repository/optimization/LoadPlanReadRepositoryTest.java,alternativePlanNamesTheLabelHoldingTheBestLayoutOfItsProfile,passed
+RerunOptimization,UC-23,LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/repository/optimization/LoadPlanReadRepositoryTest.java,jobStatusReadsRerunFromSeed,passed
+RerunOptimization,UC-23,LoadMaster_BE,OptimizeService/tests/test_run_seed.py,test_chain_seed_without_job_seed_keeps_old_values,passed
+RerunOptimization,UC-23,LoadMaster_BE,OptimizeService/tests/test_run_seed.py,test_chain_seed_is_deterministic_and_differs_between_job_seeds,passed
+RerunOptimization,UC-23,LoadMaster_BE,OptimizeService/tests/test_run_seed.py,test_sa_chains_keep_old_seeds_without_job_seed,passed
+RerunOptimization,UC-23,LoadMaster_BE,OptimizeService/tests/test_run_seed.py,test_sa_chains_follow_job_seed,passed
+RerunOptimization,UC-23,LoadMaster_BE,OptimizeService/tests/test_run_seed.py,test_sa_parallel_chains_receive_job_seed,passed
+RerunOptimization,UC-23,LoadMaster_BE,OptimizeService/tests/test_run_seed.py,test_ultimate_chains_keep_old_seeds_without_job_seed,passed
+RerunOptimization,UC-23,LoadMaster_BE,OptimizeService/tests/test_run_seed.py,test_ultimate_chains_follow_job_seed,passed
+RerunOptimization,UC-23,LoadMaster_BE,OptimizeService/tests/test_run_seed.py,test_ultimate_parallel_chains_receive_job_seed,passed
+RerunOptimization,UC-23,LoadMaster_BE,OptimizeService/tests/test_run_seed.py,test_problem_request_carries_job_seed[None],passed
+RerunOptimization,UC-23,LoadMaster_BE,OptimizeService/tests/test_run_seed.py,test_problem_request_carries_job_seed[31337],passed
+RerunOptimization,UC-23,LoadMaster_FE,src/features/trips/RunRerun.backend.dom.test.tsx,"xác nhận rồi gửi đúng một lần { rerun: true } kèm Idempotency-Key, hộp chạy, rồi mở So sánh của lần chạy mới",passed
+RerunOptimization,UC-23,LoadMaster_FE,src/features/trips/RunRerun.backend.dom.test.tsx,máy chủ chưa có giá chạy lại: không có nút,passed
+RerunOptimization,UC-23,LoadMaster_FE,src/features/trips/RunRerun.backend.dom.test.tsx,không có nút: quản lý công ty không có optimization.run,passed
+RerunOptimization,UC-23,LoadMaster_FE,src/features/trips/RunRerun.backend.dom.test.tsx,không có nút: phương án đã lỗi thời,passed
+RerunOptimization,UC-23,LoadMaster_FE,src/features/trips/RunRerun.backend.dom.test.tsx,không có nút: chuyến không còn Đã lập kế hoạch,passed
+RerunOptimization,UC-23,LoadMaster_FE,src/features/trips/RunRerun.backend.dom.test.tsx,hết credit cho lần chạy lại: nút mờ kèm lý do,passed
+RerunOptimization,UC-23,LoadMaster_FE,src/features/trips/RunRerun.backend.dom.test.tsx,"409 OPTIMIZATION_RERUN_NOT_AVAILABLE: câu của app, không giữ khoá, không gửi lại",passed
+RerunOptimization,UC-23,LoadMaster_FE,src/features/trips/RunRerun.backend.dom.test.tsx,402 hết credit: câu PAYMENT_REQUIRED sẵn có,passed
+RerunOptimization,UC-23,LoadMaster_FE,src/features/optimization/optimization-credit-api.test.ts,rerun with a new seed: priced only when the server sends rerunOptimizationCost; blocks by its own price,passed
+RerunOptimization,UC-23,LoadMaster_FE,src/features/optimization/optimization-backend-api.test.ts,"rerun sends { rerun: true } as JSON with the same key, never together with kept pins",passed
+RerunOptimization,UC-23,LoadMaster_FE,src/features/optimization/BackendOptimizationSetupPage.dom.test.tsx,"402 (no job, nothing reserved) says why, drops the stored action, and the next click is a new action with a new key",passed
+RerunOptimization,UC-23,LoadMaster_FE,src/features/optimization/BackendOptimizationSetupPage.backend.dom.test.tsx,"mở được màn thì có nút quay lại về chuyến, qua mã chuyến trên đường dẫn",passed
+RerunOptimization,UC-23,LoadMaster_FE,src/features/optimization/BackendOptimizationSetupPage.backend.dom.test.tsx,đọc chuyến lỗi: vẫn có dải trời với đường dẫn và nút quay lại về chuyến,passed
+RerunOptimization,UC-23,LoadMaster_FE,src/features/optimization/BackendOptimizationSetupPage.backend.dom.test.tsx,mã chuyến trên đường dẫn không tìm được: vẫn có lối về chuyến và danh sách chuyến,passed
+CompareDistinctPlansABC,UC-22,LoadMaster_BE,OptimizeService/tests/test_phuong_an_khac_nhau.py,test_precondition_one_layout_wins_every_profile,passed
+CompareDistinctPlansABC,UC-22,LoadMaster_BE,OptimizeService/tests/test_phuong_an_khac_nhau.py,test_three_different_layouts_when_one_wins_every_profile,passed
+CompareDistinctPlansABC,UC-22,LoadMaster_BE,OptimizeService/tests/test_phuong_an_khac_nhau.py,test_alternative_keeps_its_own_score_and_names_the_winner,passed
+CompareDistinctPlansABC,UC-22,LoadMaster_BE,OptimizeService/tests/test_phuong_an_khac_nhau.py,test_no_other_layout_left_is_still_a_duplicate,passed
+CompareDistinctPlansABC,UC-22,LoadMaster_BE,OptimizeService/tests/test_phuong_an_khac_nhau.py,test_same_placements_twice_is_not_another_layout,passed
+CompareDistinctPlansABC,UC-22,LoadMaster_BE,OptimizeService/tests/test_phuong_an_khac_nhau.py,test_alternative_never_places_fewer_packages,passed
+CompareDistinctPlansABC,UC-22,LoadMaster_BE,OptimizeService/tests/test_phuong_an_khac_nhau.py,test_profile_with_its_own_best_layout_has_no_winner_note,passed
+CompareDistinctPlansABC,UC-22,LoadMaster_FE,src/features/optimization/plan-score.backend.test.ts,phương án thay thế: nhãn đang giữ cách xếp tốt nhất của hồ sơ và điểm của cách đó,passed
+CompareDistinctPlansABC,UC-22,LoadMaster_FE,src/features/trips/PlanScore.backend.dom.test.tsx,"phương án thay thế mang nhãn ""Cách xếp kế tiếp"" và nói phương án nào hơn nó theo chính hồ sơ của nó",passed
+CompareDistinctPlansABC,UC-22,LoadMaster_FE,src/features/optimization/ServerAlgorithms.backend.dom.test.tsx,"Lumo Ultimate (mã LUMO_ULTIMATE của gói ULTIMATE) có tên đọc được, không hiện nguyên mã",passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_problem_keeps_obstacles_and_round_trips,passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_state_rejects_points_inside_an_obstacle,passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_obstacle_blocks_exit_when_package_cannot_be_lifted_over_it,passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_load_bearing_obstacle_supports_a_package,passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_non_bearing_obstacle_supports_nothing,passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_extreme_points_start_around_obstacles,passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_validator_reports_obstacle_overlap_and_non_bearing_rest,passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_unload_path_is_blocked_by_an_obstacle,passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_lmai_builds_obstacle_problems_that_pass_service_rules[False-True-0],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_lmai_builds_obstacle_problems_that_pass_service_rules[False-True-1],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_lmai_builds_obstacle_problems_that_pass_service_rules[False-True-2],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_lmai_builds_obstacle_problems_that_pass_service_rules[False-True-3],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_lmai_builds_obstacle_problems_that_pass_service_rules[False-True-4],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_lmai_builds_obstacle_problems_that_pass_service_rules[False-True-5],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_lmai_builds_obstacle_problems_that_pass_service_rules[False-False-0],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_lmai_builds_obstacle_problems_that_pass_service_rules[False-False-1],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_lmai_builds_obstacle_problems_that_pass_service_rules[False-False-2],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_lmai_builds_obstacle_problems_that_pass_service_rules[False-False-3],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_lmai_builds_obstacle_problems_that_pass_service_rules[False-False-4],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_lmai_builds_obstacle_problems_that_pass_service_rules[False-False-5],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_lmai_builds_obstacle_problems_that_pass_service_rules[True-True-0],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_lmai_builds_obstacle_problems_that_pass_service_rules[True-True-1],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_lmai_builds_obstacle_problems_that_pass_service_rules[True-True-2],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_lmai_builds_obstacle_problems_that_pass_service_rules[True-True-3],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_lmai_builds_obstacle_problems_that_pass_service_rules[True-True-4],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_lmai_builds_obstacle_problems_that_pass_service_rules[True-True-5],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_lmai_builds_obstacle_problems_that_pass_service_rules[True-False-0],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_lmai_builds_obstacle_problems_that_pass_service_rules[True-False-1],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_lmai_builds_obstacle_problems_that_pass_service_rules[True-False-2],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_lmai_builds_obstacle_problems_that_pass_service_rules[True-False-3],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_lmai_builds_obstacle_problems_that_pass_service_rules[True-False-4],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_lmai_builds_obstacle_problems_that_pass_service_rules[True-False-5],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_obstacles.py,test_obstacle_job_no_longer_falls_back_to_old_builder,passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_ultimate.py,test_defaults_and_model_file,passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_ultimate.py,test_tier_lists_lumo_ultimate_only_under_measured_conditions[True-True-True-True],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_ultimate.py,test_tier_lists_lumo_ultimate_only_under_measured_conditions[False-True-True-False],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_ultimate.py,test_tier_lists_lumo_ultimate_only_under_measured_conditions[True-False-True-False],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_ultimate.py,test_tier_lists_lumo_ultimate_only_under_measured_conditions[True-True-False-False],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_ultimate.py,test_plans_beat_m9_and_pass_service_rules[0],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_ultimate.py,test_plans_beat_m9_and_pass_service_rules[1],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_ultimate.py,test_plans_beat_m9_and_pass_service_rules[2],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_ultimate.py,test_respects_deadline,passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_ultimate.py,test_seconds_per_profile_short_for_small_trips[0-10.0-4.0],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_ultimate.py,test_seconds_per_profile_short_for_small_trips[3-10.0-4.0],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_ultimate.py,test_seconds_per_profile_short_for_small_trips[12-10.0-4.0],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_ultimate.py,test_seconds_per_profile_short_for_small_trips[13-10.0-10.0],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_ultimate.py,test_seconds_per_profile_short_for_small_trips[40-10.0-10.0],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_ultimate.py,test_seconds_per_profile_short_for_small_trips[250-10.0-10.0],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_ultimate.py,test_seconds_per_profile_short_for_small_trips[3-1.5-1.5],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_ultimate.py,test_seconds_per_profile_short_for_small_trips[30-1.5-1.5],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_ultimate.py,test_chain_budget_follows_package_count[4-4.0],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_ultimate.py,test_chain_budget_follows_package_count[12-4.0],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_ultimate.py,test_chain_budget_follows_package_count[13-10.0],passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_ultimate.py,test_skips_without_start_budget_or_j,passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_ultimate.py,test_ultimate_job_runs_lumo_ultimate_instead_of_lumo_r_and_sa,passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_ultimate.py,test_failure_falls_back_to_old_ultimate,passed
+SolverObstaclesUltimateTier,UC-18,LoadMaster_BE,OptimizeService/tests/test_lmai_ultimate.py,test_flag_off_keeps_old_ultimate,passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_flag_default_off_and_documented,passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_flag_zero_creates_no_process,passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_m9_builds_same_in_parallel[ngau-nhien-0],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_m9_builds_same_in_parallel[ngau-nhien-1],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_m9_builds_same_in_parallel[ngau-nhien-2],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_m9_builds_same_in_parallel[ngau-nhien-3],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_m9_builds_same_in_parallel[ngau-nhien-4],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_m9_builds_same_in_parallel[ngau-nhien-5],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_m9_builds_same_in_parallel[ngau-nhien-6],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_m9_builds_same_in_parallel[ngau-nhien-7],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_m9_builds_same_in_parallel[ngau-nhien-8],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_m9_builds_same_in_parallel[ngau-nhien-9],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_m9_builds_same_in_parallel[ngau-nhien-10],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_m9_builds_same_in_parallel[ngau-nhien-11],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_m9_builds_same_in_parallel[vat-can-0],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_m9_builds_same_in_parallel[vat-can-1],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_m9_builds_same_in_parallel[vat-can-2],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_m9_builds_same_in_parallel[vat-can-3],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_m9_builds_same_in_parallel[vat-can-4],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_m9_builds_same_in_parallel[ghim-0],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_m9_builds_same_in_parallel[ghim-1],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_m9_builds_same_in_parallel[ghim-2],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lumo_ultimate_same_in_parallel[ngau-nhien-0],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lumo_ultimate_same_in_parallel[ngau-nhien-1],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lumo_ultimate_same_in_parallel[ngau-nhien-2],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lumo_ultimate_same_in_parallel[ngau-nhien-3],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lumo_ultimate_same_in_parallel[ngau-nhien-4],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lumo_ultimate_same_in_parallel[ngau-nhien-5],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lumo_ultimate_same_in_parallel[ngau-nhien-6],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lumo_ultimate_same_in_parallel[ngau-nhien-7],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lumo_ultimate_same_in_parallel[ngau-nhien-8],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lumo_ultimate_same_in_parallel[ngau-nhien-9],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lumo_ultimate_same_in_parallel[ngau-nhien-10],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lumo_ultimate_same_in_parallel[ngau-nhien-11],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lumo_ultimate_same_in_parallel[vat-can-0],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lumo_ultimate_same_in_parallel[vat-can-1],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lumo_ultimate_same_in_parallel[vat-can-2],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lumo_ultimate_same_in_parallel[vat-can-3],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lumo_ultimate_same_in_parallel[vat-can-4],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lumo_ultimate_same_in_parallel[ghim-0],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lumo_ultimate_same_in_parallel[ghim-1],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lumo_ultimate_same_in_parallel[ghim-2],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lmai_sa_same_in_parallel[ngau-nhien-0-True],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lmai_sa_same_in_parallel[ngau-nhien-1-True],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lmai_sa_same_in_parallel[ngau-nhien-2-True],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lmai_sa_same_in_parallel[ngau-nhien-3-True],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lmai_sa_same_in_parallel[ngau-nhien-4-True],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lmai_sa_same_in_parallel[ngau-nhien-5-True],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lmai_sa_same_in_parallel[ngau-nhien-6-True],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lmai_sa_same_in_parallel[ngau-nhien-7-True],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lmai_sa_same_in_parallel[ngau-nhien-8-True],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lmai_sa_same_in_parallel[ngau-nhien-9-True],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lmai_sa_same_in_parallel[ngau-nhien-10-True],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lmai_sa_same_in_parallel[ngau-nhien-11-True],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lmai_sa_same_in_parallel[vat-can-0-True],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lmai_sa_same_in_parallel[vat-can-1-True],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lmai_sa_same_in_parallel[vat-can-2-True],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lmai_sa_same_in_parallel[vat-can-3-True],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lmai_sa_same_in_parallel[vat-can-4-True],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lmai_sa_same_in_parallel[ghim-0-True],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lmai_sa_same_in_parallel[ghim-1-True],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lmai_sa_same_in_parallel[ghim-2-True],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lmai_sa_same_in_parallel[ngau-nhien-0-False],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lmai_sa_same_in_parallel[ngau-nhien-3-False],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lmai_sa_same_in_parallel[vat-can-1-False],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_job_same_in_parallel[PRO-ngau-nhien-0],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_job_same_in_parallel[PRO-vat-can-1],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_job_same_in_parallel[PRO-ngau-nhien-5],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_job_same_in_parallel[ULTIMATE-ngau-nhien-1],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_job_same_in_parallel[ULTIMATE-vat-can-2],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_job_same_in_parallel[ULTIMATE-ngau-nhien-6],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_no_free_slot_runs_chains_inline[3],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_no_free_slot_runs_chains_inline[2],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_dead_worker_reruns_inline_and_pool_is_recreated[ultimate_chain],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_dead_worker_reruns_inline_and_pool_is_recreated[sa_chain],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_dead_worker_reruns_inline_and_pool_is_recreated[build_timed],passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_parallel_chains_respect_step_deadline,passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_child_deadline_counts_time_waiting_to_start,passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_lifespan_warms_up_and_closes_pool,passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_warm_up_starts_workers_and_shutdown_stops_them,passed
+ParallelCandidateSolving,UC-18,LoadMaster_BE,OptimizeService/tests/test_toi_uu_song_song.py,test_hung_worker_is_abandoned_at_step_deadline,passed
+FastUnloadFeasibilityCheck,UC-25,LoadMaster_BE,OptimizeService/tests/test_unload_fast.py,test_same_verdict_as_before_on_random_plans,passed
+FastUnloadFeasibilityCheck,UC-25,LoadMaster_BE,OptimizeService/tests/test_unload_fast.py,test_package_blocked_forever_fails_before_search[True-LIFO_BLOCKED],passed
+FastUnloadFeasibilityCheck,UC-25,LoadMaster_BE,OptimizeService/tests/test_unload_fast.py,test_package_blocked_forever_fails_before_search[False-MULTI_DROP_LIFO_VIOLATION],passed
+FastUnloadFeasibilityCheck,UC-25,LoadMaster_BE,OptimizeService/tests/test_unload_fast.py,test_greedy_unloads_plan_deeper_than_recursion_limit,passed
+FastUnloadFeasibilityCheck,UC-25,LoadMaster_BE,OptimizeService/tests/test_unload_fast.py,test_greedy_returns_the_dfs_sequence,passed
+FastUnloadFeasibilityCheck,UC-25,LoadMaster_BE,OptimizeService/tests/test_unload_fast.py,test_remote_result_checks_share_one_deadline,passed
+FastUnloadFeasibilityCheck,UC-25,LoadMaster_BE,OptimizeService/tests/test_lmai_unload_fast.py,test_same_verdict_as_before_and_as_backend_on_random_plans,passed
+FastUnloadFeasibilityCheck,UC-25,LoadMaster_BE,OptimizeService/tests/test_lmai_unload_fast.py,test_package_blocked_forever_fails_before_search[True-LIFO_BLOCKED],passed
+FastUnloadFeasibilityCheck,UC-25,LoadMaster_BE,OptimizeService/tests/test_lmai_unload_fast.py,test_package_blocked_forever_fails_before_search[False-MULTI_DROP_LIFO_VIOLATION],passed
+ManageWarehousePayroll,"UC-106, UC-107",LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/company/CompanyWarehousePayrollControllerTest.java,rejectsAReasonLongerThanTwoHundredCharacters,passed
+ManageWarehousePayroll,"UC-106, UC-107",LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/company/CompanyWarehousePayrollControllerTest.java,managerSetsAWorkersPenaltyForThatMonthOfTheirOwnCompany,passed
+ManageWarehousePayroll,"UC-106, UC-107",LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/company/CompanyWarehousePayrollControllerTest.java,canUpdateDraftKpi,passed
+ManageWarehousePayroll,"UC-106, UC-107",LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/company/CompanyWarehousePayrollControllerTest.java,rejectsAPenaltyWithFractionsOfADong,passed
+ManageWarehousePayroll,"UC-106, UC-107",LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/company/CompanyWarehousePayrollControllerTest.java,rejectsANegativePenalty,passed
+ManageWarehousePayroll,"UC-106, UC-107",LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/WarehousePayrollServiceImplTest.java,updateLineRefusesAchievedWhenTheRateHasNoKpiBonus,passed
+ManageWarehousePayroll,"UC-106, UC-107",LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/WarehousePayrollServiceImplTest.java,updateLineMarksKpiAchievedFromTheRateBonus,passed
+ManageWarehousePayroll,"UC-106, UC-107",LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/WarehousePayrollServiceImplTest.java,updateLineAllowsKpiWhenPeriodIsLocked,passed
+ManageWarehousePayroll,"UC-106, UC-107",LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/WarehousePayrollServiceImplTest.java,penaltyNeedsAReasonThatIsNotJustSpaces,passed
+ManageWarehousePayroll,"UC-106, UC-107",LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/WarehousePayrollServiceImplTest.java,settingPenaltyBackToZeroRemovesItAndItsReason,passed
+ManageWarehousePayroll,"UC-106, UC-107",LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/WarehousePayrollServiceImplTest.java,penaltyCannotExceedTheWorkersOwnSalaryButMayEqualIt,passed
+ManageWarehousePayroll,"UC-106, UC-107",LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/WarehousePayrollServiceImplTest.java,recalculatingThePayrollKeepsTheEnteredPenaltyAndKpiOverride,passed
+ManageWarehousePayroll,"UC-106, UC-107",LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/WarehousePayrollServiceImplTest.java,penaltyForAWorkerWithoutALineInThatMonthIsRefused,passed
+ManageWarehousePayroll,"UC-106, UC-107",LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/WarehousePayrollServiceImplTest.java,penaltyIsSubtractedFromTheWorkersSalaryAndTheTrimmedReasonIsKept,passed
+ManageWarehousePayroll,"UC-106, UC-107",LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/WarehousePayrollServiceImplTest.java,penaltyCannotBeChangedOnALockedPayroll,passed
+ManageWarehousePayroll,"UC-106, UC-107",LoadMaster_FE,src/features/payroll/PayrollPage.warehouse.backend.dom.test.tsx,manager enters a penalty with its reason for one warehouse worker in a draft payroll,passed
+ManageWarehousePayroll,"UC-106, UC-107",LoadMaster_FE,src/features/payroll/PayrollPage.warehouse.backend.dom.test.tsx,a locked warehouse payroll shows the penalty but does not let anyone change it,passed
+ManageWarehousePayroll,"UC-106, UC-107",LoadMaster_FE,src/features/payroll/PayrollPage.warehouse.backend.dom.test.tsx,manager can mark warehouse KPI as missed from the dropdown,passed
+ManageWarehousePayroll,"UC-106, UC-107",LoadMaster_FE,src/features/payroll/warehouse-payroll-api.backend.test.ts,updating KPI and entering a penalty go to the worker line of that month,passed
+ManageDispatcherPayroll,"UC-104, UC-105",LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/company/CompanyDispatcherPayrollControllerTest.java,rejectsAReasonLongerThanTwoHundredCharacters,passed
+ManageDispatcherPayroll,"UC-104, UC-105",LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/company/CompanyDispatcherPayrollControllerTest.java,managerSetsADispatchersPenaltyForThatMonthOfTheirOwnCompany,passed
+ManageDispatcherPayroll,"UC-104, UC-105",LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/company/CompanyDispatcherPayrollControllerTest.java,rejectsAPenaltyWithFractionsOfADong,passed
+ManageDispatcherPayroll,"UC-104, UC-105",LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/company/CompanyDispatcherPayrollControllerTest.java,rejectsANegativePenalty,passed
+ManageDispatcherPayroll,"UC-104, UC-105",LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/DispatcherPayrollServiceImplTest.java,penaltyIsSubtractedFromTheDispatchersSalaryAndTheTrimmedReasonIsKept,passed
+ManageDispatcherPayroll,"UC-104, UC-105",LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/DispatcherPayrollServiceImplTest.java,penaltyForADispatcherWithoutALineInThatMonthIsRefused,passed
+ManageDispatcherPayroll,"UC-104, UC-105",LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/DispatcherPayrollServiceImplTest.java,recalculatingThePayrollKeepsTheEnteredPenalty,passed
+ManageDispatcherPayroll,"UC-104, UC-105",LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/DispatcherPayrollServiceImplTest.java,penaltyNeedsAReasonThatIsNotJustSpaces,passed
+ManageDispatcherPayroll,"UC-104, UC-105",LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/DispatcherPayrollServiceImplTest.java,settingPenaltyBackToZeroRemovesItAndItsReason,passed
+ManageDispatcherPayroll,"UC-104, UC-105",LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/DispatcherPayrollServiceImplTest.java,penaltyCannotExceedTheDispatchersOwnSalaryButMayEqualIt,passed
+ManageDispatcherPayroll,"UC-104, UC-105",LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/DispatcherPayrollServiceImplTest.java,penaltyCannotBeChangedOnALockedPayroll,passed
+ManageDispatcherPayroll,"UC-104, UC-105",LoadMaster_FE,src/features/payroll/PayrollPage.dispatcher.backend.dom.test.tsx,manager calculates dispatcher payroll and sees the draft table before locking,passed
+ManageDispatcherPayroll,"UC-104, UC-105",LoadMaster_FE,src/features/payroll/PayrollPage.dispatcher.backend.dom.test.tsx,manager enters a penalty with its reason for one dispatcher in a draft payroll,passed
+ManageDispatcherPayroll,"UC-104, UC-105",LoadMaster_FE,src/features/payroll/PayrollPage.dispatcher.backend.dom.test.tsx,a locked dispatcher payroll shows the penalty but does not let anyone change it,passed
+PlannerAutoReplay3D,UC-33,LoadMaster_FE,src/features/viewer3d/ViewerPage.autoplay.dom.test.tsx,"opening the Planner plays the loading pass from step 1, with the full vehicle model",passed
+PlannerAutoReplay3D,UC-33,LoadMaster_FE,src/features/viewer3d/ViewerPage.autoplay.dom.test.tsx,with reduced motion the Planner opens on the whole plan and does not play,passed
+PlannerAutoReplay3D,UC-33,LoadMaster_FE,src/features/viewer3d/useLoadPlanViewer.dom.test.tsx,"autoPlay mở phiên ở bước 1 và đang phát; kiện của bước do phát lại đưa tới bay vào ~0,9 khoảng chờ tới bước sau",passed
+PlannerAutoReplay3D,UC-33,LoadMaster_FE,src/features/viewer3d/useLoadPlanViewer.dom.test.tsx,"không autoPlay (giảm chuyển động, mở kèm một kiện) hay phương án một bước: mở ở trọn phương án, không phát",passed
+PlannerAutoReplay3D,UC-33,LoadMaster_FE,tests/viewer-cargo-entry.test.ts,"the entry spring runs for the requested duration; without one it keeps the 600 ms step, and the short drop is unchanged",passed
+PlannerAutoReplay3D,UC-33,LoadMaster_FE,tests/viewer-cargo-entry.test.ts,"Planner (`always`) flies boxes in at every tier; only reduced motion or a paused loading pass stops it, other screens follow the tier",passed
+PlannerAutoReplay3D,UC-33,LoadMaster_FE,tests/viewer-physics.test.ts,"while playing, a box flies in for ~0.9 of the wait before the next step, kept within 400–4000 ms",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-doors.test.ts,"hangs the liftgate from its hinge, filling the opening and never reaching into the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-doors.test.ts,keeps the open liftgate see-through from below: only its rim faces the cargo,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-doors.test.ts,builds a closed swing leaf on side 1 inside its own half of the opening,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-doors.test.ts,builds a closed swing leaf on side -1 inside its own half of the opening,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-doors.test.ts,draws the low tier with less than half the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-doors.test.ts,"hangs the liftgate from its hinge, filling the opening and never reaching into the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-doors.test.ts,keeps the open liftgate see-through from below: only its rim faces the cargo,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-doors.test.ts,builds a closed swing leaf on side 1 inside its own half of the opening,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-doors.test.ts,builds a closed swing leaf on side -1 inside its own half of the opening,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-doors.test.ts,draws the low tier with less than half the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-doors.test.ts,"hangs the liftgate from its hinge, filling the opening and never reaching into the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-doors.test.ts,keeps the open liftgate see-through from below: only its rim faces the cargo,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-doors.test.ts,builds a closed swing leaf on side 1 inside its own half of the opening,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-doors.test.ts,builds a closed swing leaf on side -1 inside its own half of the opening,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-doors.test.ts,draws the low tier with less than half the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-doors.test.ts,"is exactly the tyre of the layout, axle along y, with a rim on both faces",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-doors.test.ts,points its tread outwards,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-doors.test.ts,draws the low tier with less than a third of the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-doors.test.ts,"is exactly the tyre of the layout, axle along y, with a rim on both faces",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-doors.test.ts,points its tread outwards,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-doors.test.ts,draws the low tier with less than a third of the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-doors.test.ts,"is exactly the tyre of the layout, axle along y, with a rim on both faces",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-doors.test.ts,points its tread outwards,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-doors.test.ts,draws the low tier with less than a third of the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-doors.test.ts,"is exactly the tyre of the layout, axle along y, with a rim on both faces",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-doors.test.ts,points its tread outwards,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-doors.test.ts,draws the low tier with less than a third of the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-mesh.test.ts,patch at step 4,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-mesh.test.ts,patch at step 0.5,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-mesh.test.ts,patch at step 0.1,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-mesh.test.ts,"ribbon, open and closed",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-mesh.test.ts,grid,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps every vertex finite, coloured and outside the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes each wheel well down to the foot of the body,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps tank, muffler, pipe and engine out of the wheel wells",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,opens a wheel arch on both sides: no skin outside the wheel inside the arch circle,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"runs the arch edges straight down below the axle, with the dark well behind them down to the sill",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes the front bumper corner: no open edge between the nose and the first panel,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,reaches from the nose to the rear and from the sill to the roof,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"faces the ghost body outward: sides away from the middle, roof up",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,draws the low tier with at most half the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps every vertex finite, coloured and outside the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes each wheel well down to the foot of the body,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps tank, muffler, pipe and engine out of the wheel wells",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,opens a wheel arch on both sides: no skin outside the wheel inside the arch circle,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"runs the arch edges straight down below the axle, with the dark well behind them down to the sill",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes the front bumper corner: no open edge between the nose and the first panel,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,reaches from the nose to the rear and from the sill to the roof,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"faces the ghost body outward: sides away from the middle, roof up",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,draws the low tier with at most half the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps every vertex finite, coloured and outside the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes each wheel well down to the foot of the body,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps tank, muffler, pipe and engine out of the wheel wells",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,opens a wheel arch on both sides: no skin outside the wheel inside the arch circle,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"runs the arch edges straight down below the axle, with the dark well behind them down to the sill",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes the front bumper corner: no open edge between the nose and the first panel,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,reaches from the nose to the rear and from the sill to the roof,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"faces the ghost body outward: sides away from the middle, roof up",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,draws the low tier with at most half the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps every vertex finite, coloured and outside the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes each wheel well down to the foot of the body,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps tank, muffler, pipe and engine out of the wheel wells",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,opens a wheel arch on both sides: no skin outside the wheel inside the arch circle,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"runs the arch edges straight down below the axle, with the dark well behind them down to the sill",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes the front bumper corner: no open edge between the nose and the first panel,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,reaches from the nose to the rear and from the sill to the roof,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"faces the ghost body outward: sides away from the middle, roof up",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,draws the low tier with at most half the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps every vertex finite, coloured and outside the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes each wheel well down to the foot of the body,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps tank, muffler, pipe and engine out of the wheel wells",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,opens a wheel arch on both sides: no skin outside the wheel inside the arch circle,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"runs the arch edges straight down below the axle, with the dark well behind them down to the sill",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes the front bumper corner: no open edge between the nose and the first panel,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,reaches from the nose to the rear and from the sill to the roof,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"faces the ghost body outward: sides away from the middle, roof up",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,draws the low tier with at most half the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps every vertex finite, coloured and outside the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes each wheel well down to the foot of the body,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps tank, muffler, pipe and engine out of the wheel wells",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,opens a wheel arch on both sides: no skin outside the wheel inside the arch circle,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"runs the arch edges straight down below the axle, with the dark well behind them down to the sill",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes the front bumper corner: no open edge between the nose and the first panel,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,reaches from the nose to the rear and from the sill to the roof,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"faces the ghost body outward: sides away from the middle, roof up",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,draws the low tier with at most half the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps every vertex finite, coloured and outside the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes each wheel well down to the foot of the body,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps tank, muffler, pipe and engine out of the wheel wells",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,opens a wheel arch on both sides: no skin outside the wheel inside the arch circle,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"runs the arch edges straight down below the axle, with the dark well behind them down to the sill",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes the front bumper corner: no open edge between the nose and the first panel,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,reaches from the nose to the rear and from the sill to the roof,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"faces the ghost body outward: sides away from the middle, roof up",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,draws the low tier with at most half the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps every vertex finite, coloured and outside the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes each wheel well down to the foot of the body,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps tank, muffler, pipe and engine out of the wheel wells",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,opens a wheel arch on both sides: no skin outside the wheel inside the arch circle,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"runs the arch edges straight down below the axle, with the dark well behind them down to the sill",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes the front bumper corner: no open edge between the nose and the first panel,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,reaches from the nose to the rear and from the sill to the roof,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"faces the ghost body outward: sides away from the middle, roof up",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,draws the low tier with at most half the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps every vertex finite, coloured and outside the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes each wheel well down to the foot of the body,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps tank, muffler, pipe and engine out of the wheel wells",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,opens a wheel arch on both sides: no skin outside the wheel inside the arch circle,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"runs the arch edges straight down below the axle, with the dark well behind them down to the sill",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes the front bumper corner: no open edge between the nose and the first panel,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,reaches from the nose to the rear and from the sill to the roof,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"faces the ghost body outward: sides away from the middle, roof up",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,draws the low tier with at most half the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps every vertex finite, coloured and outside the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes each wheel well down to the foot of the body,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps tank, muffler, pipe and engine out of the wheel wells",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,opens a wheel arch on both sides: no skin outside the wheel inside the arch circle,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"runs the arch edges straight down below the axle, with the dark well behind them down to the sill",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes the front bumper corner: no open edge between the nose and the first panel,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,reaches from the nose to the rear and from the sill to the roof,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"faces the ghost body outward: sides away from the middle, roof up",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,draws the low tier with at most half the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps every vertex finite, coloured and outside the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes each wheel well down to the foot of the body,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps tank, muffler, pipe and engine out of the wheel wells",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,opens a wheel arch on both sides: no skin outside the wheel inside the arch circle,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"runs the arch edges straight down below the axle, with the dark well behind them down to the sill",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes the front bumper corner: no open edge between the nose and the first panel,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,reaches from the nose to the rear and from the sill to the roof,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"faces the ghost body outward: sides away from the middle, roof up",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,draws the low tier with at most half the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps every vertex finite, coloured and outside the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes each wheel well down to the foot of the body,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps tank, muffler, pipe and engine out of the wheel wells",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,opens a wheel arch on both sides: no skin outside the wheel inside the arch circle,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"runs the arch edges straight down below the axle, with the dark well behind them down to the sill",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes the front bumper corner: no open edge between the nose and the first panel,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,reaches from the nose to the rear and from the sill to the roof,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"faces the ghost body outward: sides away from the middle, roof up",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,draws the low tier with at most half the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps every vertex finite, coloured and outside the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes each wheel well down to the foot of the body,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps tank, muffler, pipe and engine out of the wheel wells",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,opens a wheel arch on both sides: no skin outside the wheel inside the arch circle,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"runs the arch edges straight down below the axle, with the dark well behind them down to the sill",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes the front bumper corner: no open edge between the nose and the first panel,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,reaches from the nose to the rear and from the sill to the roof,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"faces the ghost body outward: sides away from the middle, roof up",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,draws the low tier with at most half the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps every vertex finite, coloured and outside the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes each wheel well down to the foot of the body,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps tank, muffler, pipe and engine out of the wheel wells",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,opens a wheel arch on both sides: no skin outside the wheel inside the arch circle,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"runs the arch edges straight down below the axle, with the dark well behind them down to the sill",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes the front bumper corner: no open edge between the nose and the first panel,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,reaches from the nose to the rear and from the sill to the roof,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"faces the ghost body outward: sides away from the middle, roof up",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,draws the low tier with at most half the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps every vertex finite, coloured and outside the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes each wheel well down to the foot of the body,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps tank, muffler, pipe and engine out of the wheel wells",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,opens a wheel arch on both sides: no skin outside the wheel inside the arch circle,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"runs the arch edges straight down below the axle, with the dark well behind them down to the sill",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes the front bumper corner: no open edge between the nose and the first panel,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,reaches from the nose to the rear and from the sill to the roof,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"faces the ghost body outward: sides away from the middle, roof up",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,draws the low tier with at most half the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps every vertex finite, coloured and outside the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes each wheel well down to the foot of the body,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps tank, muffler, pipe and engine out of the wheel wells",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,opens a wheel arch on both sides: no skin outside the wheel inside the arch circle,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"runs the arch edges straight down below the axle, with the dark well behind them down to the sill",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes the front bumper corner: no open edge between the nose and the first panel,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,reaches from the nose to the rear and from the sill to the roof,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"faces the ghost body outward: sides away from the middle, roof up",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,draws the low tier with at most half the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps every vertex finite, coloured and outside the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes each wheel well down to the foot of the body,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps tank, muffler, pipe and engine out of the wheel wells",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,opens a wheel arch on both sides: no skin outside the wheel inside the arch circle,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"runs the arch edges straight down below the axle, with the dark well behind them down to the sill",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes the front bumper corner: no open edge between the nose and the first panel,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,reaches from the nose to the rear and from the sill to the roof,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"faces the ghost body outward: sides away from the middle, roof up",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,draws the low tier with at most half the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps every vertex finite, coloured and outside the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes each wheel well down to the foot of the body,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps tank, muffler, pipe and engine out of the wheel wells",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,opens a wheel arch on both sides: no skin outside the wheel inside the arch circle,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"runs the arch edges straight down below the axle, with the dark well behind them down to the sill",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes the front bumper corner: no open edge between the nose and the first panel,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,reaches from the nose to the rear and from the sill to the roof,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"faces the ghost body outward: sides away from the middle, roof up",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,draws the low tier with at most half the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps every vertex finite, coloured and outside the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes each wheel well down to the foot of the body,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps tank, muffler, pipe and engine out of the wheel wells",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,opens a wheel arch on both sides: no skin outside the wheel inside the arch circle,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"runs the arch edges straight down below the axle, with the dark well behind them down to the sill",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes the front bumper corner: no open edge between the nose and the first panel,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,reaches from the nose to the rear and from the sill to the roof,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"faces the ghost body outward: sides away from the middle, roof up",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,draws the low tier with at most half the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps every vertex finite, coloured and outside the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes each wheel well down to the foot of the body,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps tank, muffler, pipe and engine out of the wheel wells",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,opens a wheel arch on both sides: no skin outside the wheel inside the arch circle,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"runs the arch edges straight down below the axle, with the dark well behind them down to the sill",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes the front bumper corner: no open edge between the nose and the first panel,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,reaches from the nose to the rear and from the sill to the roof,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"faces the ghost body outward: sides away from the middle, roof up",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,draws the low tier with at most half the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps every vertex finite, coloured and outside the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes each wheel well down to the foot of the body,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps tank, muffler, pipe and engine out of the wheel wells",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,opens a wheel arch on both sides: no skin outside the wheel inside the arch circle,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"runs the arch edges straight down below the axle, with the dark well behind them down to the sill",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes the front bumper corner: no open edge between the nose and the first panel,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,reaches from the nose to the rear and from the sill to the roof,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"faces the ghost body outward: sides away from the middle, roof up",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,draws the low tier with at most half the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps every vertex finite, coloured and outside the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes each wheel well down to the foot of the body,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps tank, muffler, pipe and engine out of the wheel wells",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,opens a wheel arch on both sides: no skin outside the wheel inside the arch circle,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"runs the arch edges straight down below the axle, with the dark well behind them down to the sill",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes the front bumper corner: no open edge between the nose and the first panel,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,reaches from the nose to the rear and from the sill to the roof,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"faces the ghost body outward: sides away from the middle, roof up",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,draws the low tier with at most half the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps every vertex finite, coloured and outside the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes each wheel well down to the foot of the body,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps tank, muffler, pipe and engine out of the wheel wells",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,opens a wheel arch on both sides: no skin outside the wheel inside the arch circle,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"runs the arch edges straight down below the axle, with the dark well behind them down to the sill",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes the front bumper corner: no open edge between the nose and the first panel,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,reaches from the nose to the rear and from the sill to the roof,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"faces the ghost body outward: sides away from the middle, roof up",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,draws the low tier with at most half the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps every vertex finite, coloured and outside the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes each wheel well down to the foot of the body,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps tank, muffler, pipe and engine out of the wheel wells",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,opens a wheel arch on both sides: no skin outside the wheel inside the arch circle,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"runs the arch edges straight down below the axle, with the dark well behind them down to the sill",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes the front bumper corner: no open edge between the nose and the first panel,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,reaches from the nose to the rear and from the sill to the roof,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"faces the ghost body outward: sides away from the middle, roof up",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,draws the low tier with at most half the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps every vertex finite, coloured and outside the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes each wheel well down to the foot of the body,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps tank, muffler, pipe and engine out of the wheel wells",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,opens a wheel arch on both sides: no skin outside the wheel inside the arch circle,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"runs the arch edges straight down below the axle, with the dark well behind them down to the sill",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes the front bumper corner: no open edge between the nose and the first panel,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,reaches from the nose to the rear and from the sill to the roof,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"faces the ghost body outward: sides away from the middle, roof up",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,draws the low tier with at most half the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps every vertex finite, coloured and outside the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes each wheel well down to the foot of the body,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps tank, muffler, pipe and engine out of the wheel wells",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,opens a wheel arch on both sides: no skin outside the wheel inside the arch circle,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"runs the arch edges straight down below the axle, with the dark well behind them down to the sill",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes the front bumper corner: no open edge between the nose and the first panel,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,reaches from the nose to the rear and from the sill to the roof,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"faces the ghost body outward: sides away from the middle, roof up",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,draws the low tier with at most half the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps every vertex finite, coloured and outside the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes each wheel well down to the foot of the body,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps tank, muffler, pipe and engine out of the wheel wells",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,opens a wheel arch on both sides: no skin outside the wheel inside the arch circle,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"runs the arch edges straight down below the axle, with the dark well behind them down to the sill",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes the front bumper corner: no open edge between the nose and the first panel,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,reaches from the nose to the rear and from the sill to the roof,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"faces the ghost body outward: sides away from the middle, roof up",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,draws the low tier with at most half the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps every vertex finite, coloured and outside the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes each wheel well down to the foot of the body,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"keeps tank, muffler, pipe and engine out of the wheel wells",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,opens a wheel arch on both sides: no skin outside the wheel inside the arch circle,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"runs the arch edges straight down below the axle, with the dark well behind them down to the sill",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,closes the front bumper corner: no open edge between the nose and the first panel,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,reaches from the nose to the rear and from the sill to the roof,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,"faces the ghost body outward: sides away from the middle, roof up",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,draws the low tier with at most half the triangles,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,VAN_MINI_FLAT covers the windshield in front of the skin,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,VAN_MINI_HOOD covers the windshield in front of the skin,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,VAN_MID covers the windshield in front of the skin,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-skin.test.ts,VAN_LARGE covers the windshield in front of the skin,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_FLAT [150,120,110] rises without folding back, from the sill to a level roof ahead of the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_FLAT [170,127,119] rises without folding back, from the sill to a level roof ahead of the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_FLAT [253,176,134] rises without folding back, from the sill to a level roof ahead of the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_FLAT [308,178,189] rises without folding back, from the sill to a level roof ahead of the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_FLAT [330,180,200] rises without folding back, from the sill to a level roof ahead of the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_FLAT [420,190,210] rises without folding back, from the sill to a level roof ahead of the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_FLAT [120,100,80] rises without folding back, from the sill to a level roof ahead of the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_HOOD [150,120,110] rises without folding back, from the sill to a level roof ahead of the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_HOOD [170,127,119] rises without folding back, from the sill to a level roof ahead of the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_HOOD [253,176,134] rises without folding back, from the sill to a level roof ahead of the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_HOOD [308,178,189] rises without folding back, from the sill to a level roof ahead of the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_HOOD [330,180,200] rises without folding back, from the sill to a level roof ahead of the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_HOOD [420,190,210] rises without folding back, from the sill to a level roof ahead of the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_HOOD [120,100,80] rises without folding back, from the sill to a level roof ahead of the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MID [150,120,110] rises without folding back, from the sill to a level roof ahead of the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MID [170,127,119] rises without folding back, from the sill to a level roof ahead of the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MID [253,176,134] rises without folding back, from the sill to a level roof ahead of the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MID [308,178,189] rises without folding back, from the sill to a level roof ahead of the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MID [330,180,200] rises without folding back, from the sill to a level roof ahead of the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MID [420,190,210] rises without folding back, from the sill to a level roof ahead of the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MID [120,100,80] rises without folding back, from the sill to a level roof ahead of the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_LARGE [150,120,110] rises without folding back, from the sill to a level roof ahead of the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_LARGE [170,127,119] rises without folding back, from the sill to a level roof ahead of the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_LARGE [253,176,134] rises without folding back, from the sill to a level roof ahead of the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_LARGE [308,178,189] rises without folding back, from the sill to a level roof ahead of the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_LARGE [330,180,200] rises without folding back, from the sill to a level roof ahead of the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_LARGE [420,190,210] rises without folding back, from the sill to a level roof ahead of the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_LARGE [120,100,80] rises without folding back, from the sill to a level roof ahead of the cargo box",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,has no corner sharper than 35 degrees between two consecutive segments of the nose,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_FLAT [150,120,110] never dips into the cargo box: sides and shoulders stay outside it",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_FLAT [170,127,119] never dips into the cargo box: sides and shoulders stay outside it",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_FLAT [253,176,134] never dips into the cargo box: sides and shoulders stay outside it",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_FLAT [308,178,189] never dips into the cargo box: sides and shoulders stay outside it",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_FLAT [330,180,200] never dips into the cargo box: sides and shoulders stay outside it",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_FLAT [420,190,210] never dips into the cargo box: sides and shoulders stay outside it",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_FLAT [120,100,80] never dips into the cargo box: sides and shoulders stay outside it",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_HOOD [150,120,110] never dips into the cargo box: sides and shoulders stay outside it",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_HOOD [170,127,119] never dips into the cargo box: sides and shoulders stay outside it",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_HOOD [253,176,134] never dips into the cargo box: sides and shoulders stay outside it",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_HOOD [308,178,189] never dips into the cargo box: sides and shoulders stay outside it",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_HOOD [330,180,200] never dips into the cargo box: sides and shoulders stay outside it",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_HOOD [420,190,210] never dips into the cargo box: sides and shoulders stay outside it",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_HOOD [120,100,80] never dips into the cargo box: sides and shoulders stay outside it",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MID [150,120,110] never dips into the cargo box: sides and shoulders stay outside it",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MID [170,127,119] never dips into the cargo box: sides and shoulders stay outside it",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MID [253,176,134] never dips into the cargo box: sides and shoulders stay outside it",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MID [308,178,189] never dips into the cargo box: sides and shoulders stay outside it",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MID [330,180,200] never dips into the cargo box: sides and shoulders stay outside it",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MID [420,190,210] never dips into the cargo box: sides and shoulders stay outside it",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MID [120,100,80] never dips into the cargo box: sides and shoulders stay outside it",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_LARGE [150,120,110] never dips into the cargo box: sides and shoulders stay outside it",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_LARGE [170,127,119] never dips into the cargo box: sides and shoulders stay outside it",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_LARGE [253,176,134] never dips into the cargo box: sides and shoulders stay outside it",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_LARGE [308,178,189] never dips into the cargo box: sides and shoulders stay outside it",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_LARGE [330,180,200] never dips into the cargo box: sides and shoulders stay outside it",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_LARGE [420,190,210] never dips into the cargo box: sides and shoulders stay outside it",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_LARGE [120,100,80] never dips into the cargo box: sides and shoulders stay outside it",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_FLAT [150,120,110] nose wraps from side to side and joins the flank without a step",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_FLAT [170,127,119] nose wraps from side to side and joins the flank without a step",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_FLAT [253,176,134] nose wraps from side to side and joins the flank without a step",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_FLAT [308,178,189] nose wraps from side to side and joins the flank without a step",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_FLAT [330,180,200] nose wraps from side to side and joins the flank without a step",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_FLAT [420,190,210] nose wraps from side to side and joins the flank without a step",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_FLAT [120,100,80] nose wraps from side to side and joins the flank without a step",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_HOOD [150,120,110] nose wraps from side to side and joins the flank without a step",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_HOOD [170,127,119] nose wraps from side to side and joins the flank without a step",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_HOOD [253,176,134] nose wraps from side to side and joins the flank without a step",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_HOOD [308,178,189] nose wraps from side to side and joins the flank without a step",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_HOOD [330,180,200] nose wraps from side to side and joins the flank without a step",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_HOOD [420,190,210] nose wraps from side to side and joins the flank without a step",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MINI_HOOD [120,100,80] nose wraps from side to side and joins the flank without a step",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MID [150,120,110] nose wraps from side to side and joins the flank without a step",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MID [170,127,119] nose wraps from side to side and joins the flank without a step",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MID [253,176,134] nose wraps from side to side and joins the flank without a step",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MID [308,178,189] nose wraps from side to side and joins the flank without a step",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MID [330,180,200] nose wraps from side to side and joins the flank without a step",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MID [420,190,210] nose wraps from side to side and joins the flank without a step",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_MID [120,100,80] nose wraps from side to side and joins the flank without a step",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_LARGE [150,120,110] nose wraps from side to side and joins the flank without a step",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_LARGE [170,127,119] nose wraps from side to side and joins the flank without a step",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_LARGE [253,176,134] nose wraps from side to side and joins the flank without a step",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_LARGE [308,178,189] nose wraps from side to side and joins the flank without a step",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_LARGE [330,180,200] nose wraps from side to side and joins the flank without a step",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_LARGE [420,190,210] nose wraps from side to side and joins the flank without a step",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,"VAN_LARGE [120,100,80] nose wraps from side to side and joins the flank without a step",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,VAN_MINI_FLAT keeps the bumper corner ahead of the front wheel arch,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,VAN_MINI_HOOD keeps the bumper corner ahead of the front wheel arch,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,VAN_MID keeps the bumper corner ahead of the front wheel arch,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,VAN_LARGE keeps the bumper corner ahead of the front wheel arch,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-surface.test.ts,pushes offset points outward along the surface normal,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-shape.test.ts,no body or detail vertex of VAN_MINI_FLAT enters the cargo box,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-shape.test.ts,no body or detail vertex of VAN_MINI_HOOD enters the cargo box,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-shape.test.ts,no body or detail vertex of VAN_MID enters the cargo box,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-van-shape.test.ts,no body or detail vertex of VAN_LARGE enters the cargo box,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,van · góc chéo · 460 × 345: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,van · góc chéo · 356 × 400: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,van · góc chéo · 1100 × 520: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,van · bên hông · 460 × 345: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,van · bên hông · 356 × 400: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,van · bên hông · 1100 × 520: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,van · cửa sau · 460 × 345: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,van · cửa sau · 356 × 400: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,van · cửa sau · 1100 × 520: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,van · trên · 460 × 345: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,van · trên · 356 × 400: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,van · trên · 1100 × 520: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,tải nhẹ · góc chéo · 460 × 345: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,tải nhẹ · góc chéo · 356 × 400: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,tải nhẹ · góc chéo · 1100 × 520: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,tải nhẹ · bên hông · 460 × 345: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,tải nhẹ · bên hông · 356 × 400: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,tải nhẹ · bên hông · 1100 × 520: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,tải nhẹ · cửa sau · 460 × 345: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,tải nhẹ · cửa sau · 356 × 400: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,tải nhẹ · cửa sau · 1100 × 520: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,tải nhẹ · trên · 460 × 345: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,tải nhẹ · trên · 356 × 400: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,tải nhẹ · trên · 1100 × 520: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,tải nặng · góc chéo · 460 × 345: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,tải nặng · góc chéo · 356 × 400: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,tải nặng · góc chéo · 1100 × 520: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,tải nặng · bên hông · 460 × 345: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,tải nặng · bên hông · 356 × 400: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,tải nặng · bên hông · 1100 × 520: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,tải nặng · cửa sau · 460 × 345: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,tải nặng · cửa sau · 356 × 400: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,tải nặng · cửa sau · 1100 × 520: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,tải nặng · trên · 460 × 345: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,tải nặng · trên · 356 × 400: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,tải nặng · trên · 1100 × 520: cả xe nằm dưới thanh và trong khung,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,không có lề thì đúng như fitFrame,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-inset-fit.test.ts,thanh cao hơn hai phần năm khung thì lề dừng ở hai phần năm: camera không lùi ra vô tận,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-truck-layout.test.ts,a short box is a van only up to the short-box payload; above it the payload classes apply,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-truck-layout.test.ts,the reference vans stay vans,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,tests/viewer-truck-layout.test.ts,"a long box or three axles is heavy, whatever the payload",passed
+VanTruck3DModel,UC-32,LoadMaster_FE,src/features/fleet/backend/VehicleDetailPage.backend.dom.test.tsx,kiểu thân của loại xe tới khung 3D,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,src/features/fleet/backend/VehicleDetailPage.backend.dom.test.tsx,máy chủ chưa khai thì khung tự chọn dáng,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,src/features/fleet/backend/VehicleDetailPage.backend.dom.test.tsx,máy chủ cũ không trả trường này,passed
+VanTruck3DModel,UC-32,LoadMaster_FE,src/features/fleet/backend/VehicleDetailPage.backend.dom.test.tsx,kiểu lạ bị bỏ,passed
+PublicPricingPage,UC-90,LoadMaster_FE,src/features/marketing/PricingPage.dom.test.tsx,"only the plans on sale are listed, each saying what it buys: runs per month, price per run, tier and what sets it apart",passed
+PublicPricingPage,UC-90,LoadMaster_FE,src/features/marketing/PricingPage.dom.test.tsx,"""every plan includes"" lists what the app does for every plan, once",passed
+PublicPricingPage,UC-90,LoadMaster_FE,src/features/marketing/PricingPage.dom.test.tsx,the run slider fills each plan’s truck and marks the cheapest plan that covers it — worded by its tier — whose card holds the one primary button,passed
+PublicPricingPage,UC-90,LoadMaster_FE,src/features/marketing/PricingPage.dom.test.tsx,"in English the plan names, tier names and figures follow the language",passed
+PublicPricingPage,UC-90,LoadMaster_FE,src/features/marketing/PricingPage.dom.test.tsx,an unlimited plan says so instead of a run count or a price per run,passed
+PublicPricingPage,UC-90,LoadMaster_FE,src/features/marketing/PricingPage.dom.test.tsx,"a failed load says so, offers to try again, and the header button stays the one primary",passed
+PublicPricingPage,UC-90,LoadMaster_FE,src/features/marketing/PricingPage.catalogue.backend.dom.test.tsx,"in English the server catalogue shows English names, three algorithm tiers and none of the server’s free-text features",passed
+PublicPricingPage,UC-90,LoadMaster_FE,src/features/marketing/PricingPage.catalogue.backend.dom.test.tsx,"in Vietnamese the names come from the dictionary too, not the server",passed
+PublicPricingPage,UC-90,LoadMaster_FE,src/features/marketing/plan-figures.test.ts,runs per month = monthly credits ÷ credits per run; price per run rounded to 10 đ,passed
+PublicPricingPage,UC-90,LoadMaster_FE,src/features/marketing/plan-figures.test.ts,an odd credit count rounds the runs down,passed
+PublicPricingPage,UC-90,LoadMaster_FE,src/features/marketing/plan-figures.test.ts,reruns only when the source has a rerun price,passed
+PublicPricingPage,UC-90,LoadMaster_FE,src/features/marketing/plan-figures.test.ts,an unlimited plan has no count and no price per run,passed
+PublicPricingPage,UC-90,LoadMaster_FE,src/features/marketing/plan-figures.test.ts,a plan with fewer credits than one run has 0 runs and no price per run,passed
+PublicPricingPage,UC-90,LoadMaster_FE,src/features/marketing/plan-load.test.ts,a plan with no credit limit has no ratio,passed
+PublicPricingPage,UC-90,LoadMaster_FE,src/features/marketing/plan-load.test.ts,"the share of monthly credits used, rounded to a whole percent",passed
+PublicPricingPage,UC-90,LoadMaster_FE,src/features/marketing/plan-load.test.ts,"under one percent is ""tiny"", never rounded down to a plain 0 %",passed
+PublicPricingPage,UC-90,LoadMaster_FE,src/features/marketing/plan-load.test.ts,"more than the plan holds is ""over"", with the credits needed",passed
+PublicPricingPage,UC-90,LoadMaster_FE,src/features/marketing/plan-load.test.ts,"boxes inside round up so any use shows at least one box, and stop at a full truck",passed
+PublicPricingPage,UC-90,LoadMaster_FE,src/features/marketing/plan-load.test.ts,"over the limit the truck is full and boxes spill out, more the further over, up to MAX_SPILL",passed
+PublicPricingPage,UC-90,LoadMaster_FE,src/features/marketing/plan-load.test.ts,an unlimited plan draws an empty truck,passed
+PublicPricingPage,UC-90,LoadMaster_FE,src/features/marketing/plan-names.test.ts,"the suggested plan is worded by its own tier, and an unknown tier speaks like Basic",passed
+PublicPricingPage,UC-90,LoadMaster_FE,src/features/marketing/truck-geometry.test.ts,has a slot for every box of a full truck and room for every spilled box,passed
+PublicPricingPage,UC-90,LoadMaster_FE,src/features/marketing/truck-geometry.test.ts,every point of every part and box lies inside the view box,passed
+PublicPricingPage,UC-90,LoadMaster_FE,src/features/marketing/truck-geometry.test.ts,"boxes load from the front wall to the door, bottom layer first, so a few boxes sit deep in the truck",passed
+PublicPricingPage,UC-90,LoadMaster_FE,src/features/marketing/truck-geometry.test.ts,"box colours cycle through four delivery-stop colours, one per row across the truck",passed
+PublicPricingPage,UC-90,LoadMaster_FE,src/features/marketing/truck-geometry.test.ts,the parts the stylesheet paints are all there,passed
+PublicPricingPage,UC-90,LoadMaster_FE,src/features/marketing/footer/PublicFooter.dom.test.tsx,"hàng cuối ghi phiên bản của web, lấy từ version của package.json",passed
+ConfirmVehiclePresence,UC-111,LoadMaster_FE,src/features/warehouse/WarehouseVehiclesPage.backend.dom.test.tsx,the header returns to the loading tasks; Refresh appears once a warehouse is chosen and only reads again,passed
+ConfirmVehiclePresence,UC-111,LoadMaster_FE,src/features/warehouse/WarehouseVehiclesPage.backend.dom.test.tsx,"the table speaks in labels, not server codes or person ids",passed
+ConfirmVehiclePresence,UC-111,LoadMaster_FE,src/features/warehouse/WarehouseVehiclesPage.backend.dom.test.tsx,"history opens as a read-only dialog naming the warehouse, never the raw ids",passed
+ConfirmVehiclePresence,UC-111,LoadMaster_FE,src/features/warehouse/WarehouseVehiclesPage.backend.dom.test.tsx,"an empty result is an empty state with a way forward, not a bare sentence",passed
+ConfirmVehiclePresence,UC-111,LoadMaster_FE,src/features/warehouse/presence-view.test.ts,an available vehicle of unknown presence can be confirmed while nothing else is in flight,passed
+ConfirmVehiclePresence,UC-111,LoadMaster_FE,src/features/warehouse/presence-view.test.ts,"a held confirmation, an unsettled list or a lost assignment blocks every row",passed
+ConfirmVehiclePresence,UC-111,LoadMaster_FE,src/features/warehouse/presence-view.test.ts,"operational status decides on its own: maintenance and running vehicles are blocked, except an unverified loading trip",passed
+ConfirmVehiclePresence,UC-111,LoadMaster_FE,src/features/warehouse/presence-view.test.ts,a vehicle at another warehouse or with an active transfer cannot be checked in here,passed
+ViewManageProfile,"UC-2, UC-3",LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/account/UserControllerTest.java,updateUser_withInvalidEmail_returnsBadRequest,passed
+ViewManageProfile,"UC-2, UC-3",LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/account/UserServiceImplTest.java,updateUser_whenCompanyAdminChangesEmail_updatesDbAndKeycloak,passed
+ViewManageProfile,"UC-2, UC-3",LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/account/UserServiceImplTest.java,updateUser_whenEmailTaken_throwsEmailAlreadyExists,passed
+ViewManageProfile,"UC-2, UC-3",LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/client/KeycloakAdminClientTest.java,updateUserProfileSendsEmailWithoutUsername,passed
+ViewManageProfile,"UC-2, UC-3",LoadMaster_FE,src/features/profile/ProfileCards.dom.test.tsx,a long list of permissions opens on demand,passed
+ViewManageProfile,"UC-2, UC-3",LoadMaster_FE,src/features/profile/ProfileCards.dom.test.tsx,a short list of permissions needs no button,passed
+ViewManageProfile,"UC-2, UC-3",LoadMaster_FE,src/features/profile/ProfileCards.dom.test.tsx,"the warehouse sees the company too, without the company screen",passed
+ViewManageProfile,"UC-2, UC-3",LoadMaster_FE,src/features/profile/ProfileCards.dom.test.tsx,"the driver sees the company too, without the company screen",passed
+ViewManageProfile,"UC-2, UC-3",LoadMaster_FE,src/features/admin/users-api.test.ts,"sửa: gửi đủ tên, số điện thoại, vai trò và email",passed
+ViewManageProfile,"UC-2, UC-3",LoadMaster_FE,src/features/admin/users-api.test.ts,sửa email: gửi email mới; 409 không mang mã là email đã có,passed
+ExecutiveAnalyticsKPI (+1 in v1.1),UC-67,LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/dashboard/ManagerDashboardServiceTest.java,batchFactsDeduplicateLegacyPackagesAndPreferRequirementAssociations,passed
+MobileReadableText,NFR Usability,LoadMaster_Mobile,src/components/AppText.test.tsx,"chữ dùng font hệ thống với độ đậm của thang chữ, rồi đổi sang Archivo khi font về",passed
+MobileReadableText,NFR Usability,LoadMaster_Mobile,src/components/AppText.test.tsx,"tiêu đề là Archivo, chữ thân là Be Vietnam Pro",passed
+MobileReadableText,NFR Usability,LoadMaster_Mobile,src/components/AppText.test.tsx,"font=""mono"" là JetBrains Mono",passed
+MobileReadableText,NFR Usability,LoadMaster_Mobile,src/components/AppText.test.tsx,"độ đậm trong style của nơi gọi chọn file font, không làm đậm giả",passed
+MobileReadableText,NFR Usability,LoadMaster_Mobile,src/components/AppText.test.tsx,style có họ font riêng thì giữ nguyên,passed
+MobileReadableText,NFR Usability,LoadMaster_Mobile,src/theme/fonts.test.ts,chưa nạp xong thì không trả họ font nào: chữ dùng font hệ thống,passed
+MobileReadableText,NFR Usability,LoadMaster_Mobile,src/theme/fonts.test.ts,nạp xong thì chọn file theo vai trò và độ đậm gần nhất,passed
+MobileReadableText,NFR Usability,LoadMaster_Mobile,src/theme/fonts.test.ts,"nạp đủ bảy file một lần, gọi lại không nạp lại",passed
+MobileReadableText,NFR Usability,LoadMaster_Mobile,src/theme/fonts.test.ts,nạp lỗi thì app vẫn chạy với font hệ thống,passed
+MobileReadableText,NFR Usability,LoadMaster_Mobile,src/theme/fonts.test.ts,nạp quá lâu thì thôi giữ màn đầu; font về muộn vẫn được dùng,passed
+MobileReadableText,NFR Usability,LoadMaster_Mobile,src/lib/split-affix.test.ts,"tách tiền đồng của vi (đơn vị sau số, khoảng trắng không ngắt)",passed
+MobileReadableText,NFR Usability,LoadMaster_Mobile,src/lib/split-affix.test.ts,tách tiền đồng của en (ký hiệu trước số),passed
+MobileReadableText,NFR Usability,LoadMaster_Mobile,src/lib/split-affix.test.ts,giữ phần thập phân trong số,passed
+MobileReadableText,NFR Usability,LoadMaster_Mobile,src/lib/split-affix.test.ts,giữ dấu âm,passed
+MobileReadableText,NFR Usability,LoadMaster_Mobile,src/lib/split-affix.test.ts,số không đơn vị và chuỗi không có chữ số,passed
+MobileReadableText,NFR Usability,LoadMaster_Mobile,src/components/ShareBar.test.ts,đánh số theo thứ tự chỉ các phần dương,passed
+MobileReadableText,NFR Usability,LoadMaster_Mobile,src/components/ShareBar.test.ts,phần âm không có chỗ trên thanh,passed
+LoadEnvironmentConfig,NFR Deployment,LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/config/DotenvEnvironmentPostProcessorTest.java,runsAfterConfigDataSoYamlIsAlreadyLoaded,passed
+LoadEnvironmentConfig,NFR Deployment,LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/config/DotenvEnvironmentPostProcessorTest.java,skipWhenTestClasspathConfigIsPresent,passed
+LoadEnvironmentConfig,NFR Deployment,LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/config/DotenvEnvironmentPostProcessorTest.java,postProcessorDoesNotReplaceExistingSource,passed
+LoadEnvironmentConfig,NFR Deployment,LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/config/DotenvEnvironmentPostProcessorTest.java,skipWhenInlinedTestPropertiesExist,passed
+LoadEnvironmentConfig,NFR Deployment,LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/config/DotenvEnvironmentPostProcessorTest.java,skipWhenTestProfileActive,passed
+LoadEnvironmentConfig,NFR Deployment,LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/config/DotenvEnvironmentPostProcessorTest.java,dotenvDoesNotOverrideSystemEnvironment,passed
+LoadEnvironmentConfig,NFR Deployment,LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/config/LoadMasterDotenvTest.java,jdbcUrlAcceptsLibpqAndJdbc,passed
+LoadEnvironmentConfig,NFR Deployment,LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/config/LoadMasterDotenvTest.java,redisHostRedisBecomesLocalhostOutsideDocker,passed
+LoadEnvironmentConfig,NFR Deployment,LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/config/LoadMasterDotenvTest.java,findPrefersLoadMasterBeEnvOverService,passed
+LoadEnvironmentConfig,NFR Deployment,LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/config/LoadMasterDotenvTest.java,findFromRepoRootStillSeesBeEnv,passed
+LoadEnvironmentConfig,NFR Deployment,LoadMaster_BE,LoadMasterService/src/test/java/fu/se184491/loadmaster_be/config/LoadMasterDotenvTest.java,parseSkipsCommentsAndUnquotes,passed

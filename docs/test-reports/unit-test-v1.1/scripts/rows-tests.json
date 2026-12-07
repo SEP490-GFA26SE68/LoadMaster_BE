@@ -1,0 +1,4760 @@
+[
+ {
+  "code": "RerunOptimization",
+  "uc": "UC-23",
+  "files": [
+   [
+    "be",
+    "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/optimization/LoadingOptimizationControllerTest.java"
+   ],
+   [
+    "be",
+    "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/optimization/OptimizationSubmissionTest.java"
+   ],
+   [
+    "be",
+    "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/repository/optimization/LoadPlanReadRepositoryTest.java"
+   ],
+   [
+    "be",
+    "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/credit/CreditServiceTest.java"
+   ],
+   [
+    "be",
+    "OptimizeService/tests/test_run_seed.py"
+   ],
+   [
+    "fe",
+    "src/features/trips/RunRerun.backend.dom.test.tsx"
+   ],
+   [
+    "fe",
+    "src/features/optimization/optimization-credit-api.test.ts"
+   ],
+   [
+    "fe",
+    "src/features/optimization/optimization-backend-api.test.ts"
+   ],
+   [
+    "fe",
+    "src/features/optimization/BackendOptimizationSetupPage.dom.test.tsx"
+   ],
+   [
+    "fe",
+    "src/features/optimization/BackendOptimizationSetupPage.backend.dom.test.tsx"
+   ],
+   [
+    "fe",
+    "src/features/optimization/OptimizationSetupPage.credit.dom.test.tsx"
+   ]
+  ],
+  "tests": [
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/optimization/LoadingOptimizationControllerTest.java",
+    "name": "withoutRerunUsesInitialAdmission",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/optimization/LoadingOptimizationControllerTest.java",
+    "name": "jobStatusCarriesRerunFlag",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/optimization/LoadingOptimizationControllerTest.java",
+    "name": "rerunBodyUsesRerunAdmission",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/optimization/LoadingOptimizationControllerTest.java",
+    "name": "rerunWithPinsIsRejected",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/optimization/LoadingOptimizationControllerTest.java",
+    "name": "rerunNotAvailableIsConflict",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/repository/optimization/LoadPlanReadRepositoryTest.java",
+    "name": "alternativePlanNamesTheLabelHoldingTheBestLayoutOfItsProfile",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/repository/optimization/LoadPlanReadRepositoryTest.java",
+    "name": "jobStatusReadsRerunFromSeed",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_run_seed.py",
+    "name": "test_chain_seed_without_job_seed_keeps_old_values",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_run_seed.py",
+    "name": "test_chain_seed_is_deterministic_and_differs_between_job_seeds",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_run_seed.py",
+    "name": "test_sa_chains_keep_old_seeds_without_job_seed",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_run_seed.py",
+    "name": "test_sa_chains_follow_job_seed",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_run_seed.py",
+    "name": "test_sa_parallel_chains_receive_job_seed",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_run_seed.py",
+    "name": "test_ultimate_chains_keep_old_seeds_without_job_seed",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_run_seed.py",
+    "name": "test_ultimate_chains_follow_job_seed",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_run_seed.py",
+    "name": "test_ultimate_parallel_chains_receive_job_seed",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_run_seed.py",
+    "name": "test_problem_request_carries_job_seed[None]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_run_seed.py",
+    "name": "test_problem_request_carries_job_seed[31337]",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/trips/RunRerun.backend.dom.test.tsx",
+    "name": "xác nhận rồi gửi đúng một lần { rerun: true } kèm Idempotency-Key, hộp chạy, rồi mở So sánh của lần chạy mới",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/trips/RunRerun.backend.dom.test.tsx",
+    "name": "máy chủ chưa có giá chạy lại: không có nút",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/trips/RunRerun.backend.dom.test.tsx",
+    "name": "không có nút: quản lý công ty không có optimization.run",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/trips/RunRerun.backend.dom.test.tsx",
+    "name": "không có nút: phương án đã lỗi thời",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/trips/RunRerun.backend.dom.test.tsx",
+    "name": "không có nút: chuyến không còn Đã lập kế hoạch",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/trips/RunRerun.backend.dom.test.tsx",
+    "name": "hết credit cho lần chạy lại: nút mờ kèm lý do",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/trips/RunRerun.backend.dom.test.tsx",
+    "name": "409 OPTIMIZATION_RERUN_NOT_AVAILABLE: câu của app, không giữ khoá, không gửi lại",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/trips/RunRerun.backend.dom.test.tsx",
+    "name": "402 hết credit: câu PAYMENT_REQUIRED sẵn có",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/optimization/optimization-credit-api.test.ts",
+    "name": "rerun with a new seed: priced only when the server sends rerunOptimizationCost; blocks by its own price",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/optimization/optimization-backend-api.test.ts",
+    "name": "rerun sends { rerun: true } as JSON with the same key, never together with kept pins",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/optimization/BackendOptimizationSetupPage.dom.test.tsx",
+    "name": "402 (no job, nothing reserved) says why, drops the stored action, and the next click is a new action with a new key",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/optimization/BackendOptimizationSetupPage.backend.dom.test.tsx",
+    "name": "mở được màn thì có nút quay lại về chuyến, qua mã chuyến trên đường dẫn",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/optimization/BackendOptimizationSetupPage.backend.dom.test.tsx",
+    "name": "đọc chuyến lỗi: vẫn có dải trời với đường dẫn và nút quay lại về chuyến",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/optimization/BackendOptimizationSetupPage.backend.dom.test.tsx",
+    "name": "mã chuyến trên đường dẫn không tìm được: vẫn có lối về chuyến và danh sách chuyến",
+    "status": "passed"
+   }
+  ]
+ },
+ {
+  "code": "CompareDistinctPlansABC",
+  "uc": "UC-22",
+  "files": [
+   [
+    "be",
+    "OptimizeService/tests/test_phuong_an_khac_nhau.py"
+   ],
+   [
+    "fe",
+    "src/features/optimization/plan-score.backend.test.ts"
+   ],
+   [
+    "fe",
+    "src/features/trips/PlanScore.backend.dom.test.tsx"
+   ],
+   [
+    "fe",
+    "src/features/optimization/ServerAlgorithms.backend.dom.test.tsx"
+   ]
+  ],
+  "tests": [
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_phuong_an_khac_nhau.py",
+    "name": "test_precondition_one_layout_wins_every_profile",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_phuong_an_khac_nhau.py",
+    "name": "test_three_different_layouts_when_one_wins_every_profile",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_phuong_an_khac_nhau.py",
+    "name": "test_alternative_keeps_its_own_score_and_names_the_winner",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_phuong_an_khac_nhau.py",
+    "name": "test_no_other_layout_left_is_still_a_duplicate",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_phuong_an_khac_nhau.py",
+    "name": "test_same_placements_twice_is_not_another_layout",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_phuong_an_khac_nhau.py",
+    "name": "test_alternative_never_places_fewer_packages",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_phuong_an_khac_nhau.py",
+    "name": "test_profile_with_its_own_best_layout_has_no_winner_note",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/optimization/plan-score.backend.test.ts",
+    "name": "phương án thay thế: nhãn đang giữ cách xếp tốt nhất của hồ sơ và điểm của cách đó",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/trips/PlanScore.backend.dom.test.tsx",
+    "name": "phương án thay thế mang nhãn \"Cách xếp kế tiếp\" và nói phương án nào hơn nó theo chính hồ sơ của nó",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/optimization/ServerAlgorithms.backend.dom.test.tsx",
+    "name": "Lumo Ultimate (mã LUMO_ULTIMATE của gói ULTIMATE) có tên đọc được, không hiện nguyên mã",
+    "status": "passed"
+   }
+  ]
+ },
+ {
+  "code": "SolverObstaclesUltimateTier",
+  "uc": "UC-18",
+  "files": [
+   [
+    "be",
+    "OptimizeService/tests/test_lmai_obstacles.py"
+   ],
+   [
+    "be",
+    "OptimizeService/tests/test_lmai_ultimate.py"
+   ]
+  ],
+  "tests": [
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_problem_keeps_obstacles_and_round_trips",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_state_rejects_points_inside_an_obstacle",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_obstacle_blocks_exit_when_package_cannot_be_lifted_over_it",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_load_bearing_obstacle_supports_a_package",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_non_bearing_obstacle_supports_nothing",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_extreme_points_start_around_obstacles",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_validator_reports_obstacle_overlap_and_non_bearing_rest",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_unload_path_is_blocked_by_an_obstacle",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_lmai_builds_obstacle_problems_that_pass_service_rules[False-True-0]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_lmai_builds_obstacle_problems_that_pass_service_rules[False-True-1]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_lmai_builds_obstacle_problems_that_pass_service_rules[False-True-2]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_lmai_builds_obstacle_problems_that_pass_service_rules[False-True-3]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_lmai_builds_obstacle_problems_that_pass_service_rules[False-True-4]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_lmai_builds_obstacle_problems_that_pass_service_rules[False-True-5]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_lmai_builds_obstacle_problems_that_pass_service_rules[False-False-0]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_lmai_builds_obstacle_problems_that_pass_service_rules[False-False-1]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_lmai_builds_obstacle_problems_that_pass_service_rules[False-False-2]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_lmai_builds_obstacle_problems_that_pass_service_rules[False-False-3]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_lmai_builds_obstacle_problems_that_pass_service_rules[False-False-4]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_lmai_builds_obstacle_problems_that_pass_service_rules[False-False-5]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_lmai_builds_obstacle_problems_that_pass_service_rules[True-True-0]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_lmai_builds_obstacle_problems_that_pass_service_rules[True-True-1]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_lmai_builds_obstacle_problems_that_pass_service_rules[True-True-2]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_lmai_builds_obstacle_problems_that_pass_service_rules[True-True-3]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_lmai_builds_obstacle_problems_that_pass_service_rules[True-True-4]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_lmai_builds_obstacle_problems_that_pass_service_rules[True-True-5]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_lmai_builds_obstacle_problems_that_pass_service_rules[True-False-0]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_lmai_builds_obstacle_problems_that_pass_service_rules[True-False-1]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_lmai_builds_obstacle_problems_that_pass_service_rules[True-False-2]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_lmai_builds_obstacle_problems_that_pass_service_rules[True-False-3]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_lmai_builds_obstacle_problems_that_pass_service_rules[True-False-4]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_lmai_builds_obstacle_problems_that_pass_service_rules[True-False-5]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_obstacles.py",
+    "name": "test_obstacle_job_no_longer_falls_back_to_old_builder",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_ultimate.py",
+    "name": "test_defaults_and_model_file",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_ultimate.py",
+    "name": "test_tier_lists_lumo_ultimate_only_under_measured_conditions[True-True-True-True]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_ultimate.py",
+    "name": "test_tier_lists_lumo_ultimate_only_under_measured_conditions[False-True-True-False]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_ultimate.py",
+    "name": "test_tier_lists_lumo_ultimate_only_under_measured_conditions[True-False-True-False]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_ultimate.py",
+    "name": "test_tier_lists_lumo_ultimate_only_under_measured_conditions[True-True-False-False]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_ultimate.py",
+    "name": "test_plans_beat_m9_and_pass_service_rules[0]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_ultimate.py",
+    "name": "test_plans_beat_m9_and_pass_service_rules[1]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_ultimate.py",
+    "name": "test_plans_beat_m9_and_pass_service_rules[2]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_ultimate.py",
+    "name": "test_respects_deadline",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_ultimate.py",
+    "name": "test_seconds_per_profile_short_for_small_trips[0-10.0-4.0]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_ultimate.py",
+    "name": "test_seconds_per_profile_short_for_small_trips[3-10.0-4.0]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_ultimate.py",
+    "name": "test_seconds_per_profile_short_for_small_trips[12-10.0-4.0]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_ultimate.py",
+    "name": "test_seconds_per_profile_short_for_small_trips[13-10.0-10.0]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_ultimate.py",
+    "name": "test_seconds_per_profile_short_for_small_trips[40-10.0-10.0]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_ultimate.py",
+    "name": "test_seconds_per_profile_short_for_small_trips[250-10.0-10.0]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_ultimate.py",
+    "name": "test_seconds_per_profile_short_for_small_trips[3-1.5-1.5]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_ultimate.py",
+    "name": "test_seconds_per_profile_short_for_small_trips[30-1.5-1.5]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_ultimate.py",
+    "name": "test_chain_budget_follows_package_count[4-4.0]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_ultimate.py",
+    "name": "test_chain_budget_follows_package_count[12-4.0]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_ultimate.py",
+    "name": "test_chain_budget_follows_package_count[13-10.0]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_ultimate.py",
+    "name": "test_skips_without_start_budget_or_j",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_ultimate.py",
+    "name": "test_ultimate_job_runs_lumo_ultimate_instead_of_lumo_r_and_sa",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_ultimate.py",
+    "name": "test_failure_falls_back_to_old_ultimate",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_ultimate.py",
+    "name": "test_flag_off_keeps_old_ultimate",
+    "status": "passed"
+   }
+  ]
+ },
+ {
+  "code": "ParallelCandidateSolving",
+  "uc": "UC-18",
+  "files": [
+   [
+    "be",
+    "OptimizeService/tests/test_toi_uu_song_song.py"
+   ]
+  ],
+  "tests": [
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_flag_default_off_and_documented",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_flag_zero_creates_no_process",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_m9_builds_same_in_parallel[ngau-nhien-0]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_m9_builds_same_in_parallel[ngau-nhien-1]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_m9_builds_same_in_parallel[ngau-nhien-2]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_m9_builds_same_in_parallel[ngau-nhien-3]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_m9_builds_same_in_parallel[ngau-nhien-4]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_m9_builds_same_in_parallel[ngau-nhien-5]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_m9_builds_same_in_parallel[ngau-nhien-6]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_m9_builds_same_in_parallel[ngau-nhien-7]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_m9_builds_same_in_parallel[ngau-nhien-8]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_m9_builds_same_in_parallel[ngau-nhien-9]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_m9_builds_same_in_parallel[ngau-nhien-10]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_m9_builds_same_in_parallel[ngau-nhien-11]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_m9_builds_same_in_parallel[vat-can-0]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_m9_builds_same_in_parallel[vat-can-1]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_m9_builds_same_in_parallel[vat-can-2]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_m9_builds_same_in_parallel[vat-can-3]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_m9_builds_same_in_parallel[vat-can-4]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_m9_builds_same_in_parallel[ghim-0]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_m9_builds_same_in_parallel[ghim-1]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_m9_builds_same_in_parallel[ghim-2]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lumo_ultimate_same_in_parallel[ngau-nhien-0]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lumo_ultimate_same_in_parallel[ngau-nhien-1]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lumo_ultimate_same_in_parallel[ngau-nhien-2]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lumo_ultimate_same_in_parallel[ngau-nhien-3]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lumo_ultimate_same_in_parallel[ngau-nhien-4]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lumo_ultimate_same_in_parallel[ngau-nhien-5]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lumo_ultimate_same_in_parallel[ngau-nhien-6]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lumo_ultimate_same_in_parallel[ngau-nhien-7]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lumo_ultimate_same_in_parallel[ngau-nhien-8]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lumo_ultimate_same_in_parallel[ngau-nhien-9]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lumo_ultimate_same_in_parallel[ngau-nhien-10]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lumo_ultimate_same_in_parallel[ngau-nhien-11]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lumo_ultimate_same_in_parallel[vat-can-0]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lumo_ultimate_same_in_parallel[vat-can-1]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lumo_ultimate_same_in_parallel[vat-can-2]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lumo_ultimate_same_in_parallel[vat-can-3]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lumo_ultimate_same_in_parallel[vat-can-4]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lumo_ultimate_same_in_parallel[ghim-0]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lumo_ultimate_same_in_parallel[ghim-1]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lumo_ultimate_same_in_parallel[ghim-2]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lmai_sa_same_in_parallel[ngau-nhien-0-True]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lmai_sa_same_in_parallel[ngau-nhien-1-True]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lmai_sa_same_in_parallel[ngau-nhien-2-True]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lmai_sa_same_in_parallel[ngau-nhien-3-True]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lmai_sa_same_in_parallel[ngau-nhien-4-True]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lmai_sa_same_in_parallel[ngau-nhien-5-True]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lmai_sa_same_in_parallel[ngau-nhien-6-True]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lmai_sa_same_in_parallel[ngau-nhien-7-True]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lmai_sa_same_in_parallel[ngau-nhien-8-True]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lmai_sa_same_in_parallel[ngau-nhien-9-True]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lmai_sa_same_in_parallel[ngau-nhien-10-True]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lmai_sa_same_in_parallel[ngau-nhien-11-True]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lmai_sa_same_in_parallel[vat-can-0-True]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lmai_sa_same_in_parallel[vat-can-1-True]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lmai_sa_same_in_parallel[vat-can-2-True]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lmai_sa_same_in_parallel[vat-can-3-True]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lmai_sa_same_in_parallel[vat-can-4-True]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lmai_sa_same_in_parallel[ghim-0-True]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lmai_sa_same_in_parallel[ghim-1-True]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lmai_sa_same_in_parallel[ghim-2-True]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lmai_sa_same_in_parallel[ngau-nhien-0-False]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lmai_sa_same_in_parallel[ngau-nhien-3-False]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lmai_sa_same_in_parallel[vat-can-1-False]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_job_same_in_parallel[PRO-ngau-nhien-0]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_job_same_in_parallel[PRO-vat-can-1]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_job_same_in_parallel[PRO-ngau-nhien-5]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_job_same_in_parallel[ULTIMATE-ngau-nhien-1]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_job_same_in_parallel[ULTIMATE-vat-can-2]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_job_same_in_parallel[ULTIMATE-ngau-nhien-6]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_no_free_slot_runs_chains_inline[3]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_no_free_slot_runs_chains_inline[2]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_dead_worker_reruns_inline_and_pool_is_recreated[ultimate_chain]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_dead_worker_reruns_inline_and_pool_is_recreated[sa_chain]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_dead_worker_reruns_inline_and_pool_is_recreated[build_timed]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_parallel_chains_respect_step_deadline",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_child_deadline_counts_time_waiting_to_start",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_lifespan_warms_up_and_closes_pool",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_warm_up_starts_workers_and_shutdown_stops_them",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_toi_uu_song_song.py",
+    "name": "test_hung_worker_is_abandoned_at_step_deadline",
+    "status": "passed"
+   }
+  ]
+ },
+ {
+  "code": "FastUnloadFeasibilityCheck",
+  "uc": "UC-25",
+  "files": [
+   [
+    "be",
+    "OptimizeService/tests/test_unload_fast.py"
+   ],
+   [
+    "be",
+    "OptimizeService/tests/test_lmai_unload_fast.py"
+   ]
+  ],
+  "tests": [
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_unload_fast.py",
+    "name": "test_same_verdict_as_before_on_random_plans",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_unload_fast.py",
+    "name": "test_package_blocked_forever_fails_before_search[True-LIFO_BLOCKED]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_unload_fast.py",
+    "name": "test_package_blocked_forever_fails_before_search[False-MULTI_DROP_LIFO_VIOLATION]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_unload_fast.py",
+    "name": "test_greedy_unloads_plan_deeper_than_recursion_limit",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_unload_fast.py",
+    "name": "test_greedy_returns_the_dfs_sequence",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_unload_fast.py",
+    "name": "test_remote_result_checks_share_one_deadline",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_unload_fast.py",
+    "name": "test_same_verdict_as_before_and_as_backend_on_random_plans",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_unload_fast.py",
+    "name": "test_package_blocked_forever_fails_before_search[True-LIFO_BLOCKED]",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "OptimizeService/tests/test_lmai_unload_fast.py",
+    "name": "test_package_blocked_forever_fails_before_search[False-MULTI_DROP_LIFO_VIOLATION]",
+    "status": "passed"
+   }
+  ]
+ },
+ {
+  "code": "ManageWarehousePayroll",
+  "uc": "UC-106, UC-107",
+  "files": [
+   [
+    "be",
+    "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/company/CompanyWarehousePayrollControllerTest.java"
+   ],
+   [
+    "be",
+    "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/WarehousePayrollServiceImplTest.java"
+   ],
+   [
+    "fe",
+    "src/features/payroll/PayrollPage.warehouse.backend.dom.test.tsx"
+   ],
+   [
+    "fe",
+    "src/features/payroll/warehouse-payroll-api.backend.test.ts"
+   ],
+   [
+    "mobile",
+    "src/features/payroll/WarehousePayrollScreen.test.tsx"
+   ],
+   [
+    "mobile",
+    "src/features/payroll/company/company-warehouse-payroll-http.test.ts"
+   ]
+  ],
+  "tests": [
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/company/CompanyWarehousePayrollControllerTest.java",
+    "name": "rejectsAReasonLongerThanTwoHundredCharacters",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/company/CompanyWarehousePayrollControllerTest.java",
+    "name": "managerSetsAWorkersPenaltyForThatMonthOfTheirOwnCompany",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/company/CompanyWarehousePayrollControllerTest.java",
+    "name": "canUpdateDraftKpi",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/company/CompanyWarehousePayrollControllerTest.java",
+    "name": "rejectsAPenaltyWithFractionsOfADong",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/company/CompanyWarehousePayrollControllerTest.java",
+    "name": "rejectsANegativePenalty",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/WarehousePayrollServiceImplTest.java",
+    "name": "updateLineRefusesAchievedWhenTheRateHasNoKpiBonus",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/WarehousePayrollServiceImplTest.java",
+    "name": "updateLineMarksKpiAchievedFromTheRateBonus",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/WarehousePayrollServiceImplTest.java",
+    "name": "updateLineAllowsKpiWhenPeriodIsLocked",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/WarehousePayrollServiceImplTest.java",
+    "name": "penaltyNeedsAReasonThatIsNotJustSpaces",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/WarehousePayrollServiceImplTest.java",
+    "name": "settingPenaltyBackToZeroRemovesItAndItsReason",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/WarehousePayrollServiceImplTest.java",
+    "name": "penaltyCannotExceedTheWorkersOwnSalaryButMayEqualIt",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/WarehousePayrollServiceImplTest.java",
+    "name": "recalculatingThePayrollKeepsTheEnteredPenaltyAndKpiOverride",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/WarehousePayrollServiceImplTest.java",
+    "name": "penaltyForAWorkerWithoutALineInThatMonthIsRefused",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/WarehousePayrollServiceImplTest.java",
+    "name": "penaltyIsSubtractedFromTheWorkersSalaryAndTheTrimmedReasonIsKept",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/WarehousePayrollServiceImplTest.java",
+    "name": "penaltyCannotBeChangedOnALockedPayroll",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/payroll/PayrollPage.warehouse.backend.dom.test.tsx",
+    "name": "manager enters a penalty with its reason for one warehouse worker in a draft payroll",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/payroll/PayrollPage.warehouse.backend.dom.test.tsx",
+    "name": "a locked warehouse payroll shows the penalty but does not let anyone change it",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/payroll/PayrollPage.warehouse.backend.dom.test.tsx",
+    "name": "manager can mark warehouse KPI as missed from the dropdown",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/payroll/warehouse-payroll-api.backend.test.ts",
+    "name": "updating KPI and entering a penalty go to the worker line of that month",
+    "status": "passed"
+   }
+  ]
+ },
+ {
+  "code": "ManageDispatcherPayroll",
+  "uc": "UC-104, UC-105",
+  "files": [
+   [
+    "be",
+    "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/company/CompanyDispatcherPayrollControllerTest.java"
+   ],
+   [
+    "be",
+    "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/DispatcherPayrollServiceImplTest.java"
+   ],
+   [
+    "fe",
+    "src/features/payroll/PayrollPage.dispatcher.backend.dom.test.tsx"
+   ],
+   [
+    "fe",
+    "src/features/payroll/dispatcher-payroll-api.backend.test.ts"
+   ],
+   [
+    "mobile",
+    "src/features/payroll/dispatcher-payroll.test.ts"
+   ],
+   [
+    "mobile",
+    "src/features/payroll/company/company-dispatcher-payroll-http.test.ts"
+   ]
+  ],
+  "tests": [
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/company/CompanyDispatcherPayrollControllerTest.java",
+    "name": "rejectsAReasonLongerThanTwoHundredCharacters",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/company/CompanyDispatcherPayrollControllerTest.java",
+    "name": "managerSetsADispatchersPenaltyForThatMonthOfTheirOwnCompany",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/company/CompanyDispatcherPayrollControllerTest.java",
+    "name": "rejectsAPenaltyWithFractionsOfADong",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/company/CompanyDispatcherPayrollControllerTest.java",
+    "name": "rejectsANegativePenalty",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/DispatcherPayrollServiceImplTest.java",
+    "name": "penaltyIsSubtractedFromTheDispatchersSalaryAndTheTrimmedReasonIsKept",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/DispatcherPayrollServiceImplTest.java",
+    "name": "penaltyForADispatcherWithoutALineInThatMonthIsRefused",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/DispatcherPayrollServiceImplTest.java",
+    "name": "recalculatingThePayrollKeepsTheEnteredPenalty",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/DispatcherPayrollServiceImplTest.java",
+    "name": "penaltyNeedsAReasonThatIsNotJustSpaces",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/DispatcherPayrollServiceImplTest.java",
+    "name": "settingPenaltyBackToZeroRemovesItAndItsReason",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/DispatcherPayrollServiceImplTest.java",
+    "name": "penaltyCannotExceedTheDispatchersOwnSalaryButMayEqualIt",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/payroll/DispatcherPayrollServiceImplTest.java",
+    "name": "penaltyCannotBeChangedOnALockedPayroll",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/payroll/PayrollPage.dispatcher.backend.dom.test.tsx",
+    "name": "manager calculates dispatcher payroll and sees the draft table before locking",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/payroll/PayrollPage.dispatcher.backend.dom.test.tsx",
+    "name": "manager enters a penalty with its reason for one dispatcher in a draft payroll",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/payroll/PayrollPage.dispatcher.backend.dom.test.tsx",
+    "name": "a locked dispatcher payroll shows the penalty but does not let anyone change it",
+    "status": "passed"
+   }
+  ]
+ },
+ {
+  "code": "PlannerAutoReplay3D",
+  "uc": "UC-33",
+  "files": [
+   [
+    "fe",
+    "src/features/viewer3d/ViewerPage.autoplay.dom.test.tsx"
+   ],
+   [
+    "fe",
+    "src/features/viewer3d/useLoadPlanViewer.dom.test.tsx"
+   ],
+   [
+    "fe",
+    "tests/viewer-cargo-entry.test.ts"
+   ],
+   [
+    "fe",
+    "tests/viewer-physics.test.ts"
+   ]
+  ],
+  "tests": [
+   {
+    "repo": "fe",
+    "file": "src/features/viewer3d/ViewerPage.autoplay.dom.test.tsx",
+    "name": "opening the Planner plays the loading pass from step 1, with the full vehicle model",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/viewer3d/ViewerPage.autoplay.dom.test.tsx",
+    "name": "with reduced motion the Planner opens on the whole plan and does not play",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/viewer3d/useLoadPlanViewer.dom.test.tsx",
+    "name": "autoPlay mở phiên ở bước 1 và đang phát; kiện của bước do phát lại đưa tới bay vào ~0,9 khoảng chờ tới bước sau",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/viewer3d/useLoadPlanViewer.dom.test.tsx",
+    "name": "không autoPlay (giảm chuyển động, mở kèm một kiện) hay phương án một bước: mở ở trọn phương án, không phát",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-cargo-entry.test.ts",
+    "name": "the entry spring runs for the requested duration; without one it keeps the 600 ms step, and the short drop is unchanged",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-cargo-entry.test.ts",
+    "name": "Planner (`always`) flies boxes in at every tier; only reduced motion or a paused loading pass stops it, other screens follow the tier",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-physics.test.ts",
+    "name": "while playing, a box flies in for ~0.9 of the wait before the next step, kept within 400–4000 ms",
+    "status": "passed"
+   }
+  ]
+ },
+ {
+  "code": "VanTruck3DModel",
+  "uc": "UC-32",
+  "files": [
+   [
+    "fe",
+    "tests/viewer-van-doors.test.ts"
+   ],
+   [
+    "fe",
+    "tests/viewer-van-mesh.test.ts"
+   ],
+   [
+    "fe",
+    "tests/viewer-van-skin.test.ts"
+   ],
+   [
+    "fe",
+    "tests/viewer-van-surface.test.ts"
+   ],
+   [
+    "fe",
+    "tests/viewer-van-shape.test.ts"
+   ],
+   [
+    "fe",
+    "tests/viewer-inset-fit.test.ts"
+   ],
+   [
+    "fe",
+    "tests/viewer-truck-layout.test.ts"
+   ],
+   [
+    "fe",
+    "src/features/fleet/backend/VehicleDetailPage.backend.dom.test.tsx"
+   ]
+  ],
+  "tests": [
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-doors.test.ts",
+    "name": "hangs the liftgate from its hinge, filling the opening and never reaching into the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-doors.test.ts",
+    "name": "keeps the open liftgate see-through from below: only its rim faces the cargo",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-doors.test.ts",
+    "name": "builds a closed swing leaf on side 1 inside its own half of the opening",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-doors.test.ts",
+    "name": "builds a closed swing leaf on side -1 inside its own half of the opening",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-doors.test.ts",
+    "name": "draws the low tier with less than half the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-doors.test.ts",
+    "name": "hangs the liftgate from its hinge, filling the opening and never reaching into the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-doors.test.ts",
+    "name": "keeps the open liftgate see-through from below: only its rim faces the cargo",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-doors.test.ts",
+    "name": "builds a closed swing leaf on side 1 inside its own half of the opening",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-doors.test.ts",
+    "name": "builds a closed swing leaf on side -1 inside its own half of the opening",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-doors.test.ts",
+    "name": "draws the low tier with less than half the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-doors.test.ts",
+    "name": "hangs the liftgate from its hinge, filling the opening and never reaching into the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-doors.test.ts",
+    "name": "keeps the open liftgate see-through from below: only its rim faces the cargo",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-doors.test.ts",
+    "name": "builds a closed swing leaf on side 1 inside its own half of the opening",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-doors.test.ts",
+    "name": "builds a closed swing leaf on side -1 inside its own half of the opening",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-doors.test.ts",
+    "name": "draws the low tier with less than half the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-doors.test.ts",
+    "name": "is exactly the tyre of the layout, axle along y, with a rim on both faces",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-doors.test.ts",
+    "name": "points its tread outwards",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-doors.test.ts",
+    "name": "draws the low tier with less than a third of the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-doors.test.ts",
+    "name": "is exactly the tyre of the layout, axle along y, with a rim on both faces",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-doors.test.ts",
+    "name": "points its tread outwards",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-doors.test.ts",
+    "name": "draws the low tier with less than a third of the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-doors.test.ts",
+    "name": "is exactly the tyre of the layout, axle along y, with a rim on both faces",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-doors.test.ts",
+    "name": "points its tread outwards",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-doors.test.ts",
+    "name": "draws the low tier with less than a third of the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-doors.test.ts",
+    "name": "is exactly the tyre of the layout, axle along y, with a rim on both faces",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-doors.test.ts",
+    "name": "points its tread outwards",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-doors.test.ts",
+    "name": "draws the low tier with less than a third of the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-mesh.test.ts",
+    "name": "patch at step 4",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-mesh.test.ts",
+    "name": "patch at step 0.5",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-mesh.test.ts",
+    "name": "patch at step 0.1",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-mesh.test.ts",
+    "name": "ribbon, open and closed",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-mesh.test.ts",
+    "name": "grid",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps every vertex finite, coloured and outside the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes each wheel well down to the foot of the body",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps tank, muffler, pipe and engine out of the wheel wells",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "opens a wheel arch on both sides: no skin outside the wheel inside the arch circle",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "runs the arch edges straight down below the axle, with the dark well behind them down to the sill",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes the front bumper corner: no open edge between the nose and the first panel",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "reaches from the nose to the rear and from the sill to the roof",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "faces the ghost body outward: sides away from the middle, roof up",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "draws the low tier with at most half the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps every vertex finite, coloured and outside the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes each wheel well down to the foot of the body",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps tank, muffler, pipe and engine out of the wheel wells",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "opens a wheel arch on both sides: no skin outside the wheel inside the arch circle",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "runs the arch edges straight down below the axle, with the dark well behind them down to the sill",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes the front bumper corner: no open edge between the nose and the first panel",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "reaches from the nose to the rear and from the sill to the roof",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "faces the ghost body outward: sides away from the middle, roof up",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "draws the low tier with at most half the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps every vertex finite, coloured and outside the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes each wheel well down to the foot of the body",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps tank, muffler, pipe and engine out of the wheel wells",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "opens a wheel arch on both sides: no skin outside the wheel inside the arch circle",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "runs the arch edges straight down below the axle, with the dark well behind them down to the sill",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes the front bumper corner: no open edge between the nose and the first panel",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "reaches from the nose to the rear and from the sill to the roof",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "faces the ghost body outward: sides away from the middle, roof up",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "draws the low tier with at most half the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps every vertex finite, coloured and outside the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes each wheel well down to the foot of the body",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps tank, muffler, pipe and engine out of the wheel wells",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "opens a wheel arch on both sides: no skin outside the wheel inside the arch circle",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "runs the arch edges straight down below the axle, with the dark well behind them down to the sill",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes the front bumper corner: no open edge between the nose and the first panel",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "reaches from the nose to the rear and from the sill to the roof",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "faces the ghost body outward: sides away from the middle, roof up",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "draws the low tier with at most half the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps every vertex finite, coloured and outside the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes each wheel well down to the foot of the body",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps tank, muffler, pipe and engine out of the wheel wells",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "opens a wheel arch on both sides: no skin outside the wheel inside the arch circle",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "runs the arch edges straight down below the axle, with the dark well behind them down to the sill",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes the front bumper corner: no open edge between the nose and the first panel",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "reaches from the nose to the rear and from the sill to the roof",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "faces the ghost body outward: sides away from the middle, roof up",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "draws the low tier with at most half the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps every vertex finite, coloured and outside the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes each wheel well down to the foot of the body",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps tank, muffler, pipe and engine out of the wheel wells",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "opens a wheel arch on both sides: no skin outside the wheel inside the arch circle",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "runs the arch edges straight down below the axle, with the dark well behind them down to the sill",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes the front bumper corner: no open edge between the nose and the first panel",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "reaches from the nose to the rear and from the sill to the roof",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "faces the ghost body outward: sides away from the middle, roof up",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "draws the low tier with at most half the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps every vertex finite, coloured and outside the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes each wheel well down to the foot of the body",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps tank, muffler, pipe and engine out of the wheel wells",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "opens a wheel arch on both sides: no skin outside the wheel inside the arch circle",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "runs the arch edges straight down below the axle, with the dark well behind them down to the sill",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes the front bumper corner: no open edge between the nose and the first panel",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "reaches from the nose to the rear and from the sill to the roof",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "faces the ghost body outward: sides away from the middle, roof up",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "draws the low tier with at most half the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps every vertex finite, coloured and outside the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes each wheel well down to the foot of the body",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps tank, muffler, pipe and engine out of the wheel wells",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "opens a wheel arch on both sides: no skin outside the wheel inside the arch circle",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "runs the arch edges straight down below the axle, with the dark well behind them down to the sill",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes the front bumper corner: no open edge between the nose and the first panel",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "reaches from the nose to the rear and from the sill to the roof",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "faces the ghost body outward: sides away from the middle, roof up",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "draws the low tier with at most half the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps every vertex finite, coloured and outside the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes each wheel well down to the foot of the body",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps tank, muffler, pipe and engine out of the wheel wells",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "opens a wheel arch on both sides: no skin outside the wheel inside the arch circle",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "runs the arch edges straight down below the axle, with the dark well behind them down to the sill",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes the front bumper corner: no open edge between the nose and the first panel",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "reaches from the nose to the rear and from the sill to the roof",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "faces the ghost body outward: sides away from the middle, roof up",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "draws the low tier with at most half the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps every vertex finite, coloured and outside the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes each wheel well down to the foot of the body",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps tank, muffler, pipe and engine out of the wheel wells",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "opens a wheel arch on both sides: no skin outside the wheel inside the arch circle",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "runs the arch edges straight down below the axle, with the dark well behind them down to the sill",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes the front bumper corner: no open edge between the nose and the first panel",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "reaches from the nose to the rear and from the sill to the roof",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "faces the ghost body outward: sides away from the middle, roof up",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "draws the low tier with at most half the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps every vertex finite, coloured and outside the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes each wheel well down to the foot of the body",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps tank, muffler, pipe and engine out of the wheel wells",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "opens a wheel arch on both sides: no skin outside the wheel inside the arch circle",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "runs the arch edges straight down below the axle, with the dark well behind them down to the sill",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes the front bumper corner: no open edge between the nose and the first panel",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "reaches from the nose to the rear and from the sill to the roof",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "faces the ghost body outward: sides away from the middle, roof up",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "draws the low tier with at most half the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps every vertex finite, coloured and outside the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes each wheel well down to the foot of the body",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps tank, muffler, pipe and engine out of the wheel wells",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "opens a wheel arch on both sides: no skin outside the wheel inside the arch circle",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "runs the arch edges straight down below the axle, with the dark well behind them down to the sill",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes the front bumper corner: no open edge between the nose and the first panel",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "reaches from the nose to the rear and from the sill to the roof",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "faces the ghost body outward: sides away from the middle, roof up",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "draws the low tier with at most half the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps every vertex finite, coloured and outside the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes each wheel well down to the foot of the body",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps tank, muffler, pipe and engine out of the wheel wells",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "opens a wheel arch on both sides: no skin outside the wheel inside the arch circle",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "runs the arch edges straight down below the axle, with the dark well behind them down to the sill",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes the front bumper corner: no open edge between the nose and the first panel",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "reaches from the nose to the rear and from the sill to the roof",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "faces the ghost body outward: sides away from the middle, roof up",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "draws the low tier with at most half the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps every vertex finite, coloured and outside the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes each wheel well down to the foot of the body",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps tank, muffler, pipe and engine out of the wheel wells",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "opens a wheel arch on both sides: no skin outside the wheel inside the arch circle",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "runs the arch edges straight down below the axle, with the dark well behind them down to the sill",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes the front bumper corner: no open edge between the nose and the first panel",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "reaches from the nose to the rear and from the sill to the roof",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "faces the ghost body outward: sides away from the middle, roof up",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "draws the low tier with at most half the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps every vertex finite, coloured and outside the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes each wheel well down to the foot of the body",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps tank, muffler, pipe and engine out of the wheel wells",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "opens a wheel arch on both sides: no skin outside the wheel inside the arch circle",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "runs the arch edges straight down below the axle, with the dark well behind them down to the sill",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes the front bumper corner: no open edge between the nose and the first panel",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "reaches from the nose to the rear and from the sill to the roof",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "faces the ghost body outward: sides away from the middle, roof up",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "draws the low tier with at most half the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps every vertex finite, coloured and outside the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes each wheel well down to the foot of the body",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps tank, muffler, pipe and engine out of the wheel wells",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "opens a wheel arch on both sides: no skin outside the wheel inside the arch circle",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "runs the arch edges straight down below the axle, with the dark well behind them down to the sill",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes the front bumper corner: no open edge between the nose and the first panel",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "reaches from the nose to the rear and from the sill to the roof",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "faces the ghost body outward: sides away from the middle, roof up",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "draws the low tier with at most half the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps every vertex finite, coloured and outside the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes each wheel well down to the foot of the body",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps tank, muffler, pipe and engine out of the wheel wells",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "opens a wheel arch on both sides: no skin outside the wheel inside the arch circle",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "runs the arch edges straight down below the axle, with the dark well behind them down to the sill",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes the front bumper corner: no open edge between the nose and the first panel",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "reaches from the nose to the rear and from the sill to the roof",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "faces the ghost body outward: sides away from the middle, roof up",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "draws the low tier with at most half the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps every vertex finite, coloured and outside the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes each wheel well down to the foot of the body",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps tank, muffler, pipe and engine out of the wheel wells",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "opens a wheel arch on both sides: no skin outside the wheel inside the arch circle",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "runs the arch edges straight down below the axle, with the dark well behind them down to the sill",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes the front bumper corner: no open edge between the nose and the first panel",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "reaches from the nose to the rear and from the sill to the roof",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "faces the ghost body outward: sides away from the middle, roof up",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "draws the low tier with at most half the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps every vertex finite, coloured and outside the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes each wheel well down to the foot of the body",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps tank, muffler, pipe and engine out of the wheel wells",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "opens a wheel arch on both sides: no skin outside the wheel inside the arch circle",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "runs the arch edges straight down below the axle, with the dark well behind them down to the sill",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes the front bumper corner: no open edge between the nose and the first panel",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "reaches from the nose to the rear and from the sill to the roof",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "faces the ghost body outward: sides away from the middle, roof up",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "draws the low tier with at most half the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps every vertex finite, coloured and outside the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes each wheel well down to the foot of the body",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps tank, muffler, pipe and engine out of the wheel wells",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "opens a wheel arch on both sides: no skin outside the wheel inside the arch circle",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "runs the arch edges straight down below the axle, with the dark well behind them down to the sill",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes the front bumper corner: no open edge between the nose and the first panel",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "reaches from the nose to the rear and from the sill to the roof",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "faces the ghost body outward: sides away from the middle, roof up",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "draws the low tier with at most half the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps every vertex finite, coloured and outside the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes each wheel well down to the foot of the body",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps tank, muffler, pipe and engine out of the wheel wells",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "opens a wheel arch on both sides: no skin outside the wheel inside the arch circle",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "runs the arch edges straight down below the axle, with the dark well behind them down to the sill",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes the front bumper corner: no open edge between the nose and the first panel",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "reaches from the nose to the rear and from the sill to the roof",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "faces the ghost body outward: sides away from the middle, roof up",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "draws the low tier with at most half the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps every vertex finite, coloured and outside the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes each wheel well down to the foot of the body",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps tank, muffler, pipe and engine out of the wheel wells",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "opens a wheel arch on both sides: no skin outside the wheel inside the arch circle",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "runs the arch edges straight down below the axle, with the dark well behind them down to the sill",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes the front bumper corner: no open edge between the nose and the first panel",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "reaches from the nose to the rear and from the sill to the roof",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "faces the ghost body outward: sides away from the middle, roof up",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "draws the low tier with at most half the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps every vertex finite, coloured and outside the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes each wheel well down to the foot of the body",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps tank, muffler, pipe and engine out of the wheel wells",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "opens a wheel arch on both sides: no skin outside the wheel inside the arch circle",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "runs the arch edges straight down below the axle, with the dark well behind them down to the sill",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes the front bumper corner: no open edge between the nose and the first panel",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "reaches from the nose to the rear and from the sill to the roof",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "faces the ghost body outward: sides away from the middle, roof up",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "draws the low tier with at most half the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps every vertex finite, coloured and outside the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes each wheel well down to the foot of the body",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps tank, muffler, pipe and engine out of the wheel wells",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "opens a wheel arch on both sides: no skin outside the wheel inside the arch circle",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "runs the arch edges straight down below the axle, with the dark well behind them down to the sill",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes the front bumper corner: no open edge between the nose and the first panel",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "reaches from the nose to the rear and from the sill to the roof",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "faces the ghost body outward: sides away from the middle, roof up",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "draws the low tier with at most half the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps every vertex finite, coloured and outside the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes each wheel well down to the foot of the body",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps tank, muffler, pipe and engine out of the wheel wells",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "opens a wheel arch on both sides: no skin outside the wheel inside the arch circle",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "runs the arch edges straight down below the axle, with the dark well behind them down to the sill",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes the front bumper corner: no open edge between the nose and the first panel",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "reaches from the nose to the rear and from the sill to the roof",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "faces the ghost body outward: sides away from the middle, roof up",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "draws the low tier with at most half the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps every vertex finite, coloured and outside the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes each wheel well down to the foot of the body",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps tank, muffler, pipe and engine out of the wheel wells",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "opens a wheel arch on both sides: no skin outside the wheel inside the arch circle",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "runs the arch edges straight down below the axle, with the dark well behind them down to the sill",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes the front bumper corner: no open edge between the nose and the first panel",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "reaches from the nose to the rear and from the sill to the roof",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "faces the ghost body outward: sides away from the middle, roof up",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "draws the low tier with at most half the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps every vertex finite, coloured and outside the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes each wheel well down to the foot of the body",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps tank, muffler, pipe and engine out of the wheel wells",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "opens a wheel arch on both sides: no skin outside the wheel inside the arch circle",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "runs the arch edges straight down below the axle, with the dark well behind them down to the sill",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes the front bumper corner: no open edge between the nose and the first panel",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "reaches from the nose to the rear and from the sill to the roof",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "faces the ghost body outward: sides away from the middle, roof up",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "draws the low tier with at most half the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps every vertex finite, coloured and outside the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes each wheel well down to the foot of the body",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "keeps tank, muffler, pipe and engine out of the wheel wells",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "opens a wheel arch on both sides: no skin outside the wheel inside the arch circle",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "runs the arch edges straight down below the axle, with the dark well behind them down to the sill",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "closes the front bumper corner: no open edge between the nose and the first panel",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "reaches from the nose to the rear and from the sill to the roof",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "faces the ghost body outward: sides away from the middle, roof up",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "draws the low tier with at most half the triangles",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "VAN_MINI_FLAT covers the windshield in front of the skin",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "VAN_MINI_HOOD covers the windshield in front of the skin",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "VAN_MID covers the windshield in front of the skin",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-skin.test.ts",
+    "name": "VAN_LARGE covers the windshield in front of the skin",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_FLAT [150,120,110] rises without folding back, from the sill to a level roof ahead of the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_FLAT [170,127,119] rises without folding back, from the sill to a level roof ahead of the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_FLAT [253,176,134] rises without folding back, from the sill to a level roof ahead of the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_FLAT [308,178,189] rises without folding back, from the sill to a level roof ahead of the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_FLAT [330,180,200] rises without folding back, from the sill to a level roof ahead of the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_FLAT [420,190,210] rises without folding back, from the sill to a level roof ahead of the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_FLAT [120,100,80] rises without folding back, from the sill to a level roof ahead of the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_HOOD [150,120,110] rises without folding back, from the sill to a level roof ahead of the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_HOOD [170,127,119] rises without folding back, from the sill to a level roof ahead of the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_HOOD [253,176,134] rises without folding back, from the sill to a level roof ahead of the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_HOOD [308,178,189] rises without folding back, from the sill to a level roof ahead of the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_HOOD [330,180,200] rises without folding back, from the sill to a level roof ahead of the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_HOOD [420,190,210] rises without folding back, from the sill to a level roof ahead of the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_HOOD [120,100,80] rises without folding back, from the sill to a level roof ahead of the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MID [150,120,110] rises without folding back, from the sill to a level roof ahead of the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MID [170,127,119] rises without folding back, from the sill to a level roof ahead of the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MID [253,176,134] rises without folding back, from the sill to a level roof ahead of the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MID [308,178,189] rises without folding back, from the sill to a level roof ahead of the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MID [330,180,200] rises without folding back, from the sill to a level roof ahead of the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MID [420,190,210] rises without folding back, from the sill to a level roof ahead of the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MID [120,100,80] rises without folding back, from the sill to a level roof ahead of the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_LARGE [150,120,110] rises without folding back, from the sill to a level roof ahead of the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_LARGE [170,127,119] rises without folding back, from the sill to a level roof ahead of the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_LARGE [253,176,134] rises without folding back, from the sill to a level roof ahead of the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_LARGE [308,178,189] rises without folding back, from the sill to a level roof ahead of the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_LARGE [330,180,200] rises without folding back, from the sill to a level roof ahead of the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_LARGE [420,190,210] rises without folding back, from the sill to a level roof ahead of the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_LARGE [120,100,80] rises without folding back, from the sill to a level roof ahead of the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "has no corner sharper than 35 degrees between two consecutive segments of the nose",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_FLAT [150,120,110] never dips into the cargo box: sides and shoulders stay outside it",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_FLAT [170,127,119] never dips into the cargo box: sides and shoulders stay outside it",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_FLAT [253,176,134] never dips into the cargo box: sides and shoulders stay outside it",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_FLAT [308,178,189] never dips into the cargo box: sides and shoulders stay outside it",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_FLAT [330,180,200] never dips into the cargo box: sides and shoulders stay outside it",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_FLAT [420,190,210] never dips into the cargo box: sides and shoulders stay outside it",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_FLAT [120,100,80] never dips into the cargo box: sides and shoulders stay outside it",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_HOOD [150,120,110] never dips into the cargo box: sides and shoulders stay outside it",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_HOOD [170,127,119] never dips into the cargo box: sides and shoulders stay outside it",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_HOOD [253,176,134] never dips into the cargo box: sides and shoulders stay outside it",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_HOOD [308,178,189] never dips into the cargo box: sides and shoulders stay outside it",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_HOOD [330,180,200] never dips into the cargo box: sides and shoulders stay outside it",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_HOOD [420,190,210] never dips into the cargo box: sides and shoulders stay outside it",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_HOOD [120,100,80] never dips into the cargo box: sides and shoulders stay outside it",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MID [150,120,110] never dips into the cargo box: sides and shoulders stay outside it",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MID [170,127,119] never dips into the cargo box: sides and shoulders stay outside it",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MID [253,176,134] never dips into the cargo box: sides and shoulders stay outside it",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MID [308,178,189] never dips into the cargo box: sides and shoulders stay outside it",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MID [330,180,200] never dips into the cargo box: sides and shoulders stay outside it",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MID [420,190,210] never dips into the cargo box: sides and shoulders stay outside it",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MID [120,100,80] never dips into the cargo box: sides and shoulders stay outside it",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_LARGE [150,120,110] never dips into the cargo box: sides and shoulders stay outside it",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_LARGE [170,127,119] never dips into the cargo box: sides and shoulders stay outside it",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_LARGE [253,176,134] never dips into the cargo box: sides and shoulders stay outside it",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_LARGE [308,178,189] never dips into the cargo box: sides and shoulders stay outside it",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_LARGE [330,180,200] never dips into the cargo box: sides and shoulders stay outside it",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_LARGE [420,190,210] never dips into the cargo box: sides and shoulders stay outside it",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_LARGE [120,100,80] never dips into the cargo box: sides and shoulders stay outside it",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_FLAT [150,120,110] nose wraps from side to side and joins the flank without a step",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_FLAT [170,127,119] nose wraps from side to side and joins the flank without a step",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_FLAT [253,176,134] nose wraps from side to side and joins the flank without a step",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_FLAT [308,178,189] nose wraps from side to side and joins the flank without a step",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_FLAT [330,180,200] nose wraps from side to side and joins the flank without a step",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_FLAT [420,190,210] nose wraps from side to side and joins the flank without a step",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_FLAT [120,100,80] nose wraps from side to side and joins the flank without a step",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_HOOD [150,120,110] nose wraps from side to side and joins the flank without a step",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_HOOD [170,127,119] nose wraps from side to side and joins the flank without a step",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_HOOD [253,176,134] nose wraps from side to side and joins the flank without a step",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_HOOD [308,178,189] nose wraps from side to side and joins the flank without a step",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_HOOD [330,180,200] nose wraps from side to side and joins the flank without a step",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_HOOD [420,190,210] nose wraps from side to side and joins the flank without a step",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_HOOD [120,100,80] nose wraps from side to side and joins the flank without a step",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MID [150,120,110] nose wraps from side to side and joins the flank without a step",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MID [170,127,119] nose wraps from side to side and joins the flank without a step",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MID [253,176,134] nose wraps from side to side and joins the flank without a step",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MID [308,178,189] nose wraps from side to side and joins the flank without a step",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MID [330,180,200] nose wraps from side to side and joins the flank without a step",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MID [420,190,210] nose wraps from side to side and joins the flank without a step",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MID [120,100,80] nose wraps from side to side and joins the flank without a step",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_LARGE [150,120,110] nose wraps from side to side and joins the flank without a step",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_LARGE [170,127,119] nose wraps from side to side and joins the flank without a step",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_LARGE [253,176,134] nose wraps from side to side and joins the flank without a step",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_LARGE [308,178,189] nose wraps from side to side and joins the flank without a step",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_LARGE [330,180,200] nose wraps from side to side and joins the flank without a step",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_LARGE [420,190,210] nose wraps from side to side and joins the flank without a step",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_LARGE [120,100,80] nose wraps from side to side and joins the flank without a step",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_FLAT keeps the bumper corner ahead of the front wheel arch",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MINI_HOOD keeps the bumper corner ahead of the front wheel arch",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_MID keeps the bumper corner ahead of the front wheel arch",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "VAN_LARGE keeps the bumper corner ahead of the front wheel arch",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-surface.test.ts",
+    "name": "pushes offset points outward along the surface normal",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-shape.test.ts",
+    "name": "no body or detail vertex of VAN_MINI_FLAT enters the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-shape.test.ts",
+    "name": "no body or detail vertex of VAN_MINI_HOOD enters the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-shape.test.ts",
+    "name": "no body or detail vertex of VAN_MID enters the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-van-shape.test.ts",
+    "name": "no body or detail vertex of VAN_LARGE enters the cargo box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "van · góc chéo · 460 × 345: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "van · góc chéo · 356 × 400: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "van · góc chéo · 1100 × 520: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "van · bên hông · 460 × 345: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "van · bên hông · 356 × 400: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "van · bên hông · 1100 × 520: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "van · cửa sau · 460 × 345: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "van · cửa sau · 356 × 400: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "van · cửa sau · 1100 × 520: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "van · trên · 460 × 345: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "van · trên · 356 × 400: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "van · trên · 1100 × 520: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "tải nhẹ · góc chéo · 460 × 345: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "tải nhẹ · góc chéo · 356 × 400: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "tải nhẹ · góc chéo · 1100 × 520: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "tải nhẹ · bên hông · 460 × 345: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "tải nhẹ · bên hông · 356 × 400: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "tải nhẹ · bên hông · 1100 × 520: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "tải nhẹ · cửa sau · 460 × 345: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "tải nhẹ · cửa sau · 356 × 400: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "tải nhẹ · cửa sau · 1100 × 520: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "tải nhẹ · trên · 460 × 345: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "tải nhẹ · trên · 356 × 400: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "tải nhẹ · trên · 1100 × 520: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "tải nặng · góc chéo · 460 × 345: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "tải nặng · góc chéo · 356 × 400: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "tải nặng · góc chéo · 1100 × 520: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "tải nặng · bên hông · 460 × 345: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "tải nặng · bên hông · 356 × 400: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "tải nặng · bên hông · 1100 × 520: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "tải nặng · cửa sau · 460 × 345: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "tải nặng · cửa sau · 356 × 400: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "tải nặng · cửa sau · 1100 × 520: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "tải nặng · trên · 460 × 345: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "tải nặng · trên · 356 × 400: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "tải nặng · trên · 1100 × 520: cả xe nằm dưới thanh và trong khung",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "không có lề thì đúng như fitFrame",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-inset-fit.test.ts",
+    "name": "thanh cao hơn hai phần năm khung thì lề dừng ở hai phần năm: camera không lùi ra vô tận",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-truck-layout.test.ts",
+    "name": "a short box is a van only up to the short-box payload; above it the payload classes apply",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-truck-layout.test.ts",
+    "name": "the reference vans stay vans",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "tests/viewer-truck-layout.test.ts",
+    "name": "a long box or three axles is heavy, whatever the payload",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/fleet/backend/VehicleDetailPage.backend.dom.test.tsx",
+    "name": "kiểu thân của loại xe tới khung 3D",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/fleet/backend/VehicleDetailPage.backend.dom.test.tsx",
+    "name": "máy chủ chưa khai thì khung tự chọn dáng",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/fleet/backend/VehicleDetailPage.backend.dom.test.tsx",
+    "name": "máy chủ cũ không trả trường này",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/fleet/backend/VehicleDetailPage.backend.dom.test.tsx",
+    "name": "kiểu lạ bị bỏ",
+    "status": "passed"
+   }
+  ]
+ },
+ {
+  "code": "PublicPricingPage",
+  "uc": "UC-90",
+  "files": [
+   [
+    "fe",
+    "src/features/marketing/PricingPage.dom.test.tsx"
+   ],
+   [
+    "fe",
+    "src/features/marketing/PricingPage.catalogue.backend.dom.test.tsx"
+   ],
+   [
+    "fe",
+    "src/features/marketing/plan-figures.test.ts"
+   ],
+   [
+    "fe",
+    "src/features/marketing/plan-load.test.ts"
+   ],
+   [
+    "fe",
+    "src/features/marketing/plan-names.test.ts"
+   ],
+   [
+    "fe",
+    "src/features/marketing/truck-geometry.test.ts"
+   ],
+   [
+    "fe",
+    "src/features/marketing/footer/PublicFooter.dom.test.tsx"
+   ]
+  ],
+  "tests": [
+   {
+    "repo": "fe",
+    "file": "src/features/marketing/PricingPage.dom.test.tsx",
+    "name": "only the plans on sale are listed, each saying what it buys: runs per month, price per run, tier and what sets it apart",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/marketing/PricingPage.dom.test.tsx",
+    "name": "\"every plan includes\" lists what the app does for every plan, once",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/marketing/PricingPage.dom.test.tsx",
+    "name": "the run slider fills each plan’s truck and marks the cheapest plan that covers it — worded by its tier — whose card holds the one primary button",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/marketing/PricingPage.dom.test.tsx",
+    "name": "in English the plan names, tier names and figures follow the language",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/marketing/PricingPage.dom.test.tsx",
+    "name": "an unlimited plan says so instead of a run count or a price per run",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/marketing/PricingPage.dom.test.tsx",
+    "name": "a failed load says so, offers to try again, and the header button stays the one primary",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/marketing/PricingPage.catalogue.backend.dom.test.tsx",
+    "name": "in English the server catalogue shows English names, three algorithm tiers and none of the server’s free-text features",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/marketing/PricingPage.catalogue.backend.dom.test.tsx",
+    "name": "in Vietnamese the names come from the dictionary too, not the server",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/marketing/plan-figures.test.ts",
+    "name": "runs per month = monthly credits ÷ credits per run; price per run rounded to 10 đ",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/marketing/plan-figures.test.ts",
+    "name": "an odd credit count rounds the runs down",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/marketing/plan-figures.test.ts",
+    "name": "reruns only when the source has a rerun price",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/marketing/plan-figures.test.ts",
+    "name": "an unlimited plan has no count and no price per run",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/marketing/plan-figures.test.ts",
+    "name": "a plan with fewer credits than one run has 0 runs and no price per run",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/marketing/plan-load.test.ts",
+    "name": "a plan with no credit limit has no ratio",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/marketing/plan-load.test.ts",
+    "name": "the share of monthly credits used, rounded to a whole percent",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/marketing/plan-load.test.ts",
+    "name": "under one percent is \"tiny\", never rounded down to a plain 0 %",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/marketing/plan-load.test.ts",
+    "name": "more than the plan holds is \"over\", with the credits needed",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/marketing/plan-load.test.ts",
+    "name": "boxes inside round up so any use shows at least one box, and stop at a full truck",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/marketing/plan-load.test.ts",
+    "name": "over the limit the truck is full and boxes spill out, more the further over, up to MAX_SPILL",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/marketing/plan-load.test.ts",
+    "name": "an unlimited plan draws an empty truck",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/marketing/plan-names.test.ts",
+    "name": "the suggested plan is worded by its own tier, and an unknown tier speaks like Basic",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/marketing/truck-geometry.test.ts",
+    "name": "has a slot for every box of a full truck and room for every spilled box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/marketing/truck-geometry.test.ts",
+    "name": "every point of every part and box lies inside the view box",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/marketing/truck-geometry.test.ts",
+    "name": "boxes load from the front wall to the door, bottom layer first, so a few boxes sit deep in the truck",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/marketing/truck-geometry.test.ts",
+    "name": "box colours cycle through four delivery-stop colours, one per row across the truck",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/marketing/truck-geometry.test.ts",
+    "name": "the parts the stylesheet paints are all there",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/marketing/footer/PublicFooter.dom.test.tsx",
+    "name": "hàng cuối ghi phiên bản của web, lấy từ version của package.json",
+    "status": "passed"
+   }
+  ]
+ },
+ {
+  "code": "ConfirmVehiclePresence",
+  "uc": "UC-111",
+  "files": [
+   [
+    "fe",
+    "src/features/warehouse/WarehouseVehiclesPage.backend.dom.test.tsx"
+   ],
+   [
+    "fe",
+    "src/features/warehouse/presence-view.test.ts"
+   ]
+  ],
+  "tests": [
+   {
+    "repo": "fe",
+    "file": "src/features/warehouse/WarehouseVehiclesPage.backend.dom.test.tsx",
+    "name": "the header returns to the loading tasks; Refresh appears once a warehouse is chosen and only reads again",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/warehouse/WarehouseVehiclesPage.backend.dom.test.tsx",
+    "name": "the table speaks in labels, not server codes or person ids",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/warehouse/WarehouseVehiclesPage.backend.dom.test.tsx",
+    "name": "history opens as a read-only dialog naming the warehouse, never the raw ids",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/warehouse/WarehouseVehiclesPage.backend.dom.test.tsx",
+    "name": "an empty result is an empty state with a way forward, not a bare sentence",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/warehouse/presence-view.test.ts",
+    "name": "an available vehicle of unknown presence can be confirmed while nothing else is in flight",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/warehouse/presence-view.test.ts",
+    "name": "a held confirmation, an unsettled list or a lost assignment blocks every row",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/warehouse/presence-view.test.ts",
+    "name": "operational status decides on its own: maintenance and running vehicles are blocked, except an unverified loading trip",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/warehouse/presence-view.test.ts",
+    "name": "a vehicle at another warehouse or with an active transfer cannot be checked in here",
+    "status": "passed"
+   }
+  ]
+ },
+ {
+  "code": "ViewManageProfile",
+  "uc": "UC-2, UC-3",
+  "files": [
+   [
+    "be",
+    "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/account/UserControllerTest.java"
+   ],
+   [
+    "be",
+    "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/account/UserServiceImplTest.java"
+   ],
+   [
+    "be",
+    "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/client/KeycloakAdminClientTest.java"
+   ],
+   [
+    "fe",
+    "src/features/profile/ProfileCards.dom.test.tsx"
+   ],
+   [
+    "fe",
+    "src/features/profile/ProfilePage.dom.test.tsx"
+   ],
+   [
+    "fe",
+    "src/features/admin/users-api.test.ts"
+   ]
+  ],
+  "tests": [
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/controller/account/UserControllerTest.java",
+    "name": "updateUser_withInvalidEmail_returnsBadRequest",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/account/UserServiceImplTest.java",
+    "name": "updateUser_whenCompanyAdminChangesEmail_updatesDbAndKeycloak",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/account/UserServiceImplTest.java",
+    "name": "updateUser_whenEmailTaken_throwsEmailAlreadyExists",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/client/KeycloakAdminClientTest.java",
+    "name": "updateUserProfileSendsEmailWithoutUsername",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/profile/ProfileCards.dom.test.tsx",
+    "name": "a long list of permissions opens on demand",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/profile/ProfileCards.dom.test.tsx",
+    "name": "a short list of permissions needs no button",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/profile/ProfileCards.dom.test.tsx",
+    "name": "the warehouse sees the company too, without the company screen",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/profile/ProfileCards.dom.test.tsx",
+    "name": "the driver sees the company too, without the company screen",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/admin/users-api.test.ts",
+    "name": "sửa: gửi đủ tên, số điện thoại, vai trò và email",
+    "status": "passed"
+   },
+   {
+    "repo": "fe",
+    "file": "src/features/admin/users-api.test.ts",
+    "name": "sửa email: gửi email mới; 409 không mang mã là email đã có",
+    "status": "passed"
+   }
+  ]
+ },
+ {
+  "code": "ExecutiveAnalyticsKPI (+1 in v1.1)",
+  "uc": "UC-67",
+  "files": [
+   [
+    "be",
+    "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/dashboard/ManagerDashboardServiceTest.java"
+   ]
+  ],
+  "tests": [
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/service/dashboard/ManagerDashboardServiceTest.java",
+    "name": "batchFactsDeduplicateLegacyPackagesAndPreferRequirementAssociations",
+    "status": "passed"
+   }
+  ]
+ },
+ {
+  "code": "MobileReadableText",
+  "uc": "NFR Usability",
+  "files": [
+   [
+    "mobile",
+    "src/components/AppText.test.tsx"
+   ],
+   [
+    "mobile",
+    "src/theme/fonts.test.ts"
+   ],
+   [
+    "mobile",
+    "src/lib/split-affix.test.ts"
+   ],
+   [
+    "mobile",
+    "src/components/ShareBar.test.ts"
+   ]
+  ],
+  "tests": [
+   {
+    "repo": "mobile",
+    "file": "src/components/AppText.test.tsx",
+    "name": "chữ dùng font hệ thống với độ đậm của thang chữ, rồi đổi sang Archivo khi font về",
+    "status": "passed"
+   },
+   {
+    "repo": "mobile",
+    "file": "src/components/AppText.test.tsx",
+    "name": "tiêu đề là Archivo, chữ thân là Be Vietnam Pro",
+    "status": "passed"
+   },
+   {
+    "repo": "mobile",
+    "file": "src/components/AppText.test.tsx",
+    "name": "font=\"mono\" là JetBrains Mono",
+    "status": "passed"
+   },
+   {
+    "repo": "mobile",
+    "file": "src/components/AppText.test.tsx",
+    "name": "độ đậm trong style của nơi gọi chọn file font, không làm đậm giả",
+    "status": "passed"
+   },
+   {
+    "repo": "mobile",
+    "file": "src/components/AppText.test.tsx",
+    "name": "style có họ font riêng thì giữ nguyên",
+    "status": "passed"
+   },
+   {
+    "repo": "mobile",
+    "file": "src/theme/fonts.test.ts",
+    "name": "chưa nạp xong thì không trả họ font nào: chữ dùng font hệ thống",
+    "status": "passed"
+   },
+   {
+    "repo": "mobile",
+    "file": "src/theme/fonts.test.ts",
+    "name": "nạp xong thì chọn file theo vai trò và độ đậm gần nhất",
+    "status": "passed"
+   },
+   {
+    "repo": "mobile",
+    "file": "src/theme/fonts.test.ts",
+    "name": "nạp đủ bảy file một lần, gọi lại không nạp lại",
+    "status": "passed"
+   },
+   {
+    "repo": "mobile",
+    "file": "src/theme/fonts.test.ts",
+    "name": "nạp lỗi thì app vẫn chạy với font hệ thống",
+    "status": "passed"
+   },
+   {
+    "repo": "mobile",
+    "file": "src/theme/fonts.test.ts",
+    "name": "nạp quá lâu thì thôi giữ màn đầu; font về muộn vẫn được dùng",
+    "status": "passed"
+   },
+   {
+    "repo": "mobile",
+    "file": "src/lib/split-affix.test.ts",
+    "name": "tách tiền đồng của vi (đơn vị sau số, khoảng trắng không ngắt)",
+    "status": "passed"
+   },
+   {
+    "repo": "mobile",
+    "file": "src/lib/split-affix.test.ts",
+    "name": "tách tiền đồng của en (ký hiệu trước số)",
+    "status": "passed"
+   },
+   {
+    "repo": "mobile",
+    "file": "src/lib/split-affix.test.ts",
+    "name": "giữ phần thập phân trong số",
+    "status": "passed"
+   },
+   {
+    "repo": "mobile",
+    "file": "src/lib/split-affix.test.ts",
+    "name": "giữ dấu âm",
+    "status": "passed"
+   },
+   {
+    "repo": "mobile",
+    "file": "src/lib/split-affix.test.ts",
+    "name": "số không đơn vị và chuỗi không có chữ số",
+    "status": "passed"
+   },
+   {
+    "repo": "mobile",
+    "file": "src/components/ShareBar.test.ts",
+    "name": "đánh số theo thứ tự chỉ các phần dương",
+    "status": "passed"
+   },
+   {
+    "repo": "mobile",
+    "file": "src/components/ShareBar.test.ts",
+    "name": "phần âm không có chỗ trên thanh",
+    "status": "passed"
+   }
+  ]
+ },
+ {
+  "code": "LoadEnvironmentConfig",
+  "uc": "NFR Deployment",
+  "files": [
+   [
+    "be",
+    "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/config/DotenvEnvironmentPostProcessorTest.java"
+   ],
+   [
+    "be",
+    "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/config/LoadMasterDotenvTest.java"
+   ]
+  ],
+  "tests": [
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/config/DotenvEnvironmentPostProcessorTest.java",
+    "name": "runsAfterConfigDataSoYamlIsAlreadyLoaded",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/config/DotenvEnvironmentPostProcessorTest.java",
+    "name": "skipWhenTestClasspathConfigIsPresent",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/config/DotenvEnvironmentPostProcessorTest.java",
+    "name": "postProcessorDoesNotReplaceExistingSource",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/config/DotenvEnvironmentPostProcessorTest.java",
+    "name": "skipWhenInlinedTestPropertiesExist",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/config/DotenvEnvironmentPostProcessorTest.java",
+    "name": "skipWhenTestProfileActive",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/config/DotenvEnvironmentPostProcessorTest.java",
+    "name": "dotenvDoesNotOverrideSystemEnvironment",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/config/LoadMasterDotenvTest.java",
+    "name": "jdbcUrlAcceptsLibpqAndJdbc",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/config/LoadMasterDotenvTest.java",
+    "name": "redisHostRedisBecomesLocalhostOutsideDocker",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/config/LoadMasterDotenvTest.java",
+    "name": "findPrefersLoadMasterBeEnvOverService",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/config/LoadMasterDotenvTest.java",
+    "name": "findFromRepoRootStillSeesBeEnv",
+    "status": "passed"
+   },
+   {
+    "repo": "be",
+    "file": "LoadMasterService/src/test/java/fu/se184491/loadmaster_be/config/LoadMasterDotenvTest.java",
+    "name": "parseSkipsCommentsAndUnquotes",
+    "status": "passed"
+   }
+  ]
+ }
+]

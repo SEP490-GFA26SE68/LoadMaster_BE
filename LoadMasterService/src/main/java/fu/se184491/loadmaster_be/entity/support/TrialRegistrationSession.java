@@ -41,6 +41,9 @@ public class TrialRegistrationSession {
     @Column(name = "company_name", nullable = false, length = 200)
     private String companyName;
 
+    @Column(name = "company_code", length = 50)
+    private String companyCode;
+
     @Column(name = "tax_code", nullable = false, length = 50)
     private String taxCode;
 
@@ -57,14 +60,10 @@ public class TrialRegistrationSession {
     @Column(name = "otp_hash", length = 255)
     private String otpHash;
 
-    @Convert(converter = LocalDateTimeSecondsConverter.class)
-    @Column(name = "otp_expires_at", length = 19, columnDefinition = "varchar(19)")
-    @Check(name = "trial_registration_sessions_otp_expires_at_check", constraints = "otp_expires_at IS NULL OR otp_expires_at ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01]) ([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$'")
+    @Column(name = "otp_expires_at")
     private LocalDateTime otpExpiresAt;
 
-    @Convert(converter = LocalDateTimeSecondsConverter.class)
-    @Column(name = "otp_resend_allowed_at", length = 19, columnDefinition = "varchar(19)")
-    @Check(name = "trial_registration_sessions_otp_resend_allowed_at_check", constraints = "otp_resend_allowed_at IS NULL OR otp_resend_allowed_at ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01]) ([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$'")
+    @Column(name = "otp_resend_allowed_at")
     private LocalDateTime otpResendAllowedAt;
 
     /** Số lần nhập sai mã OTP hiện tại; đủ giới hạn thì mã bị huỷ. */
@@ -75,14 +74,10 @@ public class TrialRegistrationSession {
     @Builder.Default
     private Boolean verified = false;
 
-    @Convert(converter = LocalDateTimeSecondsConverter.class)
-    @Column(name = "created_at", nullable = false, length = 19, columnDefinition = "varchar(19)")
-    @Check(name = "trial_registration_sessions_created_at_check", constraints = "created_at ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01]) ([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$'")
+    @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
-    @Convert(converter = LocalDateTimeSecondsConverter.class)
-    @Column(name = "expires_at", nullable = false, length = 19, columnDefinition = "varchar(19)")
-    @Check(name = "trial_registration_sessions_expires_at_check", constraints = "expires_at ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01]) ([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$'")
+    @Column(name = "expires_at", nullable = false)
     private LocalDateTime expiresAt;
 
     @PrePersist

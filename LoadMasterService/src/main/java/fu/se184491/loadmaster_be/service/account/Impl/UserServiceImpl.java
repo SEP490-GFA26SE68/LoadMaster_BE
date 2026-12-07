@@ -406,7 +406,7 @@ public class UserServiceImpl implements UserService {
                 && company != null
                 && companyAgreementRepository != null) {
             Optional<CompanyAgreement> agreementOpt =
-                    companyAgreementRepository.findFirstByCompanyIdOrderByCreatedAtDesc(company.getId());
+                    companyAgreementRepository.findFirstByCompanyIdOrderByCreatedAtDescIdDesc(company.getId());
             if (agreementOpt.isPresent()) {
                 CompanyAgreement agreement = agreementOpt.get();
                 if (agreement.getStatus() != AgreementStatus.SIGNED) {
@@ -432,7 +432,7 @@ public class UserServiceImpl implements UserService {
                 && company != null
                 && companyAgreementRepository != null) {
             Optional<CompanyAgreement> agreementOpt =
-                    companyAgreementRepository.findFirstByCompanyIdOrderByCreatedAtDesc(company.getId());
+                    companyAgreementRepository.findFirstByCompanyIdOrderByCreatedAtDescIdDesc(company.getId());
             if (agreementOpt.isPresent()) {
                 CompanyAgreement agreement = agreementOpt.get();
                 if (agreement.getStatus() != AgreementStatus.SIGNED) {

@@ -6,7 +6,6 @@ import fu.se184491.loadmaster_be.entity.company.Company;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.Check;
-import org.hibernate.annotations.Type;
 
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
@@ -103,25 +102,17 @@ public class User {
     )
     private UserStatus status;
 
-    @Type(LocalDateTimeStringType.class)
     @Column(
             name = "created_at",
             nullable = false,
-            updatable = false,
-            length = 19,
-            columnDefinition = "varchar(19)"
+            updatable = false
     )
-    @Check(name = "users_created_at_check", constraints = "created_at ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01]) ([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$'")
     private LocalDateTime createdAt;
 
-    @Type(LocalDateTimeStringType.class)
     @Column(
             name = "updated_at",
-            nullable = false,
-            length = 19,
-            columnDefinition = "varchar(19)"
+            nullable = false
     )
-    @Check(name = "users_updated_at_check", constraints = "updated_at ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01]) ([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$'")
     private LocalDateTime updatedAt;
 
     @PrePersist

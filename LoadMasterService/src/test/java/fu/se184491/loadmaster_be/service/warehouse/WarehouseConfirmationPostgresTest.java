@@ -114,7 +114,7 @@ class WarehouseConfirmationPostgresTest {
         sql.execute("TRUNCATE companies RESTART IDENTITY CASCADE");
         sql.update("INSERT INTO companies(id,company_code,company_name,tax_code,billing_email,status) VALUES(1,'W1','Fixture 1','W1','one@example.test','ACTIVE'),(2,'W2','Fixture 2','W2','two@example.test','ACTIVE')");
         String stamp=new fu.se184491.loadmaster_be.converter.InstantToStringConverter().convertToDatabaseColumn(Instant.parse("2026-11-11T00:00:00Z"));
-        for(long id:new long[]{8,9})sql.update("INSERT INTO users(id,company_id,keycloak_id,email,full_name,user_role_type,status,created_at,updated_at) VALUES(?,1,?,?,?,?,'ACTIVE',?,?)",id,"fixture-"+id,id+"@example.test","Fixture",id==8?"DRIVER":"WAREHOUSE_WORKER",stamp,stamp);
+        for(long id:new long[]{8,9})sql.update("INSERT INTO users(id,company_id,keycloak_id,email,full_name,user_role_type,status,created_at,updated_at) VALUES(?,1,?,?,?,?,'ACTIVE',CAST(? AS timestamp),CAST(? AS timestamp))",id,"fixture-"+id,id+"@example.test","Fixture",id==8?"DRIVER":"WAREHOUSE_WORKER",stamp,stamp);
         sql.update("INSERT INTO vehicle_types(id,company_id,name,inner_length,inner_width,inner_height,max_payload_kg,max_cog_offset_ratio,hazardous_capable) VALUES(1,1,'Fixture',400,200,200,2000,0.15,false)");
         sql.update("INSERT INTO vehicles(id,company_id,vehicle_type_id,name,license_plate,status) VALUES(1,1,1,'Fixture','TEST-W','AVAILABLE')");
         sql.update("INSERT INTO trips(id,company_id,driver_user_id,created_by_dispatcher_id,vehicle_id,status) VALUES(10,1,8,9,1,'LOADING'),(11,1,8,9,1,'LOADING'),(12,2,8,9,1,'LOADING')");

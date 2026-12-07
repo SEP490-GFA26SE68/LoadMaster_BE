@@ -47,23 +47,84 @@ def physics_mode(request, monkeypatch):
     return request.param
 
 
-@pytest.mark.parametrize('stackable,limit', [(None, None), (False, 0), (True, 17.25)])
-def test_db_builder_preserves_nullable_profile_and_existing_inputs(synthetic_five, stackable, limit):
+@pytest.mark.parametrize(
+    'stackable,limit',
+    [(None, None), (False, 0), (True, 17.25)]
+)
+def test_db_builder_preserves_nullable_profile_and_existing_inputs(
+    synthetic_five, stackable, limit
+):
     from app.entity.trip_model import CargoPackagePackingProfile
+
     runner, db = synthetic_five
-    before = runner.build_problem_request('synthetic-only', db)
-    profile = db.query(CargoPackagePackingProfile).filter_by(package_id=1).one()
-    profile.stackable, profile.max_top_load_kg = stackable, limit
+
+    before = runner.build_problem_request(
+        'synthetic-only', db
+    )
+
+    profile = db.query(
+        CargoPackagePackingProfile
+    ).filter_by(package_id=1).one()
+
+    profile.stackable = stackable
+    profile.max_top_load_kg = limit
     db.commit()
-    after = runner.build_problem_request('synthetic-only', db)
+
+    after = runner.build_problem_request(
+        'synthetic-only', db
+    )
+
     built = after.packages[0].model_dump()
+    original = before.packages[0].model_dump()
+
+    # Explicit profile fields must remain unchanged.
     assert built['stackable'] is stackable
     assert built['max_top_load_kg'] == limit
-    original = before.packages[0].model_dump()
-    assert {k: v for k, v in built.items() if k not in {'stackable', 'max_top_load_kg'}} == {
-        k: v for k, v in original.items() if k not in {'stackable', 'max_top_load_kg'}}
-    assert [p.model_dump() for p in after.packages[1:]] == [p.model_dump() for p in before.packages[1:]]
 
+    # Effective stacking and pressure limits.
+    if stackable is False:
+        assert built['max_stack_weight_kg'] == 0.0
+        assert built['top_load_capacity_kg_m2'] == 0.0
+
+    elif limit is not None:
+        assert built['max_stack_weight_kg'] == limit
+        assert (
+            built['top_load_capacity_kg_m2']
+            == original['top_load_capacity_kg_m2']
+        )
+
+    else:
+        assert (
+            built['max_stack_weight_kg']
+            == original['max_stack_weight_kg']
+        )
+        assert (
+            built['top_load_capacity_kg_m2']
+            == original['top_load_capacity_kg_m2']
+        )
+
+    # All unrelated solver inputs must remain unchanged.
+    changed_fields = {
+        'stackable',
+        'max_top_load_kg',
+        'max_stack_weight_kg',
+        'top_load_capacity_kg_m2',
+    }
+
+    assert {
+        k: v for k, v in built.items()
+        if k not in changed_fields
+    } == {
+        k: v for k, v in original.items()
+        if k not in changed_fields
+    }
+
+    # Other packages must remain completely unchanged.
+    assert [
+        p.model_dump() for p in after.packages[1:]
+    ] == [
+        p.model_dump() for p in before.packages[1:]
+    ]
 
 def test_missing_profile_keeps_both_fields_null(synthetic_five):
     from app.entity.trip_model import CargoPackagePackingProfile
