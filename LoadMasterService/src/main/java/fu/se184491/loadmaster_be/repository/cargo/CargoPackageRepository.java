@@ -92,6 +92,19 @@ public interface CargoPackageRepository extends JpaRepository<CargoPackage, Long
     List<CargoPackage> findByRequirementTripId(@Param("tripId") Long tripId);
 
     /**
+     * Số kiện OptimizeService sẽ đọc cho chuyến: cùng phép nối với bước dựng đầu vào của nó
+     * (kiện của yêu cầu giao thuộc chuyến, có điểm giao của chính yêu cầu đó trên chuyến), mỗi dòng nối là một kiện.
+     */
+    @Query("""
+            SELECT COUNT(p)
+            FROM DeliveryStop s
+            JOIN s.deliveryRequirement r
+            JOIN r.packages p
+            WHERE r.trip.id = :tripId AND s.trip.id = :tripId
+            """)
+    long countPackagesSentToOptimizer(@Param("tripId") Long tripId);
+
+    /**
      * Số kiện kho đã bỏ khỏi chuyến (thiếu, hỏng) khi chúng còn thuộc yêu cầu giao này.
      */
     long countByDroppedRequirementId(Long requirementId);

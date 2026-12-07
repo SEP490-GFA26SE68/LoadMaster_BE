@@ -26,6 +26,8 @@ class OptimizationSubmissionSecurityTest {
     @MockitoBean OptimizationAdmissionService admission;
     @MockitoBean OptimizationAccess optimizationAccess;
     @MockitoBean OptimizationClient client;
+    @MockitoBean OptimizationTimeLimitPolicy timeLimits;
+    @org.junit.jupiter.api.BeforeEach void sixtySecondsPerRun() { when(timeLimits.secondsForTrip(anyLong())).thenReturn(60); }
     @Test void anonymousCannotCreateAnAction() throws Exception {
         mvc.perform(post("/api/trips/7/optimize-loading")).andExpect(status().isUnauthorized());
         verifyNoInteractions(admission,client);

@@ -16,15 +16,18 @@ import java.util.Map;
 public class OptimizationSubmissionService {
     private final OptimizationAdmissionService admission;
     private final OptimizationClient client;
+    private final OptimizationTimeLimitPolicy timeLimits;
 
     public ApiResponse<Map<String, String>> submitInitial(Long tripId, String key) {
         // Separate proxied service: transaction commits here before Python can see the job.
-        return dispatch(tripId, admission.reserve(tripId, null, OptimizationObjective.MAX_VOLUME, 60, null, key));
+        int seconds = timeLimits.secondsForTrip(tripId);
+        return dispatch(tripId, admission.reserve(tripId, null, OptimizationObjective.MAX_VOLUME, seconds, null, key));
     }
 
     /** "Chạy lại tối ưu": job có seed do máy chủ sinh (1 credit), rồi gửi sang OptimizeService như lần chạy đầu. */
     public ApiResponse<Map<String, String>> submitRerun(Long tripId, String key) {
-        return dispatch(tripId, admission.reserveRerun(tripId, OptimizationObjective.MAX_VOLUME, 60, key));
+        int seconds = timeLimits.secondsForTrip(tripId);
+        return dispatch(tripId, admission.reserveRerun(tripId, OptimizationObjective.MAX_VOLUME, seconds, key));
     }
 
     private ApiResponse<Map<String, String>> dispatch(Long tripId, fu.se184491.loadmaster_be.entity.optimization.OptimizationJob job) {

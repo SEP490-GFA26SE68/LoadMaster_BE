@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.service.optimization;
 
+import fu.se184491.loadmaster_be.support.TestTimeLimits;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -37,7 +38,7 @@ class OptimizationDiagnosticsTest {
     }
     @AfterEach void after(){clientLog.detachAppender(capture);submissionLog.detachAppender(capture);capture.stop();}
     String logs(){return capture.list.stream().map(ILoggingEvent::getFormattedMessage).reduce("",(a,b)->a+"\n"+b);}
-    OptimizationSubmissionService service(){return new OptimizationSubmissionService(admission,new OptimizationClient(builder.build(),tokens));}
+    OptimizationSubmissionService service(){return new OptimizationSubmissionService(admission,new OptimizationClient(builder.build(),tokens), TestTimeLimits.sixtySeconds());}
     @Test void remote500CorrelatesAndRedactsUnknownCodeAndMessage(){
         server.expect(requestTo("http://diagnostics.invalid/api/v1/optimization/jobs"))
             .andExpect(request -> assertNotNull(UUID.fromString(request.getHeaders().getFirst("X-Request-ID"))))

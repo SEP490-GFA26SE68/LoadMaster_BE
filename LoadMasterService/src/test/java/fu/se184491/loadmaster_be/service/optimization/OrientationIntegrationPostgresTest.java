@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.service.optimization;
 
+import fu.se184491.loadmaster_be.support.TestTimeLimits;
 import com.fasterxml.jackson.databind.*;
 import fu.se184491.loadmaster_be.client.OptimizationClient;
 import fu.se184491.loadmaster_be.service.security.ServiceTokenProvider;
@@ -67,7 +68,7 @@ class OrientationIntegrationPostgresTest {
         when(token.getOptimizationServiceToken()).thenReturn("SYNTHETIC_SERVICE_TOKEN_SENTINEL");
         var client=new OptimizationClient(new fu.se184491.loadmaster_be.config.RestClientConfig().optimizationRestClient(base),token);
         actualClient=client;
-        submission=new OptimizationSubmissionService(OptimizationCreditPostgresTest.admission,client);
+        submission=new OptimizationSubmissionService(OptimizationCreditPostgresTest.admission,client, TestTimeLimits.sixtySeconds());
         logs=new ListAppender<>();logs.start();((Logger)org.slf4j.LoggerFactory.getLogger(OptimizationClient.class)).addAppender(logs);
         Files.writeString(EVIDENCE.resolve("isolated-endpoints.json"),JSON.writeValueAsString(Map.of("pythonPort",port,"postgresPort",pg.getMappedPort(5432),"database",pg.getDatabaseName(),"identity","mock signature; real role/azp guards")));
     }
@@ -207,7 +208,7 @@ class OrientationIntegrationPostgresTest {
         control("POST","seed?mode=valid");
         var lossy=mock(OptimizationClient.class);
         when(lossy.createJob(any())).thenAnswer(call->{actualClient.createJob(call.getArgument(0));throw new org.springframework.web.client.ResourceAccessException("Synthetic ACK loss after HTTP202");});
-        var unknown=new OptimizationSubmissionService(OptimizationCreditPostgresTest.admission,lossy).submitInitial(7L,"lost-ack").getData();
+        var unknown=new OptimizationSubmissionService(OptimizationCreditPostgresTest.admission,lossy, TestTimeLimits.sixtySeconds()).submitInitial(7L,"lost-ack").getData();
         assertEquals("UNKNOWN",unknown.get("dispatch_status"));
         var state=awaitCompleted();assertEquals(202,state.path("http").get(0).path("status").asInt());
         var retry=submit("lost-ack");assertEquals("ALREADY_ACCEPTED",retry.get("dispatch_status"));assertEquals(unknown.get("job_id"),retry.get("job_id"));
