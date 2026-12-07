@@ -89,6 +89,11 @@ class Settings(BaseSettings):
     # (tắt: mỗi lượt EP nhận hạn mới = time_limit_sec, job có thể chạy gần gấp đôi giới hạn).
     # Bật mặc định từ 26/11/2026 (M8, D1 đã duyệt): đo M7 — tắt thì job tới 113 s, 23 % phương án rỗng ở rb_vua.
     OPTIMIZATION_SHARED_DEADLINE_ENABLED: bool = True
+    # Xếp nốt (app/service/optimize/fill_remaining.py, 07/12/2026): cách xếp còn kiện bị bỏ vì hết giờ được xếp nốt bằng
+    # lượt tham lam nhanh (đủ ràng buộc, kiểm lại cả phương án) — được dùng tới hạn job + min(SEC, RATIO × time_limit_sec)
+    # giây (60 s → 6 s, 8 s → 0,8 s). 0 = tắt.
+    OPTIMIZATION_FILL_GRACE_SEC: float = 6.0
+    OPTIMIZATION_FILL_GRACE_RATIO: float = 0.1
     # Bước sửa cân bằng (LoadBalanceSearch) có giới hạn: ngân sách = phần của time_limit_sec cho mỗi lần sửa,
     # dừng sau PATIENCE lần xếp lại liên tiếp không hơn, và mỗi lần kiểm dỡ hàng trong bước sửa tối đa
     # UNLOAD_CHECK_SEC giây (quá thì coi như chưa chứng minh được → không nhận, vẫn fail-closed).
@@ -123,6 +128,8 @@ class Settings(BaseSettings):
     # trước job_start + LMAI_JOB_TARGET_SEC (vẫn trong hạn của request) để còn dư khi máy chủ yếu hơn máy đo
     # (chủ dự án 27/11: 45 s; giả định máy chủ 2–4 nhân tới khi có Q-D6). Không đổi các bước cũ.
     LMAI_JOB_TARGET_SEC: float = 45.0
+    # Giá trị này ứng với giới hạn 60 s; job dài hơn (LoadMasterService cho time_limit_sec tăng theo số kiện, 07/12/2026)
+    # thì giãn cùng tỉ lệ: 120 s → 90 s, 180 s → 135 s (optimization_client.lmai_target).
     # Lumo Ultimate (LoadMaster_AI models/Lumo-Ultimate, tên nghiên cứu Lumo-U; app/service/optimize/lmai_ultimate.py):
     # gói ULTIMATE thay Lumo-R1 / R1.1 + SA lmai bằng tìm kiếm dựng lại phần đuôi trên bộ dựng lmai, xuất phát từ kho 72
     # lời giải học từ dữ liệu — một chuỗi cho mỗi hồ sơ A / B / C, LUMO_ULTIMATE_SEC_PER_PROFILE giây mỗi chuỗi (trong

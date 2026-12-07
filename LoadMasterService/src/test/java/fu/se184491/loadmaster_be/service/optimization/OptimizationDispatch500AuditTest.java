@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.service.optimization;
 
+import fu.se184491.loadmaster_be.support.TestTimeLimits;
 import fu.se184491.loadmaster_be.client.OptimizationClient;
 import fu.se184491.loadmaster_be.constant.optimization.OptimizationJobStatus;
 import fu.se184491.loadmaster_be.entity.optimization.OptimizationJob;
@@ -28,7 +29,7 @@ class OptimizationDispatch500AuditTest {
         when(admission.reserve(eq(12L), isNull(), any(), eq(60), isNull(), eq("same-action-key")))
                 .thenReturn(OptimizationJob.builder().jobUuid("synthetic-audit-job")
                         .status(OptimizationJobStatus.PENDING).build());
-        var service = new OptimizationSubmissionService(admission, new OptimizationClient(builder.build(), tokens));
+        var service = new OptimizationSubmissionService(admission, new OptimizationClient(builder.build(), tokens), TestTimeLimits.sixtySeconds());
         var data = service.submitInitial(12L, "same-action-key").getData();
         assertEquals("synthetic-audit-job", data.get("job_id"));
         assertEquals("UNKNOWN", data.get("dispatch_status"));

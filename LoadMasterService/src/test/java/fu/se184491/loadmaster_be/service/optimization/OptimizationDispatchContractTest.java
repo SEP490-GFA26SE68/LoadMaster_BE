@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.service.optimization;
 
+import fu.se184491.loadmaster_be.support.TestTimeLimits;
 import fu.se184491.loadmaster_be.client.OptimizationClient;
 import fu.se184491.loadmaster_be.constant.optimization.*;
 import fu.se184491.loadmaster_be.entity.optimization.OptimizationJob;
@@ -14,7 +15,7 @@ class OptimizationDispatchContractTest {
     static final String ID="2c278edd-70ca-46c8-a5a7-35ad409a00cc";
     final OptimizationAdmissionService admission=mock(OptimizationAdmissionService.class);
     final OptimizationClient client=mock(OptimizationClient.class);
-    final OptimizationSubmissionService service=new OptimizationSubmissionService(admission,client);
+    final OptimizationSubmissionService service=new OptimizationSubmissionService(admission,client, TestTimeLimits.sixtySeconds());
 
     void pending() {
         when(admission.reserve(7L,null,OptimizationObjective.MAX_VOLUME,60,null,"key"))
