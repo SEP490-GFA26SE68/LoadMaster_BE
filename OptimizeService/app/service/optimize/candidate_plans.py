@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from typing import Optional
 
+from app.config.settings import settings
 from app.constant.optimization.objective import OptimizationObjective
 from app.dto.optimization.engine.engine_response import (
     CandidatePlanData,
@@ -131,6 +132,12 @@ def _best(indexes: list[int], key) -> int:
     return min(indexes, key=lambda i: (key(i), i))
 
 
+def _must_load_ids(problem, result: EngineOptimizationResponse) -> set[str]:
+    """Mã các kiện bắt buộc (must_load) mà cách xếp này đã đặt — phương án thay thế không được bỏ kiện nào trong số đó."""
+    must = {str(p.id) for p in getattr(problem, "packages", None) or [] if getattr(p, "must_load", False)}
+    return must & {str(p.package_id) for p in result.placements or []}
+
+
 def _layout_key(result: EngineOptimizationResponse) -> tuple:
     """Hai cách xếp là một khi mọi kiện nằm đúng cùng chỗ, cùng hướng (thuật toán sinh ra nó không tính)."""
     return tuple(sorted((str(p.package_id), p.x, p.y, p.z, p.rotation_type) for p in result.placements or []))
@@ -144,9 +151,11 @@ def pick_candidates_by_j(layouts: list[EngineOptimizationResponse], problem) -> 
 
     Ba nhãn là ba cách xếp khác nhau khi job có đủ cách xếp (04/12/2026): cách tốt nhất của một hồ sơ đã thuộc nhãn
     đứng trước thì nhãn này lấy cách tốt nhất kế tiếp theo chính hồ sơ đó, trong các cách chưa thuộc nhãn nào, có kiện
-    và không ít kiện hơn cách tốt nhất. Điểm của nó vẫn là J của chính nó; `best_label` + `best_j` ghi nhãn đang giữ
-    cách tốt nhất và J của cách đó theo hồ sơ này, để màn nói thật là phương án kia vẫn hơn. Không còn cách nào như
-    vậy thì nhãn dùng lại cách tốt nhất và ghi `duplicate_of` = nhãn trước, không sửa số cho khác đi.
+    và không ít kiện hơn cách tốt nhất; không còn cách đủ kiện nào thì được lấy cách thiếu tối đa
+    PLAN_ALTERNATIVE_MAX_FEWER kiện mà không bỏ kiện bắt buộc nào cách tốt nhất đã xếp (07/12/2026; màn tự so số kiện
+    để nói "ít hơn n kiện"). Điểm của nó vẫn là J của chính nó; `best_label` + `best_j` ghi nhãn đang giữ cách tốt
+    nhất và J của cách đó theo hồ sơ này, để màn nói thật là phương án kia vẫn hơn. Không còn cách nào như vậy thì
+    nhãn dùng lại cách tốt nhất và ghi `duplicate_of` = nhãn trước, không sửa số cho khác đi.
     """
     from app.service.optimize import plan_score
 
@@ -169,8 +178,13 @@ def pick_candidates_by_j(layouts: list[EngineOptimizationResponse], problem) -> 
         holder = next((prev for prev, j in chosen.items() if keys[j] == keys[best]), None)
         if holder is not None:
             taken = {keys[j] for j in chosen.values()}
-            others = [i for i in indexes if layouts[i].placements and keys[i] not in taken
-                      and len(layouts[i].placements) >= len(layouts[best].placements)]
+            free = [i for i in indexes if layouts[i].placements and keys[i] not in taken]
+            full = len(layouts[best].placements)
+            others = [i for i in free if len(layouts[i].placements) >= full]
+            if not others:
+                must = _must_load_ids(problem, layouts[best])
+                others = [i for i in free if full - len(layouts[i].placements) <= settings.PLAN_ALTERNATIVE_MAX_FEWER
+                          and must <= {str(p.package_id) for p in layouts[i].placements}]
             if others:
                 pick = _best(others, rank)
                 winners[label] = (holder, per[best].j)

@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     # Hàm điểm J + hồ sơ ưu tiên (spec mục 6; KE-HOACH-TOI-UU M6): mọi chỗ chọn phương án (GA / SA, LBS, Lumo,
     # A/B/C) chấm bằng J; kết quả mang J + phân rã + lý do đặt. Tắt = cách chấm cũ, kết quả y hệt bản trước.
     PLAN_SCORE_J: bool = False
+    # Khi PLAN_SCORE_J bật và không còn cách xếp nào đủ số kiện của cách tốt nhất, phương án B / C được lấy cách xếp thiếu
+    # tối đa từng ấy kiện (không bỏ kiện bắt buộc) thay vì trùng phương án trước (quyết định 07/12/2026). 0 = luật cũ.
+    PLAN_ALTERNATIVE_MAX_FEWER: int = 2
 
     APP_NAME: str = "OptimizeService"
     APP_ENV: str = "development"
