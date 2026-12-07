@@ -58,6 +58,8 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -318,7 +320,7 @@ class DriverServiceImplTest {
         CargoPackage pkg = CargoPackage.builder().id(1L).build();
         when(deliveryStopRepository.findById(30L)).thenReturn(Optional.of(stop));
         when(tripPackageResolver.packagesOfStop(30L)).thenReturn(List.of(pkg));
-        when(unloadConfirmationRepository.existsByCargoPackageId(1L)).thenReturn(true);
+        when(unloadConfirmationRepository.findConfirmedPackageIds(List.of(1L))).thenReturn(List.of(1L));
         when(deliveryStopRepository.findFirstByTripIdAndStatusNotOrderByStopSequenceAsc(10L, DeliveryStopStatus.COMPLETED))
                 .thenReturn(Optional.empty());
         when(tripStatusService.transitionTo(10L, TripStatus.DELIVERED, 8L)).thenAnswer(invocation -> {
@@ -365,7 +367,7 @@ class DriverServiceImplTest {
         CargoPackage pkg = CargoPackage.builder().id(1L).build();
         when(deliveryStopRepository.findById(30L)).thenReturn(Optional.of(stop));
         when(tripPackageResolver.packagesOfStop(30L)).thenReturn(List.of(pkg));
-        when(unloadConfirmationRepository.existsByCargoPackageId(1L)).thenReturn(true);
+        when(unloadConfirmationRepository.findConfirmedPackageIds(List.of(1L))).thenReturn(List.of(1L));
         when(deliveryStopRepository.findFirstByTripIdAndStatusNotOrderByStopSequenceAsc(10L, DeliveryStopStatus.COMPLETED))
                 .thenReturn(Optional.of(next));
 
@@ -550,7 +552,7 @@ class DriverServiceImplTest {
         CargoPackage pkg = CargoPackage.builder().id(1L).build();
         when(deliveryStopRepository.findById(30L)).thenReturn(Optional.of(stop));
         when(tripPackageResolver.packagesOfStop(30L)).thenReturn(List.of(pkg));
-        when(unloadConfirmationRepository.existsByCargoPackageId(1L)).thenReturn(true);
+        when(unloadConfirmationRepository.findConfirmedPackageIds(List.of(1L))).thenReturn(List.of(1L));
         when(deliveryStopRepository.findFirstByTripIdAndStatusNotOrderByStopSequenceAsc(10L, DeliveryStopStatus.COMPLETED))
                 .thenReturn(Optional.empty());
         when(tripStatusService.transitionTo(10L, TripStatus.DELIVERED, 8L)).thenAnswer(invocation -> {
@@ -662,7 +664,7 @@ class DriverServiceImplTest {
         CargoPackage refused = CargoPackage.builder().id(2L).status(PackageStatus.LOADED).build();
         when(deliveryStopRepository.findById(30L)).thenReturn(Optional.of(stop));
         when(tripPackageResolver.packagesOfStop(30L)).thenReturn(List.of(refused));
-        when(unloadConfirmationRepository.existsByCargoPackageId(2L)).thenReturn(false);
+        when(unloadConfirmationRepository.findConfirmedPackageIds(List.of(2L))).thenReturn(List.of());
 
         assertThrows(fu.se184491.loadmaster_be.exception.IncompleteStopException.class, () -> service.completeStop(30L, null));
         assertEquals(PackageStatus.LOADED, refused.getStatus());
@@ -680,8 +682,7 @@ class DriverServiceImplTest {
         CargoPackage withIssue = CargoPackage.builder().id(2L).status(PackageStatus.DELIVERED).build();
         when(deliveryStopRepository.findById(30L)).thenReturn(Optional.of(stop));
         when(tripPackageResolver.packagesOfStop(30L)).thenReturn(List.of(delivered, withIssue));
-        when(unloadConfirmationRepository.existsByCargoPackageId(1L)).thenReturn(true);
-        when(unloadConfirmationRepository.existsByCargoPackageId(2L)).thenReturn(true);
+        when(unloadConfirmationRepository.findConfirmedPackageIds(List.of(1L, 2L))).thenReturn(List.of(1L, 2L));
         when(deliveryStopRepository.findFirstByTripIdAndStatusNotOrderByStopSequenceAsc(10L, DeliveryStopStatus.COMPLETED))
                 .thenReturn(Optional.of(next));
 
@@ -702,7 +703,7 @@ class DriverServiceImplTest {
         CargoPackage waiting = CargoPackage.builder().id(2L).build();
         when(deliveryStopRepository.findById(30L)).thenReturn(Optional.of(stop));
         when(tripPackageResolver.packagesOfStop(30L)).thenReturn(List.of(waiting));
-        when(unloadConfirmationRepository.existsByCargoPackageId(2L)).thenReturn(false);
+        when(unloadConfirmationRepository.findConfirmedPackageIds(List.of(2L))).thenReturn(List.of());
 
         assertThrows(fu.se184491.loadmaster_be.exception.IncompleteStopException.class, () -> service.completeStop(30L, null));
     }
@@ -730,4 +731,28 @@ class DriverServiceImplTest {
         assertEquals("REJECTED", response.getPackages().get(1).getManualStatus());
         assertEquals("Quét lại nhãn", response.getPackages().get(1).getManualRejectReason());
     }
+    @ParameterizedTest
+    @ValueSource(ints = {1, 50})
+    void completingStopReadsUnloadConfirmationsOnce(int packageCount) {
+        trip.setStatus(TripStatus.IN_TRANSIT);
+        DeliveryStop stop = DeliveryStop.builder().id(30L).trip(trip).stopSequence(1)
+                .status(DeliveryStopStatus.ARRIVED).build();
+        DeliveryStop next = DeliveryStop.builder().id(31L).trip(trip).stopSequence(2)
+                .status(DeliveryStopStatus.PENDING).build();
+        List<Long> ids = java.util.stream.LongStream.rangeClosed(1, packageCount).boxed().toList();
+        List<CargoPackage> packages = ids.stream().map(id -> CargoPackage.builder().id(id).build()).toList();
+        when(deliveryStopRepository.findById(30L)).thenReturn(Optional.of(stop));
+        when(tripPackageResolver.packagesOfStop(30L)).thenReturn(packages);
+        when(unloadConfirmationRepository.findConfirmedPackageIds(ids)).thenReturn(ids);
+        when(deliveryStopRepository.findFirstByTripIdAndStatusNotOrderByStopSequenceAsc(10L, DeliveryStopStatus.COMPLETED))
+                .thenReturn(Optional.of(next));
+
+        CompleteStopResponse response = service.completeStop(30L, 8L);
+
+        assertEquals(packageCount, response.getDeliveredCount());
+        assertEquals(DeliveryStopStatus.COMPLETED, stop.getStatus());
+        verify(unloadConfirmationRepository).findConfirmedPackageIds(ids);
+        verify(unloadConfirmationRepository, never()).existsByCargoPackageId(org.mockito.ArgumentMatchers.anyLong());
+    }
+
 }

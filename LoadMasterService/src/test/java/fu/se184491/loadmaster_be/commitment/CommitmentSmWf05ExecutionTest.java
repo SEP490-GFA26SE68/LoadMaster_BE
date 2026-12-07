@@ -168,7 +168,7 @@ class CommitmentSmWf05ExecutionTest {
             when(deliveryStopRepository.findFirstByTripIdAndStatusNotOrderByStopSequenceAsc(10L, DeliveryStopStatus.COMPLETED))
                     .thenReturn(Optional.of(stop1), Optional.of(stop2));
             when(tripPackageResolver.packagesOfStop(31L)).thenReturn(List.of(box));
-            when(unloadConfirmationRepository.existsByCargoPackageId(101L)).thenReturn(true);
+            when(unloadConfirmationRepository.findConfirmedPackageIds(List.of(101L))).thenReturn(List.of(101L));
 
             ArriveStopResponse arrived = service.arriveAtStop(31L);
             assertEquals("ARRIVED", arrived.getStatus());
