@@ -157,6 +157,13 @@ springdoc:
       client-id: loadmaster-web, loadmaster-mobile
 
 app:
+  # Giới hạn thời gian của một lần tối ưu xếp hàng (POST /api/trips/{id}/optimize-loading, cả chạy lại), theo số kiện
+  # gửi sang OptimizeService: "tối đa số kiện=giây", số kiện tăng dần; nhiều kiện hơn bậc cuối thì above-max-seconds.
+  # Mọi giá trị bị kẹp trong 10–600 giây (khoảng OptimizeService nhận).
+  optimization:
+    time-limit:
+      tiers: ${OPTIMIZATION_TIME_LIMIT_TIERS:150=60,300=90,600=120}
+      above-max-seconds: ${OPTIMIZATION_TIME_LIMIT_ABOVE_MAX_SECONDS:180}
   security:
     qr-aes-secret: ${QR_AES_SECRET}
     qr-migration:

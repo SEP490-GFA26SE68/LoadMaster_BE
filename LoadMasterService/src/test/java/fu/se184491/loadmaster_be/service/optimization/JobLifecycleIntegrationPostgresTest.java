@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.service.optimization;
 
+import fu.se184491.loadmaster_be.support.TestTimeLimits;
 import fu.se184491.loadmaster_be.support.TestSqlFixtures;
 
 import org.junit.jupiter.api.*;
@@ -192,7 +193,7 @@ class JobLifecycleIntegrationPostgresTest {
             OrientationIntegrationPostgresTest.actualClient.createJob(call.getArgument(0));
             throw new org.springframework.web.client.ResourceAccessException("Synthetic ACK loss");
         });
-        var unknown=new OptimizationSubmissionService(OptimizationCreditPostgresTest.admission,lossy).submitInitial(7L,"v2-ack-loss").getData();
+        var unknown=new OptimizationSubmissionService(OptimizationCreditPostgresTest.admission,lossy, TestTimeLimits.sixtySeconds()).submitInitial(7L,"v2-ack-loss").getData();
         assertEquals("UNKNOWN",unknown.get("dispatch_status"));
         OrientationIntegrationPostgresTest.control("GET","await-finished");fixture.awaitCompleted();
         assertEquals(unknown.get("job_id"),fixture.submit("v2-ack-loss").get("job_id"));fixture.billingSafe();
