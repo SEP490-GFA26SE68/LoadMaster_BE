@@ -20,11 +20,13 @@ import fu.se184491.loadmaster_be.repository.trip.TripRepository;
 import fu.se184491.loadmaster_be.repository.warehouse.DeviationRepository;
 import fu.se184491.loadmaster_be.repository.warehouse.LoadingExecutionRepository;
 import fu.se184491.loadmaster_be.repository.warehouse.PlacementConfirmationRepository;
+import jakarta.persistence.criteria.JoinType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -73,7 +75,19 @@ public class AuditLogQueryService {
                 Math.max(page, 0),
                 Math.min(Math.max(size, 1), MAX_PAGE_SIZE),
                 Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
-        Page<AuditLog> logs = auditLogRepository.findAll(AuditLogSpecifications.of(scope, filter), pageable);
+        Specification<AuditLog> spec =
+                AuditLogSpecifications.of(scope, filter);
+
+        spec = spec.and((root, query, cb) -> {
+            if (query != null
+                    && AuditLog.class.equals(query.getResultType())) {
+                root.fetch("user", JoinType.LEFT);
+            }
+
+            return cb.conjunction();
+        });
+
+        Page<AuditLog> logs = auditLogRepository.findAll(spec, pageable);
 
         Map<Long, String> companyNames = companyRepository
                 .findAllById(logs.getContent().stream()
@@ -200,9 +214,10 @@ public class AuditLogQueryService {
                 e -> e.getId(), e -> Ref.of(RefKind.PLAN, e.getLoadPlan() == null ? null : e.getLoadPlan().getId()));
         advance(refs, RefKind.PLACEMENT, packagePlacementRepository::findAllById,
                 p -> p.getId(), p -> Ref.of(RefKind.PLAN, p.getLoadPlan() == null ? null : p.getLoadPlan().getId()));
-        advance(refs, RefKind.PLAN, loadPlanRepository::findAllById,
-                LoadPlan::getId, plan -> Ref.of(RefKind.TRIP, plan.getJob() == null || plan.getJob().getTrip() == null
-                        ? null : plan.getJob().getTrip().getId()));
+        advance(refs, RefKind.PLAN, loadPlanRepository::findAllByIdsWithJob,
+                LoadPlan::getId, plan -> Ref.of(RefKind.TRIP,
+                        plan.getJob() == null || plan.getJob().getTrip() == null
+                                ? null : plan.getJob().getTrip().getId()));
         advance(refs, RefKind.STOP, deliveryStopRepository::findAllById,
                 s -> s.getId(), s -> Ref.of(RefKind.TRIP, s.getTrip() == null ? null : s.getTrip().getId()));
         if (refs.isEmpty()) {

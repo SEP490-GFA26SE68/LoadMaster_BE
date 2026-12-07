@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -119,5 +120,31 @@ public interface LoadPlanRepository extends JpaRepository<LoadPlan, Long> {
     List<Object[]> findDashboardApprovedFillByTripIds(
             @Param("companyId") Long companyId,
             @Param("tripIds") List<Long> tripIds
+    );
+
+    @Query("""
+        SELECT p FROM LoadPlan p
+        LEFT JOIN FETCH p.job
+        WHERE p.id IN :ids
+        """)
+    List<LoadPlan> findAllByIdsWithJob(
+            @Param("ids") Collection<Long> ids
+    );
+
+    @Query("""
+        SELECT p
+        FROM LoadPlan p
+        JOIN FETCH p.job j
+        WHERE j.trip.id IN :tripIds
+          AND p.approved = true
+          AND p.id = (
+              SELECT MAX(p2.id)
+              FROM LoadPlan p2
+              WHERE p2.job.trip.id = j.trip.id
+                AND p2.approved = true
+          )
+        """)
+    List<LoadPlan> findLatestApprovedByTripIds(
+            @Param("tripIds") Collection<Long> tripIds
     );
 }

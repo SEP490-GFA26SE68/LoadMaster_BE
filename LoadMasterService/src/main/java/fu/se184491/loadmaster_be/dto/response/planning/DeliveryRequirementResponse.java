@@ -32,6 +32,7 @@ public class DeliveryRequirementResponse {
     private Integer expectedPackageCount;
     private Integer receivedPackageCount;
     private List<Long> packageIds;
+    private BigDecimal totalWeightKg;
 
     // Thông tin bổ sung
     private String note;

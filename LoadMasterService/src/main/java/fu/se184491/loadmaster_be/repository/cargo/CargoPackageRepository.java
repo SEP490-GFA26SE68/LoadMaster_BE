@@ -169,4 +169,16 @@ public interface CargoPackageRepository extends JpaRepository<CargoPackage, Long
     List<DashboardStopPackageRow> findDashboardOrderStopPackages(
             @Param("stopIds") Collection<Long> stopIds
     );
+
+    @Query("""
+        SELECT p
+        FROM CargoPackage p
+        LEFT JOIN FETCH p.packageType
+        WHERE p.company.id = :companyId
+          AND p.id IN :ids
+        """)
+    List<CargoPackage> findAllByCompanyIdAndIdsWithType(
+            @Param("companyId") Long companyId,
+            @Param("ids") Collection<Long> ids
+    );
 }

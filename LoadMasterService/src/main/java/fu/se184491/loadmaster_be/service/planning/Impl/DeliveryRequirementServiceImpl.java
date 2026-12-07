@@ -10,7 +10,6 @@ import fu.se184491.loadmaster_be.dto.response.planning.DeliveryRequirementRespon
 import fu.se184491.loadmaster_be.constant.planning.DeliveryRequirementStatus;
 import fu.se184491.loadmaster_be.entity.Customer;
 import fu.se184491.loadmaster_be.entity.account.User;
-import fu.se184491.loadmaster_be.entity.cargo.CargoPackage;
 import fu.se184491.loadmaster_be.entity.common.AuditLog;
 import fu.se184491.loadmaster_be.entity.company.Company;
 import fu.se184491.loadmaster_be.entity.planning.DeliveryRequirement;
@@ -34,6 +33,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.*;
@@ -57,7 +57,8 @@ public class DeliveryRequirementServiceImpl implements DeliveryRequirementServic
 
     private record PackageSummary(
             Long packageId,
-            boolean returned
+            boolean returned,
+            BigDecimal actualWeightKg
     ) {}
 
     @Override
@@ -156,7 +157,8 @@ public class DeliveryRequirementServiceImpl implements DeliveryRequirementServic
                     .add(new PackageSummary(
                             row.getPackageId(),
                             PackageStatus.RETURNED.name()
-                                    .equals(row.getPackageStatus())
+                                    .equals(row.getPackageStatus()),
+                            null
                     ));
         }
 
@@ -565,7 +567,8 @@ public class DeliveryRequirementServiceImpl implements DeliveryRequirementServic
                 .stream()
                 .map(pkg -> new PackageSummary(
                         pkg.getId(),
-                        pkg.getStatus() == PackageStatus.RETURNED
+                        pkg.getStatus() == PackageStatus.RETURNED,
+                        pkg.getActualWeightKg()
                 ))
                 .toList();
 
@@ -586,6 +589,15 @@ public class DeliveryRequirementServiceImpl implements DeliveryRequirementServic
         long returned = packageSummaries.stream()
                 .filter(PackageSummary::returned)
                 .count();
+        BigDecimal totalWeightKg = packageSummaries.stream()
+                .map(PackageSummary::actualWeightKg)
+                .filter(Objects::nonNull)
+                .reduce(BigDecimal::add)
+                .orElse(null);
+
+        if (packageSummaries.isEmpty()) {
+            totalWeightKg = BigDecimal.ZERO;
+        }
 
         return DeliveryRequirementResponse.builder()
                 .id(requirement.getId())
@@ -606,6 +618,7 @@ public class DeliveryRequirementServiceImpl implements DeliveryRequirementServic
                 .expectedPackageCount(requirement.getExpectedPackageCount())
                 .receivedPackageCount(packageIds.size())
                 .packageIds(packageIds)
+                .totalWeightKg(totalWeightKg)
 
                 // Thông tin yêu cầu và chuyến
                 .note(requirement.getNote())

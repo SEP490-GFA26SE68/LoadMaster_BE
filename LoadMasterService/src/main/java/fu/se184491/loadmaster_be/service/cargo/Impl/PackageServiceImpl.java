@@ -26,6 +26,7 @@ import fu.se184491.loadmaster_be.service.cargo.PackageService;
 import fu.se184491.loadmaster_be.service.cargo.TrackingBarcodeAllocator;
 
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 
@@ -297,6 +298,7 @@ public class PackageServiceImpl implements PackageService {
             Long companyId,
             PackageRequest request
     ) {
+        request.validatePackingClearFields();
 
         // API hiện tại chỉ trả về một PackageResponse.
 // Chưa hỗ trợ tạo nhiều kiện trong một request.
@@ -387,6 +389,7 @@ public class PackageServiceImpl implements PackageService {
             Long companyId,
             PackageRequest request
     ) {
+        request.validatePackingClearFields();
         Integer quantity = request.getQuantity();
 
         if (quantity == null || quantity < 1 || quantity > 1000) {
@@ -449,7 +452,7 @@ public class PackageServiceImpl implements PackageService {
             String code = buildManualPackageCode(baseCode, quantity, i);
 
             if (code.length() > 100) {
-                throw new AppException(ErrorCode.INVALID_INPUT);
+                throw new AppException(ErrorCode.PACKAGE_CODE_TOO_LONG);
             }
 
             if (!generatedCodes.add(code.toUpperCase(Locale.ROOT))) {
@@ -577,6 +580,7 @@ public class PackageServiceImpl implements PackageService {
             Long id,
             PackageRequest request
     ) {
+        request.validatePackingClearFields();
         CargoPackage cargoPackage = getOwnedPackage(
                 companyId,
                 id
@@ -707,6 +711,25 @@ public class PackageServiceImpl implements PackageService {
 
             if (request.getPackingGroup() != null) {
                 profile.setPackingGroup(request.getPackingGroup());
+            }
+
+            if (request.getClearFields() != null) {
+                for (String field : request.getClearFields()) {
+                    switch (field) {
+                        case "orientation" -> profile.setOrientation(null);
+                        case "uprightOnly" -> profile.setUprightOnly(null);
+                        case "fragilityLevel" -> profile.setFragilityLevel(null);
+                        case "stackable" -> profile.setStackable(null);
+                        case "maxTopLoadKg" -> profile.setMaxTopLoadKg(null);
+                        case "topLoadCapacityKgM2" -> profile.setTopLoadCapacityKgM2(null);
+                        case "maxLayers" -> profile.setMaxLayers(null);
+                        case "minSupportRatio" -> profile.setMinSupportRatio(null);
+                        case "priority" -> profile.setPriority(null);
+                        case "mustLoad" -> profile.setMustLoad(null);
+                        case "packingGroup" -> profile.setPackingGroup(null);
+                        default -> throw new IllegalArgumentException("INVALID_INPUT");
+                    }
+                }
             }
 
             packingProfileRepository.save(profile);
@@ -884,6 +907,66 @@ public class PackageServiceImpl implements PackageService {
 
     @Override
     @Transactional(readOnly = true)
+    public List<PackageResponse> getPackagesByIds(
+            Long companyId,
+            List<Long> ids
+    ) {
+        if (ids == null
+                || ids.isEmpty()
+                || ids.size() > 200
+                || ids.stream().anyMatch(id -> id == null || id <= 0)) {
+            throw new AppException(ErrorCode.INVALID_INPUT);
+        }
+
+        // Loại bỏ ID trùng, giữ nguyên thứ tự đầu vào.
+        List<Long> packageIds = ids.stream()
+                .distinct()
+                .toList();
+
+        // 1. Batch load packages + package type.
+        List<CargoPackage> packages =
+                packageRepository.findAllByCompanyIdAndIdsWithType(
+                        companyId,
+                        packageIds
+                );
+
+        Map<Long, CargoPackage> packagesById =
+                packages.stream()
+                        .collect(Collectors.toMap(
+                                CargoPackage::getId,
+                                Function.identity()
+                        ));
+
+        // Không trả về kiện không tồn tại hoặc thuộc công ty khác.
+        if (packagesById.size() != packageIds.size()) {
+            throw new AppException(ErrorCode.PACKAGE_NOT_FOUND);
+        }
+
+        // 2. Batch load packing profiles.
+        Map<Long, CargoPackagePackingProfile> profilesByPackageId =
+                packingProfileRepository == null
+                        ? Map.of()
+                        : packingProfileRepository
+                        .findByCargoPackageIdIn(packageIds)
+                        .stream()
+                        .collect(Collectors.toMap(
+                                profile -> profile
+                                        .getCargoPackage()
+                                        .getId(),
+                                Function.identity()
+                        ));
+
+        // 3. Mapping DTO, không gọi thêm Repository.
+        return packageIds.stream()
+                .map(id -> mapToResponse(
+                        packagesById.get(id),
+                        profilesByPackageId.get(id)
+                ))
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Page<PackageResponse> getAllPackages(
             Long companyId, Long orderId, Long packageTypeId, String packageCode, Pageable pageable
     ) {
@@ -892,20 +975,58 @@ public class PackageServiceImpl implements PackageService {
 
     @Override
     @Transactional(readOnly = true)
-    public Page<PackageResponse> searchPackages(Long companyId, Long orderId, Long packageTypeId,
-                                                String packageCode, String search,
-                                                fu.se184491.loadmaster_be.constant.cargo.PackageStatus status,
-                                                fu.se184491.loadmaster_be.constant.cargo.HandlingClass handlingClass, Pageable pageable) {
+    public Page<PackageResponse> searchPackages(
+            Long companyId,
+            Long orderId,
+            Long packageTypeId,
+            String packageCode,
+            String search,
+            PackageStatus status,
+            fu.se184491.loadmaster_be.constant.cargo.HandlingClass handlingClass,
+            Pageable pageable
+    ) {
+        return searchPackages(
+                companyId,
+                orderId,
+                packageTypeId,
+                packageCode,
+                search,
+                status,
+                handlingClass,
+                pageable,
+                null
+        );
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<PackageResponse> searchPackages(
+            Long companyId,
+            Long orderId,
+            Long packageTypeId,
+            String packageCode,
+            String search,
+            PackageStatus status,
+            fu.se184491.loadmaster_be.constant.cargo.HandlingClass handlingClass,
+            Pageable pageable,
+            Long deliveryRequirementId
+    ) {
         var page = fu.se184491.loadmaster_be.service.cargo.WarehouseListQuery.pageable(
                 pageable, null, null, fu.se184491.loadmaster_be.service.cargo.WarehouseListQuery.PACKAGES);
         Specification<CargoPackage> spec =
                 (root, query, cb) -> {
 
-                    List<Predicate> predicates =
-                            new ArrayList<>();
+                    List<Predicate> predicates = new ArrayList<>();
 
-                    // Luôn lọc theo công ty.
-                    // Không phụ thuộc vào order vì order có thể null.
+                    // Fetch PackageType, tránh N+1.
+                    // Không áp dụng fetch cho COUNT query.
+                    if (deliveryRequirementId != null
+                            && query != null
+                            && CargoPackage.class.equals(query.getResultType())) {
+                        root.fetch("packageType", JoinType.LEFT);
+                    }
+
+                    // Luôn giới hạn theo công ty.
                     predicates.add(
                             cb.equal(
                                     root.get("company").get("id"),
@@ -913,11 +1034,18 @@ public class PackageServiceImpl implements PackageService {
                             )
                     );
 
-                    // Null is ordinary list; a supplied blank code must not broaden the query.
                     if (packageCode != null) {
-                        String exact = packageCode.trim().toLowerCase(Locale.ROOT);
-                        predicates.add(exact.isEmpty() ? cb.disjunction()
-                                : cb.equal(cb.lower(cb.trim(root.<String>get("packageCode"))), exact));
+                        String exact = packageCode.trim()
+                                .toLowerCase(Locale.ROOT);
+
+                        predicates.add(exact.isEmpty()
+                                ? cb.disjunction()
+                                : cb.equal(
+                                cb.lower(cb.trim(
+                                        root.<String>get("packageCode")
+                                )),
+                                exact
+                        ));
                     }
 
                     if (orderId != null) {
@@ -936,6 +1064,41 @@ public class PackageServiceImpl implements PackageService {
                                         packageTypeId
                                 )
                         );
+                    }
+
+                    // Lọc kiện thuộc yêu cầu giao hàng.
+                    if (deliveryRequirementId != null) {
+                        var subquery = query.subquery(Long.class);
+
+                        var requirement = subquery.from(
+                                DeliveryRequirement.class
+                        );
+
+                        var requirementPackage = requirement.join(
+                                "packages",
+                                JoinType.INNER
+                        );
+
+                        subquery.select(
+                                requirementPackage.<Long>get("id")
+                        );
+
+                        subquery.where(
+                                cb.equal(
+                                        requirement.get("id"),
+                                        deliveryRequirementId
+                                ),
+                                cb.equal(
+                                        requirement.get("company").get("id"),
+                                        companyId
+                                ),
+                                cb.equal(
+                                        requirementPackage.get("id"),
+                                        root.get("id")
+                                )
+                        );
+
+                        predicates.add(cb.exists(subquery));
                     }
 
                     return cb.and(

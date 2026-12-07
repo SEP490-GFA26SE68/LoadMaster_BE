@@ -39,6 +39,7 @@ import fu.se184491.loadmaster_be.repository.support.TrialAccountRequestRepositor
 import fu.se184491.loadmaster_be.service.company.CompanyAgreementService;
 import fu.se184491.loadmaster_be.service.credit.CreditService;
 import fu.se184491.loadmaster_be.service.support.TrialAccountRequestService;
+import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -57,7 +58,9 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 @Slf4j
@@ -165,6 +168,18 @@ public class TrialAccountRequestServiceImpl implements TrialAccountRequestServic
         final boolean enforceManagerApproved = isAdminOnly;
 
         Specification<TrialAccountRequest> spec = (root, query, cb) -> {
+
+            // Fetch associations only for the data query
+            if (query != null
+                    && TrialAccountRequest.class.equals(query.getResultType())) {
+
+                root.fetch("interestedPlan", JoinType.LEFT);
+                root.fetch("requestedBy", JoinType.LEFT);
+                root.fetch("managerReviewedBy", JoinType.LEFT);
+                root.fetch("approvedBy", JoinType.LEFT);
+                root.fetch("createdCompany", JoinType.LEFT);
+            }
+
             List<Predicate> predicates = new ArrayList<>();
             if (enforceManagerApproved) {
                 // System Admin chỉ được xem các đơn đã được duyệt bởi System Manager:
@@ -206,8 +221,28 @@ public class TrialAccountRequestServiceImpl implements TrialAccountRequestServic
             return cb.and(predicates.toArray(new Predicate[0]));
         };
 
-        Page<TrialAccountRequest> page = trialAccountRequestRepository.findAll(spec, pageable);
-        return PageResponse.of(page.map(this::mapToResponse));
+        Page<TrialAccountRequest> page =
+                trialAccountRequestRepository.findAll(spec, pageable);
+
+// Only load company codes when a request needs code generation
+        boolean needsCompanyCodeGeneration = page.getContent()
+                .stream()
+                .anyMatch(entity ->
+                        (entity.getCompanyCode() == null
+                                || entity.getCompanyCode().trim().isEmpty())
+                                && entity.getCompanyName() != null
+                );
+
+        Set<String> existingCompanyCodes = needsCompanyCodeGeneration
+                ? companyRepository.findAllCompanyCodes()
+                : Collections.emptySet();
+
+        return PageResponse.of(
+                page.map(entity -> mapToResponse(
+                        entity,
+                        existingCompanyCodes::contains
+                ))
+        );
     }
 
     @Override
@@ -582,10 +617,27 @@ public class TrialAccountRequestServiceImpl implements TrialAccountRequestServic
         return now;
     }
 
-    private TrialAccountRequestResponse mapToResponse(TrialAccountRequest entity) {
+    private TrialAccountRequestResponse mapToResponse(
+            TrialAccountRequest entity
+    ) {
+        return mapToResponse(
+                entity,
+                companyRepository::existsByCompanyCode
+        );
+    }
+    private TrialAccountRequestResponse mapToResponse(
+            TrialAccountRequest entity,
+            java.util.function.Predicate<String> existsChecker
+    ) {
         String compCode = entity.getCompanyCode();
-        if ((compCode == null || compCode.trim().isEmpty()) && entity.getCompanyName() != null) {
-            compCode = companyCodeGenerator.generateUniqueCode(entity.getCompanyName(), companyRepository::existsByCompanyCode);
+
+        if ((compCode == null || compCode.trim().isEmpty())
+                && entity.getCompanyName() != null) {
+
+            compCode = companyCodeGenerator.generateUniqueCode(
+                    entity.getCompanyName(),
+                    existsChecker
+            );
         }
 
         return TrialAccountRequestResponse.builder()

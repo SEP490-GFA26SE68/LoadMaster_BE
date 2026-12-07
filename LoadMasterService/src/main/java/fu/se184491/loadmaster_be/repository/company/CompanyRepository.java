@@ -10,6 +10,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.Optional;
+import java.util.Set;
 
 @Repository
 public interface CompanyRepository extends JpaRepository<Company, Long>, JpaSpecificationExecutor<Company> {
@@ -23,7 +24,13 @@ public interface CompanyRepository extends JpaRepository<Company, Long>, JpaSpec
     Optional<Company> findByIdForPayrollUpdate(@Param("companyId") Long companyId);
 
     boolean existsByCompanyCode(String companyCode);
+
     boolean existsByTaxCode(String taxCode);
+
     boolean existsByTaxCodeAndIdNot(String taxCode, Long id);
+
     java.util.Optional<Company> findByCompanyCode(String companyCode);
+
+    @Query("SELECT c.companyCode FROM Company c")
+    Set<String> findAllCompanyCodes();
 }

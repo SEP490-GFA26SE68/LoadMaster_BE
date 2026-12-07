@@ -138,12 +138,17 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
 
             // Fragility level cannot be negative
             if (row.fragilityLevel() != null
-                    && row.fragilityLevel() < 0) {
+                    && (row.fragilityLevel() < 0 || row.fragilityLevel() > 5)) {
                 addError(errors, new RowError(
                         row.rowIndex(),
                         "fragilityLevel",
                         ErrorCode.IMPORT_INVALID_FRAGILITY_LEVEL
                 ));
+                hasError = true;
+            }
+
+            if (row.priority() != null && (row.priority() < 0 || row.priority() > 5)) {
+                addError(errors, new RowError(row.rowIndex(), "priority", ErrorCode.IMPORT_INVALID_PRIORITY));
                 hasError = true;
             }
 
@@ -184,6 +189,25 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
                 hasError = true;
             }
 
+            if (row.minSupportRatio() != null && row.minSupportRatio().stripTrailingZeros().scale() > 4) {
+                addError(errors, new RowError(row.rowIndex(), "minSupportRatio", ErrorCode.IMPORT_INVALID_MIN_SUPPORT_RATIO));
+                hasError = true;
+            }
+            if (row.maxTopLoadKg() != null && (row.maxTopLoadKg().stripTrailingZeros().scale() > 2
+                    || row.maxTopLoadKg().abs().compareTo(new BigDecimal("99999999.99")) > 0)) {
+                addError(errors, new RowError(row.rowIndex(), "maxTopLoadKg", ErrorCode.IMPORT_INVALID_MAX_TOP_LOAD));
+                hasError = true;
+            }
+
+            BigDecimal sigma = row.topLoadCapacityKgM2();
+            if (sigma != null && (sigma.signum() < 0
+                    || sigma.compareTo(new BigDecimal("9999999999.99")) > 0
+                    || sigma.scale() > 2)) {
+                addError(errors, new RowError(row.rowIndex(), "topLoadCapacityKgM2",
+                        ErrorCode.IMPORT_INVALID_TOP_LOAD_CAPACITY));
+                hasError = true;
+            }
+
             // Packing group length matches the entity
             if (row.packingGroup() != null
                     && row.packingGroup().length() > 100) {
@@ -198,7 +222,8 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
             // Orientation length matches the entity.
             // Allowed orientation values will be checked later.
             if (row.orientation() != null
-                    && row.orientation().length() > 100) {
+                    && (row.orientation().length() > 100 || !row.orientation().matches(
+                    fu.se184491.loadmaster_be.dto.request.cargo.PackageRequest.ORIENTATION_PATTERN))) {
                 addError(errors, new RowError(
                         row.rowIndex(),
                         "orientation",

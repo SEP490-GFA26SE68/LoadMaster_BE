@@ -265,6 +265,7 @@ public class PackageImportServiceImpl implements PackageImportService {
                                 .fragilityLevel(row.fragilityLevel())
                                 .stackable(row.stackable())
                                 .maxTopLoadKg(row.maxTopLoadKg())
+                                .topLoadCapacityKgM2(row.topLoadCapacityKgM2())
                                 .maxLayers(row.maxLayers())
                                 .minSupportRatio(row.minSupportRatio())
                                 .priority(row.priority())

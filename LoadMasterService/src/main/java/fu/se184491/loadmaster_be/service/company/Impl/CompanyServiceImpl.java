@@ -5,6 +5,8 @@ import fu.se184491.loadmaster_be.dto.request.company.CompanyRequest;
 import fu.se184491.loadmaster_be.dto.request.company.UpdateCompanyProfileRequest;
 import fu.se184491.loadmaster_be.dto.response.company.CompanyOptionResponse;
 import fu.se184491.loadmaster_be.dto.response.company.CompanyResponse;
+import fu.se184491.loadmaster_be.entity.billing.CompanySubscription;
+import fu.se184491.loadmaster_be.entity.billing.CreditAccount;
 import fu.se184491.loadmaster_be.entity.company.Company;
 import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
@@ -25,7 +27,12 @@ import fu.se184491.loadmaster_be.repository.billing.CompanySubscriptionRepositor
 import fu.se184491.loadmaster_be.repository.billing.CreditAccountRepository;
 
 import java.time.Instant;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -96,17 +103,81 @@ public class CompanyServiceImpl implements CompanyService {
 
     @Override
     @Transactional(readOnly = true)
-    public Page<CompanyResponse> getAllCompanies(String search, Pageable pageable) {
+    public Page<CompanyResponse> getAllCompanies(
+            String search,
+            Pageable pageable
+    ) {
+        Page<Company> companyPage;
+
+        // 1. Query companies with existing search logic
         if (search != null && !search.trim().isEmpty()) {
             String term = "%" + search.trim().toLowerCase() + "%";
-            return companyRepository.findAll((root, query, cb) -> cb.or(
-                    cb.like(cb.lower(root.get("companyName")), term),
-                    cb.like(cb.lower(root.get("companyCode")), term),
-                    cb.like(cb.lower(root.get("taxCode")), term),
-                    cb.like(cb.lower(root.get("billingEmail")), term)
-            ), pageable).map(this::toResponse);
+
+            companyPage = companyRepository.findAll(
+                    (root, query, cb) -> cb.or(
+                            cb.like(cb.lower(root.get("companyName")), term),
+                            cb.like(cb.lower(root.get("companyCode")), term),
+                            cb.like(cb.lower(root.get("taxCode")), term),
+                            cb.like(cb.lower(root.get("billingEmail")), term)
+                    ),
+                    pageable
+            );
+        } else {
+            companyPage = companyRepository.findAll(pageable);
         }
-        return companyRepository.findAll(pageable).map(this::toResponse);
+
+        // 2. Collect company IDs
+        Set<Long> companyIds = companyPage.getContent()
+                .stream()
+                .map(Company::getId)
+                .collect(Collectors.toSet());
+
+        // 3. Batch load subscriptions and plans
+        Map<Long, CompanySubscription> subscriptionMap =
+                companyIds.isEmpty() || companySubscriptionRepository == null
+                        ? Collections.emptyMap()
+                        : companySubscriptionRepository
+                        .findAllByCompanyIdsWithPlan(companyIds)
+                        .stream()
+                        .collect(Collectors.toMap(
+                                sub -> sub.getCompany().getId(),
+                                Function.identity()
+                        ));
+
+        // 4. Batch load credit accounts
+        Map<Long, CreditAccount> creditAccountMap =
+                companyIds.isEmpty() || creditAccountRepository == null
+                        ? Collections.emptyMap()
+                        : creditAccountRepository
+                        .findAllByCompanyIds(companyIds)
+                        .stream()
+                        .collect(Collectors.toMap(
+                                credit -> credit.getCompany().getId(),
+                                Function.identity()
+                        ));
+
+        // 5. Batch load users and group by company
+        Map<Long, List<User>> usersByCompany =
+                companyIds.isEmpty() || userRepository == null
+                        ? Collections.emptyMap()
+                        : userRepository.findByCompanyIdIn(companyIds)
+                        .stream()
+                        .collect(Collectors.groupingBy(
+                                user -> user.getCompany().getId()
+                        ));
+
+        // 6. Map response
+        return companyPage.map(company -> toResponse(
+                company,
+                subscriptionMap.get(company.getId()),
+                creditAccountMap.get(company.getId()),
+                userRepository != null
+                        ? usersByCompany.getOrDefault(
+                        company.getId(),
+                        Collections.emptyList()
+                )
+                        : null
+        ));
     }
 
     @Override
@@ -170,41 +241,49 @@ public class CompanyServiceImpl implements CompanyService {
         return toResponse(updated);
     }
 
-    private CompanyResponse toResponse(Company company) {
-        CompanyResponse.CompanyResponseBuilder builder = CompanyResponse.builder()
-                .id(company.getId())
-                .companyCode(company.getCompanyCode())
-                .companyName(company.getCompanyName())
-                .taxCode(company.getTaxCode())
-                .billingEmail(company.getBillingEmail())
-                .status(company.getStatus())
-                .createdAt(company.getCreatedAt());
+    private CompanyResponse toResponse(
+            Company company,
+            CompanySubscription sub,
+            CreditAccount credit,
+            List<User> users
+    ) {
+        CompanyResponse.CompanyResponseBuilder builder =
+                CompanyResponse.builder()
+                        .id(company.getId())
+                        .companyCode(company.getCompanyCode())
+                        .companyName(company.getCompanyName())
+                        .taxCode(company.getTaxCode())
+                        .billingEmail(company.getBillingEmail())
+                        .status(company.getStatus())
+                        .createdAt(company.getCreatedAt());
 
-        if (companySubscriptionRepository != null && company.getId() != null) {
-            companySubscriptionRepository.findByCompanyId(company.getId()).ifPresent(sub -> {
-                if (sub.getPlan() != null) {
-                    builder.planName(sub.getPlan().getName());
-                    builder.planCode(sub.getPlan().getPlanCode());
-                    builder.planTier(sub.getPlan().getTier() != null ? sub.getPlan().getTier().name() : null);
-                }
-                if (sub.getStatus() != null) {
-                    builder.subscriptionStatus(sub.getStatus().name());
-                }
-                builder.subscriptionStartedAt(sub.getStartedAt());
-                builder.subscriptionExpiresAt(sub.getExpiresAt());
-            });
+        if (sub != null) {
+            if (sub.getPlan() != null) {
+                builder.planName(sub.getPlan().getName());
+                builder.planCode(sub.getPlan().getPlanCode());
+                builder.planTier(
+                        sub.getPlan().getTier() != null
+                                ? sub.getPlan().getTier().name()
+                                : null
+                );
+            }
+
+            if (sub.getStatus() != null) {
+                builder.subscriptionStatus(sub.getStatus().name());
+            }
+
+            builder.subscriptionStartedAt(sub.getStartedAt());
+            builder.subscriptionExpiresAt(sub.getExpiresAt());
         }
 
-        if (creditAccountRepository != null && company.getId() != null) {
-            creditAccountRepository.findByCompanyId(company.getId()).ifPresent(credit -> {
-                builder.creditBalance(credit.getBalance());
-            });
+        if (credit != null) {
+            builder.creditBalance(credit.getBalance());
         }
 
         if (userRepository != null && company.getId() != null) {
-            List<User> users = userRepository.findByCompanyId(company.getId());
             if (users != null) {
                 builder.userCount(users.size());
+
                 users.stream()
                         .filter(u -> u.getUserRoleType() == UserRole.ADMIN)
                         .findFirst()
@@ -221,5 +300,33 @@ public class CompanyServiceImpl implements CompanyService {
         }
 
         return builder.build();
+    }
+
+    private CompanyResponse toResponse(Company company) {
+        Long companyId = company.getId();
+
+        CompanySubscription sub = null;
+        CreditAccount credit = null;
+        List<User> users = null;
+
+        if (companyId != null) {
+            if (companySubscriptionRepository != null) {
+                sub = companySubscriptionRepository
+                        .findByCompanyId(companyId)
+                        .orElse(null);
+            }
+
+            if (creditAccountRepository != null) {
+                credit = creditAccountRepository
+                        .findByCompanyId(companyId)
+                        .orElse(null);
+            }
+
+            if (userRepository != null) {
+                users = userRepository.findByCompanyId(companyId);
+            }
+        }
+
+        return toResponse(company, sub, credit, users);
     }
 }

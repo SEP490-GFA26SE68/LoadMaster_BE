@@ -9,16 +9,24 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.*;
+import tools.jackson.databind.annotation.JsonDeserialize;
 
 import java.math.BigDecimal;
+import java.util.List;
+import java.util.HashSet;
+import jakarta.validation.constraints.AssertTrue;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 
 @Data
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
 public class PackageRequest {
+
+    public static final String ORIENTATION_PATTERN = "(?i)\\s*(?:[0-5](?:\\s*,\\s*[0-5])*|(?:LWH|LHW|WLH|WHL|HLW|HWL)(?:\\s*,\\s*(?:LWH|LHW|WLH|WHL|HLW|HWL))*)?\\s*";
 
     // Thông tin liên kết hiện có
     private Long orderId;
@@ -30,7 +38,7 @@ public class PackageRequest {
 
 
     // Mã và tên kiện
-    @Size(max = 100)
+    @Size(max = 100, message = "PACKAGE_CODE_TOO_LONG")
     private String packageCode;
 
     @Size(max = 150)
@@ -41,6 +49,7 @@ public class PackageRequest {
     @NotNull
     @Min(value = 1, message = "Số lượng phải lớn hơn hoặc bằng 1")
     @Max(value = 1000, message = "Tối đa 1000 kiện mỗi lần")
+    @JsonDeserialize(using = PackageIntegerDeserializer.class)
     private Integer quantity = 1;
 
     @Positive
@@ -74,11 +83,14 @@ public class PackageRequest {
 
     // Thông số xếp hàng riêng của từng kiện
     @Size(max = 100)
+    @Pattern(regexp = ORIENTATION_PATTERN, message = "IMPORT_INVALID_ORIENTATION")
     private String orientation;
 
     private Boolean uprightOnly;
 
-    @Min(value = 0, message = "Mức dễ vỡ không được âm")
+    @Min(value = 0, message = "IMPORT_INVALID_FRAGILITY_LEVEL")
+    @Max(value = 5, message = "IMPORT_INVALID_FRAGILITY_LEVEL")
+    @JsonDeserialize(using = PackageIntegerDeserializer.class)
     private Integer fragilityLevel;
 
     private Boolean stackable;
@@ -94,18 +106,52 @@ public class PackageRequest {
     private BigDecimal topLoadCapacityKgM2;
 
     @Min(value = 1, message = "Số tầng tối đa phải >= 1")
+    @JsonDeserialize(using = PackageIntegerDeserializer.class)
     private Integer maxLayers;
 
     @DecimalMin(value = "0.0",
             message = "Tỷ lệ đỡ đáy không được âm")
     @DecimalMax(value = "1.0",
             message = "Tỷ lệ đỡ đáy không vượt quá 1")
+    @Digits(integer = 1, fraction = 4)
     private BigDecimal minSupportRatio;
 
+    @Min(value = 0, message = "IMPORT_INVALID_PRIORITY")
+    @Max(value = 5, message = "IMPORT_INVALID_PRIORITY")
+    @JsonDeserialize(using = PackageIntegerDeserializer.class)
     private Integer priority;
 
     private Boolean mustLoad;
 
     @Size(max = 100)
     private String packingGroup;
+    /** Explicit clearing is opt-in; legacy null values still mean preserve on update. */
+    @Size(max = 11)
+    private List<String> clearFields;
+
+    @AssertTrue(message = "INVALID_INPUT")
+    @JsonIgnore
+    public boolean isPackingClearValid() {
+        if (clearFields == null) return true;
+        if (clearFields.size() > 11 || new HashSet<>(clearFields).size() != clearFields.size()) return false;
+        return clearFields.stream().allMatch(field -> field != null && switch (field) {
+            case "orientation" -> orientation == null;
+            case "uprightOnly" -> uprightOnly == null;
+            case "fragilityLevel" -> fragilityLevel == null;
+            case "stackable" -> stackable == null;
+            case "maxTopLoadKg" -> maxTopLoadKg == null;
+            case "topLoadCapacityKgM2" -> topLoadCapacityKgM2 == null;
+            case "maxLayers" -> maxLayers == null;
+            case "minSupportRatio" -> minSupportRatio == null;
+            case "priority" -> priority == null;
+            case "mustLoad" -> mustLoad == null;
+            case "packingGroup" -> packingGroup == null;
+            default -> false;
+        });
+    }
+
+    /** Also enforce the contract for direct service callers before any writes. */
+    public void validatePackingClearFields() {
+        if (!isPackingClearValid()) throw new IllegalArgumentException("INVALID_INPUT");
+    }
 }

@@ -133,13 +133,14 @@ class AuditLogQueryServiceTest {
                         .newValues(Map.of("tripId", 12L)).build(),
                 AuditLog.builder().id(5L).entityName("User").entityId("8").build());
         when(deliveryStopRepository.findAllById(anyIterable())).thenReturn(List.of(stop));
-        when(loadPlanRepository.findAllById(anyIterable())).thenReturn(List.of(plan));
+        when(loadPlanRepository.findAllByIdsWithJob(any())).thenReturn(List.of(plan));
         when(tripRepository.findAllById(anyIterable())).thenReturn(List.of(trip, other));
 
         List<AuditLogResponse> rows = service.search(NO_FILTER, null, 0, 20).getData();
 
         assertThat(rows).extracting(AuditLogResponse::getEntityCode).containsExactly(
                 "TRIP-2026-0009", "TRIP-2026-0009", "TRIP-2026-0012", "TRIP-2026-0012", null);
+        verify(loadPlanRepository).findAllByIdsWithJob(java.util.Set.of(70L));
     }
 
     @Test
@@ -173,7 +174,7 @@ class AuditLogQueryServiceTest {
         when(loadingExecutionRepository.findAllById(anyIterable()))
                 .thenReturn(List.of(LoadingExecution.builder().id(13L).loadPlan(plan).build()));
         when(packagePlacementRepository.findAllById(anyIterable())).thenReturn(List.of(placement));
-        when(loadPlanRepository.findAllById(anyIterable())).thenReturn(List.of(plan));
+        when(loadPlanRepository.findAllByIdsWithJob(any())).thenReturn(List.of(plan));
         when(deliveryStopRepository.findAllById(anyIterable())).thenReturn(List.of(stop));
         when(tripRepository.findAllById(anyIterable())).thenReturn(List.of(trip));
 
@@ -183,7 +184,7 @@ class AuditLogQueryServiceTest {
                 "TRIP-2026-0009", "TRIP-2026-0009", "TRIP-2026-0009", "TRIP-2026-0009", "TRIP-2026-0009", null);
         // một truy vấn mỗi bảng cho cả trang; xác nhận xếp có placementId nên không đọc bảng xác nhận
         verify(packagePlacementRepository).findAllById(anyIterable());
-        verify(loadPlanRepository).findAllById(anyIterable());
+        verify(loadPlanRepository).findAllByIdsWithJob(java.util.Set.of(70L));
         verify(tripRepository).findAllById(anyIterable());
         verify(placementConfirmationRepository, never()).findAllById(anyIterable());
         verify(unloadConfirmationRepository, never()).findAllById(anyIterable());

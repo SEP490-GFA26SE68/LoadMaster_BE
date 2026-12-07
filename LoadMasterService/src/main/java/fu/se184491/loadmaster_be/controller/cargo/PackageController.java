@@ -51,6 +51,24 @@ public class PackageController {
                 ));
     }
 
+    @GetMapping("/by-ids")
+    @PreAuthorize("hasAnyAuthority('PACKAGE_MANAGE', 'ROLE_DISPATCHER', 'ROLE_MANAGER')")
+    public ResponseEntity<ApiResponse<List<PackageResponse>>> getPackagesByIds(
+            @RequestParam List<Long> ids
+    ) {
+        List<PackageResponse> results =
+                packageService.getPackagesByIds(
+                        getCurrentCompanyId(),
+                        ids
+                );
+
+        return ResponseEntity.ok(
+                ApiResponse.success(
+                        "Lấy danh sách kiện hàng thành công",
+                        results
+                )
+        );
+    }
 
     @PostMapping("/batch")
     @PreAuthorize("hasAnyAuthority('PACKAGE_MANAGE', 'ROLE_DISPATCHER')")
@@ -177,6 +195,7 @@ public class PackageController {
     @PreAuthorize("hasAnyAuthority('PACKAGE_MANAGE', 'ROLE_DISPATCHER', 'ROLE_MANAGER')")
     public ResponseEntity<PageResponse<PackageResponse>> getAllPackages(
             @RequestParam(required = false) Long orderId,
+            @RequestParam(required = false) Long deliveryRequirementId,
             @RequestParam(required = false) Long packageTypeId,
             @RequestParam(required = false) String packageCode,
             @RequestParam(required = false) String search,
@@ -189,7 +208,16 @@ public class PackageController {
         var sorted = fu.se184491.loadmaster_be.service.cargo.WarehouseListQuery.pageable(
                 pageable, sortBy, sortDir, fu.se184491.loadmaster_be.service.cargo.WarehouseListQuery.PACKAGES);
         Page<PackageResponse> page = packageService.searchPackages(
-                getCurrentCompanyId(), orderId, packageTypeId, packageCode, search, status, handlingClass, sorted);
+                getCurrentCompanyId(),
+                orderId,
+                packageTypeId,
+                packageCode,
+                search,
+                status,
+                handlingClass,
+                sorted,
+                deliveryRequirementId
+        );
 
         PageResponse<PackageResponse> response = PageResponse.<PackageResponse>builder()
                 .success(true)

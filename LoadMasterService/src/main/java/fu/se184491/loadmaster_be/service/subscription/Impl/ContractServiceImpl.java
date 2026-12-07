@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.service.subscription.Impl;
 
+import fu.se184491.loadmaster_be.constant.account.UserRole;
 import fu.se184491.loadmaster_be.constant.billing.BillingCycle;
 import fu.se184491.loadmaster_be.constant.billing.CreditTransactionType;
 import fu.se184491.loadmaster_be.constant.billing.InvoiceStatus;
@@ -8,6 +9,7 @@ import fu.se184491.loadmaster_be.constant.billing.SubscriptionTier;
 import fu.se184491.loadmaster_be.dto.request.subscription.CreateContractRequest;
 import fu.se184491.loadmaster_be.dto.request.subscription.UpdateContractRequest;
 import fu.se184491.loadmaster_be.dto.response.subscription.ContractResponse;
+import fu.se184491.loadmaster_be.entity.account.User;
 import fu.se184491.loadmaster_be.entity.billing.*;
 import fu.se184491.loadmaster_be.entity.company.Company;
 import fu.se184491.loadmaster_be.exception.AppException;
@@ -15,6 +17,7 @@ import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.repository.billing.*;
 import fu.se184491.loadmaster_be.repository.company.CompanyRepository;
 import fu.se184491.loadmaster_be.service.subscription.ContractService;
+import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.jpa.domain.Specification;
@@ -24,8 +27,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.*;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -44,24 +47,71 @@ public class ContractServiceImpl implements ContractService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<ContractResponse> getContracts(Long companyId, SubscriptionStatus status, Long planId) {
+    public List<ContractResponse> getContracts(
+            Long companyId,
+            SubscriptionStatus status,
+            Long planId
+    ) {
         Specification<CompanySubscription> spec = (root, query, cb) -> {
+            root.fetch("company", JoinType.LEFT);
+            root.fetch("plan", JoinType.LEFT);
+
             List<Predicate> predicates = new ArrayList<>();
+
             if (companyId != null) {
-                predicates.add(cb.equal(root.get("company").get("id"), companyId));
+                predicates.add(cb.equal(
+                        root.get("company").get("id"), companyId
+                ));
             }
+
             if (status != null) {
-                predicates.add(cb.equal(root.get("status"), status));
+                predicates.add(cb.equal(
+                        root.get("status"), status
+                ));
             }
+
             if (planId != null) {
-                predicates.add(cb.equal(root.get("plan").get("id"), planId));
+                predicates.add(cb.equal(
+                        root.get("plan").get("id"), planId
+                ));
             }
+
             return cb.and(predicates.toArray(new Predicate[0]));
         };
 
-        return companySubscriptionRepository.findAll(spec)
-                .stream()
-                .map(this::mapToResponse)
+        // 1. Load contracts with company and plan
+        List<CompanySubscription> contracts =
+                companySubscriptionRepository.findAll(spec);
+
+        // 2. Collect distinct company IDs
+        Set<Long> companyIds = contracts.stream()
+                .map(CompanySubscription::getCompany)
+                .filter(Objects::nonNull)
+                .map(Company::getId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+
+        // 3. Batch load users
+        Map<Long, List<User>> usersByCompany =
+                companyIds.isEmpty() || userRepository == null
+                        ? Collections.emptyMap()
+                        : userRepository.findByCompanyIdIn(companyIds)
+                        .stream()
+                        .collect(Collectors.groupingBy(
+                                user -> user.getCompany().getId()
+                        ));
+
+        // 4. Map response without per-contract queries
+        return contracts.stream()
+                .map(contract -> mapToResponse(
+                        contract,
+                        contract.getCompany() != null
+                                ? usersByCompany.getOrDefault(
+                                contract.getCompany().getId(),
+                                Collections.emptyList()
+                        )
+                                : Collections.emptyList()
+                ))
                 .toList();
     }
 
@@ -168,30 +218,43 @@ public class ContractServiceImpl implements ContractService {
         return mapToResponse(updated);
     }
 
-    private ContractResponse mapToResponse(CompanySubscription entity) {
-        var adminOpt = (userRepository != null && entity.getCompany() != null && entity.getCompany().getId() != null)
-                ? userRepository.findByCompanyId(entity.getCompany().getId()).stream()
-                    .filter(u -> u.getUserRoleType() == fu.se184491.loadmaster_be.constant.account.UserRole.ADMIN)
-                    .findFirst()
-                    .or(() -> userRepository.findByCompanyId(entity.getCompany().getId()).stream().findFirst())
-                : java.util.Optional.<fu.se184491.loadmaster_be.entity.account.User>empty();
+    private ContractResponse mapToResponse(
+            CompanySubscription entity,
+            List<User> users
+    ) {
+        Optional<User> adminOpt = users.stream()
+                .filter(u -> u.getUserRoleType() == UserRole.ADMIN)
+                .findFirst()
+                .or(() -> users.stream().findFirst());
 
-        String adminName = adminOpt.map(fu.se184491.loadmaster_be.entity.account.User::getFullName).orElse(null);
-        String adminEmail = adminOpt.map(fu.se184491.loadmaster_be.entity.account.User::getEmail).orElse(null);
-        String adminPhone = adminOpt.map(fu.se184491.loadmaster_be.entity.account.User::getPhoneNumber).orElse(null);
-        Integer creditsGranted = entity.getPlan() != null ? entity.getPlan().getMonthlyCredits() : null;
+        String adminName = adminOpt.map(User::getFullName).orElse(null);
+        String adminEmail = adminOpt.map(User::getEmail).orElse(null);
+        String adminPhone = adminOpt.map(User::getPhoneNumber).orElse(null);
+
+        Integer creditsGranted = entity.getPlan() != null
+                ? entity.getPlan().getMonthlyCredits()
+                : null;
 
         return ContractResponse.builder()
                 .id(entity.getId())
-                .companyId(entity.getCompany() != null ? entity.getCompany().getId() : null)
-                .companyCode(entity.getCompany() != null ? entity.getCompany().getCompanyCode() : null)
-                .companyName(entity.getCompany() != null ? entity.getCompany().getCompanyName() : null)
-                .planId(entity.getPlan() != null ? entity.getPlan().getId() : null)
-                .planCode(entity.getPlan() != null ? entity.getPlan().getPlanCode() : null)
-                .planName(entity.getPlan() != null ? entity.getPlan().getName() : null)
-                .planTier(entity.getPlan() != null ? entity.getPlan().getTier() : null)
-                .price(entity.getPlan() != null ? entity.getPlan().getPrice() : null)
-                .billingCycle(entity.getPlan() != null ? entity.getPlan().getBillingCycle() : null)
+                .companyId(entity.getCompany() != null
+                        ? entity.getCompany().getId() : null)
+                .companyCode(entity.getCompany() != null
+                        ? entity.getCompany().getCompanyCode() : null)
+                .companyName(entity.getCompany() != null
+                        ? entity.getCompany().getCompanyName() : null)
+                .planId(entity.getPlan() != null
+                        ? entity.getPlan().getId() : null)
+                .planCode(entity.getPlan() != null
+                        ? entity.getPlan().getPlanCode() : null)
+                .planName(entity.getPlan() != null
+                        ? entity.getPlan().getName() : null)
+                .planTier(entity.getPlan() != null
+                        ? entity.getPlan().getTier() : null)
+                .price(entity.getPlan() != null
+                        ? entity.getPlan().getPrice() : null)
+                .billingCycle(entity.getPlan() != null
+                        ? entity.getPlan().getBillingCycle() : null)
                 .status(entity.getStatus())
                 .startedAt(entity.getStartedAt())
                 .expiresAt(entity.getExpiresAt())
@@ -201,5 +264,17 @@ public class ContractServiceImpl implements ContractService {
                 .adminPhone(adminPhone)
                 .creditsGranted(creditsGranted)
                 .build();
+    }
+    private ContractResponse mapToResponse(CompanySubscription entity) {
+        List<User> users =
+                userRepository != null
+                        && entity.getCompany() != null
+                        && entity.getCompany().getId() != null
+                        ? userRepository.findByCompanyId(
+                        entity.getCompany().getId()
+                )
+                        : Collections.emptyList();
+
+        return mapToResponse(entity, users);
     }
 }
