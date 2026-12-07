@@ -182,6 +182,9 @@ public class GlobalExceptionHandler {
                         .success(false)
                         .code(errorCode.name())
                         .message(errorMessage)
+                        .errors(ex.getBindingResult().getTarget() instanceof fu.se184491.loadmaster_be.dto.request.cargo.PackageRequest
+                                && fieldError != null ? java.util.Map.of("field", fieldError.getField(),
+                                        "validation", fieldError.getCode() == null ? "" : fieldError.getCode()) : null)
                         .data(null)
                         .build());
     }
@@ -203,6 +206,25 @@ public class GlobalExceptionHandler {
                             .message("Dữ liệu đầu vào vượt quá độ dài tối đa cho phép")
                             .data(null)
                             .build());
+        }
+
+        // Match only the package-code unique key; never relabel FK/other unique errors.
+        Throwable duplicateCause = ex;
+        while (duplicateCause != null) {
+            if (duplicateCause instanceof org.hibernate.exception.ConstraintViolationException violation) {
+                String key = violation.getConstraintName();
+                if ("23505".equals(violation.getSQLState()) && key != null
+                        && (key.equalsIgnoreCase("packages_package_code_key")
+                        || key.equalsIgnoreCase("uk_packages_package_code"))) {
+                    return packageInputError(ErrorCode.PACKAGE_CODE_ALREADY_EXISTS);
+                }
+            }
+            if (duplicateCause instanceof java.sql.SQLException sql
+                    && "23505".equals(sql.getSQLState()) && sql.getMessage() != null
+                    && sql.getMessage().matches("(?s).*\\(package_code\\).*")) {
+                return packageInputError(ErrorCode.PACKAGE_CODE_ALREADY_EXISTS);
+            }
+            duplicateCause = duplicateCause.getCause();
         }
 
         Throwable cause = ex;
@@ -466,6 +488,24 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiResponse<Void>> handleHttpMessageNotReadableException(
             HttpMessageNotReadableException ex, HttpServletRequest request) {
+        if (request.getRequestURI().matches("/api/packages(?:/batch|/\\d+)?")) {
+            Throwable cause = ex;
+            while (cause != null) {
+                if (cause instanceof tools.jackson.core.JacksonException mapping
+                        && !mapping.getPath().isEmpty()) {
+                    String field = mapping.getPath().get(mapping.getPath().size() - 1).getPropertyName();
+                    ErrorCode code = switch (field == null ? "" : field) {
+                        case "fragilityLevel" -> ErrorCode.IMPORT_INVALID_FRAGILITY_LEVEL;
+                        case "priority" -> ErrorCode.IMPORT_INVALID_PRIORITY;
+                        case "quantity" -> ErrorCode.IMPORT_INVALID_QUANTITY;
+                        case "maxLayers" -> ErrorCode.IMPORT_INVALID_MAX_LAYERS;
+                        default -> null;
+                    };
+                    if (code != null) return packageInputError(code);
+                }
+                cause = cause.getCause();
+            }
+        }
         String rawMessage = ex.getMostSpecificCause() != null
                 ? ex.getMostSpecificCause().getMessage()
                 : ex.getMessage();
@@ -582,5 +622,10 @@ public class GlobalExceptionHandler {
         }
         return false;
     }
+    private ResponseEntity<ApiResponse<Void>> packageInputError(ErrorCode code) {
+        return ResponseEntity.status(code.getHttpStatus()).body(ApiResponse.<Void>builder()
+                .success(false).code(code.name()).message(code.getMessage()).data(null).build());
+    }
+
 }
 

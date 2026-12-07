@@ -14,6 +14,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
+from .deadline import check, current, scan
 from .problem import Problem
 from .state import EPS, Candidate, LoadState, OUTSIDE_DOOR_FRAME
 from .zones import Zone, compute_zones
@@ -63,14 +64,16 @@ class PackConfig:
 
 
 class Packer:
-    def __init__(self, problem: Problem, cfg: PackConfig = PackConfig()):
+    def __init__(self, problem: Problem, cfg: PackConfig = PackConfig(), deadline=None):
+        self.deadline = current(deadline)
+        check(self.deadline)
         self.problem = problem
         self.cfg = cfg
         self.zones: List[Zone] = compute_zones(problem)
         self.zone_of_stop: Dict[int, Zone] = {z.stop_index: z for z in self.zones}
         # kiện ghim (U7): đã nằm trong thùng từ đầu; thấp trước để kiện đỡ luôn đứng trước kiện nó đỡ
         pinned = sorted(problem.pinned, key=lambda p: (p.z, p.x, p.y))
-        self.state = LoadState.from_placements(problem, pinned) if pinned else LoadState(problem)
+        self.state = LoadState.from_placements(problem, pinned, deadline=self.deadline) if pinned else LoadState(problem, deadline=self.deadline)
         self.pinned = {int(i) for i in self.state.pkg_of[: self.state.n]}
         v = problem.vehicle
         # vùng Y được đặt: khung cửa, hoặc cả bề rộng thùng khi bật thí nghiệm P18 (state.OUTSIDE_DOOR_FRAME)
@@ -159,7 +162,7 @@ class Packer:
         on_y = np.abs(base[:, 1] - self.dy0) <= EPS if base.size else None
         on_x = np.abs(base[:, 0] - xlo) <= EPS if base.size else None
         has_extra = base.size and (on_y.any() or on_x.any())
-        for rot in pkg.rotations():
+        for rot in scan(pkg.rotations(), self.deadline):
             l, w, h = pkg.dims(rot)
             if has_extra:
                 ey = base[on_y]
@@ -201,6 +204,7 @@ class Packer:
     def refresh(self) -> None:
         """Tính danh sách ứng viên cho trạng thái hiện tại; bỏ kiện không đặt được, sang vùng kế khi hết kiện."""
         while not self.done:
+            check(self.deadline)
             self._fill_buffer()
             if not self.buffer:
                 self.zone_i += 1
@@ -211,7 +215,7 @@ class Packer:
             cands: List[Candidate] = []
             oz: List[bool] = []
             stuck = []
-            for slot, pi in enumerate(self.buffer):
+            for slot, pi in scan(enumerate(self.buffer), self.deadline):
                 cs = self._cands_for(slot, pi, z.x0, z.x1, base)
                 if not cs:
                     # thử cả thùng (ngoài vùng) — bản gốc cũng làm vậy và tính là dỡ-xếp lại
@@ -243,6 +247,7 @@ class Packer:
 
     # ---------------------------------------------------------------- đặt
     def apply(self, k: int) -> Tuple[Candidate, bool]:
+        check(self.deadline)
         c = self.candidates[k]
         out_zone = self.cand_oz[k]
         self.state.place(c.pkg_idx, c)
@@ -250,4 +255,5 @@ class Packer:
         if out_zone:
             self.rehandling += 1
         self.refresh()
+        check(self.deadline)
         return c, out_zone

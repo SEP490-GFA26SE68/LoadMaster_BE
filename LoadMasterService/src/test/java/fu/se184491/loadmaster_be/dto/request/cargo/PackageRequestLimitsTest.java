@@ -17,7 +17,10 @@ import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Biên của các ô số trong PackageRequest (tạo, tạo hàng loạt, sửa kiện): nhỏ nhất, lớn nhất, vượt một chút. */
+/**
+ * Biên của các ô số trong PackageRequest (tạo, tạo hàng loạt, sửa kiện): nhỏ
+ * nhất, lớn nhất, vượt một chút.
+ */
 class PackageRequestLimitsTest {
 
     private static ValidatorFactory factory;
@@ -72,7 +75,8 @@ class PackageRequestLimitsTest {
             "actualHeight, 0.01", "actualHeight, 1500",
             "actualWeightKg, 0.01", "actualWeightKg, 20000",
             "fragilityLevel, 0", "fragilityLevel, 5",
-            "priority, 1", "priority, 4",
+            "priority, 0", "priority, 1",
+            "priority, 4", "priority, 5",
             "maxLayers, 1", "maxLayers, 20",
             "maxTopLoadKg, 0", "maxTopLoadKg, 50000",
             "topLoadCapacityKgM2, 0", "topLoadCapacityKgM2, 50000",
@@ -92,10 +96,10 @@ class PackageRequestLimitsTest {
             "actualHeight|1500.01|Chiều cao không quá 1500 cm",
             "actualWeightKg|0|Khối lượng kiện phải lớn hơn 0",
             "actualWeightKg|20000.01|Khối lượng kiện không quá 20000 kg",
-            "fragilityLevel|-1|Mức dễ vỡ phải là số nguyên từ 0 đến 5",
-            "fragilityLevel|6|Mức dễ vỡ phải là số nguyên từ 0 đến 5",
-            "priority|0|Độ ưu tiên phải là số nguyên từ 1 đến 4",
-            "priority|5|Độ ưu tiên phải là số nguyên từ 1 đến 4",
+            "fragilityLevel|-1|IMPORT_INVALID_FRAGILITY_LEVEL",
+            "fragilityLevel|6|IMPORT_INVALID_FRAGILITY_LEVEL",
+            "priority|-1|IMPORT_INVALID_PRIORITY",
+            "priority|6|IMPORT_INVALID_PRIORITY",
             "maxLayers|0|Số tầng tối đa phải là số nguyên từ 1 đến 20",
             "maxLayers|21|Số tầng tối đa phải là số nguyên từ 1 đến 20",
             "maxTopLoadKg|-0.01|Tải trên tối đa không được âm",

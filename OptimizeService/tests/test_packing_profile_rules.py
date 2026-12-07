@@ -46,38 +46,62 @@ def test_typed_package_profile_only_narrows():
 
 # ---------------------------------------------------------------- dễ vỡ, tải chồng, σ
 @pytest.mark.parametrize("level, type_fragile, expected", [
-    (None, True, True), (None, False, False), (2, True, False), (3, False, True), (5, False, True), (0, True, False)])
-def test_fragile_profile_level_wins_over_type(level, type_fragile, expected):
-    assert rules.resolve_fragile(type_fragile, profile(fragility_level=level)) is expected
+    (None, True, True),
+    (None, False, False),
+    (2, True, True),
+    (3, False, False),
+    (5, False, False),
+    (0, True, True),
+])
+def test_profile_fragility_preserves_type_hard_constraint(
+    level, type_fragile, expected
+):
+    assert rules.resolve_fragile(
+        type_fragile,
+        profile(fragility_level=level)
+    ) is expected
 
 
 @pytest.mark.parametrize("prof, type_stack, expected", [
-    (None, 40, 40.0), (profile(), None, None), (profile(), 40, 40.0),
+    (None, 40, 40.0),
+    (profile(), None, None),
+    (profile(), 40, 40.0),
     (profile(stackable=False, max_top_load_kg=99), 40, 0.0),
     (profile(stackable=True, max_top_load_kg=15), 40, 15.0),
     (profile(max_top_load_kg=0), None, 0.0),
-    # max_layers: xấp xỉ bảo thủ (max_layers − 1) × khối lượng của chính kiện (10 kg)
-    (profile(max_layers=3), 40, 20.0),
+    (profile(max_layers=3), 40, 40.0),
     (profile(max_layers=5), 25, 25.0),
-    (profile(max_layers=1), 40, 0.0),
-    (profile(max_layers=3), None, None),   # chưa khai tải chồng vẫn là không nhận tải
+    (profile(max_layers=1), 40, 40.0),
+    (profile(max_layers=3), None, None),
 ])
-def test_max_stack_precedence_and_layers(prof, type_stack, expected):
-    assert rules.resolve_max_stack(type_stack, prof, 10) == expected
+def test_max_stack_precedence_and_layers(
+    prof, type_stack, expected
+):
+    assert rules.resolve_max_stack(
+        type_stack, prof, 10
+    ) == expected
 
 
 @pytest.mark.parametrize("prof, type_sigma, expected", [
-    (None, 500, 500.0), (profile(), None, None), (profile(), 500, 500.0),
-    (profile(top_load_capacity_kg_m2=800, stackable=False), 500, 800.0),
+    (None, 500, 500.0),
+    (profile(), None, None),
+    (profile(), 500, 500.0),
+    (profile(top_load_capacity_kg_m2=800), 500, 800.0),
+    (profile(top_load_capacity_kg_m2=800, stackable=False), 500, 0.0),
     (profile(stackable=False), 500, 0.0),
-    (profile(fragility_level=4, max_top_load_kg=20), 500, 0.0),
+    (profile(fragility_level=4, max_top_load_kg=20), 500, 500.0),
     (profile(fragility_level=1), 500, 500.0),
-    (profile(max_top_load_kg=20), 500, 20 / (0.5 * 0.4)),         # K / A_top, A_top = 50 × 40 cm
-    (profile(max_layers=2), 500, min(500.0, 10 / (0.5 * 0.4))),  # 1 tầng × 10 kg trên 0,2 m²
+    (profile(max_top_load_kg=20), 500, 500.0),
+    (profile(max_layers=2), 500, 500.0),
     (profile(max_layers=2), None, None),
 ])
-def test_sigma_precedence_and_layers(prof, type_sigma, expected):
-    value = rules.resolve_sigma(type_sigma, prof, 50, 40, 10)
+def test_sigma_precedence_and_layers(
+    prof, type_sigma, expected
+):
+    value = rules.resolve_sigma(
+        type_sigma, prof, 50, 40, 10
+    )
+
     if expected is None:
         assert value is None
     else:
@@ -146,18 +170,50 @@ def test_regression_packages_without_profile_or_with_empty_profile(trip_db):
 
 def test_profile_fields_reach_the_solver(trip_db):
     add, build = trip_db
-    add(1, None, dict(orientation="0,2", upright_only=True, fragility_level=4))
-    add(2, None, dict(orientation="LWH,HWL", stackable=False))
-    add(3, 1, dict(fragility_level=1, max_top_load_kg=12, max_layers=2))
+
+    add(1, None, dict(
+        orientation="0,2",
+        upright_only=True,
+        fragility_level=4
+    ))
+
+    add(2, None, dict(
+        orientation="LWH,HWL",
+        stackable=False
+    ))
+
+    add(3, 1, dict(
+        fragility_level=1,
+        max_top_load_kg=12,
+        max_layers=2
+    ))
+
     packages = build()
-    one, two, three = packages["1"], packages["2"], packages["3"]
-    assert (one.allowed_rotations, one.rotation_allowed, one.fragile) == ([0, 1], True, True)
-    assert one.top_load_capacity_kg_m2 == 0.0
-    assert (two.allowed_rotations, two.rotation_allowed) == ([0, 5], True)
-    assert (two.max_stack_weight_kg, two.top_load_capacity_kg_m2) == (0.0, 0.0)
-    assert three.fragile is False
-    assert three.max_stack_weight_kg == 10.0                       # min(12, (2 − 1) × 10)
-    assert three.top_load_capacity_kg_m2 == pytest.approx(10 / 0.2)  # min(12 / 0,2, 10 / 0,2)
+
+    one, two, three = (
+        packages["1"],
+        packages["2"],
+        packages["3"]
+    )
+
+    assert one.allowed_rotations == [0, 1]
+    assert one.rotation_allowed is True
+    assert one.fragile is False
+    assert one.fragility_level == 4
+    assert one.top_load_capacity_kg_m2 is None
+
+    assert two.allowed_rotations == [0, 5]
+    assert two.rotation_allowed is True
+    assert two.stackable is False
+    assert two.max_stack_weight_kg == 0.0
+    assert two.top_load_capacity_kg_m2 == 0.0
+
+    assert three.fragile is True
+    assert three.fragility_level == 1
+    assert three.max_layers == 2
+    assert three.max_top_load_kg == 12.0
+    assert three.max_stack_weight_kg == 12.0
+    assert three.top_load_capacity_kg_m2 == 400.0
 
 
 def test_type_missing_warning_skips_packages_that_rotate_by_profile(trip_db):
@@ -171,19 +227,62 @@ def test_type_missing_warning_skips_packages_that_rotate_by_profile(trip_db):
 
 
 @pytest.mark.parametrize("physics_v2", [False, True])
-def test_max_layers_one_blocks_any_box_on_top(monkeypatch, physics_v2):
-    """max_layers = 1 nghĩa là không gì được đặt lên — qua đúng bộ kiểm của mọi bộ giải."""
-    monkeypatch.setattr(settings, "PHYSICS_RULES_V2", physics_v2)
+def test_max_layers_one_blocks_any_box_on_top(
+    monkeypatch, physics_v2
+):
+    monkeypatch.setattr(
+        settings, "PHYSICS_RULES_V2", physics_v2
+    )
+
     from app.dto.optimization.engine.problem_request import PackageData
-    prof = profile(max_layers=1)
-    bottom = PackageData(id="B", l=50, w=40, h=30, weight=10,
-                         max_stack_weight_kg=rules.resolve_max_stack(100, prof, 10),
-                         top_load_capacity_kg_m2=rules.resolve_sigma(5000, prof, 50, 40, 10))
-    top = PackageData(id="T", l=50, w=40, h=30, weight=1)
+
+    bottom = PackageData(
+        id="B",
+        l=50,
+        w=40,
+        h=30,
+        weight=10,
+        max_layers=1,
+        max_stack_weight_kg=100.0,
+        top_load_capacity_kg_m2=5000.0
+    )
+
+    top = PackageData(
+        id="T",
+        l=50,
+        w=40,
+        h=30,
+        weight=1
+    )
+
     packages = {"B": bottom, "T": top}
-    below = PlacementData(package_id="B", x=0, y=0, z=0, packed_l=50, packed_w=40, packed_h=30)
-    above = PlacementData(package_id="T", x=0, y=0, z=30, packed_l=50, packed_w=40, packed_h=30)
-    assert not ConstraintEngine.check_stacking(above, [below], packages).passed
-    # Không có max_layers: cùng chỗ đặt được.
-    free = bottom.model_copy(update=dict(max_stack_weight_kg=100.0, top_load_capacity_kg_m2=5000.0))
-    assert ConstraintEngine.check_stacking(above, [below], {"B": free, "T": top}).passed
+
+    below = PlacementData(
+        package_id="B",
+        x=0, y=0, z=0,
+        packed_l=50,
+        packed_w=40,
+        packed_h=30
+    )
+
+    above = PlacementData(
+        package_id="T",
+        x=0, y=0, z=30,
+        packed_l=50,
+        packed_w=40,
+        packed_h=30
+    )
+
+    assert not ConstraintEngine.check_stacking(
+        above, [below], packages
+    ).passed
+
+    free = bottom.model_copy(
+        update={"max_layers": None}
+    )
+
+    assert ConstraintEngine.check_stacking(
+        above,
+        [below],
+        {"B": free, "T": top}
+    ).passed

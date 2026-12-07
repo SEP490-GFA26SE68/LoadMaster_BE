@@ -439,13 +439,20 @@ class PackageImportServiceImplTest {
                 "Nh\u00f3m",
                 "Ghi ch\u00fa",
                 "Lo\u1ea1i h\u00e0ng",
-                "M\u00e3 lo\u1ea1i ki\u1ec7n"
+                "M\u00e3 lo\u1ea1i ki\u1ec7n",
+                "S\u1ee9c ch\u1ecbu n\u00e9n m\u1eb7t tr\u00ean (kg/m\u00b2)"
         );
 
         try (Workbook wb = new XSSFWorkbook(new java.io.ByteArrayInputStream(templateBytes))) {
             Sheet sheet = wb.getSheetAt(0);
             Row headerRow = sheet.getRow(0);
             assertNotNull(headerRow);
+            assertEquals(22, headerRow.getLastCellNum());
+            assertEquals(2, sheet.getLastRowNum(), "Only the two sample packages belong in the data sheet");
+            Sheet guide = wb.getSheetAt(1);
+            assertFalse(guide.getRow(4).getCell(1).getStringCellValue().isBlank());
+            assertTrue(guide.getRow(11).getCell(1).getStringCellValue().contains("LWH"));
+            assertTrue(guide.getRow(21).getCell(1).getStringCellValue().contains("22"));
             for (int i = 0; i < expectedHeaders.size(); i++) {
                 assertNotNull(headerRow.getCell(i), "Header cell " + i + " should not be null");
                 assertEquals(expectedHeaders.get(i), headerRow.getCell(i).getStringCellValue());
@@ -468,7 +475,7 @@ class PackageImportServiceImplTest {
         );
 
         List<PackageImportRow> parsedRows = realParser.parse(templateFile);
-        assertTrue(parsedRows.size() >= 2);
+        assertEquals(2, parsedRows.size(), "Instructions must not become imported packages");
 
         ImportPreviewResult validation = realValidator.validate(parsedRows, 1L);
         assertTrue(validation.errors().isEmpty(), "Template rows should have 0 validation errors");

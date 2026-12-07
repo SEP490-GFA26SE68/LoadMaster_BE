@@ -6,6 +6,7 @@ from typing import Optional, Any, Sequence
 import httpx
 
 from app.config.settings import settings
+from app.service.optimize.candidate_reuse import invocation, current as reuse_current
 from app.dto.optimization.engine.problem_request import ProblemRequest
 from app.dto.optimization.engine.engine_response import (
     EngineOptimizationResponse,
@@ -111,6 +112,7 @@ class OptimizationClient:
             return self._validated_remote(problem, await self._solve_http(problem))
         return self.solve_candidates(problem)
 
+    @invocation(fresh=True)
     def solve_candidates(self, problem: ProblemRequest) -> EngineOptimizationResponse:
         """
         Một job ra ba phương án ứng viên A · B · C (MAX_VOLUME, AXLE_BALANCE, MIN_REHANDLING).
@@ -133,6 +135,7 @@ class OptimizationClient:
 
         start = time.monotonic()
         deadline = start + max(int(problem.time_limit_sec or 60), 1)
+        reuse_current().deadline = deadline
         allowed = AlgorithmTierService.plan_algorithms_for(problem.algorithm_name)
         tried: list[str] = []
         layouts: list[EngineOptimizationResponse] = []
@@ -174,17 +177,31 @@ class OptimizationClient:
             ep_runs.append((strategy, layout))
         tried.append(PlanAlgorithm.EP_DBLF.value)
 
-        if len(allowed) > 1:
+        if len(allowed) > 1 and time.monotonic() < deadline:
             layouts += self._advanced_layouts(problem, allowed, ep_runs, start, deadline, tried,
                                               lmai=built if lmai_built else None)
 
         layouts = self._fill_time_limited(problem, layouts, deadline)
 
         job_progress.stage(job_progress.SELECTING)
-        candidates = pick_candidates(layouts, problem.vehicle, problem)
+        selection_start = time.perf_counter()
+        candidates = pick_candidates(layouts, problem.vehicle, problem, deadline=deadline)
+        selection_sec = time.perf_counter() - selection_start
+        # Optional BASIC-only pass is anchored on the COMPLETE original assignment.
+        # It never enters ep_runs/lm_results or any advanced producer's seed pool.
+        from app.service.optimize.priority_generation import refine_inline
+        candidates = refine_inline(problem, self, built if lmai_built else None, layouts,
+                                   candidates, deadline, reserve, selection_sec, allowed)
         if plan_score.enabled():
-            candidates = [c.model_copy(update={"result": annotate_result(problem, c.result, score_data=c.result.plan_score)})
-                          for c in candidates]
+            # Optional explanations are atomic per result; never renew a timeout's budget.
+            annotated = []
+            for c in candidates:
+                if time.monotonic() >= deadline:
+                    annotated.append(c)
+                    continue
+                result = annotate_result(problem, c.result, score_data=c.result.plan_score)
+                annotated.append(c.model_copy(update={"result": result}) if time.monotonic() < deadline else c)
+            candidates = annotated
         logger.info(
             "Optimization tier=%s tried=%s layouts=%d chosen A/B/C=%s",
             problem.algorithm_name or "EP_DBLF",
@@ -417,13 +434,12 @@ class OptimizationClient:
                             Vắng hoặc âm: không ưu tiên.
         use_lumo_scorer: True thì Lumo-R1.1 chọn trong các chỗ đặt hợp lệ (nếu nạp được trọng số);
         None giữ cách cũ (theo algorithm_name của job). quiet: tắt bản ghi gỡ lỗi trước HC-11 / HC-12.
-        job_deadline: hạn chót của cả job (time.monotonic()). Chỉ có hiệu lực khi bật
-        OPTIMIZATION_SHARED_DEADLINE_ENABLED; tắt thì lượt này nhận hạn riêng = time_limit_sec như cũ.
+        job_deadline: explicit monotonic parent deadline, authoritative when supplied.
+        Standalone callers without a parent retain their own time_limit_sec budget.
         """
         start_time = time.time()
-        deadline = time.monotonic() + max(float(problem.time_limit_sec or 60), 1)
-        if job_deadline is not None and settings.OPTIMIZATION_SHARED_DEADLINE_ENABLED:
-            deadline = min(deadline, job_deadline)
+        own_end = time.monotonic() + max(float(problem.time_limit_sec or 60), 1)
+        deadline = min(own_end, job_deadline) if job_deadline is not None else own_end
         ids = [str(p.id) for p in problem.packages]
         if len(ids) != len(set(ids)): raise ValueError("Duplicate package identity")
         stop_ids = [str(stop.id) for stop in problem.stops]
@@ -1029,6 +1045,8 @@ class OptimizationClient:
         minh được → bỏ (OPTIMIZATION_TIME_LIMIT_REACHED / UNLOAD_TIME_LIMIT_REACHED, fail-closed). None = không giới
         hạn (như trước).
         """
+        if deadline is not None and time.monotonic() >= deadline:
+            return None, "OPTIMIZATION_TIME_LIMIT_REACHED"
         start_time = started_at if started_at is not None else time.time()
         vt = problem.vehicle
         packages_map = {str(p.id): p for p in problem.packages}
@@ -1060,17 +1078,21 @@ class OptimizationClient:
             if deadline is not None and time.monotonic() >= deadline:
                 return None, "OPTIMIZATION_TIME_LIMIT_REACHED"
             violations = ConstraintEngine.check_all(placement, context)
+            if deadline is not None and time.monotonic() >= deadline:
+                return None, "OPTIMIZATION_TIME_LIMIT_REACHED"
             if violations:
                 return None, f"{violations[0].violation_code}:{key}"
             placements.append(placement)
 
         if placements:
-            for check in (
-                ConstraintEngine.check_cog(all_placements=placements, vehicle=vt, packages_map=packages_map),
-                ConstraintEngine.check_axle_load(all_placements=placements, vehicle=vt, packages_map=packages_map),
-            ):
-                if not check.passed:
-                    return None, check.violation_code
+            for check_fn in (ConstraintEngine.check_cog, ConstraintEngine.check_axle_load):
+                if deadline is not None and time.monotonic() >= deadline:
+                    return None, "OPTIMIZATION_TIME_LIMIT_REACHED"
+                verdict = check_fn(all_placements=placements, vehicle=vt, packages_map=packages_map)
+                if deadline is not None and time.monotonic() >= deadline:
+                    return None, "OPTIMIZATION_TIME_LIMIT_REACHED"
+                if not verdict.passed:
+                    return None, verdict.violation_code
             unload = UnloadFeasibilityValidator.validate(
                 placements=placements, packages_map=packages_map, vehicle=vt, deadline=deadline
             )
@@ -1079,6 +1101,8 @@ class OptimizationClient:
         if ConstraintEngine.physics_v2() and must_load_missing(problem, placements):
             return None, MUST_LOAD_UNPLACED
 
+        if deadline is not None and time.monotonic() >= deadline:
+            return None, "OPTIMIZATION_TIME_LIMIT_REACHED"
         unplaced = [
             UnplacedData(package_id=p.id, reason="CONSTRAINT_VIOLATED", violated_constraints=["NO_FEASIBLE_SPACE"])
             for p in problem.packages
@@ -1091,6 +1115,8 @@ class OptimizationClient:
             placements, packages_map, vt, total_weight, total_volume, rehandling,
             int((time.time() - start_time) * 1000),
         )
+        if deadline is not None and time.monotonic() >= deadline:
+            return None, "OPTIMIZATION_TIME_LIMIT_REACHED"
         return EngineOptimizationResponse(
             placements=placements, unplaced=unplaced, metrics=metrics, algorithm_name=algorithm_name
         ), None

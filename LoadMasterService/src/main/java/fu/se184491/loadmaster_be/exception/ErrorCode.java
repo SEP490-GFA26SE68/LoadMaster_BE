@@ -182,6 +182,8 @@ public enum ErrorCode {
     // -------------------------------------------------------------------------
     // Import batch validation - row level
     // -------------------------------------------------------------------------
+    PACKAGE_CODE_ALREADY_EXISTS("Mã kiện này đã tồn tại. Vui lòng nhập mã kiện khác.", HttpStatus.CONFLICT),
+    PACKAGE_CODE_TOO_LONG("Mã kiện được tạo không được vượt quá 100 ký tự", HttpStatus.BAD_REQUEST),
     IMPORT_DUPLICATE_CODE("Mã kiện bị trùng lặp trong cùng file", HttpStatus.BAD_REQUEST),
     IMPORT_INVALID_LENGTH("Chiều dài phải lớn hơn 0 và không quá 1500 cm", HttpStatus.BAD_REQUEST),
     IMPORT_INVALID_WIDTH("Chiều rộng phải lớn hơn 0 và không quá 1500 cm", HttpStatus.BAD_REQUEST),
@@ -209,6 +211,10 @@ public enum ErrorCode {
             "Tải trên tối đa phải từ 0 đến 50000 kg",
             HttpStatus.BAD_REQUEST),
 
+    IMPORT_INVALID_TOP_LOAD_CAPACITY(
+            "Sức chịu nén mặt trên phải từ 0 đến 50000 kg/m² và tối đa 2 chữ số thập phân",
+            HttpStatus.BAD_REQUEST),
+
     IMPORT_INVALID_MAX_LAYERS(
             "Số tầng tối đa phải là số nguyên từ 1 đến 20",
             HttpStatus.BAD_REQUEST),
@@ -218,8 +224,8 @@ public enum ErrorCode {
             HttpStatus.BAD_REQUEST),
 
     IMPORT_INVALID_PRIORITY(
-            "Độ ưu tiên phải là số nguyên từ 1 đến 4",
-            HttpStatus.BAD_REQUEST),
+        "Độ ưu tiên phải là số nguyên từ 0 đến 5",
+        HttpStatus.BAD_REQUEST),
 
     IMPORT_INVALID_ORIENTATION(
             "Hướng đặt kiện không hợp lệ",

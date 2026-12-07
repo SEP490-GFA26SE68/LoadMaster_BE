@@ -17,17 +17,28 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Hàng của chuyến có vào được xe không, thuần, chỉ trên tổng số. Mọi kiểm ở đây là điều kiện <b>cần</b>: vượt thì
+ * Hàng của chuyến có vào được xe không, thuần, chỉ trên tổng số. Mọi kiểm ở đây
+ * là điều kiện <b>cần</b>: vượt thì
  * không cách xếp nào chở đủ; qua được vẫn có thể còn kiện chưa xếp khi tối ưu.
  *
- * <p>Đọc kiện như bộ giải đọc ({@code build_problem_request_for_trip}): kích thước của kiện, thiếu thì của loại kiện;
- * khối lượng trống là 0; bắt buộc xếp là {@code must_load} của hồ sơ; hướng và "không chịu hàng đè" theo
- * {@link PackingProfileRules}. Lòng thùng và tải trọng lấy từ loại xe của xe đang gán, vật cản không trừ (cận lỏng
- * hơn, vẫn là điều kiện cần).</p>
+ * <p>
+ * Đọc kiện như bộ giải đọc ({@code build_problem_request_for_trip}): kích thước
+ * của kiện, thiếu thì của loại kiện;
+ * khối lượng trống là 0; bắt buộc xếp là {@code must_load} của hồ sơ; hướng và
+ * "không chịu hàng đè" theo
+ * {@link PackingProfileRules}. Lòng thùng và tải trọng lấy từ loại xe của xe
+ * đang gán, vật cản không trừ (cận lỏng
+ * hơn, vẫn là điều kiện cần).
+ * </p>
  *
- * <p>Sàn: không gì được đặt lên kiện không chịu hàng đè, nên hình chiếu đứng của hai kiện như vậy không chồng lên
- * nhau (trừ ca hiếm một kiện bắc cầu qua khe hở phía trên). Tổng diện tích đáy nhỏ nhất của chúng (theo các hướng được
- * phép) không quá diện tích sàn là điều kiện cần, không đủ — kể cả khi một kiện nằm trên kiện khác chứ không trên sàn.</p>
+ * <p>
+ * Sàn: không gì được đặt lên kiện không chịu hàng đè, nên hình chiếu đứng của
+ * hai kiện như vậy không chồng lên
+ * nhau (trừ ca hiếm một kiện bắc cầu qua khe hở phía trên). Tổng diện tích đáy
+ * nhỏ nhất của chúng (theo các hướng được
+ * phép) không quá diện tích sàn là điều kiện cần, không đủ — kể cả khi một kiện
+ * nằm trên kiện khác chứ không trên sàn.
+ * </p>
  */
 public final class TripCapacityCheck {
 
@@ -38,7 +49,7 @@ public final class TripCapacityCheck {
 
     /** Một kiện như bộ giải thấy: cm³, kg, cm² đáy nhỏ nhất. */
     public record Item(double volumeCm3, double weightKg, boolean mustLoad, boolean nonStackable,
-                       double minFootprintCm2) {
+            double minFootprintCm2) {
     }
 
     public static Item itemOf(CargoPackage cargoPackage, CargoPackagePackingProfile profile) {
@@ -49,7 +60,7 @@ public final class TripCapacityCheck {
         double weight = cargoPackage.getActualWeightKg() == null ? 0 : cargoPackage.getActualWeightKg().doubleValue();
 
         double footprint = Double.POSITIVE_INFINITY;
-        double[] base = {length, width, height};
+        double[] base = { length, width, height };
         for (int rotation : PackingProfileRules.rotations(type, profile)) {
             double[] size = ManualLayoutValidator.orientedSize(base, rotation);
             footprint = Math.min(footprint, size[0] * size[1]);
@@ -67,7 +78,8 @@ public final class TripCapacityCheck {
         boolean interiorKnown = type != null && type.getInnerLength() != null && type.getInnerWidth() != null
                 && type.getInnerHeight() != null;
         Double volumeM3 = interiorKnown
-                ? (double) type.getInnerLength() * type.getInnerWidth() * type.getInnerHeight() / 1e6 : null;
+                ? (double) type.getInnerLength() * type.getInnerWidth() * type.getInnerHeight() / 1e6
+                : null;
         Double floorM2 = interiorKnown ? (double) type.getInnerLength() * type.getInnerWidth() / 1e4 : null;
         Double payloadKg = type == null || type.getMaxPayloadKg() == null ? null : type.getMaxPayloadKg().doubleValue();
 
@@ -96,8 +108,12 @@ public final class TripCapacityCheck {
                 "mustLoadVolumeM3", mustM3, "vehicleVolumeM3", volumeM3, "overM3");
         exceeds(blocking, "MUST_LOAD_WEIGHT_EXCEEDS", TripCapacityCheckResponse.BLOCKING,
                 "mustLoadWeightKg", mustKg, "vehiclePayloadKg", payloadKg, "overKg");
-        exceeds(blocking, "MUST_LOAD_FLOOR_EXCEEDS", TripCapacityCheckResponse.BLOCKING,
-                "mustLoadNonStackableFootprintM2", mustStackFloorM2, "floorAreaM2", floorM2, "overM2");
+        // Non-stackable footprint is a warning, not a proven
+        // necessary condition for every feasible layout.
+        exceeds(warnings, "MUST_LOAD_FLOOR_EXCEEDS",
+                TripCapacityCheckResponse.WARNING,
+                "mustLoadNonStackableFootprintM2",
+                mustStackFloorM2, "floorAreaM2", floorM2, "overM2");
         exceeds(warnings, "CARGO_VOLUME_EXCEEDS", TripCapacityCheckResponse.WARNING,
                 "cargoVolumeM3", cargoM3, "vehicleVolumeM3", volumeM3, "overM3");
         exceeds(warnings, "CARGO_WEIGHT_EXCEEDS", TripCapacityCheckResponse.WARNING,
@@ -118,7 +134,7 @@ public final class TripCapacityCheck {
     }
 
     private static void exceeds(List<Map<String, Object>> into, String code, String severity, String cargoKey,
-                                double cargo, String limitKey, Double limit, String overKey) {
+            double cargo, String limitKey, Double limit, String overKey) {
         if (limit == null || cargo <= limit + EPSILON) {
             return;
         }
@@ -134,7 +150,10 @@ public final class TripCapacityCheck {
         into.add(issue);
     }
 
-    /** Kích thước của kiện, thiếu thì của loại kiện, thiếu cả hai thì 0 (bộ giải từ chối kiện đó). */
+    /**
+     * Kích thước của kiện, thiếu thì của loại kiện, thiếu cả hai thì 0 (bộ giải từ
+     * chối kiện đó).
+     */
     private static double dimension(BigDecimal actual, Integer fromType) {
         if (actual != null) {
             return actual.doubleValue();

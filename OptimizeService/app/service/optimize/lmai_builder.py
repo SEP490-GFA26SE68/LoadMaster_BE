@@ -26,6 +26,8 @@ bước EP chạy bộ dựng cũ như khi tắt cờ.
 """
 from __future__ import annotations
 
+from app.ml.lmai.deadline import BudgetExpired, budget, check
+
 import logging
 import time
 from dataclasses import dataclass, field
@@ -64,6 +66,7 @@ class LmaiBuild:
     lm_problem: object = None
     lm_results: dict = field(default_factory=dict)
     check_sec: float = 0.0
+    ep_build_sec: float = 0.0  # longest measured inline EP construction including native finish
     signatures: set = field(default_factory=set)
 
 
@@ -109,7 +112,7 @@ def _family(name: str) -> str:
 
 
 def _plans(lm_problem, deadline: float):
-    """Sinh lần lượt (nhãn, chiến lược, PlanResult, giây dựng). Lượt đầu luôn chạy; sau đó không mở lượt mới khi phần
+    """Sinh lần lượt (nhãn, chiến lược, PlanResult, giây dựng). Lượt đầu chạy khi còn budget; sau đó không mở lượt mới khi phần
     còn lại tới `deadline` ít hơn thời gian ước của lượt đó: lượt lâu nhất đã thấy cùng họ (EP / H4); họ H4 chưa
     chạy lần nào thì ước = H4_OVER_EP × lượt EP lâu nhất."""
     longest = {"EP": 0.0, "H4": 0.0}
@@ -118,9 +121,10 @@ def _plans(lm_problem, deadline: float):
         est = longest[fam] or (H4_OVER_EP * longest["EP"] if fam == "H4" else max(longest.values()))
         if i and time.monotonic() + est >= deadline:
             return
-        t0 = time.monotonic()
-        res = _build(lm_problem, name)
-        sec = time.monotonic() - t0
+        t0 = time.perf_counter()
+        with budget(deadline):
+            res = _build(lm_problem, name)
+        sec = time.perf_counter() - t0
         longest[fam] = max(longest[fam], sec)
         yield name, strategy, res, sec
 
@@ -148,7 +152,8 @@ def _plans_parallel(lm_problem, deadline: float, stats: dict):
                 continue
             if time.monotonic() + estimate(j) >= deadline:
                 return
-            fut = parallel_pool.submit(lmai_worker.build_timed, lm_problem, BUILDS[j][0])
+            fut = parallel_pool.submit(lmai_worker.build_timed, lm_problem, BUILDS[j][0],
+                                       max(0.0, deadline - time.monotonic()), time.time())
             if fut is None:
                 return
             sent[j] = fut
@@ -167,7 +172,8 @@ def _plans_parallel(lm_problem, deadline: float, stats: dict):
             if i and time.monotonic() + estimate(i) >= deadline:
                 return
             t0 = time.monotonic()
-            res = _build(lm_problem, name)
+            with budget(deadline):
+                res = _build(lm_problem, name)
             sec = time.monotonic() - t0
         longest[_family(name)] = max(longest[_family(name)], sec)
         yield name, strategy, res, sec
@@ -176,6 +182,9 @@ def _plans_parallel(lm_problem, deadline: float, stats: dict):
 def build_layouts(problem: ProblemRequest, client, deadline: float) -> LmaiBuild:
     """Dựng + kiểm các cách xếp lmai cho bước EP của job. `deadline`: lúc phải dừng (đã trừ phần giữ cho bước sau)."""
     out = LmaiBuild()
+    if time.monotonic() >= deadline:
+        out.rejected["BUDGET"] = "TIME_LIMIT"
+        return out
     if problem.pinned:
         out.skipped = "PINNED"
         return out
@@ -186,6 +195,9 @@ def build_layouts(problem: ProblemRequest, client, deadline: float) -> LmaiBuild
 
     lm_problem = Problem.from_request(problem.model_dump(mode="json"), physics_v2=ConstraintEngine.physics_v2())
     out.lm_problem = lm_problem
+    if time.monotonic() >= deadline:
+        out.rejected["BUDGET"] = "TIME_LIMIT"
+        return out
 
     seen: set[tuple] = out.signatures
     built = 0
@@ -193,37 +205,45 @@ def build_layouts(problem: ProblemRequest, client, deadline: float) -> LmaiBuild
     check_total = 0.0
     stats: dict = {}
     plans = _plans_parallel(lm_problem, deadline, stats) if parallel_pool.enabled() else _plans(lm_problem, deadline)
-    for name, strategy, res, sec in plans:
-        built += 1
-        if not res.verdict.valid or not res.placements:
-            out.rejected[name] = "LMAI_INVALID:" + ",".join(res.verdict.reasons()[:2])
-            continue
-        out.lm_results[name] = res
-        sig = signature(res)
-        if sig in seen:          # hai cách chấm cho cùng phương án: kiểm một lần
-            continue
-        now = time.monotonic()
-        if now >= deadline:
-            out.rejected[name] = "TIME_LIMIT"
-            continue
-        seen.add(sig)
-        check_deadline = deadline
-        if not out.layouts and built < len(BUILDS):
-            check_deadline = now + FIRST_CHECK_SHARE * (deadline - now)
-        t_check = time.monotonic()
-        layout, reason = client.evaluate_fixed_layout(
-            problem, _to_placements(res), PlanAlgorithm.EP_DBLF.value, started_at=time.time() - sec,
-            deadline=check_deadline,
-        )
-        out.check_sec = max(out.check_sec, time.monotonic() - t_check)
-        check_total += time.monotonic() - t_check
-        if layout is None:
-            out.rejected[name] = reason or "REJECTED"
-            logger.warning("lmai %s: bỏ cách xếp vì luật của service từ chối (%s)", name, reason)
-            continue
-        out.layouts.append(layout)
-        out.ep_runs.append((strategy, layout))
-        logger.info("lmai %s: %d/%d kiện, dựng %.2fs", name, len(layout.placements), len(problem.packages), sec)
+    try:
+        for name, strategy, res, sec in plans:
+            built += 1
+            if _family(name) == "EP":
+                out.ep_build_sec = max(out.ep_build_sec, sec)
+            if not res.verdict.valid or not res.placements:
+                out.rejected[name] = "LMAI_INVALID:" + ",".join(res.verdict.reasons()[:2])
+                continue
+            out.lm_results[name] = res
+            sig = signature(res)
+            if sig in seen:          # hai cách chấm cho cùng phương án: kiểm một lần
+                continue
+            now = time.monotonic()
+            if now >= deadline:
+                out.rejected[name] = "TIME_LIMIT"
+                continue
+            seen.add(sig)
+            check_deadline = deadline
+            if not out.layouts and built < len(BUILDS):
+                check_deadline = now + FIRST_CHECK_SHARE * (deadline - now)
+            t_check = time.perf_counter()
+            layout, reason = client.evaluate_fixed_layout(
+                problem, _to_placements(res), PlanAlgorithm.EP_DBLF.value, started_at=time.time() - sec,
+                deadline=check_deadline,
+            )
+            out.check_sec = max(out.check_sec, time.perf_counter() - t_check)
+            check_total += time.perf_counter() - t_check
+            if time.monotonic() >= check_deadline:
+                out.rejected[name] = "TIME_LIMIT"
+                continue
+            if layout is None:
+                out.rejected[name] = reason or "REJECTED"
+                logger.warning("lmai %s: bỏ cách xếp vì luật của service từ chối (%s)", name, reason)
+                continue
+            out.layouts.append(layout)
+            out.ep_runs.append((strategy, layout))
+            logger.info("lmai %s: %d/%d kiện, dựng %.2fs", name, len(layout.placements), len(problem.packages), sec)
+    except BudgetExpired:
+        out.rejected["BUDGET"] = "TIME_LIMIT"
     logger.info("lmai M9: %d cách xếp qua kiểm / %d lượt dựng (%d ở tiến trình phụ), %.1fs (kiểm %.1fs)",
                 len(out.layouts), built, stats.get("pool", 0), time.monotonic() - t_start, check_total)
     return out

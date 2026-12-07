@@ -12,8 +12,14 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.*;
-import static org.mockito.ArgumentMatchers.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -122,7 +128,7 @@ class OptimizationSubmissionSecurityTest {
                  "nonStackableCount":816,"nonStackableFootprintM2":181.0,"mustLoadNonStackableFootprintM2":92.0,
                  "issues":[
                   {"code":"MUST_LOAD_VOLUME_EXCEEDS","severity":"BLOCKING","mustLoadVolumeM3":32.2,"vehicleVolumeM3":25.74,"overM3":6.46},
-                  {"code":"MUST_LOAD_FLOOR_EXCEEDS","severity":"BLOCKING","mustLoadNonStackableFootprintM2":92.0,"floorAreaM2":11.97,"overM2":80.03},
+                  {"code":"MUST_LOAD_FLOOR_EXCEEDS","severity":"WARNING","mustLoadNonStackableFootprintM2":92.0,"floorAreaM2":11.97,"overM2":80.03},
                   {"code":"CARGO_VOLUME_EXCEEDS","severity":"WARNING","cargoVolumeM3":75.7,"vehicleVolumeM3":25.74,"overM3":49.96},
                   {"code":"CARGO_WEIGHT_EXCEEDS","severity":"WARNING","cargoWeightKg":6432.0,"vehiclePayloadKg":5500.0,"overKg":932.0},
                   {"code":"NON_STACKABLE_FLOOR_EXCEEDS","severity":"WARNING","nonStackableFootprintM2":181.0,"floorAreaM2":11.97,"overM2":169.03}]}}

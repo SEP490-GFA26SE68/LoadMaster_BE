@@ -22,6 +22,7 @@ import fu.se184491.loadmaster_be.dto.response.account.UserProfileResponse;
 import fu.se184491.loadmaster_be.dto.response.account.UserStatsResponse;
 import fu.se184491.loadmaster_be.entity.account.User;
 import fu.se184491.loadmaster_be.entity.billing.CompanySubscription;
+import fu.se184491.loadmaster_be.entity.billing.CreditAccount;
 import fu.se184491.loadmaster_be.entity.common.AuditLog;
 import fu.se184491.loadmaster_be.entity.company.Company;
 import fu.se184491.loadmaster_be.entity.company.CompanyAgreement;
@@ -39,6 +40,7 @@ import fu.se184491.loadmaster_be.repository.company.CompanyAgreementRepository;
 import fu.se184491.loadmaster_be.repository.company.CompanyRepository;
 import fu.se184491.loadmaster_be.service.account.UserService;
 import fu.se184491.loadmaster_be.service.audit.AuditCompany;
+import jakarta.persistence.criteria.JoinType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -57,11 +59,9 @@ import org.springframework.web.client.HttpClientErrorException;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Optional;
+import java.util.*;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -311,10 +311,61 @@ public class UserServiceImpl implements UserService {
         }
 
         // 7. Query
-        Page<UserListItemResponse> result =
-                userRepository
-                        .findAll(spec, pageable)
-                        .map(this::toUserListItemResponse);
+        // 7. Fetch Company (không áp dụng cho COUNT query)
+        spec = spec.and((root, query, cb) -> {
+            if (query != null
+                    && !Long.class.equals(query.getResultType())
+                    && !long.class.equals(query.getResultType())) {
+                root.fetch("company", JoinType.LEFT);
+            }
+
+            return cb.conjunction();
+        });
+
+// 8. Query users
+        Page<User> userPage = userRepository.findAll(spec, pageable);
+
+// 9. Collect distinct company IDs
+        Set<Long> companyIds = userPage.getContent()
+                .stream()
+                .map(User::getCompany)
+                .filter(Objects::nonNull)
+                .map(Company::getId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+
+// 10. Batch load subscriptions and plans
+        Map<Long, CompanySubscription> subscriptionMap =
+                companyIds.isEmpty() || companySubscriptionRepository == null
+                        ? Collections.emptyMap()
+                        : companySubscriptionRepository
+                        .findAllByCompanyIdsWithPlan(companyIds)
+                        .stream()
+                        .collect(Collectors.toMap(
+                                sub -> sub.getCompany().getId(),
+                                Function.identity()
+                        ));
+
+// 11. Batch load credit accounts
+        Map<Long, CreditAccount> creditAccountMap =
+                companyIds.isEmpty() || creditAccountRepository == null
+                        ? Collections.emptyMap()
+                        : creditAccountRepository
+                        .findAllByCompanyIds(companyIds)
+                        .stream()
+                        .collect(Collectors.toMap(
+                                credit -> credit.getCompany().getId(),
+                                Function.identity()
+                        ));
+
+// 12. Map response without per-user queries
+        Page<UserListItemResponse> result = userPage.map(
+                user -> toUserListItemResponse(
+                        user,
+                        subscriptionMap,
+                        creditAccountMap
+                )
+        );
 
         return PageResponse.of(
                 "Users retrieved successfully",
@@ -1021,7 +1072,9 @@ public class UserServiceImpl implements UserService {
     }
 
     private UserListItemResponse toUserListItemResponse(
-            User user
+            User user,
+            Map<Long, CompanySubscription> subscriptionMap,
+            Map<Long, CreditAccount> creditAccountMap
     ) {
         String companyCode = null;
         String taxCode = null;
@@ -1032,31 +1085,38 @@ public class UserServiceImpl implements UserService {
         LocalDateTime subscriptionExpiresAt = null;
         Integer creditBalance = null;
 
-        if (user.getCompany() != null) {
-            companyCode = user.getCompany().getCompanyCode();
-            taxCode = user.getCompany().getTaxCode();
-            Long companyId = user.getCompany().getId();
+        Company company = user.getCompany();
 
-            if (companySubscriptionRepository != null && companyId != null) {
-                var subOpt = companySubscriptionRepository.findByCompanyId(companyId);
-                if (subOpt.isPresent()) {
-                    var sub = subOpt.get();
+        if (company != null) {
+            companyCode = company.getCompanyCode();
+            taxCode = company.getTaxCode();
+
+            Long companyId = company.getId();
+
+            if (companyId != null) {
+                CompanySubscription sub =
+                        subscriptionMap.get(companyId);
+
+                if (sub != null) {
                     if (sub.getPlan() != null) {
                         planName = sub.getPlan().getName();
                         planCode = sub.getPlan().getPlanCode();
-                        planTier = sub.getPlan().getTier() != null ? sub.getPlan().getTier().name() : null;
+                        planTier = sub.getPlan().getTier() != null
+                                ? sub.getPlan().getTier().name()
+                                : null;
                     }
+
                     if (sub.getStatus() != null) {
                         subscriptionStatus = sub.getStatus().name();
                     }
+
                     subscriptionExpiresAt = sub.getExpiresAt();
                 }
-            }
 
-            if (creditAccountRepository != null && companyId != null) {
-                var creditOpt = creditAccountRepository.findByCompanyId(companyId);
-                if (creditOpt.isPresent()) {
-                    creditBalance = creditOpt.get().getBalance();
+                CreditAccount credit = creditAccountMap.get(companyId);
+
+                if (credit != null) {
+                    creditBalance = credit.getBalance();
                 }
             }
         }
@@ -1068,14 +1128,12 @@ public class UserServiceImpl implements UserService {
                 user.getFullName(),
                 user.getPhoneNumber(),
                 user.getUserRoleType(),
-                user.getUserType() != null ? user.getUserType() : UserType.OFFICIAL,
+                user.getUserType() != null
+                        ? user.getUserType()
+                        : UserType.OFFICIAL,
                 user.getStatus(),
-                user.getCompany() != null
-                        ? user.getCompany().getId()
-                        : null,
-                user.getCompany() != null
-                        ? user.getCompany().getCompanyName()
-                        : null,
+                company != null ? company.getId() : null,
+                company != null ? company.getCompanyName() : null,
                 companyCode,
                 taxCode,
                 planName,
@@ -1085,6 +1143,40 @@ public class UserServiceImpl implements UserService {
                 subscriptionExpiresAt,
                 creditBalance,
                 user.getCreatedAt()
+        );
+    }
+
+    private UserListItemResponse toUserListItemResponse(User user) {
+        Map<Long, CompanySubscription> subscriptionMap =
+                Collections.emptyMap();
+
+        Map<Long, CreditAccount> creditAccountMap =
+                Collections.emptyMap();
+
+        Company company = user.getCompany();
+
+        if (company != null && company.getId() != null) {
+            Long companyId = company.getId();
+
+            if (companySubscriptionRepository != null) {
+                subscriptionMap = companySubscriptionRepository
+                        .findByCompanyId(companyId)
+                        .map(sub -> Map.of(companyId, sub))
+                        .orElseGet(Collections::emptyMap);
+            }
+
+            if (creditAccountRepository != null) {
+                creditAccountMap = creditAccountRepository
+                        .findByCompanyId(companyId)
+                        .map(credit -> Map.of(companyId, credit))
+                        .orElseGet(Collections::emptyMap);
+            }
+        }
+
+        return toUserListItemResponse(
+                user,
+                subscriptionMap,
+                creditAccountMap
         );
     }
 }

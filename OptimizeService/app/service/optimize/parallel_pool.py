@@ -32,6 +32,7 @@ from concurrent.futures.process import BrokenProcessPool
 from typing import Any, Callable, Hashable, Optional
 
 from app.config.settings import settings
+from app.ml.lmai.deadline import BudgetExpired
 
 logger = logging.getLogger(__name__)
 
@@ -151,11 +152,15 @@ def gather(futures: dict[Hashable, Future], until: Optional[float], what: str) -
     wait(list(futures.values()), timeout=timeout)
     for key, fut in futures.items():
         if not fut.done():
-            fut.cancel()
-            logger.warning("Song song %s[%s]: quá hạn của bước, bỏ kết quả muộn", what, key)
+            cancelled = fut.cancel()
+            state = "cancelled_before_start" if cancelled else (
+                "late_result_discarded_running" if fut.running() else "late_result_discarded_not_cancelled")
+            logger.warning("Song song %s[%s]: %s", what, key, state)
             continue
         try:
             results[key] = fut.result()
+        except BudgetExpired:
+            logger.warning("Song song %s[%s]: cooperative_timeout, result discarded", what, key)
         except Exception as exc:
             logger.warning("Song song %s[%s]: tiến trình phụ lỗi (%s: %s), chạy lại tại chỗ", what, key,
                            type(exc).__name__, exc)

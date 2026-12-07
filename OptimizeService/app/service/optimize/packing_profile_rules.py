@@ -49,9 +49,11 @@ def profile_gives_rotations(profile) -> bool:
 
 
 def resolve_fragile(type_fragile: bool, profile) -> bool:
-    level = _attr(profile, "fragility_level")
-    if level is not None:
-        return int(level) >= FRAGILE_FROM_LEVEL
+    """Preserve legacy physical fragility from PackageType.
+
+    Profile fragility_level is a separate soft preference,
+    not an implicit hard stacking restriction.
+    """
     return bool(type_fragile)
 
 
@@ -65,40 +67,47 @@ def _layers_cap_kg(profile, weight_kg: float) -> Optional[float]:
     return max(int(layers) - 1, 0) * max(float(weight_kg), 0.0)
 
 
-def resolve_max_stack(type_max_stack, profile, weight_kg: float) -> Optional[float]:
-    """Tải chồng tối đa [kg] (luật cũ HC-07; luật mới dùng khi không có σ). None = chưa khai = không nhận tải."""
+def resolve_max_stack(
+    type_max_stack,
+    profile,
+    weight_kg: float,
+) -> Optional[float]:
+    """Resolve stacking load without approximating layer count."""
+
     if _attr(profile, "stackable") is False:
-        value = 0.0
-    elif _attr(profile, "max_top_load_kg") is not None:
-        value = float(_attr(profile, "max_top_load_kg"))
-    elif type_max_stack is not None:
-        value = float(type_max_stack)
-    else:
-        value = None
-    cap = _layers_cap_kg(profile, weight_kg)
-    if value is None or cap is None:
-        return value
-    return min(value, cap)
+        return 0.0
+
+    if _attr(profile, "max_top_load_kg") is not None:
+        return float(_attr(profile, "max_top_load_kg"))
+
+    if type_max_stack is not None:
+        return float(type_max_stack)
+
+    return None
 
 
-def resolve_sigma(type_sigma, profile, l_cm: float, w_cm: float, weight_kg: float) -> Optional[float]:
-    """σ [kg/m²] (luật mới H7): σ của hồ sơ > không cho chồng (0) > dễ vỡ theo hồ sơ (0) > tải trên tối đa của hồ sơ
-    K / A_top > σ của loại kiện > None. Cách đổi K và "không cho chồng" như V55 đã đổi dữ liệu cũ (spec 8.2).
-    Rồi áp xấp xỉ max_layers: σ ≤ (max_layers − 1) × khối lượng / A_top. A_top = dài × rộng gốc / 10⁴ m²."""
-    area_m2 = float(l_cm) * float(w_cm) / 1e4
+def resolve_sigma(
+    type_sigma,
+    profile,
+    l_cm: float,
+    w_cm: float,
+    weight_kg: float,
+) -> Optional[float]:
+    """Resolve explicitly configured pressure capacity.
+
+    Layer count, stackability and absolute received load
+    are enforced independently by the constraint engines.
+    """
+
+    if _attr(profile, "stackable") is False:
+        return 0.0
+
     if _attr(profile, "top_load_capacity_kg_m2") is not None:
-        value = float(_attr(profile, "top_load_capacity_kg_m2"))
-    elif _attr(profile, "stackable") is False:
-        value = 0.0
-    elif _attr(profile, "fragility_level") is not None and int(_attr(profile, "fragility_level")) >= FRAGILE_FROM_LEVEL:
-        value = 0.0
-    elif _attr(profile, "max_top_load_kg") is not None and area_m2 > 0:
-        value = float(_attr(profile, "max_top_load_kg")) / area_m2
-    elif type_sigma is not None:
-        value = float(type_sigma)
-    else:
-        value = None
-    cap = _layers_cap_kg(profile, weight_kg)
-    if value is None or cap is None or area_m2 <= 0:
-        return value
-    return min(value, cap / area_m2)
+        return float(
+            _attr(profile, "top_load_capacity_kg_m2")
+        )
+
+    if type_sigma is not None:
+        return float(type_sigma)
+
+    return None

@@ -112,6 +112,53 @@ class OptimizationAdmissionCapacityTest {
     }
 
     @Test
+void mustLoadFloorWarningReachesEntitlementCheck() {
+    var selectedPackages = trip22.packages.subList(0, 2);
+    var selectedProfiles = trip22.profiles.subList(0, 2);
+
+    trip22.vehicle.getVehicleType().setInnerLength(50);
+    trip22.vehicle.getVehicleType().setInnerWidth(40);
+    trip22.vehicle.getVehicleType().setInnerHeight(100);
+
+    when(packages.findByRequirementTripId(22L))
+            .thenReturn(selectedPackages);
+
+    when(profiles.findByCargoPackageIdIn(anyCollection()))
+            .thenReturn(selectedProfiles);
+
+    TripCapacityCheckResponse result =
+            capacity.check(trip22.trip);
+
+    assertEquals(2, result.mustLoadCount());
+    assertFalse(result.hasBlockingIssue());
+
+    assertTrue(result.issues().stream().anyMatch(
+            issue -> "MUST_LOAD_FLOOR_EXCEEDS".equals(
+                    issue.get("code"))
+                    && "WARNING".equals(issue.get("severity"))
+    ));
+
+    RuntimeException stop =
+            new RuntimeException("passed capacity preflight");
+
+    when(entitlements.requireActive(5L))
+            .thenThrow(stop);
+
+    assertSame(stop, assertThrows(
+            RuntimeException.class,
+            () -> admission.reserve(
+                    22L, null,
+                    OptimizationObjective.MAX_VOLUME,
+                    60, null, "floor-warn-key")
+    ));
+
+    verify(entitlements).requireActive(5L);
+    verifyNoInteractions(credits);
+    verify(jobs, never()).saveAndFlush(any());
+    verify(jobs, never()).save(any());
+}
+
+    @Test
     void replayWithARecomputedTimeLimitReturnsTheSameJob() {
         // Số kiện của chuyến đổi giữa hai lần gửi cùng khoá: giới hạn tính lại khác, vẫn là hành động cũ.
         String uuid = UUID.nameUUIDFromBytes(("loadmaster-optimization-v1:5:resized-key")

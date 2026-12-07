@@ -460,6 +460,10 @@ class AsyncOptimizationRunner:
                         else None
                     ),
 
+                    max_layers=getattr(profile, "max_layers", None),
+                    fragility_level=getattr(profile, "fragility_level", None),
+                    stackable=getattr(profile, "stackable", None),
+                    max_top_load_kg=getattr(profile, "max_top_load_kg", None),
                     top_load_capacity_kg_m2=sigma,
                     min_support_ratio=support,
                     must_load=getattr(profile, "must_load", None) is True,

@@ -73,9 +73,43 @@ public record PackageImportRow(
         String handlingClass,
 
         // 21. Mã PackageType, không phải ID
-        String packageTypeCode
+        String packageTypeCode,
+
+        // Optional per-package compression capacity, kg/m²; no type fallback at import.
+        BigDecimal topLoadCapacityKgM2
 
 ) {
+
+    /** Compatibility constructor for callers using the original 21-column import row. */
+    public PackageImportRow(
+            int rowIndex,
+            String packageCode,
+            String packageName,
+            BigDecimal lengthCm,
+            BigDecimal widthCm,
+            BigDecimal heightCm,
+            BigDecimal weightKg,
+            Integer quantity,
+            String destination,
+            String orientation,
+            Boolean uprightOnly,
+            Integer fragilityLevel,
+            Boolean stackable,
+            BigDecimal maxTopLoadKg,
+            Integer maxLayers,
+            BigDecimal minSupportRatio,
+            Integer priority,
+            Boolean mustLoad,
+            String packingGroup,
+            String note,
+            String handlingClass,
+            String packageTypeCode
+    ) {
+        this(rowIndex, packageCode, packageName, lengthCm, widthCm, heightCm, weightKg, quantity,
+                destination, orientation, uprightOnly, fragilityLevel, stackable, maxTopLoadKg,
+                maxLayers, minSupportRatio, priority, mustLoad, packingGroup, note, handlingClass,
+                packageTypeCode, null);
+    }
 
     /**
      * Giá trị đánh dấu trường số bị sai định dạng (ví dụ nhập chữ cái vào ô số)

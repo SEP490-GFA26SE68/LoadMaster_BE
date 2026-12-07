@@ -80,4 +80,43 @@ class TripCapacityCheckServiceTest {
         assertEquals(0, service.check(trip22.trip).cargoCount());
         verifyNoInteractions(profiles);
     }
+
+    @Test
+void mustLoadFloorWarningsDoNotRaise() {
+    // Chỉ giữ hai kiện bắt buộc xếp của fixture.
+    var selectedPackages = trip22.packages.subList(0, 2);
+    var selectedProfiles = trip22.profiles.subList(0, 2);
+
+    // Làm tổng footprint vượt sàn nhưng thể tích
+    // và tải trọng vẫn nằm trong giới hạn.
+    trip22.vehicle.getVehicleType().setInnerLength(50);
+    trip22.vehicle.getVehicleType().setInnerWidth(40);
+    trip22.vehicle.getVehicleType().setInnerHeight(100);
+
+    when(packages.findByRequirementTripId(22L))
+            .thenReturn(selectedPackages);
+
+    when(profiles.findByCargoPackageIdIn(anyCollection()))
+            .thenReturn(selectedProfiles);
+
+    TripCapacityCheckResponse result =
+            service.check(trip22.trip);
+
+    assertEquals(2, result.mustLoadCount());
+
+    assertEquals(
+            List.of(
+                    "MUST_LOAD_FLOOR_EXCEEDS",
+                    "NON_STACKABLE_FLOOR_EXCEEDS"
+            ),
+            result.issues().stream()
+                    .map(issue -> (String) issue.get("code"))
+                    .toList()
+    );
+
+    assertFalse(result.hasBlockingIssue());
+
+    assertDoesNotThrow(
+            () -> service.requireNoBlocking(trip22.trip));
+}
 }

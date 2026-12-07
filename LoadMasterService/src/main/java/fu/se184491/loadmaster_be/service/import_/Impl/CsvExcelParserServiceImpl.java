@@ -218,141 +218,123 @@ public class CsvExcelParserServiceImpl implements CsvExcelParserService {
     // -------------------------------------------------------------------------
 
     private PackageImportRow buildRow(int rowIndex, String[] line, Map<String, Integer> colMap) {
-        String packageCode    = getField(line, colMap, "packagecode", "package_code", "code", "makien");
-        BigDecimal lengthCm   = parseDimensionOrWeightDecimal(getField(line, colMap, "length", "lengthcm", "length_cm", "chieudai"), rowIndex, "lengthCm");
-        BigDecimal widthCm    = parseDimensionOrWeightDecimal(getField(line, colMap, "width", "widthcm", "width_cm", "chieurong"), rowIndex, "widthCm");
-        BigDecimal heightCm   = parseDimensionOrWeightDecimal(getField(line, colMap, "height", "heightcm", "height_cm", "chieucao"), rowIndex, "heightCm");
-        BigDecimal weightKg   = parseDimensionOrWeightDecimal(getField(line, colMap, "weight", "weightkg", "weight_kg", "khoiluong", "trongluong"), rowIndex, "weightKg");
-        String handlingClass  = getField(line, colMap, "handlingclass", "handling_class", "loaihang");
-        String destination    = getField(line, colMap, "destination", "dest", "dich", "diemden", "address", "stop");
-
-        return new PackageImportRow(rowIndex, packageCode, lengthCm, widthCm, heightCm, weightKg, handlingClass, destination);
+        return buildImportRow(rowIndex, aliases -> getField(line, colMap, aliases));
     }
 
+    private PackageImportRow buildExcelRow(int rowIndex, Row row, Map<String, Integer> colMap) {
+        return buildImportRow(rowIndex, aliases -> getExcelField(row, colMap, aliases));
+    }
 
-    private PackageImportRow buildExcelRow(
-            int rowIndex,
-            Row row,
-            Map<String, Integer> colMap
-    ) {
-        String packageCode = getExcelField(
-                row, colMap, "packagecode", "makien", "makienhang"
+    @FunctionalInterface
+    private interface RowFields {
+        String get(String... aliases);
+    }
+
+    // CSV and XLSX share the full nullable packing contract, including legacy aliases.
+    private PackageImportRow buildImportRow(int rowIndex, RowFields fields) {
+        String packageCode = fields.get("packagecode", "makien", "makienhang", "code"
         );
 
-        String packageName = getExcelField(
-                row, colMap, "packagename", "tenkien"
+        String packageName = fields.get("packagename", "tenkien"
         );
 
 
         BigDecimal lengthCm = parseDimensionOrWeightDecimal(
-                getExcelField(row, colMap,
-                        "length", "lengthcm", "chieudai", "dai"),
+                fields.get("length", "lengthcm", "chieudai", "dai"),
                 rowIndex, "lengthCm"
         );
 
         BigDecimal widthCm = parseDimensionOrWeightDecimal(
-                getExcelField(row, colMap,
-                        "width", "widthcm", "chieurong", "rong"),
+                fields.get("width", "widthcm", "chieurong", "rong"),
                 rowIndex, "widthCm"
         );
 
         BigDecimal heightCm = parseDimensionOrWeightDecimal(
-                getExcelField(row, colMap,
-                        "height", "heightcm", "chieucao", "cao"),
+                fields.get("height", "heightcm", "chieucao", "cao"),
                 rowIndex, "heightCm"
         );
 
         BigDecimal weightKg = parseDimensionOrWeightDecimal(
-                getExcelField(row, colMap,
-                        "weight", "weightkg", "khoiluong", "cannang"),
+                fields.get("weight", "weightkg", "khoiluong", "cannang", "trongluong"),
                 rowIndex, "weightKg"
         );
 
-        String rawQuantity = getExcelField(row, colMap, "quantity", "soluong");
+        String rawQuantity = fields.get("quantity", "soluong");
         Integer quantity = (rawQuantity == null || rawQuantity.isBlank())
                 ? 1
                 : parseExcelInteger(rawQuantity, rowIndex, "quantity");
 
-        String destination = getExcelField(
-                row, colMap, "destination", "diemden", "diemgiao"
+        String destination = fields.get("destination", "diemden", "diemgiao", "dest", "dich", "address", "stop"
         );
 
-        String orientation = getExcelField(
-                row, colMap, "orientation", "huongdat"
+        String orientation = fields.get("orientation", "huongdat"
         );
+        // The shipped Excel template uses pipes; persist the canonical CSV consumed by Python.
+        if (orientation != null) orientation = orientation.replace('|', ',');
 
         Boolean uprightOnly = parseExcelBoolean(
-                getExcelField(
-                        row, colMap, "uprightonly", "giuthangdung"
+                fields.get("uprightonly", "giuthangdung"
                 ),
                 rowIndex,
                 "uprightOnly"
         );
 
         Integer fragilityLevel = parseFragilityLevel(
-                getExcelField(row, colMap,
-                        "fragilitylevel", "mucdevo"),
+                fields.get("fragilitylevel", "mucdevo"),
                 rowIndex
         );
 
         Boolean stackable = parseExcelBoolean(
-                getExcelField(
-                        row, colMap, "stackable", "choxepchong"
+                fields.get("stackable", "choxepchong"
                 ),
                 rowIndex,
                 "stackable"
         );
 
         BigDecimal maxTopLoadKg = parseExcelDecimal(
-                getExcelField(row, colMap,
-                        "maxtopload", "maxtoploadkg", "taitrentoida"),
+                fields.get("maxtopload", "maxtoploadkg", "taitrentoida"),
                 rowIndex, "maxTopLoadKg"
         );
 
         Integer maxLayers = parseExcelInteger(
-                getExcelField(row, colMap,
-                        "maxlayers", "sotangtoida"),
+                fields.get("maxlayers", "sotangtoida"),
                 rowIndex, "maxLayers"
         );
 
         BigDecimal minSupportRatio = parseExcelDecimal(
-                getExcelField(
-                        row, colMap, "minsupportratio", "tyledoday"
+                fields.get("minsupportratio", "tyledoday"
                 ),
                 rowIndex,
                 "minSupportRatio"
         );
 
         Integer priority = parseExcelInteger(
-                getExcelField(row, colMap,
-                        "priority", "douutien"),
+                fields.get("priority", "douutien"),
                 rowIndex, "priority"
         );
 
         Boolean mustLoad = parseExcelBoolean(
-                getExcelField(
-                        row, colMap, "mustload", "batbuocxep"
+                fields.get("mustload", "batbuocxep"
                 ),
                 rowIndex,
                 "mustLoad"
         );
 
-        String packingGroup = getExcelField(
-                row, colMap, "group", "nhom"
+        String packingGroup = fields.get("packinggroup", "group", "nhom"
         );
 
-        String note = getExcelField(
-                row, colMap, "note", "ghichu"
+        String note = fields.get("note", "ghichu"
         );
 
-        String handlingClass = getExcelField(
-                row, colMap, "handlingclass", "loaihang"
+        String handlingClass = fields.get("handlingclass", "loaihang"
         );
 
-        String packageTypeCode = getExcelField(
-                row, colMap, "packagetype", "packagetypecode",
+        String packageTypeCode = fields.get("packagetype", "packagetypecode",
                 "maloaikien", "loaikien"
         );
+
+        BigDecimal topLoadCapacityKgM2 = parseProfileCapacity(
+                fields.get("toploadcapacitykgm2", "sigma", "succhiunenmattren", "succhiunen"));
 
         return new PackageImportRow(
                 rowIndex,
@@ -376,10 +358,20 @@ public class CsvExcelParserServiceImpl implements CsvExcelParserService {
                 packingGroup,
                 note,
                 handlingClass,
-                packageTypeCode
+                packageTypeCode,
+                topLoadCapacityKgM2
         );
     }
 
+    private BigDecimal parseProfileCapacity(String value) {
+        if (value == null || value.isBlank()) return null;
+        try {
+            return new BigDecimal(value.trim());
+        } catch (NumberFormatException invalid) {
+            // Keep a row/field-specific validation error instead of silently dropping the value.
+            return PackageImportRow.INVALID_NUMBER_SENTINEL;
+        }
+    }
 
     // -------------------------------------------------------------------------
     // Field extraction utilities

@@ -92,6 +92,13 @@ class PackageData(BaseModel):
     allowed_rotations: List[RotationCode] = Field(default_factory=lambda: [0])
     stop_index: int = Field(default=1, ge=1)
     max_stack_weight_kg: Optional[float] = None
+    # Per-package restrictions; None preserves existing type/physics fallback.
+    # True permits top contact only within the existing load/pressure constraints.
+    max_layers: Optional[int] = Field(default=None, strict=True, ge=1)
+    fragility_level: Optional[int] = Field(default=None, strict=True, ge=0, le=5)
+    stackable: Optional[bool] = None
+    # Absolute received load from above [kg], excluding this package's own weight.
+    max_top_load_kg: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
     fragile: bool = False
     rotation_allowed: bool = True
 
@@ -99,7 +106,7 @@ class PackageData(BaseModel):
     top_load_capacity_kg_m2: Optional[float] = Field(default=None, ge=0)  # σ, kg/m² (H7); trống = chưa khai
     min_support_ratio: Optional[float] = Field(default=None, ge=0, le=1)  # ρ (H8); trống = mặc định của bộ kiểm
     must_load: bool = False  # H13
-    priority: Optional[int] = None
+    priority: Optional[int] = Field(default=None, ge=0, le=5, strict=True)
     packing_group: Optional[str] = None
 
 

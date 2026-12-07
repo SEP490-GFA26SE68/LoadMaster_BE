@@ -54,13 +54,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
@@ -94,34 +89,111 @@ public class WarehouseServiceImpl implements WarehouseService {
      */
     @Override
     @Transactional(readOnly = true)
-    public List<WarehouseTaskResponse> getTasks(Long companyId, Long workerId, boolean includeAwaitingReplan) {
+    public List<WarehouseTaskResponse> getTasks(
+            Long companyId,
+            Long workerId,
+            boolean includeAwaitingReplan
+    ) {
         User worker = currentUserService.getCurrentUser();
         Long targetCompanyId = companyOf(worker);
+
         if ((companyId != null && !companyId.equals(targetCompanyId))
                 || (workerId != null && !workerId.equals(worker.getId()))) {
             throw new AppException(ErrorCode.UNAUTHORIZED);
         }
-        List<Trip> trips = tripRepository.findByCompanyIdAndStatus(targetCompanyId, TripStatus.PLANNED);
+
+        // 1. Load trips by existing status groups
+        List<Trip> plannedTrips = tripRepository
+                .findByCompanyIdAndStatus(targetCompanyId, TripStatus.PLANNED);
+
+        List<Trip> loadingTrips = tripRepository
+                .findByCompanyIdAndStatus(targetCompanyId, TripStatus.LOADING);
+
+        List<Trip> draftTrips = includeAwaitingReplan
+                ? tripRepository.findByCompanyIdAndStatus(
+                targetCompanyId, TripStatus.DRAFT)
+                : List.of();
+
+        // 2. Batch load latest approved plans
+        Set<Long> tripIds = new HashSet<>();
+
+        plannedTrips.forEach(trip -> tripIds.add(trip.getId()));
+        loadingTrips.forEach(trip -> tripIds.add(trip.getId()));
+
+        Map<Long, LoadPlan> approvedPlanByTrip =
+                tripIds.isEmpty()
+                        ? Map.of()
+                        : loadPlanRepository.findLatestApprovedByTripIds(tripIds)
+                        .stream()
+                        .collect(Collectors.toMap(
+                                plan -> plan.getJob().getTrip().getId(),
+                                Function.identity()
+                        ));
+
+        // 3. Batch load executions of approved plans
+        Set<Long> planIds = approvedPlanByTrip.values()
+                .stream()
+                .map(LoadPlan::getId)
+                .collect(Collectors.toSet());
+
+        Map<Long, LoadingExecution> executionByPlan =
+                planIds.isEmpty()
+                        ? Map.of()
+                        : loadingExecutionRepository.findAllByLoadPlanIds(planIds)
+                        .stream()
+                        .collect(Collectors.toMap(
+                                execution -> execution.getLoadPlan().getId(),
+                                Function.identity()
+                        ));
+
+        // 4. Collect trips that may be awaiting replanning
+        Set<Long> awaitingTripIds = new HashSet<>();
+
+        if (includeAwaitingReplan) {
+            plannedTrips.stream()
+                    .filter(trip -> !approvedPlanByTrip.containsKey(trip.getId()))
+                    .forEach(trip -> awaitingTripIds.add(trip.getId()));
+
+            draftTrips.forEach(trip -> awaitingTripIds.add(trip.getId()));
+        }
+
+        // 5. Batch load latest executions for awaiting-replan candidates
+        Map<Long, LoadingExecution> latestExecutionByTrip =
+                awaitingTripIds.isEmpty()
+                        ? Map.of()
+                        : loadingExecutionRepository
+                        .findLatestByTripIds(awaitingTripIds)
+                        .stream()
+                        .collect(Collectors.toMap(
+                                execution -> execution.getLoadPlan()
+                                        .getJob().getTrip().getId(),
+                                Function.identity()
+                        ));
 
         List<WarehouseTaskResponse> tasks = new ArrayList<>();
 
-        for (Trip trip : trips) {
-            Optional<LoadPlan> approvedPlanOpt = loadPlanRepository
-                    .findFirstByJobTripIdAndApprovedTrueOrderByIdDesc(trip.getId());
+        // 6. PLANNED trips
+        for (Trip trip : plannedTrips) {
+            LoadPlan approvedPlan = approvedPlanByTrip.get(trip.getId());
 
-            if (approvedPlanOpt.isEmpty()) {
+            if (approvedPlan == null) {
                 if (includeAwaitingReplan) {
-                    awaitingReplan(trip).ifPresent(tasks::add);
+                    awaitingReplan(
+                            trip,
+                            latestExecutionByTrip.get(trip.getId())
+                    ).ifPresent(tasks::add);
                 }
                 continue;
             }
 
-            LoadPlan approvedPlan = approvedPlanOpt.get();
-            Optional<LoadingExecution> executionOpt = loadingExecutionRepository.findByLoadPlanId(approvedPlan.getId());
+            LoadingExecution execution =
+                    executionByPlan.get(approvedPlan.getId());
 
-            if (executionOpt.isPresent()) {
-                LoadingExecutionStatus status = executionOpt.get().getStatus();
-                if (status == LoadingExecutionStatus.IN_PROGRESS || status == LoadingExecutionStatus.COMPLETED) {
+            if (execution != null) {
+                LoadingExecutionStatus status = execution.getStatus();
+
+                if (status == LoadingExecutionStatus.IN_PROGRESS
+                        || status == LoadingExecutionStatus.COMPLETED) {
                     continue;
                 }
             }
@@ -133,58 +205,78 @@ public class WarehouseServiceImpl implements WarehouseService {
                     .totalPackages(approvedPlan.getPackedItemsCount())
                     .loadPlanId(approvedPlan.getId())
                     .departureTime(trip.getDepartureTime())
-                    .status(trip.getStatus() != null ? trip.getStatus().name() : "APPROVED")
+                    .status(trip.getStatus() != null
+                            ? trip.getStatus().name() : "APPROVED")
                     .build()));
         }
 
-        // Chuyến Đang xếp hàng có phiên xếp: kho mở lại phiên bằng GET /api/warehouse/tasks/{tripId}.
-        for (Trip trip : tripRepository.findByCompanyIdAndStatus(targetCompanyId, TripStatus.LOADING)) {
-            Optional<LoadPlan> approvedPlanOpt = loadPlanRepository
-                    .findFirstByJobTripIdAndApprovedTrueOrderByIdDesc(trip.getId());
-            Optional<LoadingExecution> executionOpt = approvedPlanOpt
-                    .flatMap(plan -> loadingExecutionRepository.findByLoadPlanId(plan.getId()));
-            if (executionOpt.isEmpty()) {
+        // 7. LOADING trips
+        for (Trip trip : loadingTrips) {
+            LoadPlan approvedPlan = approvedPlanByTrip.get(trip.getId());
+
+            if (approvedPlan == null) {
                 continue;
             }
-            LoadingExecution execution = executionOpt.get();
+
+            LoadingExecution execution =
+                    executionByPlan.get(approvedPlan.getId());
+
+            if (execution == null) {
+                continue;
+            }
+
             tasks.add(withVehicle(trip, WarehouseTaskResponse.builder()
                     .tripId(trip.getId())
                     .tripCode(trip.getTripCode())
                     .vehicleInfo(formatVehicleInfo(trip.getVehicle()))
-                    .totalPackages(approvedPlanOpt.get().getPackedItemsCount())
-                    .loadPlanId(approvedPlanOpt.get().getId())
+                    .totalPackages(approvedPlan.getPackedItemsCount())
+                    .loadPlanId(approvedPlan.getId())
                     .departureTime(trip.getDepartureTime())
                     .status(TripStatus.LOADING.name())
                     .executionId(execution.getId())
-                    .executionStatus(execution.getStatus() != null ? execution.getStatus().name() : null)
+                    .executionStatus(execution.getStatus() != null
+                            ? execution.getStatus().name() : null)
                     .build()));
         }
 
-        // Bỏ yêu cầu giao vừa hết kiện đưa chuyến về Nháp: vẫn chờ điều phối viên tối ưu lại.
+        // 8. DRAFT trips awaiting replanning
         if (includeAwaitingReplan) {
-            for (Trip trip : tripRepository.findByCompanyIdAndStatus(targetCompanyId, TripStatus.DRAFT)) {
-                awaitingReplan(trip).ifPresent(tasks::add);
+            for (Trip trip : draftTrips) {
+                awaitingReplan(
+                        trip,
+                        latestExecutionByTrip.get(trip.getId())
+                ).ifPresent(tasks::add);
             }
         }
 
-        log.info("Found {} warehouse tasks for companyId {}", tasks.size(), targetCompanyId);
+        log.info("Found {} warehouse tasks for companyId {}",
+                tasks.size(), targetCompanyId);
+
         return tasks;
     }
 
     /** Chuyến chưa có phương án đã duyệt mà phiên xếp gần nhất dừng vì kiện thiếu / hỏng: chờ điều phối viên tối ưu lại. */
-    private Optional<WarehouseTaskResponse> awaitingReplan(Trip trip) {
-        return loadingExecutionRepository.findAllByLoadPlanJobTripId(trip.getId()).stream()
-                .max(java.util.Comparator.comparing(LoadingExecution::getId))
-                .filter(execution -> execution.getStatus() == LoadingExecutionStatus.ABORTED && execution.getAbortReason() != null)
-                .map(execution -> withVehicle(trip, WarehouseTaskResponse.builder()
-                        .tripId(trip.getId())
-                        .tripCode(trip.getTripCode())
-                        .vehicleInfo(formatVehicleInfo(trip.getVehicle()))
-                        .departureTime(trip.getDepartureTime())
-                        .status(trip.getStatus() != null ? trip.getStatus().name() : null)
-                        .awaitingReplan(true)
-                        .replanReason(execution.getAbortReason().name())
-                        .build()));
+    private Optional<WarehouseTaskResponse> awaitingReplan(
+            Trip trip,
+            LoadingExecution latestExecution
+    ) {
+        return Optional.ofNullable(latestExecution)
+                .filter(execution ->
+                        execution.getStatus() == LoadingExecutionStatus.ABORTED
+                                && execution.getAbortReason() != null)
+                .map(execution -> withVehicle(
+                        trip,
+                        WarehouseTaskResponse.builder()
+                                .tripId(trip.getId())
+                                .tripCode(trip.getTripCode())
+                                .vehicleInfo(formatVehicleInfo(trip.getVehicle()))
+                                .departureTime(trip.getDepartureTime())
+                                .status(trip.getStatus() != null
+                                        ? trip.getStatus().name() : null)
+                                .awaitingReplan(true)
+                                .replanReason(execution.getAbortReason().name())
+                                .build()
+                ));
     }
 
     @Override

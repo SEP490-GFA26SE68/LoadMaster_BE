@@ -12,6 +12,8 @@ Hạn chót đi dưới dạng số giây còn lại, không phải time.monoton
 """
 from __future__ import annotations
 
+from app.ml.lmai.deadline import budget
+
 import os
 import sys
 import time
@@ -64,10 +66,12 @@ def build(lm_problem, name: str):
     return _rollout(lm_problem, EnvConfig(), PRESETS[int(name[-1])], 0.0, np.random.default_rng(0)).result
 
 
-def build_timed(lm_problem, name: str):
+def build_timed(lm_problem, name: str, seconds: Optional[float] = None, submitted_wall: Optional[float] = None):
     """`build` ở tiến trình phụ: trả (PlanResult, giây dựng)."""
     t0 = time.monotonic()
-    res = build(lm_problem, name)
+    end = None if seconds is None else chain_deadline(seconds, seconds, submitted_wall if submitted_wall is not None else time.time())
+    with budget(end):
+        res = build(lm_problem, name)
     return res, time.monotonic() - t0
 
 

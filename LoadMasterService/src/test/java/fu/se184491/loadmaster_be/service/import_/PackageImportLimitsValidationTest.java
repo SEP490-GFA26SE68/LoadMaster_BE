@@ -17,7 +17,10 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
 
-/** Biên của các ô số khi nhập file: giá trị ngoài khoảng là lỗi của dòng, kèm tên ô và mã của ô đó. */
+/**
+ * Biên của các ô số khi nhập file: giá trị ngoài khoảng là lỗi của dòng, kèm
+ * tên ô và mã của ô đó.
+ */
 class PackageImportLimitsValidationTest {
 
     private final PackageImportValidatorServiceImpl validator = new PackageImportValidatorServiceImpl(
@@ -53,7 +56,8 @@ class PackageImportLimitsValidationTest {
             "lengthCm, 0.01", "lengthCm, 1500", "widthCm, 0.01", "widthCm, 1500", "heightCm, 0.01", "heightCm, 1500",
             "weightKg, 0.01", "weightKg, 20000",
             "fragilityLevel, 0", "fragilityLevel, 5",
-            "priority, 1", "priority, 4",
+            "priority, 0", "priority, 1",
+            "priority, 4", "priority, 5",
             "maxLayers, 1", "maxLayers, 20",
             "maxTopLoadKg, 0", "maxTopLoadKg, 50000",
             "minSupportRatio, 0", "minSupportRatio, 1",
@@ -71,10 +75,12 @@ class PackageImportLimitsValidationTest {
             "heightCm, 0, IMPORT_INVALID_HEIGHT", "heightCm, 1500.01, IMPORT_INVALID_HEIGHT",
             "weightKg, 0, IMPORT_INVALID_WEIGHT", "weightKg, 20000.01, IMPORT_INVALID_WEIGHT",
             "fragilityLevel, -1, IMPORT_INVALID_FRAGILITY_LEVEL", "fragilityLevel, 6, IMPORT_INVALID_FRAGILITY_LEVEL",
-            "priority, 0, IMPORT_INVALID_PRIORITY", "priority, 5, IMPORT_INVALID_PRIORITY",
+            "priority, -1, IMPORT_INVALID_PRIORITY",
+            "priority, 6, IMPORT_INVALID_PRIORITY",
             "maxLayers, 0, IMPORT_INVALID_MAX_LAYERS", "maxLayers, 21, IMPORT_INVALID_MAX_LAYERS",
             "maxTopLoadKg, -0.01, IMPORT_INVALID_MAX_TOP_LOAD", "maxTopLoadKg, 50000.01, IMPORT_INVALID_MAX_TOP_LOAD",
-            "minSupportRatio, -0.01, IMPORT_INVALID_MIN_SUPPORT_RATIO", "minSupportRatio, 1.01, IMPORT_INVALID_MIN_SUPPORT_RATIO",
+            "minSupportRatio, -0.01, IMPORT_INVALID_MIN_SUPPORT_RATIO",
+            "minSupportRatio, 1.01, IMPORT_INVALID_MIN_SUPPORT_RATIO",
     })
     void rejectsJustOutsideAsRowError(String field, String value, ErrorCode code) {
         ImportPreviewResult result = validator.validate(List.of(row(field, value)), null);

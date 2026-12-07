@@ -271,23 +271,26 @@ public class CompanyServiceTest {
                 .status(fu.se184491.loadmaster_be.constant.billing.SubscriptionStatus.ACTIVE)
                 .build();
 
-        when(companySubscriptionRepository.findByCompanyId(1L)).thenReturn(Optional.of(subscription));
+        when(companySubscriptionRepository.findAllByCompanyIdsWithPlan(java.util.Set.of(1L)))
+                .thenReturn(List.of(subscription));
 
         fu.se184491.loadmaster_be.entity.account.User adminUser = fu.se184491.loadmaster_be.entity.account.User.builder()
                 .id(10L)
+                .company(company)
                 .fullName("Nguyễn Quản Trị")
                 .email("admin@logistics.vn")
                 .phoneNumber("0912345678")
                 .userRoleType(fu.se184491.loadmaster_be.constant.account.UserRole.ADMIN)
                 .build();
 
-        when(userRepository.findByCompanyId(1L)).thenReturn(List.of(adminUser));
+        when(userRepository.findByCompanyIdIn(java.util.Set.of(1L))).thenReturn(List.of(adminUser));
 
         fu.se184491.loadmaster_be.entity.billing.CreditAccount creditAccount = fu.se184491.loadmaster_be.entity.billing.CreditAccount.builder()
                 .company(company)
                 .balance(500)
                 .build();
-        when(creditAccountRepository.findByCompanyId(1L)).thenReturn(Optional.of(creditAccount));
+        when(creditAccountRepository.findAllByCompanyIds(java.util.Set.of(1L)))
+                .thenReturn(List.of(creditAccount));
 
         Page<CompanyResponse> result = companyService.getAllCompanies("logistics", Pageable.unpaged());
 
@@ -303,5 +306,8 @@ public class CompanyServiceTest {
         assertEquals("admin@logistics.vn", res.getAdminEmail());
         assertEquals("0912345678", res.getAdminPhone());
         assertEquals(500, res.getCreditBalance());
+        verify(companySubscriptionRepository).findAllByCompanyIdsWithPlan(java.util.Set.of(1L));
+        verify(creditAccountRepository).findAllByCompanyIds(java.util.Set.of(1L));
+        verify(userRepository).findByCompanyIdIn(java.util.Set.of(1L));
     }
 }

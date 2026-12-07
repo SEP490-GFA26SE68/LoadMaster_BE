@@ -14,17 +14,20 @@ public final class PackageLimits {
     public static final String MAX_WEIGHT_KG = "20000";
     /** Tải trên tối đa (kg) và sức chịu nén mặt trên σ (kg/m²): từ 0 tới giá trị này. */
     public static final String MAX_TOP_LOAD = "50000";
+    public static final String MAX_TOP_LOAD_CAPACITY_KG_M2 = "50000";
 
     public static final int MIN_FRAGILITY_LEVEL = 0;
     public static final int MAX_FRAGILITY_LEVEL = 5;
-    public static final int MIN_PRIORITY = 1;
-    public static final int MAX_PRIORITY = 4;
+    public static final int MIN_PRIORITY = 0;
+    public static final int MAX_PRIORITY = 5;
     public static final int MIN_LAYERS = 1;
     public static final int MAX_LAYERS = 20;
 
     public static final BigDecimal MAX_DIMENSION_CM_VALUE = new BigDecimal(MAX_DIMENSION_CM);
     public static final BigDecimal MAX_WEIGHT_KG_VALUE = new BigDecimal(MAX_WEIGHT_KG);
     public static final BigDecimal MAX_TOP_LOAD_VALUE = new BigDecimal(MAX_TOP_LOAD);
+    public static final BigDecimal MAX_TOP_LOAD_CAPACITY_VALUE =
+        new BigDecimal(MAX_TOP_LOAD_CAPACITY_KG_M2);
 
     private PackageLimits() {
     }
