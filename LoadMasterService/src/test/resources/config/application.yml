@@ -43,6 +43,9 @@ spring:
             client-secret: test-only-client-secret
           keycloak-admin-client:
             client-secret: test-only-client-secret
+  task:
+    scheduling:
+      enabled: false
 
 assistant:
   enabled: false
@@ -60,3 +63,6 @@ app:
     sender-name: LoadMaster Test
     security:
       otp-hmac-secret: test-only-otp-hmac-secret
+  route-optimize:
+    kafka:
+      enabled: false
