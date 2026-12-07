@@ -75,7 +75,9 @@ import static org.mockito.Mockito.when;
         "app.bootstrap.admin.full-name=Test Admin",
         "DEV_ADMIN_EMAIL=admin@test.local",
         "DEV_ADMIN_PASSWORD=test-password",
-        "DEV_ADMIN_FULL_NAME=Test Admin"
+        "DEV_ADMIN_FULL_NAME=Test Admin",
+        "app.route-optimize.kafka.enabled=false",
+        "spring.task.scheduling.enabled=false"
 })
 @Transactional
 @Import(RouteOptimizationServiceIntegrationTest.DatabaseConfig.class)
@@ -112,6 +114,9 @@ class RouteOptimizationServiceIntegrationTest {
 
     @Autowired
     private RouteOptimizationService routeOptimizationService;
+
+    @Autowired
+    private RouteOptimizationJobService routeOptimizationJobService;
 
     // Infrastructure outside this database scenario stays synthetic/offline.
     @MockitoBean
@@ -305,6 +310,14 @@ class RouteOptimizationServiceIntegrationTest {
         assertThrows(
                 RouteOptimizationUnavailableException.class,
                 () -> routeOptimizationService.optimizeRoute(company.getId(), trip.getId()));
+    }
+
+    @Test
+    void submitIsIdempotentForTheSameStopSet() {
+        var first = routeOptimizationJobService.submit(company.getId(), trip.getId(), null);
+        var second = routeOptimizationJobService.submit(company.getId(), trip.getId(), null);
+        assertEquals(first.getJobUuid(), second.getJobUuid());
+        assertEquals("ALREADY_ACCEPTED", second.getMessageCode());
     }
 
     private DeliveryStop persistStop(int sequence, String name, String latitude, String longitude) {

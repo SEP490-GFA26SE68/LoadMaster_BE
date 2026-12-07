@@ -183,3 +183,12 @@ app:
     sender-name: ${BREVO_SENDER_NAME:loadmaster}
     security:
       otp-hmac-secret: ${OTP_HMAC_SECRET}
+  route-optimize:
+    kafka:
+      enabled: ${KAFKA_ENABLED:false}
+      bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+      topic: route.optimize.requested
+    outbox:
+      poll-ms: 2000
+    retry:
+      poll-ms: 5000

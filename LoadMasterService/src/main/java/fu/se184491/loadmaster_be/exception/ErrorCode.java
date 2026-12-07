@@ -349,6 +349,7 @@ public enum ErrorCode {
     ROUTE_SUGGESTION_NOT_FOUND("Không tìm thấy đề xuất đổi tuyến", HttpStatus.NOT_FOUND),
     ROUTE_PLAN_ALREADY_APPROVED("Phương án tuyến này đã được duyệt", HttpStatus.BAD_REQUEST),
     ROUTE_PLAN_NOT_CANDIDATE("Chỉ duyệt được phương án tuyến A · B · C của lần tối ưu", HttpStatus.BAD_REQUEST),
+    ROUTE_OPTIMIZATION_JOB_NOT_FOUND("Không tìm thấy tác vụ tối ưu tuyến", HttpStatus.NOT_FOUND),
 
     // -------------------------------------------------------------------------
     // Partner Contract & Support Guest errors (Sprint 4)

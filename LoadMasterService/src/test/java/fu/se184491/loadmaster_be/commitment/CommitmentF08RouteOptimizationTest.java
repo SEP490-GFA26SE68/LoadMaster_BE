@@ -170,7 +170,7 @@ class CommitmentF08RouteOptimizationTest {
     }
 
     @Test
-    @DisplayName("TC-F08-05 – Goong Maps unavailable: route optimization fails with RouteOptimizationUnavailable, nothing saved")
+    @DisplayName("TC-F08-05 – Goong Maps unavailable: sync run throws RouteOptimizationUnavailable and saves no candidates")
     void tcF08_05_goongUnavailableStopsTheRun() {
         when(tripRepository.findByIdAndCompanyId(10L, 1L)).thenReturn(Optional.of(draftTrip()));
         when(deliveryStopRepository.findByTripIdWithRequirementOrderByStopSequenceAsc(10L)).thenReturn(new ArrayList<>(
