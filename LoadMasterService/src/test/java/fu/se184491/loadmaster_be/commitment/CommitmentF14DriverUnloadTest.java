@@ -166,8 +166,7 @@ class CommitmentF14DriverUnloadTest {
         CargoPackage stillOnTruck = CargoPackage.builder().id(102L).build();
         when(deliveryStopRepository.findById(31L)).thenReturn(Optional.of(stop1));
         when(tripPackageResolver.packagesOfStop(31L)).thenReturn(List.of(unloaded, stillOnTruck));
-        when(unloadConfirmationRepository.existsByCargoPackageId(101L)).thenReturn(true);
-        when(unloadConfirmationRepository.existsByCargoPackageId(102L)).thenReturn(false);
+        when(unloadConfirmationRepository.findConfirmedPackageIds(List.of(101L, 102L))).thenReturn(List.of(101L));
 
         IncompleteStopException error = assertThrows(IncompleteStopException.class, () -> service.completeStop(31L, 8L));
 

@@ -364,3 +364,31 @@ class TestLegacyFixtureIsolationAndGuards:
         db_session.refresh(job)
         assert job.status == 'PENDING'
         assert billing_snapshot(db_session) == before
+
+
+@pytest.mark.parametrize("package_count", [1, 50])
+def test_problem_builder_package_type_selects_are_bounded(db_session, package_count):
+    """Different package types must not create one lazy SELECT for each package."""
+    from sqlalchemy import event
+    for package_id in range(2, package_count + 1):
+        db_session.add(PackageType(id=package_id, type_code=f"TYPE-{package_id}", length=50, width=40, height=30))
+        db_session.add(CargoPackage(id=package_id, order_id=1, package_type_id=package_id, actual_weight_kg=15))
+        db_session.add(DeliveryRequirementPackage(delivery_requirement_id=1, package_id=package_id))
+    db_session.commit()
+    db_session.expire_all()
+    selects = []
+    def record(_conn, _cursor, statement, _parameters, _context, _many):
+        if statement.lstrip().lower().startswith("select"):
+            selects.append(statement.lower())
+    engine = db_session.get_bind()
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        problem = make_offline_runner().build_problem_request_for_trip(101, "MAX_VOLUME_UTIL", 30, db_session)
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+    type_selects = [statement for statement in selects if "from package_types" in statement]
+    print(f"packages={package_count} selects={len(selects)} lazy_package_type_selects={len(type_selects)}")
+    assert len(problem.packages) == package_count
+    assert all((p.l, p.w, p.h, p.weight) == (50, 40, 30, 15) for p in problem.packages)
+    assert len(type_selects) == 0
+    assert len(selects) <= 8
