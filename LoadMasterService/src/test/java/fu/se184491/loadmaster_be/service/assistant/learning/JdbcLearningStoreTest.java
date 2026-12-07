@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.service.assistant.learning;
 
+import fu.se184491.loadmaster_be.helpers.VietnamTime;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
@@ -34,7 +35,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.OffsetDateTime;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -109,13 +110,13 @@ class JdbcLearningStoreTest {
     private long conversation(AssistantChannel channel) {
         jdbc.update("insert into assistant_conversations (public_id, channel, created_at, updated_at)"
                 + " values (?, ?, ?, ?)", "c_" + UUID.randomUUID().toString().substring(0, 12), channel.name(),
-                OffsetDateTime.parse("2026-11-30T02:00:00Z"), OffsetDateTime.parse("2026-11-30T02:00:00Z"));
+                VietnamTime.local(Instant.parse("2026-11-30T02:00:00Z")), VietnamTime.local(Instant.parse("2026-11-30T02:00:00Z")));
         return jdbc.queryForObject("select max(id) from assistant_conversations", Long.class);
     }
 
     private long message(long conversationId, String role, String content) {
         jdbc.update("insert into assistant_messages (conversation_id, role, content, created_at) values (?, ?, ?, ?)",
-                conversationId, role, content, OffsetDateTime.parse("2026-11-30T02:00:00Z"));
+                conversationId, role, content, VietnamTime.local(Instant.parse("2026-11-30T02:00:00Z")));
         return jdbc.queryForObject("select max(id) from assistant_messages", Long.class);
     }
 
@@ -266,8 +267,7 @@ class JdbcLearningStoreTest {
         String stored = (String) row.get("question");
         assertThat(stored.codePointCount(0, stored.length())).isEqualTo(1000);
         assertThat(stored).isEqualTo("ộ😀".repeat(500));
-        assertThat(jdbc.queryForObject("select created_at from assistant_turn_failures", OffsetDateTime.class)
-                .toInstant()).isEqualTo(T0);
+        assertThat(VietnamTime.instant(jdbc.queryForObject("select created_at from assistant_turn_failures", LocalDateTime.class))).isEqualTo(T0);
     }
 
     @Test
@@ -428,9 +428,9 @@ class JdbcLearningStoreTest {
         assertThat(row).containsEntry("message_id", reply).containsEntry("rating", "DOWN")
                 .containsEntry("reason", "MISSING");
         assertThat(row.get("note")).as("đổi ý thì ghi đè cả ghi chú").isNull();
-        assertThat(jdbc.queryForObject("select created_at from assistant_feedback", OffsetDateTime.class).toInstant())
+        assertThat(VietnamTime.instant(jdbc.queryForObject("select created_at from assistant_feedback", LocalDateTime.class)))
                 .isEqualTo(T0);
-        assertThat(jdbc.queryForObject("select updated_at from assistant_feedback", OffsetDateTime.class).toInstant())
+        assertThat(VietnamTime.instant(jdbc.queryForObject("select updated_at from assistant_feedback", LocalDateTime.class)))
                 .isEqualTo(T0.plusSeconds(30));
     }
 
@@ -467,8 +467,8 @@ class JdbcLearningStoreTest {
         long reply = message(conversation(AssistantChannel.APP), "ASSISTANT", "Câu trả lời");
         // Một luồng khác vừa ghi dòng đánh giá đầu tiên giữa lúc "cập nhật" của lượt này thấy 0 dòng và lúc nó chèn
         jdbc.update("insert into assistant_feedback (message_id, rating, reason, note, created_at, updated_at)"
-                        + " values (?, 'UP', null, null, ?, ?)", reply, OffsetDateTime.parse("2026-11-30T03:00:00Z"),
-                OffsetDateTime.parse("2026-11-30T03:00:00Z"));
+                        + " values (?, 'UP', null, null, ?, ?)", reply, VietnamTime.local(Instant.parse("2026-11-30T03:00:00Z")),
+                VietnamTime.local(Instant.parse("2026-11-30T03:00:00Z")));
         JdbcTemplate racing = Mockito.spy(jdbc);
         Mockito.doReturn(0).doCallRealMethod().when(racing)
                 .update(contains("update assistant_feedback"), any(), any(), any(), any(), any());
@@ -509,7 +509,7 @@ class JdbcLearningStoreTest {
         Map<String, Object> decided = only("select * from assistant_cards");
         assertThat(decided).containsEntry("status", "PARTIAL").containsEntry("ok_count", 1)
                 .containsEntry("fail_codes", "[\"TRIP_NOT_EDITABLE\"]");
-        assertThat(jdbc.queryForObject("select decided_at from assistant_cards", OffsetDateTime.class).toInstant())
+        assertThat(VietnamTime.instant(jdbc.queryForObject("select decided_at from assistant_cards", LocalDateTime.class)))
                 .isEqualTo(T0.plusSeconds(20));
     }
 
@@ -614,7 +614,7 @@ class JdbcLearningStoreTest {
     private long messageAt(long conversationId, String role, String content, Instant at, boolean handoffOffered) {
         jdbc.update("insert into assistant_messages (conversation_id, role, content, handoff_offered, created_at)"
                 + " values (?, ?, ?, ?, ?)", conversationId, role, content, handoffOffered,
-                OffsetDateTime.ofInstant(at, java.time.ZoneOffset.UTC));
+                VietnamTime.local(at));
         return jdbc.queryForObject("select max(id) from assistant_messages", Long.class);
     }
 
