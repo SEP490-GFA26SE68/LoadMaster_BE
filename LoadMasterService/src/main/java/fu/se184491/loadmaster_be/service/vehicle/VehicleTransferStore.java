@@ -1,6 +1,7 @@
 package fu.se184491.loadmaster_be.service.vehicle;
 
 import fu.se184491.loadmaster_be.exception.*;
+import fu.se184491.loadmaster_be.helpers.VietnamTime;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -31,9 +32,9 @@ public class VehicleTransferStore {
     }
     public void transition(long id,String next,long actor,UUID key) {
         String fields=switch(next) {
-            case "IN_TRANSIT" -> "departed_by=?,departed_at=clock_timestamp(),departure_key=?";
-            case "COMPLETED" -> "arrived_by=?,arrived_at=clock_timestamp(),arrival_key=?";
-            case "CANCELLED" -> "cancelled_by=?,cancelled_at=clock_timestamp()";
+            case "IN_TRANSIT" -> "departed_by=?,departed_at="+VietnamTime.SQL_NOW+",departure_key=?";
+            case "COMPLETED" -> "arrived_by=?,arrived_at="+VietnamTime.SQL_NOW+",arrival_key=?";
+            case "CANCELLED" -> "cancelled_by=?,cancelled_at="+VietnamTime.SQL_NOW;
             default -> throw new IllegalArgumentException("Unsupported transfer transition");
         };
         if(key==null) sql.update("UPDATE vehicle_warehouse_transfers SET status=?,version=version+1,"+fields+" WHERE id=?",next,actor,id);
@@ -61,6 +62,6 @@ public class VehicleTransferStore {
         return row;
     }
     public void audit(long id,long company,long actor,String old,String next) {
-        sql.update("INSERT INTO audit_logs(user_id,company_id,action_type,entity_name,entity_id,old_values,new_values,created_at) VALUES(?,?,'VEHICLE_TRANSFER','VehicleTransfer',?,jsonb_build_object('status',?::text),jsonb_build_object('status',?::text),clock_timestamp())",actor,company,Long.toString(id),old,next);
+        sql.update("INSERT INTO audit_logs(user_id,company_id,action_type,entity_name,entity_id,old_values,new_values,created_at) VALUES(?,?,'VEHICLE_TRANSFER','VehicleTransfer',?,jsonb_build_object('status',?::text),jsonb_build_object('status',?::text),"+VietnamTime.SQL_NOW+")",actor,company,Long.toString(id),old,next);
     }
 }

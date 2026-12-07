@@ -19,7 +19,7 @@ public interface CompanyAgreementRepository extends JpaRepository<CompanyAgreeme
 
     Optional<CompanyAgreement> findByCompanyIdAndStatus(Long companyId, AgreementStatus status);
 
-    Optional<CompanyAgreement> findFirstByCompanyIdOrderByCreatedAtDesc(Long companyId);
+    Optional<CompanyAgreement> findFirstByCompanyIdOrderByCreatedAtDescIdDesc(Long companyId);
 
     List<CompanyAgreement> findByStatusAndDeadlineAtBefore(AgreementStatus status, LocalDateTime deadline);
 

@@ -86,6 +86,7 @@ class TripStatusServiceIntegrationTest {
             try (var input = getClass().getResourceAsStream(resource)) {
                 org.junit.jupiter.api.Assertions.assertNotNull(input);
                 sql.execute(new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+                fu.se184491.loadmaster_be.support.TimestampMigration.apply(sql);
             }
         }
     }

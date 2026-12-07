@@ -128,7 +128,7 @@ public class CompanyAgreementServiceImpl implements CompanyAgreementService {
         }
 
         CompanyAgreement agreement = agreementRepository
-                .findFirstByCompanyIdOrderByCreatedAtDesc(currentUser.getCompany().getId())
+                .findFirstByCompanyIdOrderByCreatedAtDescIdDesc(currentUser.getCompany().getId())
                 .orElseThrow(() -> new AppException(ErrorCode.AGREEMENT_NOT_FOUND));
 
         return toResponse(agreement);
@@ -141,7 +141,7 @@ public class CompanyAgreementServiceImpl implements CompanyAgreementService {
         }
 
         CompanyAgreement agreement = agreementRepository
-                .findFirstByCompanyIdOrderByCreatedAtDesc(currentUser.getCompany().getId())
+                .findFirstByCompanyIdOrderByCreatedAtDescIdDesc(currentUser.getCompany().getId())
                 .orElseThrow(() -> new AppException(ErrorCode.AGREEMENT_NOT_FOUND));
 
         if (agreement.getStatus() == AgreementStatus.SIGNED) {
@@ -212,7 +212,7 @@ public class CompanyAgreementServiceImpl implements CompanyAgreementService {
     @Transactional(readOnly = true)
     public CompanyAgreementResponse getCompanyAgreement(Long companyId) {
         CompanyAgreement agreement = agreementRepository
-                .findFirstByCompanyIdOrderByCreatedAtDesc(companyId)
+                .findFirstByCompanyIdOrderByCreatedAtDescIdDesc(companyId)
                 .orElseThrow(() -> new AppException(ErrorCode.AGREEMENT_NOT_FOUND));
 
         return toResponse(agreement);

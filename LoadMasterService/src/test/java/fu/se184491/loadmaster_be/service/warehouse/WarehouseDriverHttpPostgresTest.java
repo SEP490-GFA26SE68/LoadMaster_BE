@@ -164,6 +164,7 @@ class WarehouseDriverHttpPostgresTest {
             try(var input=WarehouseDriverHttpPostgresTest.class.getResourceAsStream(resource)) {
                 assertNotNull(input);
                 sql.execute(new String(input.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8));
+                fu.se184491.loadmaster_be.support.TimestampMigration.apply(sql);
             }
         }
         Tomcat.addServlet(web,"dispatcher",new DispatcherServlet(context)).setLoadOnStartup(1);
@@ -191,7 +192,7 @@ class WarehouseDriverHttpPostgresTest {
         String stamp=new fu.se184491.loadmaster_be.converter.InstantToStringConverter().convertToDatabaseColumn(Instant.parse("2026-11-11T00:00:00Z"));
         for(long id:new long[]{7,8,9,10,17,18,19,28}){
             String role=Set.of(7L,17L).contains(id)?"DISPATCHER":Set.of(8L,18L,28L).contains(id)?"DRIVER":"WAREHOUSE_WORKER";
-            sql.update("INSERT INTO users(id,company_id,keycloak_id,email,full_name,user_role_type,status,created_at,updated_at) VALUES(?,?,?,?,?,?,'ACTIVE',?,?)",
+            sql.update("INSERT INTO users(id,company_id,keycloak_id,email,full_name,user_role_type,status,created_at,updated_at) VALUES(?,?,?,?,?,?,'ACTIVE',CAST(? AS timestamp),CAST(? AS timestamp))",
                 id,id>=17 && id!=28?2:1,"step6-"+id,id+"@example.test","Fixture "+id,role,stamp,stamp);
         }
         var data=json.readTree(Files.readString(Path.of("src/test/resources/warehouse-step6/plan.json")));

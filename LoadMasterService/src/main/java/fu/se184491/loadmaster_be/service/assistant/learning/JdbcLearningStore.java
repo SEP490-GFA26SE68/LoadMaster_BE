@@ -1,6 +1,7 @@
 package fu.se184491.loadmaster_be.service.assistant.learning;
 
 import fu.se184491.loadmaster_be.constant.assistant.AssistantChannel;
+import fu.se184491.loadmaster_be.helpers.VietnamTime;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
@@ -16,8 +17,7 @@ import tools.jackson.databind.json.JsonMapper;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -80,13 +80,13 @@ public class JdbcLearningStore implements LearningStore {
               join assistant_messages m on m.id = f.message_id
               join assistant_conversations c on c.id = m.conversation_id
              where f.rating = 'DOWN' and f.updated_at >= ?
-             order by f.updated_at desc
+             order by f.updated_at desc, f.id desc
              limit ?""";
     private static final String WEAK_FAILURE_SQL = """
             select error_code as reason, created_at as happened_at, channel, question
               from assistant_turn_failures
              where created_at >= ?
-             order by created_at desc
+             order by created_at desc, id desc
              limit ?""";
 
     /** Tin trợ lý mời chuyển nhân viên; tin đã bị chấm DOWN thì đã nằm ở {@link #WEAK_DOWN_SQL}, không liệt kê hai lần. */
@@ -99,7 +99,7 @@ public class JdbcLearningStore implements LearningStore {
               join assistant_conversations c on c.id = m.conversation_id
              where m.role = 'ASSISTANT' and m.handoff_offered = true and m.created_at >= ?
                and not exists (select 1 from assistant_feedback f where f.message_id = m.id and f.rating = 'DOWN')
-             order by m.created_at desc
+             order by m.created_at desc, m.id desc
              limit ?""";
 
     private final JdbcTemplate jdbc;
@@ -209,14 +209,14 @@ public class JdbcLearningStore implements LearningStore {
                         + " question, error_code, duration_ms, tokens, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 failure.conversationId(), failure.userId(), failure.companyId(), failure.channel().name(),
                 cut(failure.question(), QUESTION_MAX_CHARS), cut(failure.errorCode(), CODE_MAX_CHARS),
-                clampToInt(failure.durationMs()), clampToInt(failure.tokens()), utc(failure.at())));
+                clampToInt(failure.durationMs()), clampToInt(failure.tokens()), local(failure.at())));
     }
 
     @Override
     public void card(String cardId, long messageId, String type, String tripCode, int itemCount, Instant at) {
         attempt(() -> jdbc.update("insert into assistant_cards (card_id, message_id, type, trip_code, item_count, status,"
                         + " created_at) values (?, ?, ?, ?, ?, 'OPEN', ?)",
-                cardId, messageId, cut(type, 40), cut(tripCode, 60), itemCount, utc(at)));
+                cardId, messageId, cut(type, 40), cut(tripCode, 60), itemCount, local(at)));
     }
 
     @Override
@@ -224,7 +224,7 @@ public class JdbcLearningStore implements LearningStore {
         attempt(() -> jdbc.update("update assistant_cards set status = ?, ok_count = ?, fail_codes = ?, decided_at = ?"
                         + " where card_id = ? and status = 'OPEN'",
                 status, okCount, failCodes == null || failCodes.isEmpty() ? null : JSON.writeValueAsString(failCodes),
-                utc(at), cardId));
+                local(at), cardId));
     }
 
     @Override
@@ -235,7 +235,7 @@ public class JdbcLearningStore implements LearningStore {
         try {
             String keptReason = rating == Rating.DOWN && reason != null ? reason.name() : null;
             String keptNote = note == null || note.isBlank() ? null : cut(note.strip(), NOTE_MAX_CHARS);
-            OffsetDateTime when = utc(at);
+            LocalDateTime when = local(at);
             try {
                 writes.executeWithoutResult(status -> upsertFeedback(messageId, rating.name(), keptReason, keptNote, when));
             } catch (DuplicateKeyException firstRatingRaced) {
@@ -250,7 +250,7 @@ public class JdbcLearningStore implements LearningStore {
     }
 
     /** Cập nhật dòng của tin, chưa có thì chèn (SQL thuần, chạy được cả trên PostgreSQL lẫn H2). */
-    private void upsertFeedback(long messageId, String rating, String reason, String note, OffsetDateTime when) {
+    private void upsertFeedback(long messageId, String rating, String reason, String note, LocalDateTime when) {
         int updated = jdbc.update("update assistant_feedback set rating = ?, reason = ?, note = ?, updated_at = ?"
                 + " where message_id = ?", rating, reason, note, when, messageId);
         if (updated == 0) {
@@ -285,7 +285,7 @@ public class JdbcLearningStore implements LearningStore {
         if (!available()) {
             return Signals.NONE;
         }
-        OffsetDateTime from = utc(since);
+        LocalDateTime from = local(since);
         return reads.execute(status -> jdbc.queryForObject("""
                 select (select count(*) from assistant_feedback where rating = 'UP' and updated_at >= ?),
                        (select count(*) from assistant_feedback where rating = 'DOWN' and updated_at >= ?),
@@ -302,7 +302,7 @@ public class JdbcLearningStore implements LearningStore {
         if (limit <= 0 || !available()) {
             return List.of();
         }
-        OffsetDateTime from = utc(since);
+        LocalDateTime from = local(since);
         List<WeakQuestion> found = reads.execute(status -> {
             List<WeakQuestion> all = new ArrayList<>(jdbc.query(WEAK_DOWN_SQL, weak(WeakKind.DOWN), from, limit));
             all.addAll(jdbc.query(WEAK_FAILURE_SQL, weak(WeakKind.FAILURE), from, limit));
@@ -316,7 +316,7 @@ public class JdbcLearningStore implements LearningStore {
         if (!available()) {
             return Activity.NONE;
         }
-        OffsetDateTime from = utc(since);
+        LocalDateTime from = local(since);
         return reads.execute(status -> jdbc.queryForObject("""
                 select (select count(*) from assistant_messages where role = 'ASSISTANT' and created_at >= ?),
                        (select count(*) from assistant_turn_failures where created_at >= ?),
@@ -330,23 +330,24 @@ public class JdbcLearningStore implements LearningStore {
         if (limit <= 0 || !available()) {
             return List.of();
         }
-        OffsetDateTime from = utc(since);
+        LocalDateTime from = local(since);
         return reads.execute(status -> jdbc.query(HANDOFF_SQL, (rs, row) -> new WeakQuestion(WeakKind.HANDOFF,
                 rs.getString("question"), rs.getString("reply"), null,
-                rs.getObject("happened_at", OffsetDateTime.class).toInstant(),
+                VietnamTime.instant(rs.getObject("happened_at", LocalDateTime.class)),
                 AssistantChannel.valueOf(rs.getString("channel"))), from, limit));
     }
 
     private static RowMapper<WeakQuestion> weak(WeakKind kind) {
         return (rs, row) -> new WeakQuestion(kind, rs.getString("question"),
                 kind == WeakKind.DOWN ? rs.getString("reply") : null, rs.getString("reason"),
-                rs.getObject("happened_at", OffsetDateTime.class).toInstant(), AssistantChannel.valueOf(rs.getString("channel")));
+                VietnamTime.instant(rs.getObject("happened_at", LocalDateTime.class)), AssistantChannel.valueOf(rs.getString("channel")));
     }
 
     // ---- Tiện ích ----
 
-    private static OffsetDateTime utc(Instant at) {
-        return OffsetDateTime.ofInstant(at, ZoneOffset.UTC);
+    /** Cột thời gian là giờ VN, không múi giờ (V71). */
+    private static LocalDateTime local(Instant at) {
+        return VietnamTime.local(at);
     }
 
     /** Cắt theo ký tự (code point), không theo đơn vị UTF-16: ký tự ngoài mặt phẳng cơ bản không bị chẻ đôi. */

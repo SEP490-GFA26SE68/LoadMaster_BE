@@ -15,7 +15,6 @@ import fu.se184491.loadmaster_be.entity.billing.CompanySubscription;
 import fu.se184491.loadmaster_be.entity.billing.Invoice;
 import fu.se184491.loadmaster_be.entity.billing.SubscriptionPlan;
 import fu.se184491.loadmaster_be.entity.company.Company;
-import fu.se184491.loadmaster_be.entity.support.SupportTicket;
 import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.repository.billing.CompanySubscriptionRepository;
 import fu.se184491.loadmaster_be.repository.billing.SubscriptionPlanRepository;
@@ -119,20 +118,16 @@ public class SubscriptionServiceTest {
     }
 
     @Test
-    @DisplayName("CompanySubscription & SubscriptionCurrentResponse - startedAt and expiresAt use yyyy-MM-dd HH:mm:ss format, DB Check constraints, and truncate to seconds")
+    @DisplayName("CompanySubscription & SubscriptionCurrentResponse - startedAt and expiresAt are timestamp(0) columns (V71), JSON yyyy-MM-dd HH:mm:ss, truncated to seconds")
     void testCompanySubscriptionTimestampsFormattedAsSeconds() throws Exception {
         Field startedAtField = CompanySubscription.class.getDeclaredField("startedAt");
         Field expiresAtField = CompanySubscription.class.getDeclaredField("expiresAt");
 
-        Convert startedConvert = startedAtField.getAnnotation(Convert.class);
-        Convert expiresConvert = expiresAtField.getAnnotation(Convert.class);
-        assertNotNull(startedConvert, "CompanySubscription.startedAt must have @Convert");
-        assertNotNull(expiresConvert, "CompanySubscription.expiresAt must have @Convert");
-        assertEquals(SupportTicket.LocalDateTimeSecondsConverter.class, startedConvert.converter());
-        assertEquals(SupportTicket.LocalDateTimeSecondsConverter.class, expiresConvert.converter());
-
-        assertNotNull(startedAtField.getAnnotation(Check.class), "startedAt must have @Check constraint");
-        assertNotNull(expiresAtField.getAnnotation(Check.class), "expiresAt must have @Check constraint");
+        // V71: cột timestamp(0) giờ VN, không còn bộ chuyển chuỗi hay ràng buộc định dạng chuỗi
+        assertNull(startedAtField.getAnnotation(Convert.class), "startedAt is a temporal column");
+        assertNull(expiresAtField.getAnnotation(Convert.class), "expiresAt is a temporal column");
+        assertNull(startedAtField.getAnnotation(Check.class), "No string-format check on startedAt");
+        assertNull(expiresAtField.getAnnotation(Check.class), "No string-format check on expiresAt");
         assertNotNull(CompanySubscription.class.getAnnotation(Check.class), "CompanySubscription class must have expires_at >= started_at @Check");
 
         Field dtoStartedAt = SubscriptionCurrentResponse.class.getDeclaredField("startedAt");

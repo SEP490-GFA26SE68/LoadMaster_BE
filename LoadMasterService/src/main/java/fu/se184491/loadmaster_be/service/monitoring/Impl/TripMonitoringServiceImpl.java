@@ -340,7 +340,7 @@ public class TripMonitoringServiceImpl implements TripMonitoringService {
     private TripMonitoringResponse assemble(Trip trip) {
 
         GpsTracking latestGps = gpsTrackingRepository
-                .findFirstByTripIdOrderByRecordedAtDesc(trip.getId())
+                .findFirstByTripIdOrderByRecordedAtDescIdDesc(trip.getId())
                 .orElse(null);
 
         return assemble(trip, latestGps);

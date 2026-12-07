@@ -113,7 +113,7 @@ class GuestRegistrationServiceTest {
         when(userRepository.existsByEmail("guest@company.com")).thenReturn(false);
         when(companyRepository.existsByCompanyCode("ABC_LOG")).thenReturn(false);
         when(companyRepository.existsByTaxCode("0101234567")).thenReturn(false);
-        when(sessionRepository.findFirstByEmailAndStatusInOrderByCreatedAtDesc(eq("guest@company.com"), anyList()))
+        when(sessionRepository.findFirstByEmailAndStatusInOrderByCreatedAtDescIdDesc(eq("guest@company.com"), anyList()))
                 .thenReturn(Optional.empty());
         when(otpHasher.hash(eq("guest@company.com"), anyString())).thenReturn("hashed_otp");
         when(sessionRepository.save(any(GuestRegistrationSession.class))).thenAnswer(invocation -> {

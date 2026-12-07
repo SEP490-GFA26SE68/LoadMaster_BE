@@ -199,7 +199,8 @@ class KnowledgeServiceTest {
         assertThat(first.updatedAt()).isAfter(created.updatedAt());
         assertThat(second.updatedAt()).isAfter(first.updatedAt());
         assertThat(third.updatedAt()).isAfter(second.updatedAt());
-        assertThat(third.updatedAt()).as("chỉ nhích từng micro giây, không nhảy xa").isBefore(T0.plusMillis(1));
+        // Cột chỉ giữ tới giây (V71): mỗi lần ghi nhích đúng một giây, không nhảy xa
+        assertThat(third.updatedAt()).as("chỉ nhích từng giây, không nhảy xa").isEqualTo(T0.plusSeconds(3));
         // Đồng hồ lùi lại cũng không làm phiên bản lùi theo
         clock.set(T0.minusSeconds(60));
         KnowledgeItemResponse afterTheClockWentBack = service.reject(id, SUPPORTER);
@@ -207,13 +208,14 @@ class KnowledgeServiceTest {
     }
 
     @Test
-    void theVersionIsStoredInMicrosecondsSoItReadsBackTheSameCharactersAsWritten() {
+    void theVersionIsStoredInSecondsSoItReadsBackTheSameCharactersAsWritten() {
         clock.set(T0.plusNanos(123_456_789));
 
         KnowledgeItemResponse created = draft("Một");
 
-        assertThat(created.updatedAt()).isEqualTo(T0.plusNanos(123_456_000));
-        assertThat(created.createdAt()).isEqualTo(T0.plusNanos(123_456_000));
+        // Cột thời gian không giữ phần lẻ giây (V71): ghi đã cắt về giây nên đọc lại đúng giá trị đã ghi
+        assertThat(created.updatedAt()).isEqualTo(T0);
+        assertThat(created.createdAt()).isEqualTo(T0);
         assertThat(versionOf(created.id())).isEqualTo(created.updatedAt().toString());
         // Chuỗi đọc ra dùng ngay được để duyệt
         assertThat(service.approve(created.id(), created.updatedAt().toString(), SUPPORTER).status()).isEqualTo("APPROVED");

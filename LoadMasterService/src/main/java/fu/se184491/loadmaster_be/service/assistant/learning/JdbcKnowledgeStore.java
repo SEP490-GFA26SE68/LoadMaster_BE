@@ -2,6 +2,7 @@ package fu.se184491.loadmaster_be.service.assistant.learning;
 
 import fu.se184491.loadmaster_be.constant.assistant.AssistantChannel;
 import fu.se184491.loadmaster_be.constant.assistant.KnowledgeStatus;
+import fu.se184491.loadmaster_be.helpers.VietnamTime;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -14,8 +15,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.sql.PreparedStatement;
 import java.sql.Types;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
+import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Objects;
@@ -26,9 +26,9 @@ import java.util.Optional;
  * {@link JdbcLearningStore}. Mọi thao tác chạy trong {@link TransactionTemplate} (dùng lại kết nối của EntityManager mà
  * request đang giữ) có hạn giờ; khác {@link JdbcLearningStore}, lỗi không bị nuốt: người duyệt cần biết lần ghi không thành.
  *
- * <p>Giờ ghi vào bảng luôn cắt về micro giây (độ chính xác của PostgreSQL), và {@code updated_at} luôn tăng thật sự sau mỗi
- * lần ghi nên dùng được làm phiên bản của hàng: chuỗi trả cho người dùng đọc lại đúng từng chữ số, hai lần ghi liền nhau
- * trong cùng một micro giây vẫn cho hai phiên bản khác nhau.
+ * <p>Cột thời gian là giờ VN, không phần lẻ giây (V71): giờ ghi vào bảng luôn cắt về giây, và {@code updated_at} luôn tăng
+ * thật sự sau mỗi lần ghi nên dùng được làm phiên bản của hàng: chuỗi trả cho người dùng đọc lại đúng từng chữ số, hai lần ghi
+ * liền nhau trong cùng một giây vẫn cho hai phiên bản khác nhau.
  */
 @Component
 public class JdbcKnowledgeStore implements KnowledgeStore {
@@ -43,9 +43,9 @@ public class JdbcKnowledgeStore implements KnowledgeStore {
     private static final RowMapper<Entry> ENTRY = (rs, row) -> new Entry(rs.getLong("id"),
             KnowledgeStatus.valueOf(rs.getString("status")), AssistantChannel.valueOf(rs.getString("audience")),
             rs.getString("title"), rs.getString("body"), rs.getString("eval_question"), rs.getString("eval_expect"),
-            rs.getInt("source_count"), rs.getObject("created_by", Long.class), instant(rs.getObject("created_at", OffsetDateTime.class)),
-            rs.getObject("decided_by", Long.class), instant(rs.getObject("decided_at", OffsetDateTime.class)),
-            instant(rs.getObject("updated_at", OffsetDateTime.class)));
+            rs.getInt("source_count"), rs.getObject("created_by", Long.class), instant(rs.getObject("created_at", LocalDateTime.class)),
+            rs.getObject("decided_by", Long.class), instant(rs.getObject("decided_at", LocalDateTime.class)),
+            instant(rs.getObject("updated_at", LocalDateTime.class)));
 
     private final JdbcTemplate jdbc;
     private final LearningStore learning;
@@ -109,7 +109,7 @@ public class JdbcKnowledgeStore implements KnowledgeStore {
                         int sourceCount, Long createdBy, Instant now) {
         return Objects.requireNonNull(writes.execute(tx -> {
             KeyHolder key = new GeneratedKeyHolder();
-            OffsetDateTime when = utc(micros(now));
+            LocalDateTime when = local(seconds(now));
             jdbc.update(connection -> {
                 PreparedStatement insert = connection.prepareStatement("insert into assistant_knowledge (status, audience,"
                         + " title, body, eval_question, eval_expect, source_count, created_by, created_at, updated_at)"
@@ -148,7 +148,7 @@ public class JdbcKnowledgeStore implements KnowledgeStore {
             int updated = jdbc.update("update assistant_knowledge set status = 'DRAFT', audience = ?, title = ?, body = ?,"
                             + " eval_question = ?, eval_expect = ?, decided_by = null, decided_at = null, updated_at = ?"
                             + " where id = ? and updated_at = ?", audience.name(), title, body, evalQuestion, evalExpect,
-                    utc(nextVersion(current.updatedAt(), now)), id, utc(current.updatedAt()));
+                    local(nextVersion(current.updatedAt(), now)), id, local(current.updatedAt()));
             return updated == 0 ? lost(id) : new Decision(Result.DONE, findIn(id));
         }));
     }
@@ -172,7 +172,7 @@ public class JdbcKnowledgeStore implements KnowledgeStore {
             }
             int updated = jdbc.update("update assistant_knowledge set status = 'APPROVED', decided_by = ?, decided_at = ?,"
                             + " updated_at = ? where id = ? and status = 'DRAFT' and updated_at = ? and audience = ?",
-                    decidedBy, utc(micros(now)), utc(nextVersion(current.updatedAt(), now)), id, utc(current.updatedAt()),
+                    decidedBy, local(seconds(now)), local(nextVersion(current.updatedAt(), now)), id, local(current.updatedAt()),
                     current.audience().name());
             return updated == 0 ? lost(id) : new Decision(Result.DONE, findIn(id));
         }));
@@ -191,7 +191,7 @@ public class JdbcKnowledgeStore implements KnowledgeStore {
             // Điều kiện trạng thái và phiên bản ở cả câu UPDATE: hai người cùng bấm trên cùng một mục thì chỉ một người thắng
             int updated = jdbc.update("update assistant_knowledge set status = ?, decided_by = ?, decided_at = ?,"
                             + " updated_at = ? where id = ? and status = ? and updated_at = ?", to.name(), decidedBy,
-                    utc(micros(now)), utc(nextVersion(current.updatedAt(), now)), id, from.name(), utc(current.updatedAt()));
+                    local(seconds(now)), local(nextVersion(current.updatedAt(), now)), id, from.name(), local(current.updatedAt()));
             return updated == 0 ? lost(id) : new Decision(Result.DONE, findIn(id));
         }));
     }
@@ -214,22 +214,22 @@ public class JdbcKnowledgeStore implements KnowledgeStore {
         return new Decision(findIn(id) == null ? Result.NOT_FOUND : Result.WRONG_STATE, null);
     }
 
-    /** Phiên bản mới: giờ hiện tại (micro giây), nhưng luôn lớn hơn hẳn phiên bản cũ dù đồng hồ đứng yên hay lùi. */
+    /** Phiên bản mới: giờ hiện tại (giây), nhưng luôn lớn hơn hẳn phiên bản cũ dù đồng hồ đứng yên hay lùi. */
     private static Instant nextVersion(Instant current, Instant now) {
-        Instant candidate = micros(now);
-        return candidate.isAfter(current) ? candidate : current.plus(1, ChronoUnit.MICROS);
+        Instant candidate = seconds(now);
+        return candidate.isAfter(current) ? candidate : current.plus(1, ChronoUnit.SECONDS);
     }
 
-    /** PostgreSQL chỉ giữ micro giây: cắt trước khi ghi để đọc lại ra đúng giá trị đã ghi. */
-    private static Instant micros(Instant at) {
-        return at.truncatedTo(ChronoUnit.MICROS);
+    /** Cột chỉ giữ tới giây (V71): cắt trước khi ghi để đọc lại ra đúng giá trị đã ghi. */
+    private static Instant seconds(Instant at) {
+        return at.truncatedTo(ChronoUnit.SECONDS);
     }
 
-    private static OffsetDateTime utc(Instant at) {
-        return OffsetDateTime.ofInstant(at, ZoneOffset.UTC);
+    private static LocalDateTime local(Instant at) {
+        return VietnamTime.local(at);
     }
 
-    private static Instant instant(OffsetDateTime at) {
-        return at == null ? null : at.toInstant();
+    private static Instant instant(LocalDateTime at) {
+        return VietnamTime.instant(at);
     }
 }

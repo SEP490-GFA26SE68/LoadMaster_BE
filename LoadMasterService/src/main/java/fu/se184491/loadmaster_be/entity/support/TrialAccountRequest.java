@@ -102,14 +102,10 @@ public class TrialAccountRequest {
     @JoinColumn(name = "created_company_id")
     private Company createdCompany;
 
-    @Convert(converter = LocalDateTimeSecondsConverter.class)
-    @Column(name = "created_at", nullable = false, length = 19, columnDefinition = "varchar(19)")
-    @Check(name = "trial_account_requests_created_at_check", constraints = "created_at ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01]) ([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$'")
+    @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
-    @Convert(converter = LocalDateTimeSecondsConverter.class)
-    @Column(name = "resolved_at", length = 19, columnDefinition = "varchar(19)")
-    @Check(name = "trial_account_requests_resolved_at_check", constraints = "resolved_at IS NULL OR resolved_at ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01]) ([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$'")
+    @Column(name = "resolved_at")
     private LocalDateTime resolvedAt;
 
     @PrePersist

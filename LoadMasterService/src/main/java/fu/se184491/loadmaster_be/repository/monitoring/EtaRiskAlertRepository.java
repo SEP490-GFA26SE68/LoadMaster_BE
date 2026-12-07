@@ -19,7 +19,7 @@ public interface EtaRiskAlertRepository extends JpaRepository<EtaRiskAlert, Long
 
     List<EtaRiskAlert> findByTripIdOrderByCreatedAtAsc(Long tripId);
 
-    Optional<EtaRiskAlert> findFirstByTripIdAndStopIdAndStatusOrderByCreatedAtDesc(
+    Optional<EtaRiskAlert> findFirstByTripIdAndStopIdAndStatusOrderByCreatedAtDescIdDesc(
             Long tripId,
             Long stopId,
             DeadlineStatus status

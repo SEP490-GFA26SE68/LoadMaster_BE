@@ -77,7 +77,7 @@ public class GpsTrackingServiceImpl implements GpsTrackingService {
     @Transactional(readOnly = true)
     public LocationPointResponse getLatestLocation(String tripIdOrCode, Long companyId) {
         Trip trip = tripLookupHelper.requireTrip(tripIdOrCode, companyId);
-        return gpsTrackingRepository.findFirstByTripIdOrderByRecordedAtDesc(trip.getId())
+        return gpsTrackingRepository.findFirstByTripIdOrderByRecordedAtDescIdDesc(trip.getId())
                 .map(this::toResponse)
                 .orElse(null);
     }

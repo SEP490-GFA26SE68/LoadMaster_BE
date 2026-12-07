@@ -112,7 +112,7 @@ public class GuestRegistrationServiceImpl implements GuestRegistrationService {
         );
 
         GuestRegistrationSession session = sessionRepository
-                .findFirstByEmailAndStatusInOrderByCreatedAtDesc(email, pendingStatuses)
+                .findFirstByEmailAndStatusInOrderByCreatedAtDescIdDesc(email, pendingStatuses)
                 .orElse(null);
 
         String otp = String.format("%06d", RANDOM.nextInt(1_000_000));

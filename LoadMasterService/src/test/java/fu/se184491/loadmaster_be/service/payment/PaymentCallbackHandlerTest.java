@@ -255,14 +255,15 @@ public class PaymentCallbackHandlerTest {
         var updatedField = PaymentTransaction.class.getDeclaredField("updatedAt");
         var createdCol = createdField.getAnnotation(jakarta.persistence.Column.class);
         var updatedCol = updatedField.getAnnotation(jakarta.persistence.Column.class);
-        assertEquals("varchar(19)", createdCol.columnDefinition());
+        // V71: cột timestamp(0) giờ VN theo kiểu mặc định của Hibernate, không còn varchar(19) hay ràng buộc định dạng chuỗi
+        assertEquals("", createdCol.columnDefinition());
         assertFalse(createdCol.nullable());
         assertFalse(createdCol.updatable());
-        assertEquals("varchar(19)", updatedCol.columnDefinition());
+        assertEquals("", updatedCol.columnDefinition());
         assertFalse(updatedCol.nullable());
 
-        assertNotNull(createdField.getAnnotation(org.hibernate.annotations.Check.class));
-        assertNotNull(updatedField.getAnnotation(org.hibernate.annotations.Check.class));
+        assertNull(createdField.getAnnotation(org.hibernate.annotations.Check.class));
+        assertNull(updatedField.getAnnotation(org.hibernate.annotations.Check.class));
         assertNotNull(PaymentTransaction.class.getAnnotation(org.hibernate.annotations.Check.class));
     }
 
