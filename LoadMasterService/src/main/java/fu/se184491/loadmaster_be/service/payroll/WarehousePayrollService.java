@@ -2,7 +2,6 @@ package fu.se184491.loadmaster_be.service.payroll;
 
 import fu.se184491.loadmaster_be.dto.request.payroll.CompanyWarehousePayrollRateRequest;
 import fu.se184491.loadmaster_be.dto.request.payroll.WarehouseBaseSalaryRequest;
-import fu.se184491.loadmaster_be.dto.request.payroll.WarehousePayrollLineRequest;
 import fu.se184491.loadmaster_be.dto.request.payroll.WarehousePayrollPenaltyRequest;
 import fu.se184491.loadmaster_be.dto.response.payroll.CompanyWarehousePayrollRateResponse;
 import fu.se184491.loadmaster_be.dto.response.payroll.WarehouseBaseSalaryResponse;
@@ -34,8 +33,6 @@ public interface WarehousePayrollService {
 
     WarehousePayrollPeriodResponse unlockPeriod(Long companyId, String period);
 
-    WarehousePayrollPeriodResponse updateLine(
-            Long companyId, String period, Long workerId, WarehousePayrollLineRequest request);
 
     WarehousePayrollPeriodResponse setWarehousePenalty(
             Long companyId, String period, Long workerId, WarehousePayrollPenaltyRequest request);

@@ -6,7 +6,6 @@ import fu.se184491.loadmaster_be.constant.account.UserStatus;
 import fu.se184491.loadmaster_be.constant.payroll.PayrollPeriodStatus;
 import fu.se184491.loadmaster_be.dto.request.payroll.CompanyWarehousePayrollRateRequest;
 import fu.se184491.loadmaster_be.dto.request.payroll.WarehouseBaseSalaryRequest;
-import fu.se184491.loadmaster_be.dto.request.payroll.WarehousePayrollLineRequest;
 import fu.se184491.loadmaster_be.dto.request.payroll.WarehousePayrollPenaltyRequest;
 import fu.se184491.loadmaster_be.dto.response.payroll.CompanyWarehousePayrollRateResponse;
 import fu.se184491.loadmaster_be.dto.response.payroll.WarehouseBaseSalaryResponse;
@@ -246,7 +245,7 @@ public class WarehousePayrollServiceImpl implements WarehousePayrollService {
         if (payrollPeriod.getId() != null) {
             for (WarehousePayroll line : payrollPeriod.getWorkerPayrolls()) {
                 preserved.put(line.getWorker().getId(),
-                        new LineInputs(line.isKpiAchieved(), penaltyOf(line), line.getPenaltyNote()));
+                        new LineInputs(penaltyOf(line), line.getPenaltyNote()));
             }
             payrollPeriod.getWorkerPayrolls().clear();
             periodRepository.flush();
@@ -300,35 +299,19 @@ public class WarehousePayrollServiceImpl implements WarehousePayrollService {
 
     /**
      * Lương tháng = lương cứng + kg đã xếp × đơn giá + thưởng KPI - tiền phạt.
-     * Lần tính đầu KPI theo tổng kg; tính lại giữ KPI quản lý đã chấm và tiền phạt đã nhập.
+     * KPI luôn tính theo tổng kg; tính lại giữ tiền phạt đã nhập.
      */
     private void settle(WarehousePayroll payroll, CompanyWarehousePayrollRate rate, LineInputs preserved) {
         payroll.getTrips().forEach(line -> line.setLoadedKg(line.getLoadedKg().setScale(3, RoundingMode.HALF_UP)));
         BigDecimal loadedKg = payroll.getLoadedKg().setScale(3, RoundingMode.HALF_UP);
         BigDecimal loadedAmount = PayrollMath.loadedAmount(loadedKg, rate.getRateVndPerKg());
-        BigDecimal target = rate.getKpiTargetKg();
-        boolean achieved;
-        if (target == null) {
-            achieved = false;
-        } else if (preserved != null) {
-            achieved = preserved.kpiAchieved();
-        } else {
-            achieved = loadedKg.compareTo(target) >= 0;
-        }
-        BigDecimal bonus = achieved && rate.getKpiBonusVnd() != null
-                ? rate.getKpiBonusVnd().setScale(0, RoundingMode.HALF_UP)
-                : BigDecimal.ZERO;
-        if (bonus.signum() < 0) throw new AppException(ErrorCode.PAYROLL_INVALID_AMOUNT);
         payroll.setLoadedKg(loadedKg);
         payroll.setLoadedAmountVnd(loadedAmount);
-        payroll.setKpiAchieved(achieved);
-        payroll.setKpiBonusVnd(bonus);
         if (preserved != null) {
             payroll.setPenaltyVnd(preserved.penaltyVnd());
             payroll.setPenaltyNote(preserved.penaltyNote());
         }
-        payroll.setTotalSalaryVnd(PayrollMath.netSalary(
-                payroll.getBaseSalaryVnd(), loadedAmount, BigDecimal.ZERO, bonus, penaltyOf(payroll)));
+        applyKpi(payroll, rate);
     }
 
     /** Khối lượng thật của kiện nếu đã cân, không thì khối lượng kế hoạch theo loại kiện (như phương án xếp). */
@@ -416,17 +399,6 @@ public class WarehousePayrollServiceImpl implements WarehousePayrollService {
     }
 
     @Override
-    public WarehousePayrollPeriodResponse updateLine(
-            Long companyId, String period, Long workerId, WarehousePayrollLineRequest request) {
-        lockCompanyForPayrollUpdate(companyId);
-        WarehousePayrollPeriod payrollPeriod = findPeriodForUpdate(companyId, parsePeriod(period).atDay(1));
-        WarehousePayroll line = findWorkerLine(payrollPeriod, workerId);
-        applyKpi(line, payrollPeriod.getPayrollRate(), request.kpiAchieved());
-        workerPayrollRepository.save(line);
-        return periodResponse(payrollPeriod);
-    }
-
-    @Override
     public WarehousePayrollPeriodResponse setWarehousePenalty(
             Long companyId, String period, Long workerId, WarehousePayrollPenaltyRequest request) {
         lockCompanyForPayrollUpdate(companyId);
@@ -441,14 +413,16 @@ public class WarehousePayrollServiceImpl implements WarehousePayrollService {
         if (penalty.signum() > 0 && note.isEmpty()) {
             throw new AppException(ErrorCode.PAYROLL_PENALTY_NOTE_REQUIRED);
         }
-        BigDecimal gross = line.getBaseSalaryVnd().add(line.getLoadedAmountVnd()).add(line.getKpiBonusVnd());
+        CompanyWarehousePayrollRate rate = payrollPeriod.getPayrollRate();
+        BigDecimal bonus = PayrollMath.kpiBonus(line.getLoadedKg(), rate.getKpiTargetKg(), rate.getKpiBonusVnd());
+        BigDecimal gross = line.getBaseSalaryVnd().add(line.getLoadedAmountVnd()).add(bonus);
         if (penalty.compareTo(gross) > 0) {
             throw new AppException(ErrorCode.PAYROLL_PENALTY_EXCEEDS_SALARY);
         }
 
         line.setPenaltyVnd(penalty);
         line.setPenaltyNote(penalty.signum() > 0 ? note : null);
-        applyKpi(line, payrollPeriod.getPayrollRate(), line.isKpiAchieved());
+        applyKpi(line, rate);
         workerPayrollRepository.save(line);
         return periodResponse(payrollPeriod);
     }
@@ -575,16 +549,10 @@ public class WarehousePayrollServiceImpl implements WarehousePayrollService {
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
     }
 
-    private void applyKpi(WarehousePayroll payroll, CompanyWarehousePayrollRate rate, boolean achieved) {
-        BigDecimal bonus = BigDecimal.ZERO;
-        if (achieved) {
-            if (rate == null || rate.getKpiTargetKg() == null
-                    || rate.getKpiBonusVnd() == null
-                    || rate.getKpiBonusVnd().setScale(0, RoundingMode.HALF_UP).signum() <= 0) {
-                throw new AppException(ErrorCode.PAYROLL_KPI_BONUS_REQUIRED);
-            }
-            bonus = rate.getKpiBonusVnd().setScale(0, RoundingMode.HALF_UP);
-        }
+    private void applyKpi(WarehousePayroll payroll, CompanyWarehousePayrollRate rate) {
+        BigDecimal target = rate.getKpiTargetKg();
+        boolean achieved = target != null && payroll.getLoadedKg().compareTo(target) >= 0;
+        BigDecimal bonus = PayrollMath.kpiBonus(payroll.getLoadedKg(), target, rate.getKpiBonusVnd());
         payroll.setKpiAchieved(achieved);
         payroll.setKpiBonusVnd(bonus);
         payroll.setTotalSalaryVnd(PayrollMath.netSalary(
@@ -595,6 +563,6 @@ public class WarehousePayrollServiceImpl implements WarehousePayrollService {
         return line.getPenaltyVnd() == null ? BigDecimal.ZERO : line.getPenaltyVnd();
     }
 
-    private record LineInputs(boolean kpiAchieved, BigDecimal penaltyVnd, String penaltyNote) {
+    private record LineInputs(BigDecimal penaltyVnd, String penaltyNote) {
     }
 }

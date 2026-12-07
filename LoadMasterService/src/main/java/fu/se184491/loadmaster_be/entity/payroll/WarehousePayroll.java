@@ -47,7 +47,7 @@ public class WarehousePayroll {
     @Column(name = "loaded_amount_vnd", nullable = false, precision = 15, scale = 0)
     private BigDecimal loadedAmountVnd;
 
-    /** Có đạt KPI tháng này không: lần tính đầu theo tổng kg; quản lý có thể chỉnh, giữ nguyên khi tính lại. */
+    /** Có đạt KPI tháng này không: hệ thống tự so tổng kg đã xếp với chỉ tiêu. */
     @Builder.Default
     @Column(name = "kpi_achieved", nullable = false)
     private boolean kpiAchieved = false;

@@ -1,6 +1,5 @@
 package fu.se184491.loadmaster_be.controller.company;
 
-import fu.se184491.loadmaster_be.dto.request.payroll.WarehousePayrollLineRequest;
 import fu.se184491.loadmaster_be.dto.request.payroll.WarehousePayrollPenaltyRequest;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
 import fu.se184491.loadmaster_be.service.payroll.WarehousePayrollService;
@@ -14,6 +13,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -21,18 +21,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class CompanyWarehousePayrollControllerTest {
 
     @Test
-    void canUpdateDraftKpi() throws Exception {
+    void managerCannotManuallyUpdateWarehouseKpi() throws Exception {
         WarehousePayrollService service = mock(WarehousePayrollService.class);
         CurrentUserService currentUser = mock(CurrentUserService.class);
-        when(currentUser.getCurrentCompanyId()).thenReturn(10L);
 
         MockMvcBuilders.standaloneSetup(new CompanyWarehousePayrollController(service, currentUser)).build()
                 .perform(put("/api/company/warehouse-payroll/periods/2026-10/workers/31")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"kpiAchieved\":true}"))
-                .andExpect(status().isOk());
+                .andExpect(status().isMethodNotAllowed());
 
-        verify(service).updateLine(10L, "2026-10", 31L, new WarehousePayrollLineRequest(true));
+        verifyNoInteractions(service);
     }
 
     private static org.springframework.test.web.servlet.ResultActions putPenalty(
