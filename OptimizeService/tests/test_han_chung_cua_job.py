@@ -20,11 +20,33 @@ def test_shared_deadline_flag_is_on_by_default():
     assert fresh.OPTIMIZATION_SHARED_DEADLINE_ENABLED is True
 
 
-def test_job_deadline_is_ignored_when_flag_off(monkeypatch):
+def test_explicit_expired_parent_deadline_is_honored_when_legacy_flag_off(monkeypatch):
+    # Phase 3D.2B.0: a caller-owned deadline is authoritative even in legacy mode.
     monkeypatch.setattr(settings, "OPTIMIZATION_SHARED_DEADLINE_ENABLED", False)
     request = problem([package("A"), package("B")], time_limit_sec=5)
-    result = OptimizationClient().solve_in_process(request, job_deadline=time.monotonic() - 1)
-    assert len(result.placements) == 2
+    parent_deadline = time.monotonic() - 1
+    result = OptimizationClient().solve_in_process(request, job_deadline=parent_deadline)
+
+    # An expired parent cannot be renewed into a standalone budget or publish a late layout.
+    assert time.monotonic() > parent_deadline
+    assert result.placements == []
+    placed_ids = [str(p.package_id) for p in result.placements]
+    unplaced_ids = [str(p.package_id) for p in result.unplaced]
+    expected_ids = [str(p.id) for p in request.packages]
+    assert sorted(placed_ids + unplaced_ids) == sorted(expected_ids)
+    assert len(placed_ids + unplaced_ids) == len(set(placed_ids + unplaced_ids))
+    assert set(placed_ids).isdisjoint(unplaced_ids)
+    assert result.metrics.packed_count == 0
+    assert all("OPTIMIZATION_TIME_LIMIT_REACHED" in u.violated_constraints for u in result.unplaced)
+
+
+def test_standalone_without_parent_deadline_keeps_own_budget_when_flag_off(monkeypatch):
+    monkeypatch.setattr(settings, "OPTIMIZATION_SHARED_DEADLINE_ENABLED", False)
+    request = problem([package("A"), package("B")], time_limit_sec=5)
+    result = OptimizationClient().solve_in_process(request)
+    assert sorted(str(p.package_id) for p in result.placements) == ["A", "B"]
+    assert result.unplaced == []
+    assert result.metrics.packed_count == 2
 
 
 def test_expired_job_deadline_stops_ep_pass_when_flag_on(shared_deadline):

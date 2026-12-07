@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Optional, Sequence
 
 from app.config.settings import settings
+from app.service.optimize.candidate_reuse import cached_components
 
 PROFILE_FILE = Path(__file__).resolve().parents[2] / "config" / "plan_profiles.json"   # app/config/
 COMPONENTS = ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8")
@@ -180,6 +181,7 @@ def _clusters(boxes: list[tuple[float, ...]], gap: float) -> int:
     return len({find(i) for i in range(n)})
 
 
+@cached_components
 def components(problem, placements: Sequence, rehandling: Optional[int] = None) -> tuple[float, float, dict, dict]:
     """(U_vol, U_n, V theo mã S, đã tính được hay không theo mã S) của một phương án."""
     cfg = _config()

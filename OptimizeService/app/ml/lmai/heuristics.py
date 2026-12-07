@@ -9,6 +9,7 @@ from __future__ import annotations
 import time
 from typing import Callable, Dict
 
+from .deadline import check, current
 from .packer import PackConfig, Packer
 from .problem import Problem
 from .result import PlanResult, finish
@@ -16,12 +17,14 @@ from .result import PlanResult, finish
 BASELINE_PACK = PackConfig(buffer_k=1, per_rot=200, max_candidates=100000)
 
 
-def _run(problem: Problem, pick: Callable[[Packer], int], name: str) -> PlanResult:
+def _run(problem: Problem, pick: Callable[[Packer], int], name: str, deadline=None) -> PlanResult:
+    deadline = current(deadline)
+    check(deadline)
     t0 = time.perf_counter()
-    pk = Packer(problem, BASELINE_PACK)
+    pk = Packer(problem, BASELINE_PACK, deadline=deadline)
     while not pk.done and pk.candidates:
         pk.apply(pick(pk))
-    return finish(problem, pk, name, time.perf_counter() - t0)
+    return finish(problem, pk, name, time.perf_counter() - t0, deadline=deadline)
 
 
 def _dblf(pk: Packer) -> int:

@@ -4,6 +4,8 @@ Luật mới (`PHYSICS_RULES_V2`) ghi mã mới. Mã cũ vẫn còn trong phươ
 (đếm, so, hiển thị) đi qua `canonical()` để coi mã cũ là bí danh của mã mới.
 """
 
+MAX_LAYERS_EXCEEDED = "MAX_LAYERS_EXCEEDED"  # longest package support path, including self
+
 STACK_PRESSURE_EXCEEDED = "STACK_PRESSURE_EXCEEDED"  # H7: pⱼ = Fⱼ / A_c,j > σⱼ
 FLOOR_LOAD_EXCEEDED = "FLOOR_LOAD_EXCEEDED"  # H10: (mᵢ + Fᵢ) / A_đáy,i > q_sàn
 LIFO_BLOCKED = "LIFO_BLOCKED"  # H12: không có thứ tự dỡ thẳng ra cửa theo điểm giao

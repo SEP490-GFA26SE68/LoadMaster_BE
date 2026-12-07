@@ -36,6 +36,7 @@ def clone_state(st: LoadState) -> LoadState:
         if isinstance(v, np.ndarray):
             d[k] = v.copy()
     d["supporters"] = list(st.supporters)
+    d["layer_supporters"] = list(st.layer_supporters)
     d["eps"] = set(st.eps)
     d["_pairs"] = _PairCache()
     new.__dict__.update(d)

@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import List
 
+from .deadline import check, current
 from .problem import Placement, Problem
 from .validate import Verdict, final_checks
 
@@ -73,7 +74,9 @@ class PlanResult:
         }
 
 
-def finish(problem: Problem, packer, name: str, seconds: float) -> PlanResult:
+def finish(problem: Problem, packer, name: str, seconds: float, deadline=None) -> PlanResult:
+    deadline = current(deadline if deadline is not None else getattr(packer, "deadline", None))
+    check(deadline)
     st = packer.state
     pls = st.placements()
     if getattr(packer, "two_pass", False) and pls:
@@ -83,4 +86,6 @@ def finish(problem: Problem, packer, name: str, seconds: float) -> PlanResult:
         [problem.packages[i].id for i in packer.queue]
     placed_ids = {p.package_id for p in pls}
     unplaced = [u for u in dict.fromkeys(unplaced) if u not in placed_ids]
-    return PlanResult(name, problem, pls, unplaced, final_checks(problem, pls), seconds, packer.rehandling)
+    verdict = final_checks(problem, pls, deadline=deadline)
+    check(deadline)
+    return PlanResult(name, problem, pls, unplaced, verdict, seconds, packer.rehandling)

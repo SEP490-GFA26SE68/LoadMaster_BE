@@ -249,6 +249,8 @@ class CargoPackagePackingProfile(Base):
     upright_only = Column(Boolean, nullable=True)
     stackable = Column(Boolean, nullable=True)
     max_top_load_kg = Column(Numeric(10, 2), nullable=True)
+    max_layers = Column(Integer, nullable=True)
+    fragility_level = Column(Integer, nullable=True)
     min_support_ratio = Column(Numeric(5, 4), nullable=True)
     priority = Column(Integer, nullable=True)
     must_load = Column(Boolean, nullable=True)

@@ -15,6 +15,10 @@ H13 thiếu kiện `must_load` → cả phương án không hợp lệ (`MUST_LO
 """
 from __future__ import annotations
 
+from .deadline import check, current, scan
+
+from app.service.optimize.support_layers import support_layer_counts, package_contacts
+
 import sys
 from dataclasses import dataclass, field
 import math
@@ -147,7 +151,9 @@ def input_violations(problem: Problem) -> List[str]:
     return []
 
 
-def final_checks(problem: Problem, pls: List[Placement]) -> Verdict:
+def final_checks(problem: Problem, pls: List[Placement], deadline=None) -> Verdict:
+    deadline = current(deadline)
+    check(deadline)
     v = problem.vehicle
     pk = {p.id: p for p in problem.packages}
     ver = Verdict(valid=True)
@@ -155,6 +161,8 @@ def final_checks(problem: Problem, pls: List[Placement]) -> Verdict:
         return ver
     # Backend chặn ngay ở kiểm đầu vào, không xếp gì → phương án nào cũng không hợp lệ. Các mục dưới vẫn tính để chẩn đoán.
     ver.input_violations = input_violations(problem)
+    ver.placement_violations = _package_stacking(pls, pk, list(v.obstacles or []), deadline=deadline)
+    check(deadline)
     tw = sum(pk[p.package_id].weight for p in pls)
     mx = sum(pk[p.package_id].weight * (p.x + p.packed_l / 2) for p in pls)
     my = sum(pk[p.package_id].weight * (p.y + p.packed_w / 2) for p in pls)
@@ -172,13 +180,14 @@ def final_checks(problem: Problem, pls: List[Placement]) -> Verdict:
         ver.rear_axle = v.empty_rear_axle_load_kg + rear
         ver.axle_ok = (ver.front_axle <= v.front_axle_limit_kg + EPS and ver.rear_axle <= v.rear_axle_limit_kg + EPS
                        and ver.front_axle >= -EPS and ver.rear_axle >= -EPS)
-    ver.unload_code = unload_check(problem, pls)
+    ver.unload_code = unload_check(problem, pls, deadline=deadline)
     ver.unload_ok = ver.unload_code is None
     if problem.physics_v2:   # H13
         placed = {p.package_id for p in pls}
         ver.must_load_missing = [p.id for p in problem.packages if p.must_load and p.id not in placed]
-    ver.valid = (not ver.input_violations and ver.cog_ok and ver.axle_ok and ver.unload_ok
+    ver.valid = (not ver.input_violations and not ver.placement_violations and ver.cog_ok and ver.axle_ok and ver.unload_ok
                  and not ver.must_load_missing)
+    check(deadline)
     return ver
 
 
@@ -186,7 +195,7 @@ def unload_feasible(problem: Problem, pls: List[Placement]) -> bool:
     return unload_check(problem, pls) is None
 
 
-def unload_check(problem: Problem, pls: List[Placement]) -> Optional[str]:
+def unload_check(problem: Problem, pls: List[Placement], deadline=None) -> Optional[str]:
     """HC-09 cả phương án, cùng thuật toán `UnloadFeasibilityValidator` của backend (`b0f79a4`). None = dỡ được.
 
     - Dỡ theo thứ tự điểm giao (stop nhỏ trước); trong một điểm giao thử kiện gần cửa trước: tham lam không quay lui
@@ -200,6 +209,8 @@ def unload_check(problem: Problem, pls: List[Placement]) -> Optional[str]:
       ổn định.
     - Vật cản cố định chặn mọi đoạn di chuyển và là mặt đỡ (khi chịu tải) ở mọi trạng thái — như backend.
     """
+    deadline = current(deadline)
+    check(deadline)
     v = problem.vehicle
     if not pls:
         return None
@@ -216,6 +227,7 @@ def unload_check(problem: Problem, pls: List[Placement]) -> Optional[str]:
     n = len(pls)
     stops: List[int] = []
     for p in pls:
+        check(deadline)
         pkg = pk.get(p.package_id)
         if pkg is None or pkg.stop_index is None or int(pkg.stop_index) < 1:
             return "INVALID_UNLOAD_DATA"
@@ -228,11 +240,13 @@ def unload_check(problem: Problem, pls: List[Placement]) -> Optional[str]:
         return "INVALID_UNLOAD_DATA"
     obstacles = list(v.obstacles or [])
     for i in range(n):
+        check(deadline)
         code = obstacle_violation(pls[i], obstacles)
         if code:
             return code
         a = pls[i]
         for j in range(i + 1, n):
+            check(deadline)
             b = pls[j]
             if (min(a.x + a.packed_l, b.x + b.packed_l) - max(a.x, b.x) > EPS
                     and min(a.y + a.packed_w, b.y + b.packed_w) - max(a.y, b.y) > EPS
@@ -241,6 +255,7 @@ def unload_check(problem: Problem, pls: List[Placement]) -> Optional[str]:
     # phương án ban đầu phải ổn định (backend: stable_remaining(initial_state))
     rho = [pk[p.package_id].support_ratio(v2) for p in pls]
     for i, p in enumerate(pls):
+        check(deadline)
         if not supported(p, pls[:i] + pls[i + 1:], rho[i], obstacles):
             return "INVALID_UNLOAD_DATA"
 
@@ -248,13 +263,17 @@ def unload_check(problem: Problem, pls: List[Placement]) -> Optional[str]:
     # còn lại như backend, vì các kiện khác không mất điểm tựa nào.
     above: List[List[int]] = [[] for _ in range(n)]
     for i, p in enumerate(pls):
+        check(deadline)
         _, idx = _contacts(p, pls[:i] + pls[i + 1:])
         for j in idx:
+            check(deadline)
             jj = j if j < i else j + 1
             above[jj].append(i)
 
     def stable_after_removal(i: int, remaining: frozenset) -> bool:
+        check(deadline)
         for t in above[i]:
+            check(deadline)
             if t in remaining and t != i:
                 if not supported(pls[t], [pls[k] for k in remaining if k not in (i, t)], rho[t], obstacles):
                     return False
@@ -271,13 +290,16 @@ def unload_check(problem: Problem, pls: List[Placement]) -> Optional[str]:
     route_masks: Dict[tuple, Optional[int]] = {}
 
     def mask_of(indices) -> int:
+        check(deadline)
         m = 0
         for i in indices:
+            check(deadline)
             m |= bit[i]
         return m
 
     def blockers(i: int, start, end, l: float, w: float, h: float) -> Optional[int]:
         """Bitmask các kiện (khác i) chạm đoạn start → end; None khi đoạn chạm vật cản cố định."""
+        check(deadline)
         key = (i, start, end)
         if key in segment_cache:
             return segment_cache[key]
@@ -288,11 +310,13 @@ def unload_check(problem: Problem, pls: List[Placement]) -> Optional[str]:
         min_z, max_z = min(z1, z2), max(z1, z2) + h
         res: Optional[int] = 0
         for o in obstacles:   # vật cản chặn mọi đoạn di chuyển (giao dương, như backend)
+            check(deadline)
             if o.overlaps(min_x, min_y, min_z, max_x - min_x, max_y - min_y, max_z - min_z):
                 res = None
                 break
         if res is not None:
             for j, o in enumerate(pls):
+                check(deadline)
                 if j == i or o.x + o.packed_l <= min_x:   # mép sau không qua min_x: giao theo X ≤ 0, không thể chạm
                     continue
                 if (min(max_x, o.x + o.packed_l) - max(min_x, o.x) > EPS
@@ -304,6 +328,7 @@ def unload_check(problem: Problem, pls: List[Placement]) -> Optional[str]:
 
     def routes(i: int) -> tuple:
         """(l, w, h, các lộ trình ra cửa): mỗi lộ trình ba đoạn (start, end), cùng đích và thứ tự thử như trước."""
+        check(deadline)
         if i in route_cache:
             return route_cache[i]
         p = pls[i]
@@ -322,20 +347,25 @@ def unload_check(problem: Problem, pls: List[Placement]) -> Optional[str]:
         target_zs = {z, max_target_z}
         start = (x, y, z)
         for ty in sorted(target_ys):
+            check(deadline)
             if ty < -EPS or ty + w > inner_w + EPS:
                 continue
             for tz in sorted(target_zs):
+                check(deadline)
                 if tz < z - EPS or tz + h > inner_h + EPS:
                     continue
                 aligned, exit_pos = (x, ty, tz), (inner_l, ty, tz)
                 # A: dịch ngang → nâng → kéo ra; B: nâng → dịch ngang → kéo ra
                 for via in ((x, ty, z), (x, y, tz)):
+                    check(deadline)
                     out.append(((start, via), (via, aligned), (aligned, exit_pos)))
         return route_cache[i]
 
     def can_extract(i: int, remaining_mask: int) -> bool:
+        check(deadline)
         l, w, h, paths = routes(i)
         for k, segments in enumerate(paths):
+            check(deadline)
             key = (i, k)
             if key in route_masks:   # đã tính đủ ba đoạn: None = chạm vật cản
                 m = route_masks[key]
@@ -345,6 +375,7 @@ def unload_check(problem: Problem, pls: List[Placement]) -> Optional[str]:
             m: Optional[int] = 0
             clear = True
             for a, b in segments:
+                check(deadline)
                 seg = blockers(i, a, b, l, w, h)
                 if seg is None:
                     m = None
@@ -364,20 +395,25 @@ def unload_check(problem: Problem, pls: List[Placement]) -> Optional[str]:
     # Loại sớm kiện bị chặn vĩnh viễn: thử lấy từng kiện ra khi trong xe chỉ còn chính nó (vật cản và khung cửa vẫn còn).
     # Bớt kiện chỉ làm đường thoáng hơn, nên kiện rớt ở đây thì rớt ở mọi trạng thái → không có trình tự dỡ nào.
     for i in range(n):
+        check(deadline)
         if not can_extract(i, bit[i]):
             return lifo_code
 
     def candidates(remaining: frozenset) -> List[int]:
+        check(deadline)
         cur = min(stops[i] for i in remaining)
         return sorted((i for i in remaining if stops[i] == cur), key=lambda i: pls[i].x, reverse=True)
 
     def greedy() -> bool:
         """Mỗi điểm giao lấy kiện gần cửa nhất dỡ được, không quay lui — đúng nhánh DFS đi đầu tiên (đi hết thì DFS
         cũng trả dỡ được sau đúng n trạng thái). Bế tắc → False, chạy DFS như cũ."""
+        check(deadline)
         remaining = frozenset(range(n))
         while remaining:
+            check(deadline)
             mask = mask_of(remaining)
             for i in candidates(remaining):
+                check(deadline)
                 if can_extract(i, mask) and stable_after_removal(i, remaining):
                     remaining = remaining - {i}
                     break
@@ -394,6 +430,7 @@ def unload_check(problem: Problem, pls: List[Placement]) -> Optional[str]:
     sys.setrecursionlimit(max(1000, n * 4 + 100))
 
     def search(remaining: frozenset) -> bool:
+        check(deadline)
         if not remaining:
             return True
         if remaining in impossible:
@@ -404,6 +441,7 @@ def unload_check(problem: Problem, pls: List[Placement]) -> Optional[str]:
             return False
         mask = mask_of(remaining)
         for i in candidates(remaining):
+            check(deadline)
             if not can_extract(i, mask):
                 continue
             if not stable_after_removal(i, remaining):
@@ -457,6 +495,7 @@ def placement_violations(problem: Problem, pls: List[Placement]) -> List[str]:
         placed.append(p)
     # HC-07 + HC-08 (luật mới: H7 + H10): tải chỉ tăng khi thêm kiện, nên kiểm một lần trên phương án cuối là đủ
     obstacles = list(v.obstacles or [])
+    out.extend("PLAN:" + c for c in _package_stacking(placed, pk, obstacles))
     if problem.physics_v2:
         q = v.floor_load_capacity_kg_m2
         out.extend("PLAN:" + c for c in _pressure_and_floor(placed, pk, None if q is None else float(q), obstacles))
@@ -470,12 +509,13 @@ def _obstacle_area(top: Placement, obstacles: Sequence) -> float:
     return sum((r[1] - r[0]) * (r[3] - r[2]) for r in _obstacle_rects(top, obstacles))
 
 
-def _transfer(placed: List[Placement], pk: Dict, obstacles: Sequence = ()):
+def _transfer(placed: List[Placement], pk: Dict, obstacles: Sequence = (), deadline=None):
     """Truyền tải từ trên xuống như `ConstraintEngine.check_stacking`: (tải nhận kg, diện tích mặt trên đang chịu tải
     cm², lỗi). Lỗi = "INVALID_STACKING_DATA" khi có kiện treo (không có kiện hay vật cản chịu tải đỡ trực tiếp)."""
+    check(deadline)
     n = len(placed)
     recv, area = [0.0] * n, [0.0] * n
-    for i in sorted(range(n), key=lambda k: placed[k].z, reverse=True):
+    for i in scan(sorted(range(n), key=lambda k: placed[k].z, reverse=True), deadline):
         if placed[i].z <= EPS:
             continue
         rects, idx = _contacts(placed[i], placed[:i] + placed[i + 1:])
@@ -485,10 +525,34 @@ def _transfer(placed: List[Placement], pk: Dict, obstacles: Sequence = ()):
             return recv, area, "INVALID_STACKING_DATA"
         load = pk[placed[i].package_id].weight + recv[i]
         tot = sum(a for _, a in sups) + oa
-        for j, a in sups:
+        for j, a in scan(sups, deadline):
             recv[j] += load * a / tot
             area[j] += a
     return recv, area, None
+
+
+def _package_stacking(placed: List[Placement], pk: Dict, obstacles: Sequence = (), deadline=None) -> List[str]:
+    recv, area, err = _transfer(placed, pk, obstacles, deadline=deadline)
+    if err:
+        return [err]
+    for i, p in scan(enumerate(placed), deadline):
+        pkg = pk[p.package_id]
+        if pkg.stackable is False and area[i] > EPS:
+            return ["PACKAGE_NOT_STACKABLE"]
+        if pkg.max_top_load_kg is not None and recv[i] > pkg.max_top_load_kg + EPS:
+            return ["PACKAGE_TOP_LOAD_EXCEEDED"]
+    if any(pkg.max_layers is not None for pkg in pk.values()):
+        boxes = [(p.x, p.y, p.z, p.packed_l, p.packed_w, p.packed_h) for p in placed]
+        graph = [[(j, a) for j, a in package_contacts(box, boxes, EPS) if j != i]
+                 for i, box in enumerate(boxes)]
+        try:
+            layers = support_layer_counts(graph)
+        except ValueError:
+            return ["INVALID_STACKING_DATA"]
+        if any(pk[p.package_id].max_layers is not None and layers[i] > pk[p.package_id].max_layers
+               for i, p in enumerate(placed)):
+            return ["MAX_LAYERS_EXCEEDED"]
+    return []
 
 
 def _pressure_and_floor(placed: List[Placement], pk: Dict, q: Optional[float], obstacles: Sequence = ()) -> List[str]:

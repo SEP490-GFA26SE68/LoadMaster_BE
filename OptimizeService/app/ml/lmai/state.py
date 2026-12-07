@@ -17,6 +17,8 @@ Nhờ "luật chặt hơn", tải và diện tích của mọi kiện cũ chỉ 
 """
 from __future__ import annotations
 
+from .deadline import check, current, scan
+
 import math
 import os
 from dataclasses import dataclass, field
@@ -25,6 +27,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from .problem import Package, Placement, Problem, Vehicle
+from app.service.optimize.support_layers import support_layer_updates, package_contacts
 
 EPS = 1e-4
 SUPPORT_RATIO = 0.70   # luật cũ (HC-05); luật mới: Package.support_ratio(True)
@@ -183,7 +186,9 @@ class _PairCache:
 class LoadState:
     """Các kiện đã xếp + sổ sách tải chồng, trọng tâm, tải trục."""
 
-    def __init__(self, problem: Problem):
+    def __init__(self, problem: Problem, deadline=None):
+        self.deadline = current(deadline)
+        check(self.deadline)
         self.problem = problem
         self.veh: Vehicle = problem.vehicle
         n = max(1, len(problem.packages))
@@ -192,6 +197,11 @@ class LoadState:
         self.box = np.zeros((n, 6), dtype=np.float64)  # x, y, z, l, w, h
         self.weight = np.zeros(n)
         self.limit = np.zeros(n)
+        self.stackable = np.ones(n, dtype=bool)
+        self.max_top_load = np.full(n, np.inf)
+        self.layers = np.ones(n, dtype=np.int64)
+        self.layer_supporters: List[Tuple[Tuple[int, float], ...]] = []
+        self.enforce_layers = any(p.max_layers is not None for p in problem.packages)
         self.received = np.zeros(n)
         self.chain_fragile = np.zeros(n, dtype=bool)  # chính nó hoặc bên dưới có hàng dễ vỡ (luật cũ)
         # luật mới: σ (nan = trống → không nhận tải) và diện tích tiếp xúc trên mặt trên (cm²)
@@ -312,6 +322,9 @@ class LoadState:
         ứng viên sau khi sắp. Khi đó các điểm được xét theo đúng thứ tự (z, x, y), hoà thì theo thứ tự trong `points`
         (như sắp xếp ổn định), và dừng khi đủ `limit` ứng viên. Phép kiểm từng điểm độc lập với nhau nên kết quả đúng
         bằng `sorted(tất cả, key=(z, x, y))[:limit]`. Không có `limit`: mọi ứng viên, theo thứ tự trong `points`."""
+        check(self.deadline)
+        if rot not in pkg.rotations():
+            return []
         v = self.veh
         l, w, h = pkg.dims(rot)
         # HC-10: lọt cửa; dỡ thẳng theo +X nên chiều cao kiện + z phải dưới mép cửa
@@ -351,6 +364,7 @@ class LoadState:
             keep = ok_pair.all(axis=1)
         else:
             keep = np.ones(len(px), dtype=bool)
+        check(self.deadline)
         out: List[Candidate] = []
         order = np.nonzero(keep)[0]
         if limit is not None and len(order) > limit:
@@ -359,7 +373,7 @@ class LoadState:
             order = order[np.lexsort((order, py[order], px[order], zc))]
         else:
             limit = None
-        for k in order:
+        for k in scan(order, self.deadline):
             if limit is not None and len(out) >= limit:
                 break
             x, y, z = float(px[k]), float(py[k]), float(pz[k])
@@ -383,7 +397,7 @@ class LoadState:
                     obs_area += (x2 - x1) * (y2 - y1)
             if len(sup) == 0 and not rects:
                 continue
-            for j in sup:
+            for j in scan(sup, self.deadline):
                 bj = self.box[j]
                 x1, x2 = max(x, bj[0]), min(x + l, bj[0] + bj[3])
                 y1, y2 = max(y, bj[1]), min(y + w, bj[1] + bj[4])
@@ -394,6 +408,13 @@ class LoadState:
                 continue
             if not center_in_hull(x + l / 2, y + w / 2, rects):  # HC-06
                 continue
+            if self.enforce_layers:
+                layer_sups = package_contacts((x, y, z, l, w, h), self.box[:self.n], EPS)
+                changes = support_layer_updates(self.layers, self.layer_supporters, layer_sups)
+                if any(self.problem.packages[int(self.pkg_of[j])].max_layers is not None
+                       and depth > self.problem.packages[int(self.pkg_of[j])].max_layers
+                       for j, depth in changes.items()):
+                    continue
             if self.v2:
                 if not self._pressure_ok(sups, pkg.weight, obs_area):  # H7 + H10
                     continue
@@ -467,7 +488,7 @@ class LoadState:
             e.done[rk] = n
             ri, ci = np.nonzero(touch & alive[:, None])
             sup = e.sup
-            for r, j in zip(rk[ri].tolist(), (ci + j0).tolist()):
+            for r, j in scan(zip(rk[ri].tolist(), (ci + j0).tolist()), self.deadline):
                 lst = sup.get(r)
                 if lst is None:
                     sup[r] = [j]
@@ -481,27 +502,41 @@ class LoadState:
         delta: Dict[int, float] = {}
         stack = [(sups, load, obs_area)]
         while stack:
+            check(self.deadline)
             ss, ld, oa = stack.pop()
             tot = sum(a for _, a in ss) + oa
             if tot <= 0:
                 continue
-            for j, a in ss:
+            for j, a in scan(ss, self.deadline):
                 share = ld * a / tot
                 delta[j] = delta.get(j, 0.0) + share
                 if self.supporters[j]:
                     stack.append((self.supporters[j], share, float(self.obs_area[j])))
         return delta
 
+    def _package_stack_ok(self, sups: List[Tuple[int, float]], deltas: Dict[int, float]) -> bool:
+        # Contact is forbidden even for a zero-mass package. A nonstackable
+        # package may itself be placed on another package.
+        if any(not self.stackable[j] and area > EPS for j, area in sups):
+            return False
+        return all(self.received[j] + d <= self.max_top_load[j] + EPS for j, d in deltas.items())
+
     def _stack_ok(self, sups: List[Tuple[int, float]], load: float, obs_area: float = 0.0) -> bool:
-        for j, d in self._stack_deltas(sups, load, obs_area).items():
+        deltas = self._stack_deltas(sups, load, obs_area)
+        if not self._package_stack_ok(sups, deltas):
+            return False
+        for j, d in deltas.items():
             if self.received[j] + d > self.limit[j] + EPS:
                 return False
         return True
 
     def _pressure_ok(self, sups: List[Tuple[int, float]], load: float, obs_area: float = 0.0) -> bool:
         """H7 + H10 sau khi đặt một kiện nặng `load` lên các kiện đỡ `sups` (luật mới)."""
+        deltas = self._stack_deltas(sups, load, obs_area)
+        if not self._package_stack_ok(sups, deltas):
+            return False
         direct = dict(sups)
-        for j, d in self._stack_deltas(sups, load, obs_area).items():
+        for j, d in deltas.items():
             recv = self.received[j] + d
             if recv > EPS and not self.skip_h7:
                 sig = self.sigma[j]
@@ -522,11 +557,19 @@ class LoadState:
 
     # ---------------------------------------------------------------- đặt kiện
     def place(self, pkg_idx: int, c: Candidate) -> None:
+        check(self.deadline)
         pkg = self.problem.packages[pkg_idx]
         i = self.n
+        layer_sups = package_contacts((c.x, c.y, c.z, c.l, c.w, c.h), self.box[:self.n], EPS) if self.enforce_layers else []
+        if self.enforce_layers:
+            for j, depth in support_layer_updates(self.layers, self.layer_supporters, layer_sups).items():
+                self.layers[j] = depth
+        self.layer_supporters.append(tuple(layer_sups))
         self.box[i] = (c.x, c.y, c.z, c.l, c.w, c.h)
         self.weight[i] = pkg.weight
         self.limit[i] = pkg.stack_limit
+        self.stackable[i] = pkg.stackable is not False
+        self.max_top_load[i] = np.inf if pkg.max_top_load_kg is None else pkg.max_top_load_kg
         self.stop[i] = pkg.stop_index
         self.pkg_of[i] = pkg_idx
         self.rot_of[i] = c.rot
@@ -549,9 +592,9 @@ class LoadState:
         self._add_eps(((c.x + c.l, c.y, c.z), (c.x, c.y + c.w, c.z), (c.x, c.y, c.z + c.h)))
 
     @classmethod
-    def from_placements(cls, problem: Problem, pls: Sequence[Placement]) -> "LoadState":
+    def from_placements(cls, problem: Problem, pls: Sequence[Placement], deadline=None) -> "LoadState":
         """Dựng lại sổ sách từ một phương án (theo thứ tự đặt; kiện đỡ phải đứng trước kiện nó đỡ, như bộ dựng lmai)."""
-        st = cls(problem)
+        st = cls(problem, deadline=deadline)
         idx = {p.id: i for i, p in enumerate(problem.packages)}
         for p in pls:
             sups = []

@@ -107,7 +107,7 @@ class Package:
     h: float
     weight: float
     stop_index: int = 1
-    allowed_rotations: List[int] = field(default_factory=list)
+    allowed_rotations: List[int] = field(default_factory=lambda: [0])
     max_stack_weight_kg: Optional[float] = None  # None = không được đặt gì lên (HC-07 phương án A)
     fragile: bool = False
     rotation_allowed: bool = True
@@ -117,6 +117,17 @@ class Package:
     must_load: bool = False                          # H13
     priority: Optional[int] = None
     packing_group: Optional[str] = None
+    stackable: Optional[bool] = None
+    max_top_load_kg: Optional[float] = None  # cumulative received kg; excludes own weight
+    max_layers: Optional[int] = None
+    fragility_level: Optional[int] = None
+
+    def __post_init__(self):
+        if self.max_layers is not None and (type(self.max_layers) is not int or self.max_layers < 1):
+            raise ValueError("max_layers must be a strict integer >= 1 or None")
+        if self.fragility_level is not None and (type(self.fragility_level) is not int
+                                                or not 0 <= self.fragility_level <= 5):
+            raise ValueError("fragility_level must be a strict integer in 0..5 or None")
 
     @property
     def volume(self) -> float:
@@ -124,11 +135,10 @@ class Package:
 
     def rotations(self) -> List[int]:
         """Các hướng xoay hợp lệ theo HC-03 của ConstraintEngine."""
+        allowed = {int(r) for r in self.allowed_rotations if int(r) in ROTATIONS}
         if not self.rotation_allowed:
-            return [0]
-        if self.allowed_rotations:
-            return sorted({int(r) for r in self.allowed_rotations if int(r) in ROTATIONS})
-        return list(ROTATIONS)
+            allowed &= {0}
+        return sorted(allowed)
 
     def dims(self, rot: int) -> Tuple[float, float, float]:
         d = (self.l, self.w, self.h)
@@ -210,7 +220,10 @@ class Problem:
             veh.max_cog_offset_ratio = 0.15
         pkgs = [Package(id=str(p["id"]), l=float(p["l"]), w=float(p["w"]), h=float(p["h"]), weight=float(p["weight"]),
                         stop_index=int(p.get("stop_index") or 0),  # giữ nguyên như OptimizeService (mặc định 0)
-                        allowed_rotations=[int(r) for r in (p.get("allowed_rotations") or [])],
+                        allowed_rotations=[int(r) for r in (p.get("allowed_rotations", [0]) or [])],
+                        max_layers=p.get("max_layers"),
+                        fragility_level=p.get("fragility_level"),
+                        stackable=p.get("stackable"), max_top_load_kg=_opt_float(p.get("max_top_load_kg")),
                         max_stack_weight_kg=p.get("max_stack_weight_kg"), fragile=bool(p.get("fragile", False)),
                         rotation_allowed=bool(p.get("rotation_allowed", True)),
                         top_load_capacity_kg_m2=_opt_float(p.get("top_load_capacity_kg_m2")),

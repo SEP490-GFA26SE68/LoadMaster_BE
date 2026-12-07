@@ -5,6 +5,7 @@ from app.dto.optimization.engine.problem_request import VehicleData, PackageData
 from app.dto.optimization.engine.engine_response import PlacementData
 from app.dto.optimization.engine.constraint_result import ConstraintResult
 from app.config.settings import settings
+from app.service.optimize.support_layers import support_layer_counts
 from app.constant.optimization import violation_codes as VC
 
 
@@ -88,7 +89,12 @@ class ConstraintEngine:
         return ConstraintResult.success()
 
     @classmethod
-    def check_fragility(
+    def check_fragility(cls, placement, existing_placements, packages):
+        from app.service.optimize.candidate_reuse import fragility_check
+        return fragility_check(cls, placement, existing_placements, packages)
+
+    @classmethod
+    def _check_fragility_uncached(
             cls,
             placement: PlacementData,
             existing_placements: List[PlacementData],
@@ -277,6 +283,9 @@ class ConstraintEngine:
             weights.append(float(pkg.weight))
 
         # 2. Tải nhận từ phía trên, và diện tích mặt trên đang chịu tải (cm², cho H7).
+        check_layers = any(packages[str(p.package_id)].max_layers is not None for p in all_placements)
+        support_graph = [[] for _ in all_placements] if check_layers else None
+
         received_load = [0.0] * len(all_placements)
         loaded_top_area = [0.0] * len(all_placements)
 
@@ -363,8 +372,42 @@ class ConstraintEngine:
                         transmitted_load * area / total_contact_area
                 )
                 if bottom_idx is not None:
+                    if support_graph is not None:
+                        support_graph[top_idx].append((bottom_idx, area))
                     received_load[bottom_idx] += load_share
                     loaded_top_area[bottom_idx] += area
+
+        # Explicit package restrictions apply in both legacy and pressure modes.
+        # Reuse the contact graph/load transfer above; never convert kg to kg/m^2
+        # or let a profile grant capacity that the existing rules disallow.
+        for idx, p in enumerate(all_placements):
+            pkg = packages[str(p.package_id)]
+            if pkg.stackable is False and loaded_top_area[idx] > cls.EPSILON:
+                return fail(
+                    "PACKAGE_NOT_STACKABLE",
+                    f"Package {p.package_id} does not allow a package resting on its top face",
+                )
+            if pkg.max_top_load_kg is not None:
+                limit = float(pkg.max_top_load_kg)
+                if not math.isfinite(limit) or limit < 0:
+                    return fail("INVALID_STACKING_DATA", f"Invalid per-package top load limit for {p.package_id}")
+                if received_load[idx] > limit + cls.EPSILON:
+                    return fail(
+                        "PACKAGE_TOP_LOAD_EXCEEDED",
+                        f"Package {p.package_id} receives {received_load[idx]:.3f} kg, "
+                        f"exceeding per-package top load limit {limit:.3f} kg",
+                    )
+
+        if support_graph is not None:
+            try:
+                layers = support_layer_counts(support_graph)
+            except ValueError:
+                return fail("INVALID_STACKING_DATA", "Cyclic package support graph")
+            for idx, p in enumerate(all_placements):
+                limit = packages[str(p.package_id)].max_layers
+                if limit is not None and layers[idx] > limit:
+                    return fail(VC.MAX_LAYERS_EXCEEDED,
+                                f"Package {p.package_id} supports {layers[idx]} layers, exceeding {limit}")
 
         if cls.physics_v2():
             return cls._check_pressure(all_placements, packages, weights, received_load, loaded_top_area,
