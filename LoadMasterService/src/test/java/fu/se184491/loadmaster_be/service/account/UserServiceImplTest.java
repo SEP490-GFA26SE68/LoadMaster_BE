@@ -269,7 +269,7 @@ class UserServiceImplTest {
                 .signerName("Signed Acme Representative")
                 .signerPhone("0901234567")
                 .build();
-        when(companyAgreementRepository.findFirstByCompanyIdOrderByCreatedAtDesc(10L))
+        when(companyAgreementRepository.findFirstByCompanyIdOrderByCreatedAtDescIdDesc(10L))
                 .thenReturn(Optional.of(signedAgreement));
         when(userRepository.existsByEmail("signed-admin@acme.vn")).thenReturn(false);
         when(temporaryPasswordGenerator.generate()).thenReturn("Tmp#123456");
@@ -315,7 +315,7 @@ class UserServiceImplTest {
                 .status(AgreementStatus.PENDING)
                 .signerEmail("pending@acme.vn")
                 .build();
-        when(companyAgreementRepository.findFirstByCompanyIdOrderByCreatedAtDesc(10L))
+        when(companyAgreementRepository.findFirstByCompanyIdOrderByCreatedAtDescIdDesc(10L))
                 .thenReturn(Optional.of(pendingAgreement));
 
         CreateUserRequest request = new CreateUserRequest(
@@ -413,7 +413,7 @@ class UserServiceImplTest {
                 .company(company10)
                 .status(AgreementStatus.PENDING)
                 .build();
-        when(companyAgreementRepository.findFirstByCompanyIdOrderByCreatedAtDesc(10L))
+        when(companyAgreementRepository.findFirstByCompanyIdOrderByCreatedAtDescIdDesc(10L))
                 .thenReturn(Optional.of(pendingAgreement));
 
         CreateUserRequest request = new CreateUserRequest(

@@ -70,6 +70,10 @@ spring:
     properties:
       hibernate:
         format_sql: true
+        # Mọi cột thời gian là timestamp(0) giờ VN, không múi giờ (V71). Instant đọc ghi qua java.sql.Timestamp theo
+        # múi giờ của JVM (Asia/Ho_Chi_Minh, LoadMasterBeApplication), không theo UTC như mặc định của Hibernate 6.
+        type:
+          preferred_instant_jdbc_type: TIMESTAMP
     show-sql: false
 
 # Trợ lý AI (Lumo). Tắt mặc định; bật bằng ASSISTANT_ENABLED=true kèm ANTHROPIC_API_KEY. Thiếu một trong hai thì mọi

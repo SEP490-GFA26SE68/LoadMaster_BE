@@ -4,6 +4,7 @@ import fu.se184491.loadmaster_be.constant.account.*;
 import fu.se184491.loadmaster_be.entity.account.User;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
 import fu.se184491.loadmaster_be.exception.*;
+import fu.se184491.loadmaster_be.helpers.VietnamTime;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -63,7 +64,7 @@ public class WarehouseStaffAssignmentService {
         if(Objects.equals(old,active) || (old==null && !active)) return assignments(warehouse);
         sql.update("INSERT INTO warehouse_staff_assignments(user_id,company_id,warehouse_id,active) VALUES(?,?,?,?) ON CONFLICT(user_id,warehouse_id) DO UPDATE SET active=EXCLUDED.active",staff,company,warehouse,active);
         // Existing audit_logs, no second assignment/history table or production schema mutation.
-        sql.update("INSERT INTO audit_logs(user_id,company_id,action_type,entity_name,entity_id,old_values,new_values,created_at) VALUES(?,?,'WAREHOUSE_STAFF_ASSIGNMENT','warehouse_staff_assignments',?,jsonb_build_object('active',?::boolean),jsonb_build_object('userId',?::bigint,'warehouseId',?::bigint,'active',?::boolean),clock_timestamp())",
+        sql.update("INSERT INTO audit_logs(user_id,company_id,action_type,entity_name,entity_id,old_values,new_values,created_at) VALUES(?,?,'WAREHOUSE_STAFF_ASSIGNMENT','warehouse_staff_assignments',?,jsonb_build_object('active',?::boolean),jsonb_build_object('userId',?::bigint,'warehouseId',?::bigint,'active',?::boolean),"+VietnamTime.SQL_NOW+")",
             actor.getId(),company,Long.toString(warehouse),old,staff,warehouse,active);
         return assignments(warehouse);
     }

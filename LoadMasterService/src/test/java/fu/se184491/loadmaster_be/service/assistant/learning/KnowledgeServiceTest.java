@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.service.assistant.learning;
 
+import fu.se184491.loadmaster_be.helpers.VietnamTime;
 import fu.se184491.loadmaster_be.constant.assistant.AssistantChannel;
 import fu.se184491.loadmaster_be.constant.assistant.KnowledgeStatus;
 import fu.se184491.loadmaster_be.dto.request.assistant.KnowledgeRequest;
@@ -24,7 +25,7 @@ import java.lang.reflect.RecordComponent;
 import java.text.Normalizer;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.OffsetDateTime;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -78,8 +79,7 @@ class KnowledgeServiceTest {
 
     /** Chuỗi {@code updatedAt} y nguyên mà người duyệt thấy cho mục này (đọc thẳng từ bảng, như màn danh sách). */
     private String versionOf(long id) {
-        return jdbc.queryForObject("select updated_at from assistant_knowledge where id = ?", OffsetDateTime.class, id)
-                .toInstant().toString();
+        return VietnamTime.instant(jdbc.queryForObject("select updated_at from assistant_knowledge where id = ?", LocalDateTime.class, id)).toString();
     }
 
     private KnowledgeItemResponse edit(long id, String audience, String title, String body) {
@@ -199,7 +199,8 @@ class KnowledgeServiceTest {
         assertThat(first.updatedAt()).isAfter(created.updatedAt());
         assertThat(second.updatedAt()).isAfter(first.updatedAt());
         assertThat(third.updatedAt()).isAfter(second.updatedAt());
-        assertThat(third.updatedAt()).as("chỉ nhích từng micro giây, không nhảy xa").isBefore(T0.plusMillis(1));
+        // Cột chỉ giữ tới giây (V71): mỗi lần ghi nhích đúng một giây, không nhảy xa
+        assertThat(third.updatedAt()).as("chỉ nhích từng giây, không nhảy xa").isEqualTo(T0.plusSeconds(3));
         // Đồng hồ lùi lại cũng không làm phiên bản lùi theo
         clock.set(T0.minusSeconds(60));
         KnowledgeItemResponse afterTheClockWentBack = service.reject(id, SUPPORTER);
@@ -207,13 +208,14 @@ class KnowledgeServiceTest {
     }
 
     @Test
-    void theVersionIsStoredInMicrosecondsSoItReadsBackTheSameCharactersAsWritten() {
+    void theVersionIsStoredInSecondsSoItReadsBackTheSameCharactersAsWritten() {
         clock.set(T0.plusNanos(123_456_789));
 
         KnowledgeItemResponse created = draft("Một");
 
-        assertThat(created.updatedAt()).isEqualTo(T0.plusNanos(123_456_000));
-        assertThat(created.createdAt()).isEqualTo(T0.plusNanos(123_456_000));
+        // Cột thời gian không giữ phần lẻ giây (V71): ghi đã cắt về giây nên đọc lại đúng giá trị đã ghi
+        assertThat(created.updatedAt()).isEqualTo(T0);
+        assertThat(created.createdAt()).isEqualTo(T0);
         assertThat(versionOf(created.id())).isEqualTo(created.updatedAt().toString());
         // Chuỗi đọc ra dùng ngay được để duyệt
         assertThat(service.approve(created.id(), created.updatedAt().toString(), SUPPORTER).status()).isEqualTo("APPROVED");
@@ -330,7 +332,7 @@ class KnowledgeServiceTest {
         jdbc.update("insert into assistant_knowledge (status, audience, title, body, created_at, updated_at)"
                         + " values ('DRAFT', 'PUBLIC', 'Giá gói Max', ?, ?, ?)",
                 "# " + Normalizer.normalize("CẦN NGƯỜI VIẾT: giá tháng", Normalizer.Form.NFD),
-                OffsetDateTime.parse("2026-11-01T00:00:00Z"), OffsetDateTime.parse("2026-11-01T00:00:00Z"));
+                VietnamTime.local(Instant.parse("2026-11-01T00:00:00Z")), VietnamTime.local(Instant.parse("2026-11-01T00:00:00Z")));
         long stored = jdbc.queryForObject("select max(id) from assistant_knowledge", Long.class);
 
         assertCode(() -> approve(typed), ErrorCode.INVALID_INPUT);
@@ -381,8 +383,8 @@ class KnowledgeServiceTest {
         for (int i = 1; i <= 9; i++) {
             jdbc.update("insert into assistant_knowledge (status, audience, title, body, created_at, updated_at, decided_at)"
                             + " values ('APPROVED', 'PUBLIC', ?, ?, ?, ?, ?)", "Mục " + i + " ".repeat(100), "n".repeat(600),
-                    OffsetDateTime.parse("2026-11-01T00:00:00Z"), OffsetDateTime.parse("2026-11-01T00:00:00Z"),
-                    OffsetDateTime.parse("2026-11-01T00:00:00Z"));
+                    VietnamTime.local(Instant.parse("2026-11-01T00:00:00Z")), VietnamTime.local(Instant.parse("2026-11-01T00:00:00Z")),
+                    VietnamTime.local(Instant.parse("2026-11-01T00:00:00Z")));
         }
         long exact = service.create(request("PUBLIC", "Mới", "b".repeat(512)), SUPPORTER).id();
 
@@ -446,8 +448,8 @@ class KnowledgeServiceTest {
 
         for (int i = 0; i < 210; i++) {
             jdbc.update("insert into assistant_knowledge (status, audience, title, body, created_at, updated_at)"
-                    + " values ('DRAFT', 'APP', ?, 'nội dung', ?, ?)", "Mục " + i, OffsetDateTime.parse("2026-11-01T00:00:00Z"),
-                    OffsetDateTime.parse("2026-11-01T00:00:00Z"));
+                    + " values ('DRAFT', 'APP', ?, 'nội dung', ?, ?)", "Mục " + i, VietnamTime.local(Instant.parse("2026-11-01T00:00:00Z")),
+                    VietnamTime.local(Instant.parse("2026-11-01T00:00:00Z")));
         }
         assertThat(service.list(null)).hasSize(200);
     }
@@ -517,14 +519,14 @@ class KnowledgeServiceTest {
     private long conversation(AssistantChannel channel) {
         jdbc.update("insert into assistant_conversations (public_id, user_id, company_id, channel, created_at, updated_at)"
                         + " values (?, 8, 1, ?, ?, ?)", "c_" + UUID.randomUUID().toString().substring(0, 12), channel.name(),
-                OffsetDateTime.parse("2026-11-01T00:00:00Z"), OffsetDateTime.parse("2026-11-01T00:00:00Z"));
+                VietnamTime.local(Instant.parse("2026-11-01T00:00:00Z")), VietnamTime.local(Instant.parse("2026-11-01T00:00:00Z")));
         return jdbc.queryForObject("select max(id) from assistant_conversations", Long.class);
     }
 
     private long message(long conversationId, String role, String content, Instant at, boolean handoff) {
         jdbc.update("insert into assistant_messages (conversation_id, role, content, handoff_offered, created_at)"
                 + " values (?, ?, ?, ?, ?)", conversationId, role, content, handoff,
-                OffsetDateTime.ofInstant(at, java.time.ZoneOffset.UTC));
+                VietnamTime.local(at));
         return jdbc.queryForObject("select max(id) from assistant_messages", Long.class);
     }
 

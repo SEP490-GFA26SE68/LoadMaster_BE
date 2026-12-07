@@ -14,7 +14,6 @@ import fu.se184491.loadmaster_be.entity.billing.CreditAccount;
 import fu.se184491.loadmaster_be.entity.billing.CreditTransaction;
 import fu.se184491.loadmaster_be.entity.billing.SubscriptionPlan;
 import fu.se184491.loadmaster_be.entity.company.Company;
-import fu.se184491.loadmaster_be.entity.support.SupportTicket;
 import fu.se184491.loadmaster_be.exception.InsufficientCreditsException;
 import fu.se184491.loadmaster_be.repository.billing.CompanySubscriptionRepository;
 import fu.se184491.loadmaster_be.repository.billing.CreditAccountRepository;
@@ -102,13 +101,12 @@ public class CreditServiceTest {
     }
 
     @Test
-    @DisplayName("CreditTransaction & CreditTransactionResponse - createdAt uses yyyy-MM-dd HH:mm:ss format, DB Check constraint, and truncates to seconds")
+    @DisplayName("CreditTransaction & CreditTransactionResponse - createdAt is a timestamp(0) column (V71), JSON yyyy-MM-dd HH:mm:ss, truncated to seconds")
     void creditTransactionCreatedAtFormattedAsSeconds() throws Exception {
         Field createdAtField = CreditTransaction.class.getDeclaredField("createdAt");
-        Convert convert = createdAtField.getAnnotation(Convert.class);
-        assertNotNull(convert, "CreditTransaction.createdAt must have @Convert");
-        assertEquals(SupportTicket.LocalDateTimeSecondsConverter.class, convert.converter());
-        assertNotNull(createdAtField.getAnnotation(Check.class), "CreditTransaction.createdAt must have @Check constraint");
+        // V71: cột timestamp(0) giờ VN, không còn bộ chuyển chuỗi hay ràng buộc định dạng chuỗi
+        assertNull(createdAtField.getAnnotation(Convert.class), "CreditTransaction.createdAt is a temporal column");
+        assertNull(createdAtField.getAnnotation(Check.class), "No string-format check on a temporal column");
 
         Field dtoCreatedAt = CreditTransactionResponse.class.getDeclaredField("createdAt");
         JsonFormat jsonFormat = dtoCreatedAt.getAnnotation(JsonFormat.class);

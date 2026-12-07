@@ -82,6 +82,7 @@ class VehiclePresencePostgresTest {
   sql.execute("CREATE ROLE anon; CREATE ROLE authenticated; ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon,authenticated; ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO anon,authenticated");
   try(var in=VehiclePresencePostgresTest.class.getResourceAsStream("/sql/vehicle-current-presence-proposal.sql")){assertNotNull(in);sql.execute(new String(in.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8));
             try(var transfers=VehiclePresencePostgresTest.class.getResourceAsStream("/sql/vehicle-warehouse-transfers.sql")){assertNotNull(transfers);sql.execute(new String(transfers.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8));}}
+            fu.se184491.loadmaster_be.support.TimestampMigration.apply(sql);
   ctx=new AnnotationConfigWebApplicationContext();ctx.setServletContext(new MockServletContext());ctx.register(Config.class);ctx.refresh();
   sql=ctx.getBean(JdbcTemplate.class); // The same DataSource instance as the transaction manager, not merely the same JDBC URL.
   service=ctx.getBean(VehiclePresenceService.class);eligibility=ctx.getBean(VehicleDepartureEligibility.class);store=ctx.getBean(VehiclePresenceStore.class);tx=new TransactionTemplate(ctx.getBean(org.springframework.transaction.PlatformTransactionManager.class));

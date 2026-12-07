@@ -119,7 +119,7 @@ class CompanyAgreementServiceTest {
     @Test
     @DisplayName("Lấy thỏa thuận của Company Admin thành công khi tồn tại thỏa thuận")
     void getMyAgreement_shouldReturnAgreementResponse() {
-        when(agreementRepository.findFirstByCompanyIdOrderByCreatedAtDesc(100L))
+        when(agreementRepository.findFirstByCompanyIdOrderByCreatedAtDescIdDesc(100L))
                 .thenReturn(Optional.of(testAgreement));
 
         CompanyAgreementResponse response = agreementService.getMyAgreement(testAdminUser);
@@ -135,7 +135,7 @@ class CompanyAgreementServiceTest {
     @Test
     @DisplayName("Lấy thỏa thuận thất bại khi công ty chưa có thỏa thuận nào")
     void getMyAgreement_shouldThrowNotFoundWhenEmpty() {
-        when(agreementRepository.findFirstByCompanyIdOrderByCreatedAtDesc(100L))
+        when(agreementRepository.findFirstByCompanyIdOrderByCreatedAtDescIdDesc(100L))
                 .thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> agreementService.getMyAgreement(testAdminUser))
@@ -146,7 +146,7 @@ class CompanyAgreementServiceTest {
     @Test
     @DisplayName("Company Admin ký thỏa thuận thành công khi còn trong hạn 3 ngày")
     void signAgreement_shouldUpdateStatusToSignedAndSaveSignerInfo() {
-        when(agreementRepository.findFirstByCompanyIdOrderByCreatedAtDesc(100L))
+        when(agreementRepository.findFirstByCompanyIdOrderByCreatedAtDescIdDesc(100L))
                 .thenReturn(Optional.of(testAgreement));
         when(agreementRepository.save(any(CompanyAgreement.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -179,7 +179,7 @@ class CompanyAgreementServiceTest {
     void signAgreement_shouldThrowIfAlreadySigned() {
         testAgreement.setStatus(AgreementStatus.SIGNED);
         testAgreement.setSignedAt(LocalDateTime.now().minusDays(1));
-        when(agreementRepository.findFirstByCompanyIdOrderByCreatedAtDesc(100L))
+        when(agreementRepository.findFirstByCompanyIdOrderByCreatedAtDescIdDesc(100L))
                 .thenReturn(Optional.of(testAgreement));
 
         SignAgreementRequest request = SignAgreementRequest.builder()
@@ -199,7 +199,7 @@ class CompanyAgreementServiceTest {
         testAdminUser.setStatus(UserStatus.FLAGGED);
         testAgreement.setStatus(AgreementStatus.EXPIRED);
         testAgreement.setDeadlineAt(LocalDateTime.now().minusDays(5)); // Quá hạn 72h (đã 5 ngày), nhưng trong hạn 30 ngày
-        when(agreementRepository.findFirstByCompanyIdOrderByCreatedAtDesc(100L))
+        when(agreementRepository.findFirstByCompanyIdOrderByCreatedAtDescIdDesc(100L))
                 .thenReturn(Optional.of(testAgreement));
         when(agreementRepository.save(any(CompanyAgreement.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -222,7 +222,7 @@ class CompanyAgreementServiceTest {
     @DisplayName("Ký thỏa thuận thất bại khi đã quá hạn 30 ngày kể từ deadline")
     void signAgreement_shouldThrowIfPast30Days() {
         testAgreement.setDeadlineAt(LocalDateTime.now().minusDays(32)); // Quá hạn 32 ngày (>30 ngày)
-        when(agreementRepository.findFirstByCompanyIdOrderByCreatedAtDesc(100L))
+        when(agreementRepository.findFirstByCompanyIdOrderByCreatedAtDescIdDesc(100L))
                 .thenReturn(Optional.of(testAgreement));
 
         SignAgreementRequest request = SignAgreementRequest.builder()
@@ -246,7 +246,7 @@ class CompanyAgreementServiceTest {
         testAgreement.setStatus(AgreementStatus.EXPIRED);
         testAgreement.setDeadlineAt(LocalDateTime.now().minusDays(40));
         testAgreement.setExpiredAt(LocalDateTime.now().minusDays(5));
-        when(agreementRepository.findFirstByCompanyIdOrderByCreatedAtDesc(100L))
+        when(agreementRepository.findFirstByCompanyIdOrderByCreatedAtDescIdDesc(100L))
                 .thenReturn(Optional.of(testAgreement));
         when(agreementRepository.save(any(CompanyAgreement.class))).thenAnswer(inv -> inv.getArgument(0));
 

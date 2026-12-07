@@ -63,7 +63,7 @@ class UserTimestampTest {
     }
 
     @Test
-    void postgresMetadataMatchesCurrentLocalStringMapping() {
+    void postgresMetadataMapsLocalTimestampColumns() {
         var registry = new StandardServiceRegistryBuilder()
                 .applySetting("hibernate.dialect", "org.hibernate.dialect.PostgreSQLDialect")
                 .applySetting("hibernate.boot.allow_jdbc_metadata_access", false)
@@ -76,11 +76,10 @@ class UserTimestampTest {
                 var property = binding.getProperty(name);
                 var column = (org.hibernate.mapping.Column) property.getSelectables().getFirst();
                 assertEquals(LocalDateTime.class, property.getType().getReturnedClass());
-                assertEquals(SqlTypes.VARCHAR, column.getSqlTypeCode(metadata));
-                assertEquals(19L, column.getLength());
-                assertEquals(19L, column.getColumnSize(metadata.getDatabase().getDialect(), metadata).getLength());
-                assertEquals("varchar(19)", column.getSqlType(metadata));
-                assertFalse(column.getCheckConstraints().isEmpty(), "Current local-string contract requires a format check");
+                // V71: cột thời gian giờ VN (timestamp, không múi giờ), không còn ràng buộc định dạng chuỗi
+                assertEquals(SqlTypes.TIMESTAMP, column.getSqlTypeCode(metadata));
+                assertTrue(column.getSqlType(metadata).startsWith("timestamp"), column.getSqlType(metadata));
+                assertTrue(column.getCheckConstraints().isEmpty(), "No string-format check on a temporal column");
                 assertFalse(column.isNullable());
             }
             assertFalse(binding.getProperty("createdAt").isUpdateable());

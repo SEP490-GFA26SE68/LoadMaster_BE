@@ -13,9 +13,9 @@ import java.util.Optional;
 @Repository
 public interface TripRerouteRepository extends JpaRepository<TripReroute, Long> {
 
-    Optional<TripReroute> findFirstByTripIdOrderByRequestedAtDesc(Long tripId);
+    Optional<TripReroute> findFirstByTripIdOrderByRequestedAtDescIdDesc(Long tripId);
 
-    Optional<TripReroute> findFirstByTripIdAndConfirmedAtIsNotNullOrderByConfirmedAtDesc(Long tripId);
+    Optional<TripReroute> findFirstByTripIdAndConfirmedAtIsNotNullOrderByConfirmedAtDescIdDesc(Long tripId);
 
     List<TripReroute> findByTripIdAndConfirmedAtIsNotNullOrderByConfirmedAtAsc(Long tripId);
 
