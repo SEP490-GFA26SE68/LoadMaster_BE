@@ -151,7 +151,7 @@ class GuestRegistrationControllerTest {
                 .status(RegistrationStatus.POLICY_ACCEPTED)
                 .build();
 
-        when(guestRegistrationService.acceptPolicy(any(), any())).thenReturn(response);
+        when(guestRegistrationService.acceptPolicy(any(), any(), any())).thenReturn(response);
 
         mockMvc.perform(post("/api/guest-registration/accept-policy")
                         .contentType(MediaType.APPLICATION_JSON)
