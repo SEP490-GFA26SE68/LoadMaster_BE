@@ -72,6 +72,13 @@ public class TrialRegistrationServiceImpl implements TrialRegistrationService {
         if (!request.isPhoneNumberValidForCountry()) {
             throw new AppException(ErrorCode.INVALID_PHONE_NUMBER);
         }
+        String normalizedCompanyCode = null;
+        if (request.getCompanyCode() != null && !request.getCompanyCode().isBlank()) {
+            normalizedCompanyCode = request.getCompanyCode().trim().toUpperCase();
+            if (companyRepository.existsByCompanyCode(normalizedCompanyCode)) {
+                throw new AppException(ErrorCode.COMPANY_ALREADY_EXISTS);
+            }
+        }
         checkEligibility(taxCode, email);
         if (request.getPhoneNumber() != null && !request.getPhoneNumber().isBlank()) {
             List<String> phoneVariants = GuestRegistrationInitRequest.buildPhoneVariants(request.getPhoneNumber());
@@ -117,6 +124,7 @@ public class TrialRegistrationServiceImpl implements TrialRegistrationService {
                 .fullName(request.getFullName().trim())
                 .phoneNumber(request.getPhoneNumber() != null ? request.getPhoneNumber().replaceAll("[\\s.-]", "") : null)
                 .companyName(request.getCompanyName().trim())
+                .companyCode(normalizedCompanyCode)
                 .taxCode(taxCode)
                 .companyAddress(request.getCompanyAddress() != null ? request.getCompanyAddress().trim() : null)
                 .interestedPlan(basicPlan)
@@ -188,11 +196,20 @@ public class TrialRegistrationServiceImpl implements TrialRegistrationService {
         session.setVerified(true);
         sessionRepository.save(session);
 
-        // Tự động sinh mã công ty chuẩn hóa và duy nhất từ Backend
-        String generatedCompanyCode = companyCodeGenerator.generateUniqueCode(
-                session.getCompanyName(),
-                companyRepository::existsByCompanyCode
-        );
+        // Sử dụng mã công ty người dùng đã chọn (nếu hợp lệ và chưa trùng) hoặc tự sinh từ Backend
+        String resolvedCompanyCode;
+        if (session.getCompanyCode() != null && !session.getCompanyCode().isBlank()) {
+            String candidate = session.getCompanyCode().trim().toUpperCase();
+            if (companyRepository.existsByCompanyCode(candidate)) {
+                throw new AppException(ErrorCode.COMPANY_ALREADY_EXISTS);
+            }
+            resolvedCompanyCode = candidate;
+        } else {
+            resolvedCompanyCode = companyCodeGenerator.generateUniqueCode(
+                    session.getCompanyName(),
+                    companyRepository::existsByCompanyCode
+            );
+        }
 
         // Chuyển session thành TrialAccountRequest chính thức (đã qua thẩm định sơ bộ đạt)
         TrialAccountRequest trialRequest = TrialAccountRequest.builder()
@@ -200,7 +217,7 @@ public class TrialRegistrationServiceImpl implements TrialRegistrationService {
                 .email(session.getEmail())
                 .phoneNumber(session.getPhoneNumber())
                 .companyName(session.getCompanyName())
-                .companyCode(generatedCompanyCode)
+                .companyCode(resolvedCompanyCode)
                 .taxCode(session.getTaxCode())
                 .companyAddress(session.getCompanyAddress())
                 .interestedPlan(session.getInterestedPlan())

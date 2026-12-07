@@ -17,6 +17,9 @@ public class GuestTrialInitRequest {
     @NotBlank(message = "Tên doanh nghiệp không được để trống")
     private String companyName;
 
+    @Pattern(regexp = "^$|^[A-Za-z0-9_-]{2,50}$", message = "INVALID_COMPANY_CODE_FORMAT")
+    private String companyCode;
+
     @NotBlank(message = "TAX_CODE_REQUIRED")
     @Pattern(regexp = "^([0-9]{10}|[0-9]{10}-[0-9]{3}|[0-9]{13})$", message = "INVALID_TAX_CODE_FORMAT")
     private String taxCode;
