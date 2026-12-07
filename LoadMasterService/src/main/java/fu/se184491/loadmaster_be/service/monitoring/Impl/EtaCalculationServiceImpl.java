@@ -221,7 +221,7 @@ public class EtaCalculationServiceImpl implements EtaCalculationService {
             alreadyLogged = existingAlertKeys.contains(key);
         } else {
             alreadyLogged = etaRiskAlertRepository
-                    .findFirstByTripIdAndStopIdAndStatusOrderByCreatedAtDesc(
+                    .findFirstByTripIdAndStopIdAndStatusOrderByCreatedAtDescIdDesc(
                             trip.getId(),
                             stop.getId(),
                             status

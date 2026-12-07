@@ -874,7 +874,7 @@ class SupportTicketServiceTest {
         when(currentUserService.getCurrentUser()).thenReturn(systemSupporter);
         when(supportTicketRepository.findById(503L)).thenReturn(Optional.of(ticket));
         when(companySubscriptionRepository.findByCompanyId(10L)).thenReturn(Optional.of(activeSub));
-        when(companyAgreementRepository.findFirstByCompanyIdOrderByCreatedAtDesc(10L))
+        when(companyAgreementRepository.findFirstByCompanyIdOrderByCreatedAtDescIdDesc(10L))
                 .thenReturn(Optional.of(expiredAgreement));
         when(supportTicketRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(userRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));

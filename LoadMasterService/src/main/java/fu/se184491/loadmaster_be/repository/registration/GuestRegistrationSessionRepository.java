@@ -25,7 +25,7 @@ public interface GuestRegistrationSessionRepository extends JpaRepository<GuestR
     @Query("select s from GuestRegistrationSession s where s.paymentRef = :ref")
     Optional<GuestRegistrationSession> findByPaymentRefForUpdate(@Param("ref") String paymentRef);
 
-    Optional<GuestRegistrationSession> findFirstByEmailAndStatusInOrderByCreatedAtDesc(
+    Optional<GuestRegistrationSession> findFirstByEmailAndStatusInOrderByCreatedAtDescIdDesc(
             String email,
             List<RegistrationStatus> statuses
     );

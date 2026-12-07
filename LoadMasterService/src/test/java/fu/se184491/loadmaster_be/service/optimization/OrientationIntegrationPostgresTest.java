@@ -83,7 +83,7 @@ class OrientationIntegrationPostgresTest {
         sql.update("INSERT INTO companies(id,company_code,company_name,tax_code,billing_email,status) VALUES(1,'C1','Fixture','T1','fixture@example.test','ACTIVE')");
         sql.update("INSERT INTO trips(id,company_id,status) VALUES(7,1,'DRAFT')");
         sql.update("INSERT INTO subscription_plans(id,plan_code,name,tier,algorithm_tier,active) VALUES(1,'BASIC_MONTHLY','Basic','BASIC','EP_DBLF',true)");
-        sql.update("INSERT INTO company_subscriptions(id,company_id,plan_id,status,started_at,expires_at) VALUES(1,1,1,'ACTIVE',to_char(localtimestamp-interval '1 day','YYYY-MM-DD HH24:MI:SS'),to_char(localtimestamp+interval '1 day','YYYY-MM-DD HH24:MI:SS'))");
+        sql.update("INSERT INTO company_subscriptions(id,company_id,plan_id,status,started_at,expires_at) VALUES(1,1,1,'ACTIVE',date_trunc('second',localtimestamp-interval '1 day'),date_trunc('second',localtimestamp+interval '1 day'))");
         sql.update("INSERT INTO credit_accounts(id,company_id,balance,version) VALUES(1,1,100,0)");
         reset(OptimizationCreditPostgresTest.user);when(OptimizationCreditPostgresTest.user.getCurrentCompanyId()).thenReturn(1L);
         logs.list.clear();

@@ -84,6 +84,8 @@ class OptimizationCreditPostgresTest {
             String proposal=TestSqlFixtures.read("proposed-optimization-lifecycle-v2.sql");
             sql.execute(proposal);
             sql.execute(proposal); // rerun safety on an isolated schema
+            // V71: cột thời gian của schema test (varchar(19), timestamptz) thành timestamp(0) giờ VN như trên production
+            fu.se184491.loadmaster_be.support.TimestampMigration.apply(sql);
         } catch (java.io.IOException e) { throw new IllegalStateException(e); }
         admission=context.getBean(OptimizationAdmissionService.class);
         credits=context.getBean(CreditService.class);
@@ -97,7 +99,7 @@ class OptimizationCreditPostgresTest {
         sql.update("INSERT INTO companies(id,company_code,company_name,tax_code,billing_email,status) VALUES(1,'C1','C1','T1','test@example.test','ACTIVE'),(2,'C2','C2','T2','test2@example.test','ACTIVE')");
         sql.update("INSERT INTO trips(id,company_id,status) VALUES(7,1,'DRAFT'),(8,2,'DRAFT'),(9,NULL,'DRAFT')");
         sql.update("INSERT INTO subscription_plans(id,plan_code,name,tier,algorithm_tier,active) VALUES(1,'BASIC_MONTHLY','Basic','BASIC','EP_DBLF',true)");
-        sql.update("INSERT INTO company_subscriptions(id,company_id,plan_id,status,started_at,expires_at) VALUES(1,1,1,'ACTIVE',to_char(localtimestamp-interval '1 day','YYYY-MM-DD HH24:MI:SS'),to_char(localtimestamp+interval '1 day','YYYY-MM-DD HH24:MI:SS'))");
+        sql.update("INSERT INTO company_subscriptions(id,company_id,plan_id,status,started_at,expires_at) VALUES(1,1,1,'ACTIVE',date_trunc('second',localtimestamp-interval '1 day'),date_trunc('second',localtimestamp+interval '1 day'))");
         sql.update("INSERT INTO credit_accounts(id,company_id,balance,version) VALUES(1,1,10,0)");
         reset(user);when(user.getCurrentCompanyId()).thenReturn(1L);
     }
@@ -203,7 +205,7 @@ class OptimizationCreditPostgresTest {
         assertEquals(1,balance());assertEquals(0,jobs());assertEquals(0,usages());
     }
     @Test void expiredEvenWithActiveStatusRejectsWithoutJobOrDeduction() {
-        sql.update("UPDATE company_subscriptions SET expires_at=to_char(localtimestamp-interval '1 hour','YYYY-MM-DD HH24:MI:SS')");
+        sql.update("UPDATE company_subscriptions SET expires_at=date_trunc('second',localtimestamp-interval '1 hour')");
         assertThrows(AppException.class,()->reserve("expired"));assertEquals(10,balance());assertEquals(0,jobs());
     }
     @Test void missingSubscriptionRejects() {
@@ -211,7 +213,7 @@ class OptimizationCreditPostgresTest {
         assertThrows(AppException.class,()->reserve("missing"));assertEquals(0,jobs());
     }
     @Test void futureSubscriptionRejects() {
-        sql.update("UPDATE company_subscriptions SET started_at=to_char(localtimestamp+interval '1 hour','YYYY-MM-DD HH24:MI:SS')");
+        sql.update("UPDATE company_subscriptions SET started_at=date_trunc('second',localtimestamp+interval '1 hour')");
         assertThrows(AppException.class,()->reserve("future"));assertEquals(10,balance());
     }
     @Test void otherCompanyOrMissingTripCompanyRejects() {

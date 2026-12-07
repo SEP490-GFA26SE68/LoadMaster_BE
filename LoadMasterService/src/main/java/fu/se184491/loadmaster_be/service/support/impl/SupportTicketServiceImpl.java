@@ -327,7 +327,7 @@ public class SupportTicketServiceImpl implements SupportTicketService {
 
             if (trialStillValid) {
                 // Còn hạn → reset thỏa thuận về PENDING, gia hạn thêm 72h để ký lại
-                companyAgreementRepository.findFirstByCompanyIdOrderByCreatedAtDesc(companyId)
+                companyAgreementRepository.findFirstByCompanyIdOrderByCreatedAtDescIdDesc(companyId)
                         .ifPresent(agreement -> {
                             agreement.setStatus(AgreementStatus.PENDING);
                             agreement.setDeadlineAt(LocalDateTime.now().plusHours(REOPEN_AGREEMENT_HOURS));

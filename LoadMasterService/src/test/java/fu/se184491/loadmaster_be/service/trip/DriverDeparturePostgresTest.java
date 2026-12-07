@@ -105,6 +105,7 @@ class DriverDeparturePostgresTest {
             assertNotNull(in);sql.execute(new String(in.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8));
             try(var transfers=DriverDeparturePostgresTest.class.getResourceAsStream("/sql/vehicle-warehouse-transfers.sql")){assertNotNull(transfers);sql.execute(new String(transfers.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8));}
         } catch(java.io.IOException ex){throw new IllegalStateException(ex);}
+        fu.se184491.loadmaster_be.support.TimestampMigration.apply(sql);
 
         service = context.getBean(DriverService.class);
         principal = context.getBean(CurrentUserService.class);
@@ -120,11 +121,11 @@ class DriverDeparturePostgresTest {
         sql.update("INSERT INTO companies(id,company_code,company_name,tax_code,billing_email,status) VALUES(1,'C1','Test 1','T1','one@example.test','ACTIVE'),(2,'C2','Test 2','T2','two@example.test','ACTIVE')");
         String stamp = "2026-11-09 00:00:00"; // Explicit synthetic local User timestamp, no timezone conversion.
         for (long id : new long[]{8,9}) sql.update(
-                "INSERT INTO users(id,company_id,keycloak_id,email,full_name,user_role_type,status,created_at,updated_at) VALUES(?,1,?,?,?,'DRIVER','ACTIVE',?,?)",
+                "INSERT INTO users(id,company_id,keycloak_id,email,full_name,user_role_type,status,created_at,updated_at) VALUES(?,1,?,?,?,'DRIVER','ACTIVE',CAST(? AS timestamp),CAST(? AS timestamp))",
                 id,"test-driver-"+id,id+"@example.test","Fixture driver",stamp,stamp);
         sql.update("INSERT INTO vehicle_types(id,company_id,name,inner_length,inner_width,inner_height,max_payload_kg,max_cog_offset_ratio,hazardous_capable) VALUES(1,1,'Test box',400,200,200,2000,0.15,false)");
         sql.update("INSERT INTO vehicles(id,company_id,vehicle_type_id,name,license_plate,status) VALUES(1,1,1,'Test truck','TEST-001','AVAILABLE')");
-        sql.update("INSERT INTO users(id,company_id,keycloak_id,email,full_name,user_role_type,status,created_at,updated_at) VALUES(7,1,'fixture-worker','worker@example.test','Worker','WAREHOUSE_WORKER','ACTIVE',?,?)",stamp,stamp);
+        sql.update("INSERT INTO users(id,company_id,keycloak_id,email,full_name,user_role_type,status,created_at,updated_at) VALUES(7,1,'fixture-worker','worker@example.test','Worker','WAREHOUSE_WORKER','ACTIVE',CAST(? AS timestamp),CAST(? AS timestamp))",stamp,stamp);
         sql.update("INSERT INTO company_warehouses(id,company_id,warehouse_name,address,is_default,is_active,created_at) VALUES(101,1,'A1','Synthetic',false,true,clock_timestamp()),(102,1,'A2','Synthetic',false,true,clock_timestamp())");
         sql.update("INSERT INTO warehouse_staff_assignments(user_id,company_id,warehouse_id,active) VALUES(7,1,101,true)");
         sql.update("INSERT INTO vehicles(id,company_id,vehicle_type_id,name,license_plate,status) VALUES(2,1,1,'Legacy unknown','TEST-002','AVAILABLE')");

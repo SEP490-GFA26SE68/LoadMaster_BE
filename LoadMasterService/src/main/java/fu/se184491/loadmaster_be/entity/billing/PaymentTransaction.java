@@ -3,7 +3,6 @@ package fu.se184491.loadmaster_be.entity.billing;
 import fu.se184491.loadmaster_be.constant.billing.PaymentGateway;
 import fu.se184491.loadmaster_be.constant.billing.PaymentStatus;
 import fu.se184491.loadmaster_be.entity.company.Company;
-import fu.se184491.loadmaster_be.entity.support.SupportTicket;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.Check;
@@ -57,15 +56,11 @@ public class PaymentTransaction {
     private String payload;
 
     @Builder.Default
-    @Convert(converter = SupportTicket.LocalDateTimeSecondsConverter.class)
-    @Column(name = "created_at", nullable = false, updatable = false, length = 19, columnDefinition = "varchar(19)")
-    @Check(name = "payment_transactions_created_at_check", constraints = "created_at ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01]) ([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$'")
+    @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
 
     @Builder.Default
-    @Convert(converter = SupportTicket.LocalDateTimeSecondsConverter.class)
-    @Column(name = "updated_at", nullable = false, length = 19, columnDefinition = "varchar(19)")
-    @Check(name = "payment_transactions_updated_at_check", constraints = "updated_at ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01]) ([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$'")
+    @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
 
     @PrePersist

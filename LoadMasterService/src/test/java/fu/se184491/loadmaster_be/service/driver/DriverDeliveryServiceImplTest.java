@@ -212,7 +212,7 @@ class DriverDeliveryServiceImplTest {
                 .longitude(new BigDecimal("106.8")).recordedAt(LocalDateTime.of(2026, 11, 6, 9, 30)).build();
         stop1.setStatus(DeliveryStopStatus.COMPLETED);
         when(deliveryStopRepository.findByTripIdOrderByStopSequenceAsc(10L)).thenReturn(List.of(stop1, stop2));
-        when(gpsTrackingRepository.findFirstByTripIdOrderByRecordedAtDesc(10L)).thenReturn(Optional.of(fix));
+        when(gpsTrackingRepository.findFirstByTripIdOrderByRecordedAtDescIdDesc(10L)).thenReturn(Optional.of(fix));
         when(etaCalculationService.recalculateAndAlert(trip, fix)).thenReturn(List.of(
                 TripLiveStopResponse.builder().stopId("31").eta("2026-11-06T10:45:00Z").build()));
 

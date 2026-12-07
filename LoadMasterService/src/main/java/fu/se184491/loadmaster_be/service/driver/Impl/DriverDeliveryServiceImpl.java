@@ -244,7 +244,7 @@ public class DriverDeliveryServiceImpl implements DriverDeliveryService {
         Trip trip = driverService.requireOwnTrip(tripIdOrCode);
         List<DeliveryStop> stops = deliveryStopRepository.findByTripIdOrderByStopSequenceAsc(trip.getId());
         boolean inTransit = trip.getStatus() == TripStatus.IN_TRANSIT;
-        GpsTracking latest = inTransit ? gpsTrackingRepository.findFirstByTripIdOrderByRecordedAtDesc(trip.getId()).orElse(null) : null;
+        GpsTracking latest = inTransit ? gpsTrackingRepository.findFirstByTripIdOrderByRecordedAtDescIdDesc(trip.getId()).orElse(null) : null;
 
         // Giờ đến dự kiến từ vị trí GPS: cùng cách tính (và cùng cảnh báo trễ hạn) với màn Giám sát
         Map<String, LocalDateTime> etaByStop = new HashMap<>();
@@ -300,7 +300,7 @@ public class DriverDeliveryServiceImpl implements DriverDeliveryService {
         boolean openPreview = trip.getDriver() == null;
         List<DeliveryStop> stops = deliveryStopRepository.findByTripIdOrderByStopSequenceAsc(trip.getId());
         boolean inTransit = trip.getStatus() == TripStatus.IN_TRANSIT;
-        GpsTracking latest = inTransit ? gpsTrackingRepository.findFirstByTripIdOrderByRecordedAtDesc(trip.getId()).orElse(null) : null;
+        GpsTracking latest = inTransit ? gpsTrackingRepository.findFirstByTripIdOrderByRecordedAtDescIdDesc(trip.getId()).orElse(null) : null;
 
         Map<String, LocalDateTime> etaByStop = new HashMap<>();
         if (latest != null) {
