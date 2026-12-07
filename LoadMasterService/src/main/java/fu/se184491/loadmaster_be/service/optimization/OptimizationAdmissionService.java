@@ -98,7 +98,9 @@ public class OptimizationAdmissionService {
             if (j.getTrip() == null || !tripId.equals(j.getTrip().getId())
                     || !companyId.toString().equals(j.getCompanyId())
                     || !Objects.equals(parentPlanId, j.getParentPlanId()) || j.getObjective() != objective
-                    || !Objects.equals(seconds, j.getTimeLimitSec())
+                    // Không so giới hạn thời gian: máy chủ tự tính nó theo số kiện của chuyến lúc gửi, không phải
+                    // tham số của người gọi. Lặp cùng khoá sau khi số kiện đổi vẫn là hành động cũ và nhận job cũ
+                    // (giữ giới hạn đã ghi), không phải xung đột.
                     // Chạy lại: seed do máy chủ sinh lúc tạo job, lần lặp chỉ cần job cũ cũng là job chạy lại.
                     || (rerun ? j.getSeed() == null : !Objects.equals(seed, j.getSeed()))) {
                 throw new AppException(ErrorCode.OPTIMIZATION_IDEMPOTENCY_CONFLICT);

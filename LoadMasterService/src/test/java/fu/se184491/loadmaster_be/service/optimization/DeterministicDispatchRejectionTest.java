@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.service.optimization;
 
+import fu.se184491.loadmaster_be.support.TestTimeLimits;
 import fu.se184491.loadmaster_be.client.OptimizationClient;
 import fu.se184491.loadmaster_be.constant.optimization.*;
 import fu.se184491.loadmaster_be.entity.optimization.OptimizationJob;
@@ -27,7 +28,7 @@ class DeterministicDispatchRejectionTest {
     final MockRestServiceServer remote=MockRestServiceServer.bindTo(builder).build();
     final ServiceTokenProvider tokens=mock(ServiceTokenProvider.class);
     final OptimizationClient client=new OptimizationClient(builder.build(),tokens);
-    final OptimizationSubmissionService service=new OptimizationSubmissionService(admission,client);
+    final OptimizationSubmissionService service=new OptimizationSubmissionService(admission,client, TestTimeLimits.sixtySeconds());
     @BeforeEach void setup(){
         when(tokens.getOptimizationServiceToken()).thenReturn("SYNTHETIC_TOKEN_DO_NOT_LOG");
         when(admission.reserve(7L,null,OptimizationObjective.MAX_VOLUME,60,null,"key"))
@@ -62,7 +63,7 @@ class DeterministicDispatchRejectionTest {
     void transportLossStaysUnknown(String message){
         var mockClient=mock(OptimizationClient.class);
         when(mockClient.createJob(any())).thenThrow(new ResourceAccessException(message));
-        var result=new OptimizationSubmissionService(admission,mockClient).submitInitial(7L,"key").getData();
+        var result=new OptimizationSubmissionService(admission,mockClient, TestTimeLimits.sixtySeconds()).submitInitial(7L,"key").getData();
         assertEquals("UNKNOWN",result.get("dispatch_status"));assertEquals(ID,result.get("job_id"));
     }
 }

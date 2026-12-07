@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.service.optimization;
 
+import fu.se184491.loadmaster_be.support.TestTimeLimits;
 import fu.se184491.loadmaster_be.support.TestSqlFixtures;
 
 import fu.se184491.loadmaster_be.constant.optimization.*;
@@ -110,7 +111,7 @@ class OptimizationCreditPostgresTest {
 
     @Test void acceptedByPythonButTransportTimeoutDoesNotChargeOrDispatchAgainWhenRunning() {
         var client=mock(fu.se184491.loadmaster_be.client.OptimizationClient.class);
-        var submission=new OptimizationSubmissionService(admission,client);
+        var submission=new OptimizationSubmissionService(admission,client, TestTimeLimits.sixtySeconds());
         when(client.createJob(any())).thenAnswer(call -> {
             var request=(Map<?,?>)call.getArgument(0);
             // Simulate Python claiming the already committed row before its ACK is lost.
@@ -131,6 +132,15 @@ class OptimizationCreditPostgresTest {
         var j=reserve("initial");assertEquals(8,balance());assertEquals(1,usages());assertEquals("1",j.getCompanyId());
         assertEquals(OptimizationAlgorithm.EP_DBLF,j.getAlgorithmName());
         assertEquals(j.getJobUuid(),sql.queryForObject("select reference from credit_transactions",String.class));
+    }
+    @Test void timeLimitIsStoredOnTheJobAndReplayKeepsItWithoutChargingAgain() {
+        var first=admission.reserve(7L,null,OptimizationObjective.MAX_VOLUME,120,null,"sized");
+        assertEquals(120,sql.queryForObject("SELECT time_limit_sec FROM optimization_jobs WHERE job_uuid=?",Integer.class,first.getJobUuid()));
+        // Số kiện đổi giữa hai lần gửi cùng khoá: giới hạn tính lại khác nhưng vẫn là hành động cũ, không xung đột.
+        var replay=admission.reserve(7L,null,OptimizationObjective.MAX_VOLUME,90,null,"sized");
+        assertEquals(first.getJobUuid(),replay.getJobUuid());
+        assertEquals(120,sql.queryForObject("SELECT time_limit_sec FROM optimization_jobs WHERE job_uuid=?",Integer.class,first.getJobUuid()));
+        assertEquals(1,jobs());assertEquals(1,usages());assertEquals(8,balance());
     }
     @Test void parentPlanActionCostsOne() {
         var first=reserve("initial");
@@ -235,7 +245,9 @@ class OptimizationCreditPostgresTest {
     }
     @Test void conflictingPayloadWithSameKeyRejects() {
         reserve("same");
-        assertThrows(AppException.class,()->admission.reserve(7L,null,OptimizationObjective.MAX_VOLUME,120,null,"same"));
+        assertEquals(ErrorCode.OPTIMIZATION_IDEMPOTENCY_CONFLICT,
+            assertThrows(AppException.class,()->admission.reserve(7L,null,OptimizationObjective.AXLE_BALANCE,60,null,"same")).getErrorCode());
+        // Giới hạn thời gian không thuộc nội dung hành động (máy chủ tính theo số kiện): xem timeLimitIsStoredOnTheJobAndReplayKeepsItWithoutChargingAgain.
         assertEquals(1,jobs());assertEquals(8,balance());
     }
     @Test void jobInsertFailureLeavesNoCharge() {

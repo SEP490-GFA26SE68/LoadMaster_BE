@@ -157,4 +157,19 @@ void mustLoadFloorWarningReachesEntitlementCheck() {
     verify(jobs, never()).saveAndFlush(any());
     verify(jobs, never()).save(any());
 }
+
+    @Test
+    void replayWithARecomputedTimeLimitReturnsTheSameJob() {
+        // Số kiện của chuyến đổi giữa hai lần gửi cùng khoá: giới hạn tính lại khác, vẫn là hành động cũ.
+        String uuid = UUID.nameUUIDFromBytes(("loadmaster-optimization-v1:5:resized-key")
+                .getBytes(StandardCharsets.UTF_8)).toString();
+        var existing = OptimizationJob.builder().jobUuid(uuid).trip(trip22.trip).companyId("5")
+                .objective(OptimizationObjective.MAX_VOLUME).timeLimitSec(60)
+                .status(OptimizationJobStatus.PENDING).build();
+        when(jobs.findByJobUuid(uuid)).thenReturn(Optional.of(existing));
+        assertSame(existing, admission.reserve(22L, null, OptimizationObjective.MAX_VOLUME, 120, null, "resized-key"));
+        assertEquals(60, existing.getTimeLimitSec());
+        verify(credits).deductCredit(5L, uuid);
+        verify(jobs, never()).saveAndFlush(any());
+    }
 }

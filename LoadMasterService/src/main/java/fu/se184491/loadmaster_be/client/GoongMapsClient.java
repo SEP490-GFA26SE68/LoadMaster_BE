@@ -84,6 +84,17 @@ public class GoongMapsClient {
                 .body(PlaceAutocompleteResponse.class));
     }
 
+    /** Probe rẻ: Place Autocomplete một ký tự. Worker chỉ republish khi Goong sống. */
+    public boolean isReachable() {
+        try {
+            getPlaceAutocomplete("a");
+            return true;
+        } catch (RuntimeException exception) {
+            log.warn("Goong Maps probe failed: {}", exception.getMessage());
+            return false;
+        }
+    }
+
     public PlaceDetailResponse getPlaceDetail(String placeId) {
         return executeWithTimeoutRetry(() -> restClient.get()
                 .uri(uriBuilder -> uriBuilder
