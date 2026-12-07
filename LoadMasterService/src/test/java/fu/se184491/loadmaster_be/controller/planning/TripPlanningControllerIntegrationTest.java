@@ -24,13 +24,14 @@ import fu.se184491.loadmaster_be.dto.goong.DistanceMatrixResponse;
 import fu.se184491.loadmaster_be.constant.trip.DeliveryStopStatus;
 import fu.se184491.loadmaster_be.entity.vehicle.Vehicle;
 import fu.se184491.loadmaster_be.entity.vehicle.VehicleType;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import fu.se184491.loadmaster_be.dto.route.RouteOptimizationRunResponse;
+import fu.se184491.loadmaster_be.service.route.RouteOptimizationService;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -54,6 +55,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -109,6 +111,9 @@ class TripPlanningControllerIntegrationTest {
 
     @Autowired
     private EntityManager entityManager;
+
+    @Autowired
+    private RouteOptimizationService routeOptimizationService;
 
     // Redis is unrelated to these database scenarios; never initialize a shared/dev connection factory.
     @MockitoBean
@@ -269,17 +274,30 @@ class TripPlanningControllerIntegrationTest {
         when(goongMapsClient.getDirections(any(), any(), anyBoolean()))
                 .thenReturn(directions(route(4200, 540, "optimized-polyline")));
 
-        String body = mockMvc.perform(post("/api/trips/{id}/optimize-route", trip.getId())
+        // Tối ưu tuyến chạy nền (PR #192): endpoint chỉ nhận việc và trả mã job, kết quả đọc ở job.
+        String submitted = mockMvc.perform(post("/api/trips/{id}/optimize-route", trip.getId())
                         .with(asDispatcher()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.plans[0].orderedStops[0]").value(stop.getId()))
-                .andExpect(jsonPath("$.data.plans[0].totalTravelDurationSeconds").value(540))
-                .andExpect(jsonPath("$.data.plans.length()").value(3))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.data.status").value("PENDING"))
+                .andExpect(jsonPath("$.data.messageCode").value("ACCEPTED"))
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
-        JsonNode planA = new ObjectMapper().readTree(body).path("data").path("plans").get(0);
-        mockMvc.perform(post("/api/route-plans/{planId}/approve", planA.path("id").asLong())
+        String jobUuid = new ObjectMapper().readTree(submitted).path("data").path("jobUuid").asText();
+        mockMvc.perform(get("/api/trips/route-optimization-jobs/{jobUuid}", jobUuid)
+                        .with(asDispatcher()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.jobUuid").value(jobUuid))
+                .andExpect(jsonPath("$.data.status").value("PENDING"));
+
+        // Worker chạy trong giao dịch riêng nên không thấy dữ liệu chưa commit của test: gọi thẳng phần tính tuyến mà worker gọi,
+        // rồi duyệt phương án A qua endpoint như trước.
+        RouteOptimizationRunResponse run = routeOptimizationService.optimizeRoute(company.getId(), trip.getId(), dispatcher.getId());
+        assertThat(run.getPlans()).hasSize(3);
+        assertThat(run.getPlans().getFirst().getOrderedStops()).containsExactly(stop.getId());
+        assertThat(run.getPlans().getFirst().getTotalTravelDurationSeconds()).isEqualTo(540);
+        Long planAId = run.getPlans().getFirst().getId();
+        mockMvc.perform(post("/api/route-plans/{planId}/approve", planAId)
                         .with(asDispatcher()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.orderedStops[0]").value(stop.getId()));
