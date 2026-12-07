@@ -20,6 +20,8 @@ services:
       OPTIMIZATION_SERVICE_BASE_URL: http://optimize-service:8000
       REDIS_HOST: redis
       REDIS_PORT: "6379"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_ENABLED: "${KAFKA_ENABLED:-true}"
     # Mặc định chỉ mở ở 127.0.0.1 cho reverse proxy (TLS) đứng trước; không có proxy thì đặt
     # LOADMASTER_PUBLISH=0.0.0.0:8080 trong .env.prod
     ports:
@@ -29,6 +31,8 @@ services:
         condition: service_healthy
       optimize-service:
         condition: service_started
+      kafka:
+        condition: service_healthy
     networks: [backend]
     restart: unless-stopped
     logging: *logging
@@ -45,6 +49,33 @@ services:
       LOADMASTER_SERVICE_URL: http://loadmaster-service:8080
     expose:
       - "8000"
+    networks: [backend]
+    restart: unless-stopped
+    logging: *logging
+
+  kafka:
+    image: apache/kafka:3.9.1
+    hostname: kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_LISTENERS: PLAINTEXT://kafka:9092,CONTROLLER://kafka:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      CLUSTER_ID: 4L6g3nShT-eMCtK--X86sw
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server kafka:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 25s
     networks: [backend]
     restart: unless-stopped
     logging: *logging
