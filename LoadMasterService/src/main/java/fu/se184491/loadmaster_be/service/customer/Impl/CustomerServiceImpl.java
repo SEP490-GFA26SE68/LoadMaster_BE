@@ -80,6 +80,19 @@ public class CustomerServiceImpl implements CustomerService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public Page<CustomerResponse> searchCustomers(Long companyId, String search, Pageable pageable) {
+        String term = search.trim().toLowerCase(java.util.Locale.ROOT)
+                .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+        return customerRepository.findAll((org.springframework.data.jpa.domain.Specification<Customer>) (root, query, cb) ->
+                cb.and(cb.equal(root.get("company").get("id"), companyId),
+                        cb.or(cb.like(cb.lower(root.get("name")), "%" + term + "%", '\\'),
+                                cb.like(cb.lower(root.get("contactPhone")), "%" + term + "%", '\\'),
+                                cb.like(cb.lower(root.get("address")), "%" + term + "%", '\\'))), pageable)
+                .map(this::mapToResponse);
+    }
+
+    @Override
     public Page<CustomerResponse> getAllCustomers(Long companyId, Pageable pageable) {
         return customerRepository.findByCompanyId(companyId, pageable)
                 .map(this::mapToResponse);

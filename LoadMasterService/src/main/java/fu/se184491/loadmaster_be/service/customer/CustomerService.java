@@ -10,4 +10,5 @@ public interface CustomerService {
     CustomerResponse updateCustomer(Long companyId, Long id, CustomerRequest request);
     CustomerResponse getCustomerById(Long companyId, Long id);
     Page<CustomerResponse> getAllCustomers(Long companyId, Pageable pageable);
+    Page<CustomerResponse> searchCustomers(Long companyId, String search, Pageable pageable);
 }

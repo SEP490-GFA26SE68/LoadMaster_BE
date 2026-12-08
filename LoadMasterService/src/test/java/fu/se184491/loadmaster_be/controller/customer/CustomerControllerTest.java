@@ -96,4 +96,14 @@ public class CustomerControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].id").value(1L));
     }
+
+    @Test
+    @WithMockUser(authorities = "CUSTOMER_MANAGE")
+    void searchCustomers_usesCurrentCompanyAndPaging() throws Exception {
+        when(customerService.searchCustomers(eq(1L), eq("John"), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(Collections.singletonList(response)));
+        mockMvc.perform(get("/api/customers").param("search", "John").param("page", "0").param("size", "10"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data[0].name").value("John Doe"));
+        org.mockito.Mockito.verify(customerService).searchCustomers(eq(1L), eq("John"), any(Pageable.class));
+    }
 }

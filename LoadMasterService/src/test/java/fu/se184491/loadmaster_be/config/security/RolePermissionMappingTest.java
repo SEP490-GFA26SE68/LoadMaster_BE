@@ -92,4 +92,11 @@ class RolePermissionMappingTest {
                 Permission.USERS_DELETE
         );
     }
+
+    @Test
+    void managerAndDispatcherRetainCustomerManagement() {
+        assertThat(rolePermissionMapping.getPermissions(UserRole.MANAGER)).contains(Permission.CUSTOMER_MANAGE);
+        assertThat(rolePermissionMapping.getPermissions(UserRole.DISPATCHER)).contains(Permission.CUSTOMER_MANAGE);
+        assertThat(rolePermissionMapping.getPermissions(UserRole.DRIVER)).doesNotContain(Permission.CUSTOMER_MANAGE);
+    }
 }
