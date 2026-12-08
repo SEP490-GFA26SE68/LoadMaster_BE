@@ -89,7 +89,7 @@ class ApproveClaimCardTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = TripStatus.class, names = {"DRAFT", "PLANNED"})
+    @EnumSource(value = TripStatus.class, names = {"DRAFT", "PLANNED", "LOADING"})
     void aPendingClaimOnAnOpenTripWithoutADriverMakesACard(TripStatus status) {
         pendingClaimOf(tripIn(status));
         when(deliveryStops.countByTripId(TRIP_ID)).thenReturn(4L);
@@ -155,7 +155,7 @@ class ApproveClaimCardTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = TripStatus.class, mode = EnumSource.Mode.EXCLUDE, names = {"DRAFT", "PLANNED"})
+    @EnumSource(value = TripStatus.class, mode = EnumSource.Mode.EXCLUDE, names = {"DRAFT", "PLANNED", "LOADING"})
     void aTripPastPlanningCannotTakeADriver(TripStatus status) {
         tripIn(status);
 

@@ -1,6 +1,7 @@
 package fu.se184491.loadmaster_be.dto.response.trip;
 
 import fu.se184491.loadmaster_be.constant.trip.TripClaimStatus;
+import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 
 import java.time.LocalDateTime;
 
@@ -13,5 +14,6 @@ public record OpenTripResponse(
         String originWarehouse,
         Integer stopCount,
         TripClaimStatus myClaimStatus,
-        String myRejectReason
+        String myRejectReason,
+        TripStatus status
 ) {}

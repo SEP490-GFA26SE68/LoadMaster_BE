@@ -543,7 +543,7 @@ public class DriverServiceImpl implements DriverService {
         }
         // Tìm theo công ty của tài xế: chuyến công ty khác không bao giờ lộ ra.
         Trip trip = tripLookupHelper.requireTrip(tripIdOrCode, driver.getCompany().getId());
-        if (trip.getDriver() == null && (trip.getStatus() == TripStatus.DRAFT || trip.getStatus() == TripStatus.PLANNED)) {
+        if (trip.getDriver() == null && trip.getStatus() != null && trip.getStatus().isClaimable()) {
             return trip;
         }
         requireDriverOf(trip, driver);

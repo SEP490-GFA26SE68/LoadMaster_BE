@@ -17,8 +17,8 @@ import java.util.EnumSet;
 import java.util.Set;
 
 /**
- * Chuyến đang mở cho tài xế xin nhận, đọc qua đúng hàm của {@code GET /api/driver/open-trips}: chuyến Nháp hoặc Đã
- * lập kế hoạch chưa có tài xế, trong công ty của tài xế đang hỏi, kèm phiếu xin nhận gần nhất của chính họ. Chỉ đọc:
+ * Chuyến đang mở cho tài xế xin nhận, đọc qua đúng hàm của {@code GET /api/driver/open-trips}: chuyến Nháp, Đã lập
+ * kế hoạch hoặc Đang xếp hàng chưa có tài xế, trong công ty của tài xế đang hỏi, kèm phiếu xin nhận gần nhất của chính họ. Chỉ đọc:
  * xin nhận hay rút phiếu là việc tài xế tự bấm trong app, trợ lý không làm thay. Không trả mã số nội bộ.
  */
 @Component
@@ -39,7 +39,7 @@ public class OpenTripsTool implements AssistantTool {
     }
 
     @Tool(name = "list_open_trips", description = """
-            Chuyến đang mở trong công ty của tài xế đang hỏi — chuyến chưa có tài xế, còn Nháp hoặc Đã lập kế hoạch \
+            Chuyến đang mở trong công ty của tài xế đang hỏi — chuyến chưa có tài xế, còn Nháp, Đã lập kế hoạch hoặc Đang xếp hàng \
             — theo giờ xuất phát: mã, tên tuyến, giờ xuất phát, kho xuất phát, số điểm giao và phiếu xin nhận gần nhất \
             của chính tài xế (PENDING chờ điều phối viên duyệt, REJECTED bị từ chối kèm lý do, CANCELLED đã rút). \
             Chỉ đọc: bạn không xin nhận hay rút phiếu thay tài xế — họ tự bấm "Xin nhận chuyến" hoặc "Rút phiếu" ở \

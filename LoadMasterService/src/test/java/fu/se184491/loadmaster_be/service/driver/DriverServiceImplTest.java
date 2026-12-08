@@ -171,9 +171,17 @@ class DriverServiceImplTest {
     }
 
     @Test
-    void unassignedTripBeyondPlanningIsNotViewable() {
+    void openLoadingTripOfTheSameCompanyIsViewableByAnyDriver() {
         trip.setDriver(null);
         trip.setStatus(TripStatus.LOADING);
+
+        assertSame(trip, service.requireOwnOrOpenTrip("10"));
+    }
+
+    @Test
+    void unassignedTripBeyondClaimableIsNotViewable() {
+        trip.setDriver(null);
+        trip.setStatus(TripStatus.IN_TRANSIT);
 
         AppException error = assertThrows(AppException.class, () -> service.requireOwnOrOpenTrip("10"));
 

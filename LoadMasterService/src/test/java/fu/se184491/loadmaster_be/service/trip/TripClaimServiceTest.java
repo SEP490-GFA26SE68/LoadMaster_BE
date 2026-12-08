@@ -66,6 +66,7 @@ class TripClaimServiceTest {
     private Trip openTrip2;
     private Trip tripWithDriver;
     private Trip tripInTransit;
+    private Trip tripLoading;
     private Trip tripCompany2;
 
     @BeforeEach
@@ -119,6 +120,17 @@ class TripClaimServiceTest {
                 .driver(null)
                 .build();
 
+        tripLoading = Trip.builder()
+                .id(6L)
+                .tripCode("TRIP-006")
+                .tripName("Chuyến đang xếp hàng")
+                .company(company1)
+                .originName("Kho Tổng Hà Nội")
+                .status(TripStatus.LOADING)
+                .driver(null)
+                .departureTime(LocalDateTime.now().plusHours(1))
+                .build();
+
         tripCompany2 = Trip.builder()
                 .id(5L)
                 .tripCode("TRIP-005")
@@ -133,31 +145,36 @@ class TripClaimServiceTest {
     // 1. GET /api/driver/open-trips
     // -------------------------------------------------------------------------
     @Test
-    @DisplayName("Chỉ trả chuyến DRAFT/PLANNED chưa có tài xế, cùng công ty; chuyến công ty khác không lọt ra")
-    void getOpenTrips_returnsOnlyDraftAndPlannedWithoutDriverInSameCompany() {
+    @DisplayName("Trả chuyến DRAFT/PLANNED/LOADING chưa có tài xế, cùng công ty; IN_TRANSIT và chuyến đã có tài xế không lọt ra")
+    void getOpenTrips_returnsDraftPlannedAndLoadingWithoutDriverInSameCompany() {
         when(currentUserService.getCurrentUser()).thenReturn(driver1);
         when(currentUserService.getCurrentCompanyId()).thenReturn(1L);
 
-        // Repo trả về các chuyến mở của công ty 1
-        when(tripRepository.findByCompanyId(1L)).thenReturn(List.of(openTrip1, openTrip2, tripWithDriver, tripInTransit));
+        when(tripRepository.findByCompanyId(1L)).thenReturn(List.of(openTrip1, openTrip2, tripLoading, tripWithDriver, tripInTransit));
         when(deliveryStopRepository.countStopsByTripIds(any())).thenReturn(List.of(
                 new Object[]{1L, 3L},
-                new Object[]{2L, 5L}
+                new Object[]{2L, 5L},
+                new Object[]{6L, 4L}
         ));
         when(tripClaimRepository.findByDriverIdAndCompanyId(101L, 1L)).thenReturn(Collections.emptyList());
 
         List<OpenTripResponse> result = tripClaimService.getOpenTrips();
 
-        assertEquals(2, result.size());
-        assertEquals("TRIP-001", result.get(0).tripCode());
-        assertEquals(3, result.get(0).stopCount());
-        assertNull(result.get(0).myClaimStatus());
-        assertEquals("Kho Tổng Hà Nội", result.get(0).originWarehouse());
+        assertEquals(3, result.size());
+        assertEquals("TRIP-006", result.get(0).tripCode());
+        assertEquals(TripStatus.LOADING, result.get(0).status());
+        assertEquals(4, result.get(0).stopCount());
 
-        assertEquals("TRIP-002", result.get(1).tripCode());
-        assertEquals(5, result.get(1).stopCount());
+        assertEquals("TRIP-001", result.get(1).tripCode());
+        assertEquals(3, result.get(1).stopCount());
         assertNull(result.get(1).myClaimStatus());
-        assertEquals("Kho Cảng", result.get(1).originWarehouse());
+        assertEquals(TripStatus.DRAFT, result.get(1).status());
+        assertEquals("Kho Tổng Hà Nội", result.get(1).originWarehouse());
+
+        assertEquals("TRIP-002", result.get(2).tripCode());
+        assertEquals(5, result.get(2).stopCount());
+        assertNull(result.get(2).myClaimStatus());
+        assertEquals("Kho Cảng", result.get(2).originWarehouse());
     }
 
     @Test
@@ -281,7 +298,7 @@ class TripClaimServiceTest {
 
         verify(currentUser).getCurrentCompanyId();
         verify(inboxRepository).findByCompanyIdAndStatusAndTripDriverIsNullAndTripStatusInOrderByCreatedAtAscIdAsc(
-                eq(1L), eq(TripClaimStatus.PENDING), eq(List.of(TripStatus.DRAFT, TripStatus.PLANNED)));
+                eq(1L), eq(TripClaimStatus.PENDING), eq(TripStatus.CLAIMABLE));
         verify(stopRepository).countStopsByTripIds(eq(List.of(301L, 302L)));
     }
 
@@ -319,6 +336,26 @@ class TripClaimServiceTest {
         assertEquals(1L, response.tripId());
         assertEquals(101L, response.driverUserId());
         assertEquals("Tôi nhận chuyến này nhé", response.note());
+    }
+
+    @Test
+    @DisplayName("claimTrip thành công khi chuyến đang xếp hàng chưa có tài xế")
+    void claimTrip_success_whenTripIsLoadingWithoutDriver() {
+        when(currentUserService.getCurrentUser()).thenReturn(driver1);
+        when(currentUserService.getCurrentCompanyId()).thenReturn(1L);
+        when(tripRepository.findByIdAndCompanyId(6L, 1L)).thenReturn(Optional.of(tripLoading));
+        when(tripClaimRepository.existsByTripIdAndDriverIdAndStatus(6L, 101L, TripClaimStatus.PENDING)).thenReturn(false);
+        when(tripClaimRepository.save(any(TripClaim.class))).thenAnswer(invocation -> {
+            TripClaim saved = invocation.getArgument(0);
+            saved.setId(11L);
+            saved.setCreatedAt(LocalDateTime.now());
+            return saved;
+        });
+
+        TripClaimResponse response = tripClaimService.claimTrip(6L, new TripClaimRequest(null));
+
+        assertEquals(TripClaimStatus.PENDING, response.status());
+        assertEquals(6L, response.tripId());
     }
 
     // -------------------------------------------------------------------------

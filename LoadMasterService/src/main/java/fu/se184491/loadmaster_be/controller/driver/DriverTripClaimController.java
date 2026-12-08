@@ -25,7 +25,7 @@ public class DriverTripClaimController {
     private final TripClaimService tripClaimService;
 
     @GetMapping("/open-trips")
-    @Operation(summary = "List open trips for driver claim", description = "Retrieve trips of current company without driver, in DRAFT or PLANNED status")
+    @Operation(summary = "List open trips for driver claim", description = "Retrieve trips of current company without driver, in DRAFT, PLANNED or LOADING status")
     public ResponseEntity<ApiResponse<List<OpenTripResponse>>> getOpenTrips() {
         return ResponseEntity.ok(ApiResponse.success(
                 "Lấy danh sách chuyến đang mở thành công",
