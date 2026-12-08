@@ -20,7 +20,7 @@ import java.util.Optional;
 /**
  * Thẻ duyệt đơn nhận chuyến của tài xế ({@code POST /api/trips/{tripId}/claims/{claimId}/approve}). Đơn do ký hiệu {@code DN…}
  * mà lượt này đã cấp cho mô hình chỉ tới ({@link AssistantTurn#claimOf}); ký hiệu lạ thì không đọc gì. Kiểm đúng điều kiện
- * của API: chuyến Nháp hay Đã lập kế hoạch, chưa có tài xế, đơn còn chờ duyệt và thuộc đúng chuyến đó. Đơn đã mất, đã được
+ * của API: chuyến Nháp, Đã lập kế hoạch hoặc Đang xếp hàng, chưa có tài xế, đơn còn chờ duyệt và thuộc đúng chuyến đó. Đơn đã mất, đã được
  * xử lý hay của chuyến khác đều là "ký hiệu không còn đúng" ({@code UNKNOWN_REF}). Tên tài xế trên thẻ là tên đã đưa cho mô
  * hình (một dòng), không đọc lại tài khoản tài xế. Chỉ đọc một đơn; không hàm ghi nào của kho đơn được gọi.
  */
@@ -56,7 +56,7 @@ public class ApproveClaimCard extends TripCard {
         if (trip == null) {
             return CardDraft.of(CardDraft.TRIP_NOT_FOUND);
         }
-        if (!isOpen(trip)) {
+        if (trip.getStatus() == null || !trip.getStatus().isClaimable()) {
             return CardDraft.of(CardDraft.TRIP_NOT_EDITABLE);
         }
         if (trip.getDriver() != null) {

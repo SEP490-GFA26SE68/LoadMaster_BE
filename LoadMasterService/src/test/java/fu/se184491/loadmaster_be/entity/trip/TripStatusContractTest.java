@@ -16,6 +16,9 @@ class TripStatusContractTest {
                 List.of("DRAFT", "PLANNED", "LOADING", "IN_TRANSIT", "DELIVERED", "CANCELLED"),
                 List.of(TripStatus.values()).stream().map(Enum::name).toList()
         );
+        assertEquals(List.of(TripStatus.DRAFT, TripStatus.PLANNED, TripStatus.LOADING), TripStatus.CLAIMABLE);
+        assertEquals(true, TripStatus.LOADING.isClaimable());
+        assertEquals(false, TripStatus.IN_TRANSIT.isClaimable());
     }
 
     @Test
