@@ -91,9 +91,10 @@ class Settings(BaseSettings):
     OPTIMIZATION_SHARED_DEADLINE_ENABLED: bool = True
     # Xếp nốt (app/service/optimize/fill_remaining.py, 07/12/2026): cách xếp còn kiện bị bỏ vì hết giờ được xếp nốt bằng
     # lượt tham lam nhanh (đủ ràng buộc, kiểm lại cả phương án) — được dùng tới hạn job + min(SEC, RATIO × time_limit_sec)
-    # giây (60 s → 6 s, 8 s → 0,8 s). 0 = tắt.
-    OPTIMIZATION_FILL_GRACE_SEC: float = 6.0
-    OPTIMIZATION_FILL_GRACE_RATIO: float = 0.1
+    # giây (500 kiện / 300 s → 180 s; 90 s → 54 s). 0 = tắt. 6 s / 10 % cũ không đủ cho phần còn lại của chuyến 500 kiện
+    # giống nhau (chỉ 136 / 500 trước khi xếp nốt).
+    OPTIMIZATION_FILL_GRACE_SEC: float = 180.0
+    OPTIMIZATION_FILL_GRACE_RATIO: float = 0.6
     # Bước sửa cân bằng (LoadBalanceSearch) có giới hạn: ngân sách = phần của time_limit_sec cho mỗi lần sửa,
     # dừng sau PATIENCE lần xếp lại liên tiếp không hơn, và mỗi lần kiểm dỡ hàng trong bước sửa tối đa
     # UNLOAD_CHECK_SEC giây (quá thì coi như chưa chứng minh được → không nhận, vẫn fail-closed).

@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 TIME_CODES = frozenset({"OPTIMIZATION_TIME_LIMIT_REACHED", "UNLOAD_TIME_LIMIT_REACHED"})
 EPS = 1e-4
 # Phần thời gian (của khoảng còn lại) giữ cho bước kiểm cuối, không dưới CHECK_MIN_SEC.
-CHECK_SHARE = 0.45
+CHECK_SHARE = 0.5
 CHECK_MIN_SEC = 1.5
 
 

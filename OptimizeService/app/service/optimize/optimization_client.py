@@ -227,7 +227,7 @@ class OptimizationClient:
         Xếp nốt (fill_remaining.py, 07/12/2026): cách xếp nhiều kiện nhất trong số các cách còn kiện bị bỏ vì hết giờ
         được xếp nốt bằng lượt tham lam nhanh và kiểm lại toàn bộ; qua thì thay cách xếp đó. Chạy tới hạn job + grace
         (đã quá hạn thì từ lúc này + grace), grace = min(OPTIMIZATION_FILL_GRACE_SEC, OPTIMIZATION_FILL_GRACE_RATIO ×
-        time_limit_sec) — job vượt giới hạn không quá 10 % (60 s → 6 s). Grace = 0 tắt. Lỗi không làm hỏng job.
+        time_limit_sec) — job vượt giới hạn không quá 60 % giới hạn, kẹp 180 s (300 s → 180 s). Grace = 0 tắt. Lỗi không làm hỏng job.
         """
         limit = max(float(problem.time_limit_sec or 60), 1)
         grace = min(float(settings.OPTIMIZATION_FILL_GRACE_SEC), float(settings.OPTIMIZATION_FILL_GRACE_RATIO) * limit)

@@ -13,11 +13,11 @@ import static org.mockito.Mockito.*;
 class OptimizationTimeLimitPolicyTest {
     private final CargoPackageRepository packages = mock(CargoPackageRepository.class);
     private final OptimizationTimeLimitPolicy defaults =
-            new OptimizationTimeLimitPolicy(packages, "150=60,300=90,600=120", 180);
+            new OptimizationTimeLimitPolicy(packages, "150=90,300=180,600=300", 300);
 
     @ParameterizedTest(name = "{0} kiện -> {1} giây")
-    @CsvSource({"0,60", "1,60", "136,60", "150,60", "151,90", "300,90", "301,120", "500,120", "600,120",
-            "601,180", "1000,180", "100000,180"})
+    @CsvSource({"0,90", "1,90", "136,90", "150,90", "151,180", "300,180", "301,300", "500,300", "600,300",
+            "601,300", "1000,300", "100000,300"})
     void defaultTiersFollowPackageCount(long packageCount, int seconds) {
         assertEquals(seconds, defaults.secondsForPackages(packageCount));
     }
@@ -25,7 +25,7 @@ class OptimizationTimeLimitPolicyTest {
     @Test
     void tripLimitUsesThePackagesTheOptimizerWillRead() {
         when(packages.countPackagesSentToOptimizer(22L)).thenReturn(500L);
-        assertEquals(120, defaults.secondsForTrip(22L));
+        assertEquals(300, defaults.secondsForTrip(22L));
         verify(packages).countPackagesSentToOptimizer(22L);
     }
 
