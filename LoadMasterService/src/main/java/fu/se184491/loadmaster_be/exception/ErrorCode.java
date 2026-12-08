@@ -67,6 +67,11 @@ public enum ErrorCode {
     CUSTOMER_NOT_FOUND("Không tìm thấy khách hàng", HttpStatus.NOT_FOUND),
     ORDER_NOT_FOUND("Không tìm thấy đơn hàng vận chuyển", HttpStatus.NOT_FOUND),
     PACKAGE_NOT_FOUND("Không tìm thấy kiện hàng", HttpStatus.NOT_FOUND),
+    PACKAGE_SOURCE_GROUP_NOT_FOUND("Không tìm thấy nhóm kiện đồng loại theo mã kiện gốc", HttpStatus.NOT_FOUND),
+    PACKAGE_SOURCE_GROUP_NOT_EDITABLE(
+            "Không còn kiện đồng loại nào sửa được (đã xếp, đã giao, hoàn trả hoặc đã hủy)",
+            HttpStatus.CONFLICT
+    ),
     QR_ENCRYPTION_FAILED("Lỗi mã hóa hoặc giải mã mã QR kiện hàng", HttpStatus.INTERNAL_SERVER_ERROR),
     PACKAGE_TYPE_NOT_FOUND("Không tìm thấy loại kiện hàng", HttpStatus.NOT_FOUND),
     TRACKING_BARCODE_ALREADY_EXISTS("Mã barcode kiện hàng đã tồn tại trong hệ thống", HttpStatus.CONFLICT),

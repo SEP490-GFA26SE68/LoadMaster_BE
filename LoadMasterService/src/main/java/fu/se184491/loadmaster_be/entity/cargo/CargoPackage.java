@@ -35,6 +35,10 @@ public class CargoPackage {
     @Column(name = "package_code", length = 100, unique = true)
     private String packageCode;
 
+    /** Mã kiện gốc lúc tạo/nhập; các kiện sinh từ cùng quantity chia sẻ mã này. */
+    @Column(name = "source_package_code", length = 100)
+    private String sourcePackageCode;
+
     @Column(name = "package_name", length = 150)
     private String packageName;
 
@@ -110,6 +114,11 @@ public class CargoPackage {
         }
         if (this.status == null) {
             this.status = PackageStatus.PENDING;
+        }
+        if ((this.sourcePackageCode == null || this.sourcePackageCode.isBlank())
+                && this.packageCode != null
+                && !this.packageCode.isBlank()) {
+            this.sourcePackageCode = this.packageCode;
         }
     }
 }

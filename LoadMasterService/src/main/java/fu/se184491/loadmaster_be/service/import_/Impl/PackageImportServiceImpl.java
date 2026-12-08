@@ -239,6 +239,7 @@ public class PackageImportServiceImpl implements PackageImportService {
                         .order(savedOrder)
                         .packageType(packageType)
                         .packageCode(physicalCode)
+                        .sourcePackageCode(row.packageCode().trim())
                         .trackingBarcode(barcodes.allocate(physicalCode))
                         .packageName(row.packageName())
                         .note(row.note())

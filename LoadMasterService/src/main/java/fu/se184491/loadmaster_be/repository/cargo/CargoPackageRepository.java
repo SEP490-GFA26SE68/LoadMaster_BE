@@ -20,6 +20,10 @@ public interface CargoPackageRepository extends JpaRepository<CargoPackage, Long
 
     Optional<CargoPackage> findByIdAndCompany_Id(Long id, Long companyId);
 
+    List<CargoPackage> findByCompany_IdAndSourcePackageCodeIgnoreCase(Long companyId, String sourcePackageCode);
+
+    long countByCompany_IdAndSourcePackageCodeIgnoreCase(Long companyId, String sourcePackageCode);
+
     // Scalar IDs keep package entities unloaded until the locking query acquires the rows.
     @Query("select p.id from DeliveryRequirement r join r.packages p where r.id = :requirementId order by p.id")
     List<Long> findIdsByRequirementId(@Param("requirementId") Long requirementId);

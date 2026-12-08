@@ -591,11 +591,13 @@ public class DriverServiceImpl implements DriverService {
 
         Integer totalDistanceMeters = null;
         Integer totalDurationSeconds = null;
+        Integer planVersion = null;
         if (routePlanRepository != null) {
             Optional<RoutePlan> activeRoutePlan = routePlanRepository.findByTripIdAndIsActiveTrue(trip.getId());
             if (activeRoutePlan != null && activeRoutePlan.isPresent()) {
                 totalDistanceMeters = activeRoutePlan.get().getTotalDistanceMeters();
                 totalDurationSeconds = activeRoutePlan.get().getTotalDurationSeconds();
+                planVersion = activeRoutePlan.get().getPlanVersion();
             }
         }
 
@@ -614,6 +616,7 @@ public class DriverServiceImpl implements DriverService {
                 .totalWeightKg(totalWeight)
                 .totalDistanceMeters(totalDistanceMeters)
                 .totalDurationSeconds(totalDurationSeconds)
+                .planVersion(planVersion)
                 .estimatedCompletionTime(estimatedCompletionTime)
                 .departureTime(trip.getDepartureTime())
                 .status(trip.getStatus() != null ? trip.getStatus().name() : null)
