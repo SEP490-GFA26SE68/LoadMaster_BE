@@ -1,253 +1,269 @@
-# LoadMaster Backend — 3D Cargo Loading & Logistics Optimization
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/logo-horizontal-dark.png">
+    <img src=".github/assets/logo-horizontal.png" alt="LoadMaster" width="380">
+  </picture>
+</p>
+<p align="center"><b>Plan smarter. Load further.</b></p>
+<p align="center">Backend của LoadMaster: API nghiệp vụ cho web và app di động, cùng bộ tối ưu xếp hàng 3D.</p>
+<p align="center">
+  <a href="https://github.com/SEP490-GFA26SE68/LoadMaster_BE/actions/workflows/ci.yml"><img src="https://github.com/SEP490-GFA26SE68/LoadMaster_BE/actions/workflows/ci.yml/badge.svg?branch=develop" alt="CI"></a>
+  <img src="https://img.shields.io/badge/Java-21-006F81?style=flat-square&logo=openjdk&logoColor=white&labelColor=02222D" alt="Java 21">
+  <img src="https://img.shields.io/badge/Spring_Boot-4.1-006F81?style=flat-square&logo=springboot&logoColor=white&labelColor=02222D" alt="Spring Boot 4.1">
+  <img src="https://img.shields.io/badge/FastAPI-Python_3.12-006F81?style=flat-square&logo=fastapi&logoColor=white&labelColor=02222D" alt="FastAPI, Python 3.12">
+  <img src="https://img.shields.io/badge/PostgreSQL-17-006F81?style=flat-square&logo=postgresql&logoColor=white&labelColor=02222D" alt="PostgreSQL">
+  <img src="https://img.shields.io/badge/Keycloak-26-006F81?style=flat-square&logo=keycloak&logoColor=white&labelColor=02222D" alt="Keycloak">
+</p>
+<p align="center">
+  <a href="https://loadmastervn.online">Bản chạy thật</a> ·
+  <a href="https://github.com/SEP490-GFA26SE68/LoadMaster_FE">Web</a> ·
+  <a href="https://github.com/SEP490-GFA26SE68/LoadMaster_BE">Backend</a> ·
+  <a href="https://github.com/SEP490-GFA26SE68/LoadMaster_Mobile">Mobile</a>
+</p>
 
-> **Microservices Architecture:** Spring Boot (Core Business & Management) + FastAPI (3D Optimization Engine)
+## LoadMaster là gì
 
-[🇻🇳 **Tiếng Việt**](#-tiếng-việt) | [🇬🇧 **English**](#-english)
+LoadMaster là hệ thống lập kế hoạch và tối ưu chất xếp hàng 3D cho doanh nghiệp vận tải vừa và nhỏ ở Việt Nam.
+Điều phối viên gom yêu cầu giao vào chuyến, tối ưu tuyến, chạy tối ưu xếp hàng rồi duyệt một phương án.
+Nhân viên kho soạn hàng và xếp theo đúng phương án đó; tài xế giao từng điểm và đối chiếu từng kiện.
+Quản lý công ty theo dõi bảng điều khiển, sự cố và bảng lương. Công ty dùng hệ thống theo gói cước và credit.
 
----
+## Hệ thống gồm ba repo
 
-## 🇻🇳 Tiếng Việt
+| Repo | Dành cho | Công nghệ |
+|---|---|---|
+| [LoadMaster_FE](https://github.com/SEP490-GFA26SE68/LoadMaster_FE) | Web cho 8 vai trò, trang công khai | React 19 · Vite · Three.js |
+| **[LoadMaster_BE](https://github.com/SEP490-GFA26SE68/LoadMaster_BE) (repo này)** | API nghiệp vụ và bộ tối ưu xếp hàng 3D | Spring Boot 4 · FastAPI |
+| [LoadMaster_Mobile](https://github.com/SEP490-GFA26SE68/LoadMaster_Mobile) | App tài xế, nhân viên kho, điều phối, quản lý | Expo · React Native |
 
-### 1. Giới thiệu Dự án
-**LoadMaster** là hệ thống quản lý logistics và tối ưu hóa xếp dỡ hàng hóa 3D (3D Bin Packing Optimization) dành cho xe tải và container. Hệ thống giúp doanh nghiệp vận tải:
-- Tối ưu hóa không gian thùng xe và phân bổ tải trọng trục an toàn.
-- Tự động sắp xếp hàng hóa tuân thủ nguyên tắc dỡ hàng **LIFO** (Last In, First Out) theo từng điểm dừng.
-- Quản lý quy trình từ đặt hàng, tạo chuyến, kiểm thử thể tích đến thực thi xếp dỡ tại kho và giao hàng theo thời gian thực.
+```mermaid
+flowchart LR
+    web["Web<br/>LoadMaster_FE"]
+    mobile["App di động<br/>LoadMaster_Mobile"]
+    lms["LoadMasterService<br/>Spring Boot · Java 21"]
+    opt["OptimizeService<br/>FastAPI · Python 3.12"]
+    kc["Keycloak<br/>realm loadmaster"]
+    pg[("PostgreSQL")]
+    redis[("Redis")]
+    kafka[["Kafka<br/>tối ưu tuyến chạy nền"]]
+    goong["Goong<br/>địa chỉ, chỉ đường"]
+    brevo["Brevo<br/>email"]
+    vnpay["VNPay<br/>thanh toán"]
+    expo["Expo Push<br/>thông báo đẩy"]
+    ai["Mô hình AI<br/>của trợ lý Lumo"]
 
----
+    web -- "đăng nhập" --> kc
+    mobile -- "đăng nhập" --> kc
+    web -- "REST + token" --> lms
+    mobile -- "REST + token" --> lms
+    lms -- "job tối ưu xếp hàng" --> opt
+    opt -- "trừ, hoàn credit" --> lms
+    lms -. "kiểm token, quản lý tài khoản" .-> kc
+    opt -. "kiểm token" .-> kc
+    lms --> pg
+    opt --> pg
+    lms --> redis
+    lms <--> kafka
+    lms --> goong
+    lms --> brevo
+    lms --> vnpay
+    lms --> expo
+    lms --> ai
 
-### 2. Kiến trúc & Công nghệ (Frameworks & Technologies)
+    classDef repo fill:#E7FCFD,stroke:#006F81,stroke-width:2px
+    class lms,opt repo
+```
 
-Hệ thống được thiết kế theo kiến trúc **Microservices** phân tách rõ ràng giữa quản lý nghiệp vụ và tính toán chuyên sâu:
+Web và app di động chỉ gọi `LoadMasterService`. `OptimizeService` không mở cổng ra ngoài: chỉ `LoadMasterService` gọi nó
+bằng token dịch vụ của Keycloak (client credentials), và nó gọi ngược `/api/internal/credits` để trừ hoặc hoàn credit.
+Hai dịch vụ dùng chung một cơ sở dữ liệu PostgreSQL.
+
+## Làm được gì
+
+Tám vai trò; mã vai trò là realm role của Keycloak ([`keycloak/import/loadmaster-realm.json`](keycloak/import/loadmaster-realm.json),
+enum `UserRole`):
+
+| Vai trò (mã) | Việc chính ở backend |
+|---|---|
+| Quản trị hệ thống (`SYSTEM_ADMIN`) | Công ty, tài khoản nền tảng, nhật ký, liên hệ của khách, đơn dùng thử, số liệu và phần học của trợ lý |
+| Quản lý nền tảng (`SYSTEM_MANAGER`) | Danh mục gói cước, công ty, đơn dùng thử |
+| Hỗ trợ khách hàng (`SYSTEM_SUPPORTER`) | Yêu cầu hỗ trợ của mọi công ty, liên hệ của khách |
+| Quản trị công ty (`ADMIN`) | Người dùng, nhật ký, thông tin công ty, gói cước, nạp credit, hoá đơn, thoả thuận dịch vụ |
+| Quản lý công ty (`MANAGER`) | Bảng điều khiển, kho bãi, bảng lương tài xế, điều phối, kho; sự cố được chuyển lên |
+| Điều phối viên (`DISPATCHER`) | Yêu cầu giao, chuyến, tối ưu tuyến, tối ưu và duyệt phương án xếp hàng, giám sát, duyệt xác nhận tay |
+| Nhân viên kho (`WAREHOUSE_WORKER`) | Kho kiện, loại kiện, nhập file kiện, nhãn QR, soạn hàng, xếp hàng theo phương án |
+| Tài xế (`DRIVER`) | Chuyến của mình, xuất phát, đến điểm, dỡ và đối chiếu kiện, sự cố, GPS, bằng chứng giao hàng |
+
+Theo nhóm chức năng (68 controller trong `LoadMasterService`):
+
+| Nhóm | Có gì |
+|---|---|
+| Tối ưu xếp hàng 3D | Một lần chạy ra ba phương án A · B · C theo ba hồ sơ: chở nhiều, an toàn tải, dỡ nhanh. Hạng thuật toán theo gói: `BASIC` chạy EP-DBLF, `PRO` thêm SA, `ULTIMATE` thêm mô hình Lumo (cần torch, thiếu thì chạy heuristic). Giới hạn thời gian theo số kiện. Kiểm sức chở trước khi chạy, ghim kiện, chạy lại, chỉnh tay rồi duyệt bản chỉnh |
+| Tối ưu tuyến | Thứ tự điểm và giờ đến dự kiến qua Goong, chạy nền bằng job (`route_optimization_jobs`); Goong lỗi thì thử lại sau 15 giây, 45 giây, 2 phút…, dừng sau 10 lần hoặc 15 phút |
+| Kho và giao hàng | Soạn hàng, báo thiếu, xếp theo phương án đã duyệt, kiện hỏng, xác nhận tay chờ điều phối duyệt; tài xế xin nhận chuyến, dỡ bằng QR hoặc mã, bằng chứng giao hàng (ảnh, chữ ký) |
+| Giám sát | Vị trí xe, giờ đến tính từ vị trí, nguy cơ trễ hạn, sự cố trên đường, chuyển quản lý, gia hạn, tuyến thay thế, đổi thứ tự điểm khi xe đang chạy |
+| Dữ liệu vận hành | Xe, loại xe (kiểu thân, giới hạn trục), xe có mặt tại kho, điều chuyển xe, kho kiện, loại kiện, yêu cầu giao, khách hàng |
+| Gói cước và credit | Ba hạng gói, sổ cái credit, một lần tối ưu 2 credit, chạy lại 1 credit, cảnh báo sắp hết credit; thanh toán VNPay (có chế độ giả lập), hoá đơn |
+| Bảng lương | Tài xế, điều phối, kho: đơn giá theo kỳ, tính và chốt tháng, phiếu lương của từng người |
+| Tài khoản | Đăng ký dùng thử và tự đăng ký có OTP qua email, đặt lại mật khẩu, mật khẩu tạm, thông báo trong app và thông báo đẩy |
+| Trợ lý AI Lumo | Hỏi đáp trên trang công khai và trong ứng dụng, thẻ đề xuất (đưa yêu cầu vào chuyến, duyệt, chạy tối ưu), tóm tắt hôm nay, đọc tin nhắn của khách thành bản nháp yêu cầu giao, màn học cho đội hỗ trợ. Tắt mặc định |
+
+## Kiến trúc của repo này
 
 ```
-[ Frontend: React / Next.js ]
-          │ (User Token: Bearer JWT)
-          ▼
-┌────────────────────────────────────────────────────────┐
-│  LoadMasterService (Spring Boot 3 / Java 21)           │
-│  - Nghiệp vụ chính: Xe, Kiện hàng, Đơn hàng, Chuyến    │
-│  - Phân quyền RBAC, Quản lý Công ty, Thanh toán        │
-│  - Database: PostgreSQL                                │
-└───────────────────────┬────────────────────────────────┘
-                        │ (Service Token: Keycloak client_credentials)
-                        ▼
-┌────────────────────────────────────────────────────────┐
-│  OptimizeService (FastAPI / Python 3.11)               │
-│  - Thuật toán xếp hàng 3D không gian (3D Bin Packing)  │
-│  - Xử lý tác vụ tính toán bất đồng bộ (Async Runner)   │
-│  - Thông báo tiến độ qua WebSocket                     │
-│  - Kiểm định LIFO & Phê duyệt Kế hoạch (Approve Plan)  │
-│  - Database: PostgreSQL / SQLAlchemy                   │
-└────────────────────────────────────────────────────────┘
+LoadMasterService/          Spring Boot 4.1, Java 21, Maven
+  src/main/java/.../        controller · service · repository · entity · client (Goong, Brevo, VNPay, Expo, Keycloak)
+  src/main/resources/       application.yml, db/migration (V*.sql), db/manual, nội dung trợ lý
+  docker-compose.yml        Postgres, Keycloak, Redis, Kafka cho máy dev
+OptimizeService/            FastAPI, Python 3.12
+  app/service/optimize/     bộ xếp, chấm điểm phương án, chạy song song, nhặt lại job còn chờ
+  app/ml/                   mô hình Lumo (gói ULTIMATE)
+keycloak/                   realm loadmaster để import, script đặt origin web
+docker-compose.prod.yml     LoadMasterService, OptimizeService, Redis, Kafka cho production
 ```
 
-| Dịch vụ (Service) | Ngôn ngữ / Framework | Công nghệ & Thư viện chính | Vai trò chính |
-|---|---|---|---|
-| **`LoadMasterService`** | **Java 21**<br>`Spring Boot 3.x` | • Spring Data JPA / Hibernate<br>• Spring Security & Keycloak OIDC/OAuth2<br>• PostgreSQL Database<br>• SpringDoc OpenAPI / Swagger<br>• Lombok, Maven | Quản lý dữ liệu tổng thể (Master Data), xác thực người dùng, quản trị đơn hàng, chuyến xe, gói cước và bảo mật. |
-| **`OptimizeService`** | **Python 3.11**<br>`FastAPI` | • SQLAlchemy ORM & Pydantic v2<br>• 3D Packing Heuristic Engine<br>• Native WebSockets (Starlette/Uvicorn)<br>• PyJWT & Keycloak Token Client<br>• Pytest & pytest-asyncio (91 unit/integration tests) | Động cơ toán học tính toán xếp hàng 3D, điều phối tác vụ async, phát thông báo tiến độ real-time và kiểm duyệt kế hoạch xếp hàng. |
+Một lần tối ưu xếp hàng: `POST /api/trips/{tripId}/optimize-loading` → `LoadMasterService` giữ credit, ghi job và gửi sang
+`OptimizeService` → `OptimizeService` trả 202, chạy nền, ghi ba phương án vào PostgreSQL → web và app đọc tiến độ qua
+`GET /api/trips/optimization-jobs/{jobId}`. Job còn chờ mà chưa được lên lịch chạy thì `OptimizeService` tự nhặt lại.
 
----
+Tối ưu tuyến đi qua outbox trong PostgreSQL: `KAFKA_ENABLED=true` thì đẩy lên topic `route.optimize.requested`, `false` thì
+worker nội bộ đọc thẳng outbox (CI và test chạy cách này).
 
-### 3. Tóm tắt các Sprint (Full Sprint Summary)
+## Chạy trên máy
 
-Dự án được phân chia theo 5 Sprint trọng tâm:
+Yêu cầu: JDK 21, Python 3.12, Docker.
 
-#### 🔹 Sprint 1: Nền tảng & Bảo mật (Foundation & Identity)
-- **Quản lý danh tính & Xác thực:** Tích hợp Keycloak OAuth2/OIDC, phát hành và kiểm định JWT Token, hỗ trợ đổi mật khẩu, vô hiệu hóa tài khoản.
-- **Phân quyền (RBAC):** Định nghĩa vai trò (`ADMIN`, `DISPATCHER`, `WAREHOUSE_STAFF`, `DRIVER`, `CUSTOMER`).
-- **Quản lý Công ty (Multi-tenant):** Khởi tạo và phân tách dữ liệu công ty logistics.
-- **Audit Logging:** Ghi vết tự động các hành động đăng nhập, cập nhật dữ liệu quan trọng.
-
-#### 🔹 Sprint 2: Dữ liệu Nghiệp vụ & Vận tải (Business Core & Transport Data)
-- **Phương tiện (Vehicles):** Quản lý loại xe (`VehicleType`: kích thước thùng, tải trọng, giới hạn trục) và danh sách xe (`Vehicle`), gán tài xế.
-- **Hàng hóa & Đơn hàng:** Quản lý quy chuẩn kiện hàng (`PackageType`), quy tắc xếp chồng (`StackingRule`), đơn vận chuyển (`TransportOrder`).
-- **Tuyến vận tải (Trips & Stops):** Quản lý chuyến đi (`Trip`) và chuỗi các điểm dừng giao nhận (`DeliveryStop`).
-- **Import dữ liệu:** Công cụ parser và validator nhập danh sách hàng hóa và đơn hàng hàng loạt từ Excel/CSV.
-
-#### 🔹 Sprint 3: Động cơ Tối ưu hóa Xếp dỡ 3D (3D Optimization Engine)
-- **Trip Validation (FR-OPT-01):** Tiền kiểm tra thể tích tổng, tải trọng xe và kích thước xoay của kiện trước khi xếp.
-- **Async Job Execution (FR-OPT-02 → FR-OPT-04):** Spring Boot đẩy yêu cầu tối ưu sang FastAPI với service token; FastAPI trả về 202 Accepted và chạy nền.
-- **3D Packing Engine:** Thuật toán tính toán vị trí tọa độ $(x, y, z)$, hướng xoay 6 bậc tự do, tính toán hệ số sử dụng thể tích và khối lượng.
-- **Real-time Notifications (FR-OPT-05):** Kênh WebSocket (`/ws/jobs/{job_uuid}`) phát thông báo tiến độ khi hoàn tất, thất bại hoặc timeout.
-- **Approve Plan & LIFO (FR-OPT-07):** Phê duyệt kế hoạch xếp dỡ (`POST /api/v1/load-plans/{id}/approve`), kiểm định nghiêm ngặt tính đơn điệu của chuỗi dỡ hàng LIFO và ghi vết `AuditLog`.
-
-#### 🔹 Sprint 4: Thực thi Xếp dỡ & Vận hành Kho (Warehouse & Execution)
-- **Tinh chỉnh Kế hoạch:** Cơ chế ghim vị trí kiện hàng (`Pin/Unpin placement`), chạy tối ưu hóa lại (`Rerun Optimization`) và so sánh nhiều phương án xếp hàng (`Plan Comparison`).
-- **Thực thi Xếp hàng tại Kho (Warehouse Loading):** Công nhân kho nhận danh sách công việc, thực hiện quét mã và xác nhận xếp hàng tuần tự theo thứ tự hiển thị 3D.
-- **Thực thi Dỡ hàng (Driver Unloading):** Tài xế kiểm tra và xác nhận dỡ từng kiện tại mỗi điểm dừng giao hàng.
-
-#### 🔹 Sprint 5: Thương mại hóa & Quản trị Hệ thống (Monetization & Support)
-- **Quản lý Gói cước (Subscriptions):** Quản lý bảng giá, gói dịch vụ theo tháng/năm, kiểm soát hạn mức (Quota: số lượng xe, số lượt tối ưu hóa/tháng).
-- **Thanh toán & Hóa đơn:** Ghi nhận lịch sử giao dịch cổng thanh toán và xuất hóa đơn điện tử.
-- **Hỗ trợ khách hàng (Support Ticket):** Tiếp nhận, phân loại và xử lý yêu cầu khiếu nại/hỗ trợ kỹ thuật.
-
----
-
-### 4. Hướng dẫn Khởi chạy Nhanh (Quick Start)
-
-#### Khởi động `OptimizeService` (Python FastAPI):
 ```bash
+# 1. Cấu hình (không commit file .env)
+cp LoadMasterService/.env.example LoadMasterService/.env
+cp OptimizeService/.env.example OptimizeService/.env
+
+# 2. Postgres 17, Keycloak 26 (cổng 8180, tự import realm), Redis, Kafka
+docker compose -f LoadMasterService/docker-compose.yml up -d
+
+# 3. LoadMasterService (cổng 8080)
+cd LoadMasterService && ./mvnw spring-boot:run
+
+# 4. OptimizeService (cổng 8000), ở terminal khác
 cd OptimizeService
-python -m venv .venv
-.venv\Scripts\activate       # Trên Windows (hoặc: source .venv/bin/activate trên Linux/macOS)
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-pip install -r requirements-ai.txt   # tuỳ chọn: mô hình AI của gói ULTIMATE (torch CPU, vài GB)
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
-# Chạy bộ test (xem mục 5):
-python -m pytest tests/ -m "not integration"
+pip install -r requirements-ai.txt                  # tuỳ chọn: mô hình Lumo của gói ULTIMATE (torch CPU, vài GB)
+uvicorn app.main:app --port 8000 --reload
 ```
 
-#### Khởi động `LoadMasterService` (Spring Boot 3):
+- `LoadMasterService` tự đọc `.env` ở gốc repo hoặc `LoadMasterService/.env` (chạy bằng IntelliJ cũng được).
+- `SPRING_PROFILES_ACTIVE=dev` tạo admin, công ty, dữ liệu mẫu, bật thanh toán giả lập và Swagger UI (`/swagger-ui.html`).
+  Chỉ đặt trên DB của riêng mình; không đặt khi trỏ vào DB dùng chung.
+- Schema chạy ở `ddl-auto=validate` và Flyway tắt. Repo không có script dựng schema gốc: các `V*.sql` nối tiếp từ baseline 41.
+  DB của riêng mình thì dựng từ bản sao lưu của DB chung, rồi chạy các `V*.sql` còn thiếu.
+- Web chạy ở `http://localhost:5173` (giá trị mặc định của `FRONTEND_URL` và CORS).
+
+## Cấu hình
+
+Mẫu đầy đủ: [`LoadMasterService/.env.example`](LoadMasterService/.env.example),
+[`OptimizeService/.env.example`](OptimizeService/.env.example), [`.env.prod.example`](.env.prod.example).
+
+| Biến | Nghĩa | Mặc định |
+|---|---|---|
+| `DATABASE_URL`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | PostgreSQL dạng JDBC, hai dịch vụ cùng đọc | bắt buộc |
+| `KEYCLOAK_AUTH_URL` | Keycloak để kiểm token, phải trùng Keycloak mà web và mobile đăng nhập | bắt buộc |
+| `LOADMASTER_BACKEND_CLIENT_SECRET`, `KEYCLOAK_USER_ADMIN_CLIENT_SECRET` | Hai client dịch vụ của realm | bắt buộc |
+| `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD` | Mã OTP, đặt lại mật khẩu, bộ đếm của trợ lý | `localhost:6379` |
+| `KAFKA_ENABLED`, `KAFKA_BOOTSTRAP_SERVERS` | Tối ưu tuyến qua Kafka hay worker nội bộ | `false` |
+| `GOONG_API_KEY` | Tìm địa chỉ, chỉ đường, ma trận khoảng cách | rỗng |
+| `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`, `OTP_HMAC_SECRET` | Gửi email và ký mã OTP | bắt buộc |
+| `VNPAY_MOCK`, `VNPAY_TMN_CODE`, `VNPAY_HASH_SECRET` | Thanh toán; `VNPAY_MOCK=true` mở `/api/payment/mock-checkout` | `false` |
+| `PUSH_ENABLED`, `EXPO_ACCESS_TOKEN` | Thông báo đẩy qua Expo | `false` |
+| `ASSISTANT_ENABLED` | Bật trợ lý AI Lumo (kèm khoá của mô hình, xem khối `assistant` trong `application.yml`) | `false` |
+| `OPTIMIZATION_TIME_LIMIT_TIERS` | Giới hạn thời gian tối ưu theo số kiện, "tối đa số kiện=giây" | `150=90,300=180,600=300` |
+| `OPTIMIZATION_TIME_LIMIT_ABOVE_MAX_SECONDS` | Giới hạn khi nhiều kiện hơn bậc cuối | `300` |
+| `OPTIMIZATION_PARALLEL_WORKERS` | Số tiến trình phụ của `OptimizeService` chạy song song các chuỗi tìm kiếm; `0` là chạy lần lượt | `0` |
+| `FRONTEND_URL`, `CORS_ALLOWED_ORIGINS` | Origin web được gọi API | `http://localhost:5173` |
+| `API_DOCS_ENABLED` | Swagger UI và `/v3/api-docs` | `false` (dev: `true`) |
+| `QR_AES_SECRET` | Khoá mã hoá mã QR của kiện | bắt buộc |
+
+<details>
+<summary>Biến riêng của OptimizeService</summary>
+
+| Biến | Nghĩa | Mặc định |
+|---|---|---|
+| `KEYCLOAK_ISSUER`, `KEYCLOAK_AUDIENCE`, `KEYCLOAK_ALLOWED_CLIENT_ID`, `KEYCLOAK_REQUIRED_ROLE` | Chỉ nhận token của `loadmaster-backend-service` có quyền `OPTIMIZATION_EXECUTE` | realm `loadmaster` ở `localhost:8180` |
+| `KEYCLOAK_CLIENT_ID`, `KEYCLOAK_CLIENT_SECRET` | Token để gọi ngược `LoadMasterService` | `optimization-service`, bắt buộc |
+| `LOADMASTER_SERVICE_URL` | Địa chỉ `LoadMasterService` | `http://localhost:8080` |
+| `LUMO_MODEL_PATH`, `LUMO_MODELS_DIR`, `LUMO_TIME_BUDGET_SEC` | Mô hình Lumo của gói `ULTIMATE` | `app/ml/models/…`, `8.0` |
+| `METAHEURISTIC_TIME_BUDGET_SEC`, `METAHEURISTIC_MAX_EVALUATIONS` | Ngân sách của bước SA | `6.0`, `60` |
+| `PLAN_SCORE_J` | Trả điểm phương án J và lý do đặt kiện | `false` |
+| `WEB_CONCURRENCY` | Số worker uvicorn | `1` |
+
+</details>
+
+## Kiểm thử
+
 ```bash
-cd LoadMasterService
-./mvnw clean spring-boot:run
+# LoadMasterService: H2 với src/test/resources/config/application.yml; test migration dùng Testcontainers (cần Docker)
+cd LoadMasterService && ./mvnw test
+
+# OptimizeService: SQLite, token RS256 tự ký như Keycloak; chạy từ thư mục OptimizeService
+cd OptimizeService
+DATABASE_URL=sqlite:///./pytest-ci.db KEYCLOAK_CLIENT_SECRET=ci-dummy python -m pytest -q -m "not integration"
 ```
 
-### 5. Triển khai (VPS)
+Số liệu lần CI gần nhất trên `develop` (run [48021410102](https://github.com/SEP490-GFA26SE68/LoadMaster_BE/actions/runs/48021410102),
+08/12/2026, commit `abcceb54`):
 
-**Chạy bằng Docker.** `docker-compose.prod.yml` (gốc repo) dựng `LoadMasterService` (JRE 21), `OptimizeService` (Python 3.12) và một Redis cho mã OTP; cả ba chạy bằng user không phải root. DB là Supabase Postgres, Keycloak là bản dùng chung: không có container nào cho hai thứ đó. Chỉ `LoadMasterService` mở cổng (mặc định `127.0.0.1:8080` cho reverse proxy đứng trước, đổi bằng `LOADMASTER_PUBLISH`); `OptimizeService` và Redis không publish cổng, chỉ gọi được trong mạng của compose.
+| Dịch vụ | Kết quả |
+|---|---|
+| LoadMasterService (`mvn test`) | 4.014 test, 0 lỗi, 15 bỏ qua |
+| OptimizeService (`pytest -m "not integration"`) | 2.008 đạt, 37 bỏ qua, 17 không chọn (mark `integration`) |
+
+Workflow [`ci.yml`](.github/workflows/ci.yml) chạy cho `main`, `develop`, `feat/**`, `fix/**`, `feature/**`, `hotfix/**`
+và mọi pull request vào `main`, `develop`; ở pull request còn build thử hai Docker image và kiểm `docker-compose.prod.yml`.
+Workflow [`assistant-eval.yml`](.github/workflows/assistant-eval.yml) chấm trợ lý Lumo với mô hình thật: chạy tay, hoặc gắn
+nhãn `lumo-eval` vào pull request vào `develop`.
+
+## Triển khai
+
+Đẩy lên `main` thì [`cd.yml`](.github/workflows/cd.yml) chạy: SSH vào máy chủ production (địa chỉ và khoá nằm trong secret
+của repo), kéo `main`, build lại `optimize-service` rồi `loadmaster-service` bằng Docker Compose, khởi động lại hai container
+và reload nginx của web. Chạy tay được và chọn một dịch vụ. Compose và file `.env` của production nằm trên máy chủ, ngoài repo.
+
+[`docker-compose.prod.yml`](docker-compose.prod.yml) là mẫu chạy trên một máy: `LoadMasterService`, `OptimizeService`,
+Redis, Kafka; PostgreSQL và Keycloak ở ngoài. Chỉ `LoadMasterService` mở cổng (mặc định `127.0.0.1:8080` cho reverse proxy).
+
 ```bash
-# 1. Cấu hình: chép mẫu rồi điền giá trị thật (file .env.prod đã nằm trong .gitignore)
-cp .env.prod.example .env.prod
-# 2. Kiểm cấu hình, build và chạy
-docker compose --env-file .env.prod -f docker-compose.prod.yml config --quiet
+cp .env.prod.example .env.prod      # điền giá trị thật
 docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build
-# 3. Theo dõi: cả ba phải "healthy" (LoadMasterService mất khoảng 30–90 giây)
-docker compose --env-file .env.prod -f docker-compose.prod.yml ps
-docker compose --env-file .env.prod -f docker-compose.prod.yml logs -f loadmaster-service
 curl -fsS http://127.0.0.1:8080/actuator/health
-# Cập nhật bản mới
-git pull && docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build
-# Dừng (giữ dữ liệu Redis)
-docker compose --env-file .env.prod -f docker-compose.prod.yml down
-```
-- Build riêng từng image: `docker build -t loadmaster-service ./LoadMasterService`, `docker build -t optimize-service ./OptimizeService`. Mô hình AI của gói ULTIMATE (torch CPU, vài GB) chỉ cài khi `OPTIMIZE_INSTALL_AI=true` trong `.env.prod` (hoặc `--build-arg INSTALL_AI=true`); thiếu nó gói ULTIMATE chạy heuristic.
-- `LoadMasterService` đọc cấu hình Keycloak lúc khởi động: `KEYCLOAK_AUTH_URL` phải tới được từ container, không thì dịch vụ dừng ngay.
-- Giá trị có ký tự `$` trong `.env.prod` thì bọc trong nháy đơn (compose nội suy `$`).
-- Không đặt `SPRING_PROFILES_ACTIVE` (profile `dev` tạo tài khoản mẫu). Schema theo `ddl-auto=update`; Flyway không tự chạy, file `db/migration/V*.sql` mới thì chạy tay trên Supabase (các file đều chạy lại an toàn).
-- CI build cả hai image ở mỗi pull request, không đẩy lên registry.
-
-**Một file cấu hình DB cho cả hai dịch vụ.** `OptimizeService` đọc đúng `DATABASE_URL` (dạng JDBC như `LoadMasterService`, giữ `?sslmode=...`), `POSTGRES_USER`, `POSTGRES_PASSWORD`; URL dạng `postgresql://user:pass@host/db` cũ vẫn chạy. `ssl=true` không kèm `sslmode` được hiểu như pgjdbc (`verify-full`). Mẫu: `LoadMasterService/.env.example`, `OptimizeService/.env.example`. Không commit file `.env`.
-
-**Keycloak cho tên miền thật.** Đặt `LOADMASTER_WEB_URL` (origin web production, `https`, không có `/` cuối) trước khi Keycloak import realm lần đầu: client `loadmaster-web` nhận chuyển hướng, CORS và đăng xuất về đó, vẫn giữ `localhost`. Realm đã có sẵn thì chạy trong container Keycloak:
-```bash
-docker exec -e KEYCLOAK_ADMIN_PASSWORD -e LOADMASTER_WEB_URL=https://app.example.vn \
-  loadmaster-keycloak sh /opt/keycloak/scripts/set-web-url.sh
-```
-`FRONTEND_URL` / `CORS_ALLOWED_ORIGINS` của `LoadMasterService` phải trùng origin đó.
-
-**Test.** Test API của `OptimizeService` ký token RS256 như Keycloak cấp, chạy trong CI, không cần Keycloak thật:
-```bash
-cd OptimizeService
-DATABASE_URL=sqlite:///./pytest-ci.db KEYCLOAK_CLIENT_SECRET=ci-dummy python -m pytest tests/ -m "not integration"
-```
-Chạy từ thư mục `OptimizeService` (test mô hình đọc file theo đường dẫn tương đối). `LoadMasterService`: `./mvnw test` (test PostgreSQL dùng Testcontainers, tự bỏ qua khi không có Docker).
-
-**Sửa dữ liệu bằng tay** (`LoadMasterService/src/main/resources/db/manual/`, Flyway không chạy thư mục này). Mỗi việc một cặp file: chạy file `-preview.sql` (chỉ đọc), đọc kết quả, sao lưu DB, rồi mới chạy file sửa. Không chạy file sửa khi chưa xem trước.
-- `2026-11-utc-to-vietnam-time.sql`: đưa `created_at` giờ UTC cũ của `OptimizeService` (trước bản sửa giờ) về giờ Việt Nam. Phải điền `deployed_vn` (cùng giá trị ở preview), không điền thì dừng.
-- `2026-11-create-missing-credit-accounts.sql`: tạo tài khoản credit số dư 0 cho công ty có gói `ACTIVE` mà chưa có.
-
-Cả hai chạy lại an toàn (lần sau không đổi gì).
-
----
----
-
-## 🇬🇧 English
-
-### 1. Project Overview
-**LoadMaster** is a modern logistics and 3D cargo packing optimization platform engineered for freight forwarders, fleet operators, and warehouse facilities. The platform provides:
-- Optimal volumetric container/truck space utilization and axle weight distribution.
-- Automated sequence generation conforming to **LIFO (Last In, First Out)** unloading constraints across multiple delivery stops.
-- End-to-end workflow management spanning order intake, route trip planning, async 3D computation, warehouse floor execution, and driver handoffs.
-
----
-
-### 2. Architecture & Frameworks
-
-The system employs a decoupled **Microservices Architecture**:
-
-```
-[ Frontend: React / Next.js ]
-          │ (User Token: Bearer JWT)
-          ▼
-┌────────────────────────────────────────────────────────┐
-│  LoadMasterService (Spring Boot 3 / Java 21)           │
-│  - Master Data: Vehicles, Cargo Packages, Orders, Trips │
-│  - RBAC, Multi-tenancy, Subscriptions & Billing        │
-│  - Database: PostgreSQL                                │
-└───────────────────────┬────────────────────────────────┘
-                        │ (Service Token: Keycloak client_credentials)
-                        ▼
-┌────────────────────────────────────────────────────────┐
-│  OptimizeService (FastAPI / Python 3.11)               │
-│  - 3D Bin Packing & Heuristic Optimization Engine      │
-│  - Asynchronous Job Processing & Background Workers    │
-│  - Real-time Notifications via WebSockets              │
-│  - LIFO Validation & Load Plan Approval Workflow       │
-│  - Database: PostgreSQL / SQLAlchemy                   │
-└────────────────────────────────────────────────────────┘
 ```
 
-| Service | Language / Framework | Core Libraries & Stack | Primary Responsibility |
-|---|---|---|---|
-| **`LoadMasterService`** | **Java 21**<br>`Spring Boot 3.x` | • Spring Data JPA / Hibernate<br>• Spring Security & Keycloak OIDC/OAuth2<br>• PostgreSQL Database<br>• SpringDoc OpenAPI / Swagger<br>• Lombok, Maven | Master data management, user identity, order dispatching, multi-tenant billing, and core access control. |
-| **`OptimizeService`** | **Python 3.11**<br>`FastAPI` | • SQLAlchemy ORM & Pydantic v2<br>• 3D Packing Heuristic Engine<br>• Native WebSockets (Starlette/Uvicorn)<br>• PyJWT & Keycloak Service Token Client<br>• Pytest & pytest-asyncio (91 unit/integration tests) | 3D spatial packing computations, async job execution, real-time WebSocket progress alerts, LIFO validation, and plan approval. |
+**Migration chạy tay, trước khi đưa lên `main`.** Flyway tắt (`spring.flyway.enabled: false`) và Hibernate chạy
+`ddl-auto: validate`: bảng hay cột mà entity cần nhưng DB chưa có thì `LoadMasterService` không khởi động. Mỗi file
+`db/migration/V*.sql` mới phải chạy trên DB production trước khi gộp vào `main`:
 
----
+1. Sao lưu DB.
+2. Chạy các file `V*.sql` mới theo thứ tự số (các file viết để chạy lại an toàn).
+3. Gộp vào `main` để CD deploy.
 
-### 3. Full Sprint Roadmap Summary
+**Sửa dữ liệu bằng tay** ở [`LoadMasterService/src/main/resources/db/manual/`](LoadMasterService/src/main/resources/db/manual)
+(Flyway không đọc thư mục này). Mỗi việc một cặp file: chạy file `-preview.sql` (chỉ đọc), xem kết quả, sao lưu DB, rồi mới
+chạy file sửa.
 
-The system is structured across 5 progressive milestones:
+**Keycloak cho tên miền thật.** Đặt `LOADMASTER_WEB_URL` (origin web, `https`, không `/` cuối) trước lần import realm đầu
+tiên. Realm đã có thì chạy [`keycloak/scripts/set-web-url.sh`](keycloak/scripts/set-web-url.sh) trong container Keycloak.
+`FRONTEND_URL` và `CORS_ALLOWED_ORIGINS` phải trùng origin đó.
 
-#### 🔹 Sprint 1: Foundation & Identity
-- **Authentication & Security:** Keycloak OAuth2/OIDC integration, JWT validation, password updates, account lifecycle management.
-- **Role-Based Access Control (RBAC):** Fine-grained permissioning (`ADMIN`, `DISPATCHER`, `WAREHOUSE_STAFF`, `DRIVER`, `CUSTOMER`).
-- **Multi-Tenant Setup:** Tenant segregation for logistics companies.
-- **Audit Trails:** Centralized audit logs for sensitive transactions and user logins.
+## Làm việc trên repo
 
-#### 🔹 Sprint 2: Core Logistics Master Data
-- **Fleet Management:** Vehicle models (`VehicleType`: container dimensions, payload capacity, door apertures) and vehicles (`Vehicle`), driver binding.
-- **Cargo Specifications:** Package catalog (`PackageType`), orientation permissions, and stacking constraints (`StackingRule`).
-- **Trip Dispatching:** Transport orders (`TransportOrder`), multi-destination delivery sequences (`DeliveryStop`), and trip creation (`Trip`).
-- **Batch Ingestion:** High-performance CSV/Excel bulk upload and schema validation.
+| Nhánh | Dùng làm gì |
+|---|---|
+| `main` | Bản đang chạy production; mỗi lần đẩy là một lần deploy |
+| `develop` | Nhánh phát triển, vào bằng pull request |
+| `feat/**`, `fix/**` | Một việc một nhánh, gộp về `develop` |
 
-#### 🔹 Sprint 3: 3D Cargo Optimization Engine
-- **Pre-Optimization Validation:** Feasibility checks on payload limit, volumetric thresholds, and item dimension compatibility.
-- **Async Execution Pipeline:** Spring Boot dispatches jobs via authenticated service tokens; FastAPI immediately yields `202 Accepted` and processes asynchronously.
-- **3D Packing Heuristics:** Coordinates $(x, y, z)$ resolution, 6-direction rotation support, volume and weight density metrics.
-- **Real-Time WebSockets:** Push notifications over `/ws/jobs/{job_uuid}` upon state transitions (`COMPLETED`, `PARTIAL`, `NO_SOLUTION`, `TIMEOUT`, `FAILED`).
-- **Plan Approval & LIFO Compliance:** `POST /api/v1/load-plans/{id}/approve` ensuring non-overlapping step sequences and logging audit events.
+- Commit theo Conventional Commits: `feat(optimize): …`, `fix(db): …`, `test(route): …`.
+- Đổi schema: thêm `V<số>__<tên>.sql` chạy lại an toàn kèm test migration (`src/test/java/.../migration`), và ghi trong pull
+  request rằng phải chạy tay trước khi lên `main`.
+- Không commit `.env`, `.env.prod` hay khoá của dịch vụ ngoài.
 
-#### 🔹 Sprint 4: Warehouse Operations & Execution
-- **Interactive Fine-Tuning:** Placement pinning/unpinning, constrained re-optimization, and side-by-side plan comparisons.
-- **Warehouse Loading Execution:** Mobile-ready step-by-step loading verification with physical checklist confirmations.
-- **Driver Unloading:** Stop-by-stop delivery confirmation matching the reverse LIFO sequence.
-
-#### 🔹 Sprint 5: Monetization, Billing & Support
-- **SaaS Subscriptions:** Tiered plans (max vehicles, monthly optimization quota checks).
-- **Payment & Invoicing:** Gateway transaction recording and automated billing generation.
-- **Customer Support Ticketing:** Issue tracking, priority routing, and resolution workflows.
-
----
-
-### 4. Quick Start Guide
-
-#### Run `OptimizeService` (Python FastAPI):
-```bash
-cd OptimizeService
-python -m venv .venv
-.venv\Scripts\activate       # Windows (or: source .venv/bin/activate on Linux/macOS)
-pip install -r requirements.txt
-pip install -r requirements-ai.txt   # optional: AI models of the ULTIMATE plan (CPU torch, several GB)
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
-
-# Execute Test Suite (91 tests):
-python -m pytest tests/ -v
-```
-
-#### Run `LoadMasterService` (Spring Boot 3):
-```bash
-cd LoadMasterService
-./mvnw clean spring-boot:run
-```
+<p align="center"><sub>LoadMaster · SEP490 · GFA26SE68</sub></p>
