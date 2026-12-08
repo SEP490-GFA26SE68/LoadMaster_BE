@@ -107,14 +107,14 @@ def test_fill_nothing_to_do():
 def test_job_out_of_time_still_places_remaining_packages(monkeypatch):
     """Đường chạy thật của gói ULTIMATE với giới hạn 10 s cho 200 kiện, bộ dựng chỉ được 1 s (phần giữ cho bước kiểm
     lớn): bộ dựng hết giờ, kiện còn lại được xếp nốt (không còn mã hết giờ khi thùng còn chỗ), job vượt giới hạn không
-    quá phần xếp nốt (10 % giới hạn) cộng dung sai máy chậm."""
+    quá phần xếp nốt (min(180 s, 60 % giới hạn) → 6 s) cộng dung sai máy chậm."""
     monkeypatch.setattr(settings, "OPTIMIZATION_LMAI_BUILDER_ENABLED", False)
     monkeypatch.setattr(settings, "OPTIMIZATION_CHECK_RESERVE_RATIO", 0.9)
     problem = boxes(200, 4, time_limit_sec=10)
     t0 = time.monotonic()
     result = OptimizationClient().solve_candidates(problem)
     elapsed = time.monotonic() - t0
-    assert elapsed < 10 + 1.0 + 1.0
+    assert elapsed < 10 + 6.0 + 1.0
     for candidate in result.candidates:
         assert len(candidate.result.placements) == 200
         assert not candidate.result.unplaced

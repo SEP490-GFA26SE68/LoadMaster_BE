@@ -26,8 +26,8 @@ public class OptimizationTimeLimitPolicy {
 
     public OptimizationTimeLimitPolicy(
             CargoPackageRepository packages,
-            @Value("${app.optimization.time-limit.tiers:150=60,300=90,600=120}") String tiers,
-            @Value("${app.optimization.time-limit.above-max-seconds:180}") int aboveMaxSeconds) {
+            @Value("${app.optimization.time-limit.tiers:150=90,300=180,600=300}") String tiers,
+            @Value("${app.optimization.time-limit.above-max-seconds:300}") int aboveMaxSeconds) {
         this.packages = packages;
         this.tiers = parse(tiers);
         this.aboveMaxSeconds = clamp(aboveMaxSeconds);
