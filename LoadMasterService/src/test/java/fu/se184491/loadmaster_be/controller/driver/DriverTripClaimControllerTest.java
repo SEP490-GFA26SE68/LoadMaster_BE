@@ -1,6 +1,7 @@
 package fu.se184491.loadmaster_be.controller.driver;
 
 import fu.se184491.loadmaster_be.constant.trip.TripClaimStatus;
+import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.dto.request.trip.TripClaimRequest;
 import fu.se184491.loadmaster_be.dto.response.trip.OpenTripResponse;
 import fu.se184491.loadmaster_be.dto.response.trip.TripClaimResponse;
@@ -40,7 +41,8 @@ class DriverTripClaimControllerTest {
                 "Kho Hà Nội",
                 3,
                 null,
-                null
+                null,
+                TripStatus.PLANNED
         );
 
         when(service.getOpenTrips()).thenReturn(List.of(trip));

@@ -52,13 +52,13 @@ public class CustomerController {
     @GetMapping
     @PreAuthorize("hasAuthority('CUSTOMER_MANAGE')")
     public PageResponse<CustomerResponse> getAllCustomers(
+            @RequestParam(required = false) String search,
             @PageableDefault(sort = "name") Pageable pageable
     ) {
         return PageResponse.of(
-                customerService.getAllCustomers(
-                        currentUserService.getCurrentCompanyId(),
-                        pageable
-                )
+                search == null || search.isBlank()
+                        ? customerService.getAllCustomers(currentUserService.getCurrentCompanyId(), pageable)
+                        : customerService.searchCustomers(currentUserService.getCurrentCompanyId(), search, pageable)
         );
     }
 }

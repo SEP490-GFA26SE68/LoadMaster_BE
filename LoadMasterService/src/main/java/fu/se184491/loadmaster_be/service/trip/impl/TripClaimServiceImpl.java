@@ -42,7 +42,7 @@ public class TripClaimServiceImpl implements TripClaimService {
                 .findByCompanyIdAndStatusAndTripDriverIsNullAndTripStatusInOrderByCreatedAtAscIdAsc(
                         companyId,
                         TripClaimStatus.PENDING,
-                        List.of(TripStatus.DRAFT, TripStatus.PLANNED)
+                        TripStatus.CLAIMABLE
                 );
 
         if (claims.isEmpty()) {
@@ -94,7 +94,7 @@ public class TripClaimServiceImpl implements TripClaimService {
 
         List<Trip> companyTrips = tripRepository.findByCompanyId(companyId);
         List<Trip> openTrips = companyTrips.stream()
-                .filter(t -> t.getDriver() == null && (t.getStatus() == TripStatus.DRAFT || t.getStatus() == TripStatus.PLANNED))
+                .filter(t -> t.getDriver() == null && t.getStatus() != null && t.getStatus().isClaimable())
                 .sorted(Comparator.comparing(Trip::getDepartureTime, Comparator.nullsLast(Comparator.naturalOrder()))
                         .thenComparing(Trip::getId, Comparator.reverseOrder()))
                 .toList();
@@ -140,7 +140,8 @@ public class TripClaimServiceImpl implements TripClaimService {
                     originWarehouse,
                     stopCount,
                     myClaimStatus,
-                    myRejectReason
+                    myRejectReason,
+                    trip.getStatus()
             );
         }).toList();
     }
@@ -158,7 +159,7 @@ public class TripClaimServiceImpl implements TripClaimService {
             throw new AppException(ErrorCode.TRIP_CLAIM_TRIP_TAKEN);
         }
 
-        if (trip.getStatus() != TripStatus.DRAFT && trip.getStatus() != TripStatus.PLANNED) {
+        if (trip.getStatus() == null || !trip.getStatus().isClaimable()) {
             throw new AppException(ErrorCode.TRIP_CLAIM_TRIP_NOT_OPEN);
         }
 
@@ -245,7 +246,7 @@ public class TripClaimServiceImpl implements TripClaimService {
         }
 
         Trip trip = claim.getTrip();
-        if (trip.getStatus() != TripStatus.DRAFT && trip.getStatus() != TripStatus.PLANNED) {
+        if (trip.getStatus() == null || !trip.getStatus().isClaimable()) {
             throw new AppException(ErrorCode.TRIP_CLAIM_TRIP_NOT_OPEN);
         }
 
