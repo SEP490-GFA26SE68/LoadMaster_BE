@@ -110,4 +110,24 @@ public class CustomerServiceTest {
         assertNotNull(responses);
         assertEquals(1, responses.getTotalElements());
     }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void searchCustomers_keepsCompanyScopeAndEscapesWildcards() {
+        var pageable = org.springframework.data.domain.PageRequest.of(1, 10);
+        when(customerRepository.findAll(any(org.springframework.data.jpa.domain.Specification.class), eq(pageable)))
+                .thenReturn(new PageImpl<>(Collections.singletonList(customer), pageable, 11));
+        var result = customerService.searchCustomers(1L, " A%_ ", pageable);
+        assertEquals(11, result.getTotalElements());
+        assertEquals(1L, result.getContent().getFirst().getCompanyId());
+        org.mockito.ArgumentCaptor<org.springframework.data.jpa.domain.Specification<Customer>> captor =
+                org.mockito.ArgumentCaptor.forClass(org.springframework.data.jpa.domain.Specification.class);
+        verify(customerRepository).findAll(captor.capture(), eq(pageable));
+        jakarta.persistence.criteria.Root<Customer> root = mock(jakarta.persistence.criteria.Root.class, RETURNS_DEEP_STUBS);
+        var cb = mock(jakarta.persistence.criteria.CriteriaBuilder.class);
+        captor.getValue().toPredicate(root, null, cb);
+        verify(cb).equal(root.get("company").get("id"), 1L);
+        verify(cb, times(3)).like(any(), eq("%a\\%\\_%"), eq('\\'));
+        verify(cb).and(nullable(jakarta.persistence.criteria.Predicate.class), nullable(jakarta.persistence.criteria.Predicate.class));
+    }
 }
