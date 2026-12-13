@@ -21,6 +21,8 @@ public class PackageResponse {
     private String packageTypeCode;
 
     private String packageCode;
+    /** Mã kiện phía khách; được trùng. */
+    private String customerPackageCode;
     /** Mã kiện gốc lúc tạo; nhóm đồng loại chia sẻ mã này. */
     private String sourcePackageCode;
     /** Số kiện cùng mã gốc trong công ty; 1 là kiện lẻ. */

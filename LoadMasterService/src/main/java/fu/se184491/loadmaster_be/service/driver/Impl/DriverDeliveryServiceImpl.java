@@ -259,7 +259,7 @@ public class DriverDeliveryServiceImpl implements DriverDeliveryService {
 
         List<DriverTripStopsResponse.Stop> rows = new ArrayList<>();
         for (DeliveryStop stop : stops) {
-            LocalDateTime deadline = stop.getDeliveryRequirement() != null ? stop.getDeliveryRequirement().getDeadline() : null;
+            LocalDateTime deadline = stop.customerDeadline();
             LocalDateTime eta = stop.getStatus() == DeliveryStopStatus.COMPLETED ? null : etaByStop.get(String.valueOf(stop.getId()));
             rows.add(DriverTripStopsResponse.Stop.builder()
                     .stopId(stop.getId())
@@ -351,7 +351,7 @@ public class DriverDeliveryServiceImpl implements DriverDeliveryService {
         List<DriverTripDetailResponse.StopDetail> stopDetails = new ArrayList<>();
         for (DeliveryStop stop : stops) {
             DeliveryRequirement req = stop.getDeliveryRequirement();
-            LocalDateTime deadline = req != null ? req.getDeadline() : null;
+            LocalDateTime deadline = stop.customerDeadline();
             LocalDateTime eta = stop.getStatus() == DeliveryStopStatus.COMPLETED ? null : etaByStop.get(String.valueOf(stop.getId()));
 
             String contactName = null;

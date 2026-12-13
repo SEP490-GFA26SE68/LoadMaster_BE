@@ -105,8 +105,11 @@ class TripLifecycleServiceTest {
         DeliveryRequirement requirement = requirement(DeliveryRequirementStatus.ASSIGNED, loaded, planned);
         LoadingExecution execution = LoadingExecution.builder()
                 .id(5L).status(LoadingExecutionStatus.IN_PROGRESS).build();
+        DeliveryStop historyStop = DeliveryStop.builder().id(30L).trip(trip).stopSequence(1)
+                .deliveryRequirement(requirement).build();
         when(deliveryRequirementRepository.findByTripId(10L)).thenReturn(List.of(requirement));
         when(loadingExecutionRepository.findAllByLoadPlanJobTripId(10L)).thenReturn(List.of(execution));
+        when(deliveryStopRepository.findByTripIdOrderByStopSequenceAsc(10L)).thenReturn(List.of(historyStop));
 
         service.cancelTrip(10L, "Khách huỷ đơn");
 
@@ -114,6 +117,10 @@ class TripLifecycleServiceTest {
         assertEquals(PackageStatus.PENDING, planned.getStatus());
         assertEquals(DeliveryRequirementStatus.PENDING, requirement.getStatus());
         assertNull(requirement.getTrip());
+        assertNull(historyStop.getDeliveryRequirement());
+        verify(deliveryStopRepository).detachOrdersFromStop(30L);
+        verify(deliveryStopRepository).detachPlacementsFromStop(30L);
+        verify(deliveryStopRepository).detachTripCargoPackagesFromStop(30L);
         assertEquals(LoadingExecutionStatus.ABORTED, execution.getStatus());
         assertEquals("Khách huỷ đơn", trip.getCancelReason());
         assertEquals(TripStatus.LOADING, trip.getCancelledFromStatus());
@@ -243,6 +250,30 @@ class TripLifecycleServiceTest {
 
         assertEquals(ErrorCode.DELIVERY_REQUIREMENT_NOT_IN_TRIP, error.getErrorCode());
         verify(deliveryStopRepository, never()).delete(any());
+    }
+
+    @Test
+    void removingAllRequirementsReleasesEveryAssignedRequirement() {
+        CargoPackage planned = CargoPackage.builder().id(1L).status(PackageStatus.PLANNED).build();
+        DeliveryRequirement first = requirement(DeliveryRequirementStatus.ASSIGNED, planned);
+        DeliveryRequirement second = requirement(DeliveryRequirementStatus.ASSIGNED);
+        second.setId(21L);
+        DeliveryStop firstStop = DeliveryStop.builder().id(30L).trip(trip).stopSequence(1).build();
+        DeliveryStop secondStop = DeliveryStop.builder().id(31L).trip(trip).stopSequence(2).build();
+        when(deliveryRequirementRepository.findByTripId(10L)).thenReturn(List.of(first, second));
+        when(deliveryStopRepository.findByTripIdAndDeliveryRequirementId(10L, 20L)).thenReturn(List.of(firstStop));
+        when(deliveryStopRepository.findByTripIdAndDeliveryRequirementId(10L, 21L)).thenReturn(List.of(secondStop));
+        when(deliveryStopRepository.findByTripIdOrderByStopSequenceAsc(10L)).thenReturn(List.of());
+
+        service.removeAllRequirementsFromTrip(10L);
+
+        assertEquals(DeliveryRequirementStatus.PENDING, first.getStatus());
+        assertEquals(DeliveryRequirementStatus.PENDING, second.getStatus());
+        assertNull(first.getTrip());
+        assertNull(second.getTrip());
+        verify(deliveryStopRepository).delete(firstStop);
+        verify(deliveryStopRepository).delete(secondStop);
+        verify(tripStatusService, org.mockito.Mockito.atLeastOnce()).invalidateRoute(trip, 7L);
     }
 
     @Test

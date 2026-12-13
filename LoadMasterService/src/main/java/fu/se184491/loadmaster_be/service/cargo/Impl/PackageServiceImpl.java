@@ -12,6 +12,7 @@ import fu.se184491.loadmaster_be.entity.cargo.PackageType;
 import fu.se184491.loadmaster_be.entity.company.Company;
 import fu.se184491.loadmaster_be.entity.order.TransportOrder;
 import fu.se184491.loadmaster_be.entity.planning.DeliveryRequirement;
+import fu.se184491.loadmaster_be.entity.planning.DeliveryRequirementDestination;
 import fu.se184491.loadmaster_be.entity.common.AuditLog;
 import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
@@ -25,6 +26,7 @@ import fu.se184491.loadmaster_be.repository.order.OrderRepository;
 import fu.se184491.loadmaster_be.repository.planning.DeliveryRequirementRepository;
 import fu.se184491.loadmaster_be.service.cargo.PackageOrientation;
 import fu.se184491.loadmaster_be.service.cargo.PackageService;
+import fu.se184491.loadmaster_be.service.cargo.SystemPackageCodeAllocator;
 import fu.se184491.loadmaster_be.service.cargo.TrackingBarcodeAllocator;
 
 import jakarta.persistence.EntityManager;
@@ -96,6 +98,7 @@ public class PackageServiceImpl implements PackageService {
                         .packageTypeName(entity.getPackageType() == null ? null : entity.getPackageType().getName())
                         .packageTypeCode(entity.getPackageType() == null ? null : entity.getPackageType().getTypeCode())
                         .packageCode(entity.getPackageCode())
+                        .customerPackageCode(entity.getCustomerPackageCode())
                         .sourcePackageCode(entity.getSourcePackageCode())
                         .sourceGroupSize(1)
                         .packageName(entity.getPackageName())
@@ -486,6 +489,9 @@ public class PackageServiceImpl implements PackageService {
                 .packageCode(
                         normalizeOptionalCode(request.getPackageCode())
                 )
+                .customerPackageCode(
+                        normalizeOptionalCode(request.getPackageCode())
+                )
                 .sourcePackageCode(
                         normalizeOptionalCode(request.getPackageCode())
                 )
@@ -581,12 +587,7 @@ public class PackageServiceImpl implements PackageService {
         }
 
 
-        String baseCode = normalizeOptionalCode(request.getPackageCode());
-
-        // Cần mã gốc để sinh các mã kiện vật lý.
-        if (baseCode == null) {
-            throw new AppException(ErrorCode.IMPORT_BLANK_PACKAGE_CODE);
-        }
+        String customerCode = normalizeOptionalCode(request.getPackageCode());
 
         Company company = companyRepository.findById(companyId)
                 .orElseThrow(() ->
@@ -603,61 +604,28 @@ public class PackageServiceImpl implements PackageService {
                 request.getPackageTypeId()
         );
 
-        // Kiểm tra toàn bộ mã sẽ sinh trước khi bắt đầu lưu.
-        Set<String> generatedCodes = new HashSet<>();
-
-        for (int i = 1; i <= quantity; i++) {
-            String code = buildManualPackageCode(baseCode, quantity, i);
-
-            if (code.length() > 100) {
-                throw new AppException(ErrorCode.PACKAGE_CODE_TOO_LONG);
-            }
-
-            if (!generatedCodes.add(code.toUpperCase(Locale.ROOT))) {
-                throw new AppException(
-                        ErrorCode.IMPORT_DUPLICATE_GENERATED_CODE
-                );
-            }
-
-            Long existingCount = entityManager.createQuery(
-                            """
-                                    SELECT COUNT(p)
-                                    FROM CargoPackage p
-                                    WHERE p.company.id = :companyId
-                                      AND UPPER(p.packageCode) = :code
-                                    """,
-                            Long.class
-                    )
-                    .setParameter("companyId", companyId)
-                    .setParameter("code", code.toUpperCase(Locale.ROOT))
-                    .getSingleResult();
-
-            if (existingCount > 0) {
-                throw new AppException(
-                        ErrorCode.IMPORT_DUPLICATE_GENERATED_CODE
-                );
-            }
-        }
-
         List<CargoPackage> createdPackages = new ArrayList<>();
         List<PackageResponse> results = new ArrayList<>();
         // Mỗi kiện vật lý một mã vạch duy nhất để kho, tài xế gõ / quét được.
         TrackingBarcodeAllocator barcodes =
                 new TrackingBarcodeAllocator(packageRepository::existsByTrackingBarcode);
+        SystemPackageCodeAllocator systemCodes =
+                new SystemPackageCodeAllocator(company, packageRepository::existsByPackageCode);
+        String systemBase = systemCodes.nextBase();
+        DeliveryRequirementDestination matchedDestination =
+                matchDestination(requirement, request.getDestination());
 
         for (int i = 1; i <= quantity; i++) {
-            String packageCode = buildManualPackageCode(
-                    baseCode,
-                    quantity,
-                    i
-            );
+            String packageCode = systemCodes.physical(systemBase, quantity, i);
 
             CargoPackage cargoPackage = CargoPackage.builder()
                     .company(company)
                     .order(order)
                     .packageType(packageType)
                     .packageCode(packageCode)
-                    .sourcePackageCode(baseCode)
+                    .customerPackageCode(customerCode)
+                    .sourcePackageCode(systemBase)
+                    .requirementDestination(matchedDestination)
                     .trackingBarcode(barcodes.allocate(packageCode))
                     .packageName(request.getPackageName())
                     .note(request.getNote())
@@ -771,7 +739,7 @@ public class PackageServiceImpl implements PackageService {
         }
 
         cargoPackage.setOrder(newOrder);
-        cargoPackage.setPackageCode(
+        cargoPackage.setCustomerPackageCode(
                 normalizeOptionalCode(request.getPackageCode())
         );
         applySpecFields(cargoPackage, request, packageType);
@@ -1283,5 +1251,20 @@ public class PackageServiceImpl implements PackageService {
         fillSourceGroupSize(companyId, mapped.getContent());
         return mapped;
 
+    }
+
+    public static DeliveryRequirementDestination matchDestination(DeliveryRequirement requirement, String address) {
+        if (requirement.getDestinations() == null || requirement.getDestinations().isEmpty()) {
+            return null;
+        }
+        if (address == null || address.isBlank()) {
+            return requirement.getDestinations().get(0);
+        }
+        String needle = address.trim();
+        return requirement.getDestinations().stream()
+                .filter(destination -> needle.equalsIgnoreCase(destination.getAddress())
+                        || needle.equalsIgnoreCase(destination.getStopName()))
+                .findFirst()
+                .orElse(requirement.getDestinations().get(0));
     }
 }

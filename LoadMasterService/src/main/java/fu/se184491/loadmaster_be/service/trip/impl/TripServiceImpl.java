@@ -454,25 +454,54 @@ public class TripServiceImpl implements TripService {
             throw new AppException(ErrorCode.INVALID_DELIVERY_REQUIREMENT_TRANSITION);
         }
 
-        // 7. Tạo điểm giao tiếp theo.
+        // 7. Tạo một điểm giao cho mỗi địa chỉ của yêu cầu (Excel nhiều điểm).
         int nextSequence =
                 deliveryStopRepository.findMaxStopSequenceByTripId(
                         tripId
                 ) + 1;
 
-        DeliveryStop stop = DeliveryStop.builder()
-                .trip(trip)
-                .deliveryRequirement(requirement)
-                .stopSequence(nextSequence)
-                .stopName(requirement.getDestination())
-                .address(requirement.getDestination())
-                .latitude(requirement.getDestinationLat())
-                .longitude(requirement.getDestinationLng())
-                .status(DeliveryStopStatus.PENDING)
-                .build();
+        List<fu.se184491.loadmaster_be.entity.planning.DeliveryRequirementDestination> destinations =
+                requirement.getDestinations() == null || requirement.getDestinations().isEmpty()
+                        ? List.of()
+                        : requirement.getDestinations().stream()
+                        .sorted(java.util.Comparator.comparing(
+                                fu.se184491.loadmaster_be.entity.planning.DeliveryRequirementDestination::getSequenceNo,
+                                java.util.Comparator.nullsLast(Integer::compareTo)))
+                        .toList();
 
-        // 8. Lưu điểm giao, liên kết yêu cầu với chuyến.
-        DeliveryStop savedStop = deliveryStopRepository.save(stop);
+        DeliveryStop savedStop;
+        if (destinations.isEmpty()) {
+            DeliveryStop stop = DeliveryStop.builder()
+                    .trip(trip)
+                    .deliveryRequirement(requirement)
+                    .stopSequence(nextSequence)
+                    .stopName(requirement.getDestination())
+                    .address(requirement.getDestination())
+                    .latitude(requirement.getDestinationLat())
+                    .longitude(requirement.getDestinationLng())
+                    .status(DeliveryStopStatus.PENDING)
+                    .build();
+            savedStop = deliveryStopRepository.save(stop);
+        } else {
+            savedStop = null;
+            for (fu.se184491.loadmaster_be.entity.planning.DeliveryRequirementDestination destination : destinations) {
+                DeliveryStop stop = DeliveryStop.builder()
+                        .trip(trip)
+                        .deliveryRequirement(requirement)
+                        .requirementDestination(destination)
+                        .stopSequence(nextSequence++)
+                        .stopName(destination.getStopName() != null ? destination.getStopName() : destination.getAddress())
+                        .address(destination.getAddress())
+                        .latitude(destination.getLatitude())
+                        .longitude(destination.getLongitude())
+                        .status(DeliveryStopStatus.PENDING)
+                        .build();
+                DeliveryStop persisted = deliveryStopRepository.save(stop);
+                if (savedStop == null) {
+                    savedStop = persisted;
+                }
+            }
+        }
 
         requirement.setTrip(trip);
         requirement.setStatus(DeliveryRequirementStatus.ASSIGNED);

@@ -7,12 +7,14 @@ import fu.se184491.loadmaster_be.dto.request.planning.ExtendDeliveryDeadlineRequ
 import fu.se184491.loadmaster_be.dto.request.planning.UpdateDeliveryRequirementRequest;
 import fu.se184491.loadmaster_be.dto.request.planning.UpdateRequirementCoordinatesRequest;
 import fu.se184491.loadmaster_be.dto.response.planning.DeliveryRequirementResponse;
+import fu.se184491.loadmaster_be.dto.response.planning.RequirementExcelPreview;
 import fu.se184491.loadmaster_be.constant.planning.DeliveryRequirementStatus;
 import fu.se184491.loadmaster_be.entity.Customer;
 import fu.se184491.loadmaster_be.entity.account.User;
 import fu.se184491.loadmaster_be.entity.common.AuditLog;
 import fu.se184491.loadmaster_be.entity.company.Company;
 import fu.se184491.loadmaster_be.entity.planning.DeliveryRequirement;
+import fu.se184491.loadmaster_be.entity.planning.DeliveryRequirementDestination;
 import fu.se184491.loadmaster_be.entity.trip.DeliveryStop;
 import fu.se184491.loadmaster_be.entity.trip.Trip;
 import fu.se184491.loadmaster_be.exception.AppException;
@@ -21,6 +23,7 @@ import fu.se184491.loadmaster_be.repository.account.UserRepository;
 import fu.se184491.loadmaster_be.repository.cargo.CargoPackageRepository;
 import fu.se184491.loadmaster_be.repository.common.AuditLogRepository;
 import fu.se184491.loadmaster_be.repository.customer.CustomerRepository;
+import fu.se184491.loadmaster_be.repository.planning.DeliveryRequirementFileRepository;
 import fu.se184491.loadmaster_be.repository.planning.DeliveryRequirementRepository;
 import fu.se184491.loadmaster_be.repository.trip.DeliveryStopRepository;
 import fu.se184491.loadmaster_be.service.planning.DeliveryRequirementService;
@@ -53,6 +56,7 @@ public class DeliveryRequirementServiceImpl implements DeliveryRequirementServic
     private final UserRepository userRepository;
     private final CargoPackageRepository cargoPackageRepository;
     private final RequirementPackageResolver requirementPackageResolver;
+    private final DeliveryRequirementFileRepository deliveryRequirementFileRepository;
 
 
     private record PackageSummary(
@@ -93,6 +97,14 @@ public class DeliveryRequirementServiceImpl implements DeliveryRequirementServic
                 // Kiện điều phối viên chọn từ kho kiện; kho vẫn bổ sung kiện sau khi tiếp nhận hàng.
                 .packages(requirementPackageResolver.resolve(companyId, null, request.getPackageIds()))
                 .build();
+        requirement.getDestinations().add(DeliveryRequirementDestination.builder()
+                .requirement(requirement)
+                .sequenceNo(1)
+                .stopName(request.getDestination().trim())
+                .address(request.getDestination().trim())
+                .latitude(request.getDestinationLat())
+                .longitude(request.getDestinationLng())
+                .build());
 
         DeliveryRequirement saved =
                 deliveryRequirementRepository.save(requirement);
@@ -611,6 +623,10 @@ public class DeliveryRequirementServiceImpl implements DeliveryRequirementServic
                 .destination(requirement.getDestination())
                 .destinationLat(requirement.getDestinationLat())
                 .destinationLng(requirement.getDestinationLng())
+                .destinations(destinationsOf(requirement))
+                .hasExcelFile(requirement.getId() != null
+                        && deliveryRequirementFileRepository != null
+                        && deliveryRequirementFileRepository.existsByRequirementId(requirement.getId()))
                 .deadline(requirement.getDeadline())
                 .priority(requirement.getPriority())
 
@@ -635,9 +651,46 @@ public class DeliveryRequirementServiceImpl implements DeliveryRequirementServic
                 .createdBy(requirement.getCreatedBy() == null
                         ? null
                         : requirement.getCreatedBy().getId())
+                .createdByName(requirement.getCreatedBy() == null
+                        ? null
+                        : requirement.getCreatedBy().getFullName())
                 .createdAt(requirement.getCreatedAt())
 
                 .build();
+    }
+
+    private List<RequirementExcelPreview.Destination> destinationsOf(DeliveryRequirement requirement) {
+        if (requirement.getDestinations() == null || requirement.getDestinations().isEmpty()) {
+            return List.of();
+        }
+        Map<Long, Integer> counts = new HashMap<>();
+        if (requirement.getPackages() != null) {
+            for (var pkg : requirement.getPackages()) {
+                if (pkg.getRequirementDestination() != null && pkg.getRequirementDestination().getId() != null) {
+                    counts.merge(pkg.getRequirementDestination().getId(), 1, Integer::sum);
+                }
+            }
+        }
+        List<DeliveryRequirementDestination> unique = new ArrayList<>();
+        Set<Long> seen = new HashSet<>();
+        for (DeliveryRequirementDestination destination : requirement.getDestinations()) {
+            if (destination.getId() != null && !seen.add(destination.getId())) {
+                continue;
+            }
+            unique.add(destination);
+        }
+        unique.sort(Comparator.comparing(
+                DeliveryRequirementDestination::getSequenceNo,
+                Comparator.nullsLast(Integer::compareTo)));
+        return unique.stream()
+                .map(destination -> new RequirementExcelPreview.Destination(
+                        destination.getStopName(),
+                        destination.getAddress(),
+                        counts.getOrDefault(destination.getId(), 0),
+                        destination.getLatitude(),
+                        destination.getLongitude(),
+                        destination.getDeadline()))
+                .toList();
     }
 
 }

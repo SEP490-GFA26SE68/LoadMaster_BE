@@ -223,6 +223,12 @@ public class TripLifecycleService {
             requirementCount++;
         }
 
+        // Điểm giao giữ làm lịch sử nhưng phải rời yêu cầu: unique delivery_requirement_id
+        // nếu còn FK thì không gán được yêu cầu sang chuyến khác.
+        for (DeliveryStop stop : deliveryStopRepository.findByTripIdOrderByStopSequenceAsc(tripId)) {
+            detachStopFromRequirement(stop);
+        }
+
         for (LoadingExecution execution : loadingExecutionsOf(tripId)) {
             if (execution.getStatus() == LoadingExecutionStatus.IN_PROGRESS) {
                 execution.setStatus(LoadingExecutionStatus.ABORTED);
@@ -298,6 +304,23 @@ public class TripLifecycleService {
     }
 
     /**
+     * Gỡ mọi yêu cầu giao khỏi chuyến Nháp / Đã lập kế hoạch. Từng yêu cầu về Chờ xử lý và gán được chuyến khác.
+     */
+    @Transactional
+    public void removeAllRequirementsFromTrip(Long tripId) {
+        User actor = currentUserService.getCurrentUser();
+        Long companyId = companyOf(actor);
+        Trip trip = requireTripForUpdate(tripId, companyId);
+        if (!EDITABLE.contains(trip.getStatus())) {
+            throw new AppException(ErrorCode.TRIP_NOT_EDITABLE);
+        }
+        List<DeliveryRequirement> requirements = List.copyOf(deliveryRequirementRepository.findByTripId(tripId));
+        for (DeliveryRequirement requirement : requirements) {
+            releaseRequirement(trip, requirement, actor, "UNASSIGN_ALL");
+        }
+    }
+
+    /**
      * Yêu cầu giao rời chuyến: xoá điểm giao của nó, đánh số lại các điểm còn lại, yêu cầu và kiện chờ xếp về Chờ xử lý, phương án lỗi
      * thời, bỏ tuyến (chuyến về Nháp). Không kiểm quyền hay pha — nơi gọi kiểm. {@code reason} (tuỳ chọn) ghi vào nhật ký, ví dụ khi kho
      * bỏ kiện cuối cùng của yêu cầu.
@@ -337,6 +360,18 @@ public class TripLifecycleService {
         loadPlanRepository.markStaleByTripId(tripId);
 
         tripStatusService.invalidateRoute(trip, actor != null ? actor.getId() : null);
+    }
+
+    /** Stop lịch sử: gỡ kiện/đơn khỏi điểm, bỏ FK yêu cầu để unique không chặn gán lại. */
+    private void detachStopFromRequirement(DeliveryStop stop) {
+        Long stopId = stop.getId();
+        if (stopId != null) {
+            deliveryStopRepository.detachPlacementsFromStop(stopId);
+            deliveryStopRepository.detachOrdersFromStop(stopId);
+            deliveryStopRepository.detachTripCargoPackagesFromStop(stopId);
+        }
+        stop.setDeliveryRequirement(null);
+        stop.setRequirementDestination(null);
     }
 
     /** Đánh số lại 1..n theo thứ tự hiện tại; hai lượt để không vướng khoá (trip_id, stop_sequence). */

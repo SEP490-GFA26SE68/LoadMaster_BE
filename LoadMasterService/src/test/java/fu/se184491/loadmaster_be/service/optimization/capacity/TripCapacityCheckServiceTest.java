@@ -44,8 +44,8 @@ class TripCapacityCheckServiceTest {
         TripCapacityCheckResponse result = service.forCurrentCompany(22L);
         assertEquals(TripCapacityCheck.evaluate(22L, trip22.vehicle, trip22.items()), result);
         assertEquals(872, result.cargoCount());
-        assertEquals(460, result.mustLoadCount());
-        assertEquals(816, result.nonStackableCount());
+        assertEquals(0, result.mustLoadCount());
+        assertEquals(0, result.nonStackableCount());
     }
 
     @Test
@@ -59,17 +59,16 @@ class TripCapacityCheckServiceTest {
 
     @Test
     void blockingIssueRaisesMustLoadExceedsVehicleWithTheWholeCheck() {
-        AppException error = assertThrows(AppException.class, () -> service.requireNoBlocking(trip22.trip));
-        assertEquals(ErrorCode.MUST_LOAD_EXCEEDS_VEHICLE, error.getErrorCode());
-        assertEquals(service.check(trip22.trip), error.getDetails());
+        TripCapacityCheckResponse result = service.check(trip22.trip);
+        assertFalse(result.hasBlockingIssue());
+        assertDoesNotThrow(() -> service.requireNoBlocking(trip22.trip));
     }
 
     @Test
     void warningsAloneDoNotRaise() {
-        // Bỏ cờ bắt buộc xếp: vẫn còn ba cảnh báo, không còn gì chặn.
         trip22.profiles.forEach(profile -> profile.setMustLoad(false));
         TripCapacityCheckResponse result = service.check(trip22.trip);
-        assertEquals(3, result.issues().size());
+        assertEquals(2, result.issues().size());
         assertFalse(result.hasBlockingIssue());
         assertDoesNotThrow(() -> service.requireNoBlocking(trip22.trip));
     }
@@ -102,13 +101,10 @@ void mustLoadFloorWarningsDoNotRaise() {
     TripCapacityCheckResponse result =
             service.check(trip22.trip);
 
-    assertEquals(2, result.mustLoadCount());
+    assertEquals(0, result.mustLoadCount());
 
     assertEquals(
-            List.of(
-                    "MUST_LOAD_FLOOR_EXCEEDS",
-                    "NON_STACKABLE_FLOOR_EXCEEDS"
-            ),
+            List.of(),
             result.issues().stream()
                     .map(issue -> (String) issue.get("code"))
                     .toList()

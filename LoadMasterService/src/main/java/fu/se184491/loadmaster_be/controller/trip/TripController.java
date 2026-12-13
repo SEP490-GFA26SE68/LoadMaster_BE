@@ -13,9 +13,11 @@ import fu.se184491.loadmaster_be.dto.response.trip.TripResponse;
 import fu.se184491.loadmaster_be.dto.response.trip.TripStopResponse;
 import fu.se184491.loadmaster_be.dto.response.trip.TripVehicleConfigResponse;
 import fu.se184491.loadmaster_be.dto.response.trip.TripVehicleChoicesResponse;
+import fu.se184491.loadmaster_be.dto.response.trip.TripVehicleSuggestionResponse;
 import fu.se184491.loadmaster_be.service.trip.TripLifecycleService;
 import fu.se184491.loadmaster_be.service.trip.TripService;
 import fu.se184491.loadmaster_be.service.trip.TripVehicleChoiceService;
+import fu.se184491.loadmaster_be.service.trip.TripVehicleSuggestionService;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -43,6 +45,7 @@ public class TripController {
     private final TripService tripService;
     private final TripLifecycleService tripLifecycleService;
     private final TripVehicleChoiceService tripVehicleChoiceService;
+    private final TripVehicleSuggestionService tripVehicleSuggestionService;
 
     /**
      * Tạo chuyến mới.
@@ -224,6 +227,13 @@ public class TripController {
                 "Lấy danh sách xe cho chuyến hàng thành công", tripVehicleChoiceService.choices(id)));
     }
 
+    @GetMapping("/{id}/vehicle-suggestions")
+    @PreAuthorize("hasRole('DISPATCHER')")
+    public ResponseEntity<ApiResponse<TripVehicleSuggestionResponse>> getVehicleSuggestions(@PathVariable Long id) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Gợi ý loại xe cho chuyến hàng thành công", tripVehicleSuggestionService.suggest(id)));
+    }
+
     /**
      * Lấy cấu hình xe được gán cho chuyến hàng.
      * Bao gồm thông tin xe, loại xe, kích thước và vật cản.
@@ -293,6 +303,21 @@ public class TripController {
         tripLifecycleService.removeRequirementFromTrip(tripId, requirementId);
         return ResponseEntity.ok(ApiResponse.success(
                 "Gỡ yêu cầu giao khỏi chuyến thành công",
+                tripService.getTripDetail(tripId)
+        ));
+    }
+
+    /**
+     * Gỡ mọi yêu cầu giao khỏi chuyến Nháp / Đã lập kế hoạch.
+     */
+    @DeleteMapping("/{tripId}/delivery-requirements")
+    @PreAuthorize("hasRole('DISPATCHER')")
+    public ResponseEntity<ApiResponse<TripDetailResponse>> removeAllRequirementsFromTrip(
+            @PathVariable Long tripId
+    ) {
+        tripLifecycleService.removeAllRequirementsFromTrip(tripId);
+        return ResponseEntity.ok(ApiResponse.success(
+                "Gỡ mọi yêu cầu giao khỏi chuyến thành công",
                 tripService.getTripDetail(tripId)
         ));
     }

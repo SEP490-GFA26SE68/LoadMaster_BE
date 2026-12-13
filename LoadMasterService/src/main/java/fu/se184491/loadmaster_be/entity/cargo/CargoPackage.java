@@ -39,6 +39,14 @@ public class CargoPackage {
     @Column(name = "source_package_code", length = 100)
     private String sourcePackageCode;
 
+    /** Mã kiện phía khách; được trùng. Mã quét/soạn là {@link #packageCode}. */
+    @Column(name = "customer_package_code", length = 100)
+    private String customerPackageCode;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "requirement_destination_id")
+    private fu.se184491.loadmaster_be.entity.planning.DeliveryRequirementDestination requirementDestination;
+
     @Column(name = "package_name", length = 150)
     private String packageName;
 

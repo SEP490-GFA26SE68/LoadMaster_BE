@@ -85,6 +85,11 @@ public class DeliveryRequirement {
     )
     private Set<CargoPackage> packages = new LinkedHashSet<>();
 
+    @Builder.Default
+    @OneToMany(mappedBy = "requirement", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("sequenceNo ASC")
+    private java.util.List<DeliveryRequirementDestination> destinations = new java.util.ArrayList<>();
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "trip_id")
     private Trip trip;

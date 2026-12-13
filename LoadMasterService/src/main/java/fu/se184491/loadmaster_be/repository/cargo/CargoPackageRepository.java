@@ -79,6 +79,9 @@ public interface CargoPackageRepository extends JpaRepository<CargoPackage, Long
             JOIN s.deliveryRequirement r
             JOIN r.packages p
             WHERE s.id = :stopId
+              AND (s.requirementDestination IS NULL
+                   OR p.requirementDestination IS NULL
+                   OR p.requirementDestination.id = s.requirementDestination.id)
             ORDER BY p.id
             """)
     List<CargoPackage> findByRequirementStopId(@Param("stopId") Long stopId);
@@ -100,11 +103,14 @@ public interface CargoPackageRepository extends JpaRepository<CargoPackage, Long
      * (kiện của yêu cầu giao thuộc chuyến, có điểm giao của chính yêu cầu đó trên chuyến), mỗi dòng nối là một kiện.
      */
     @Query("""
-            SELECT COUNT(p)
+            SELECT COUNT(DISTINCT p)
             FROM DeliveryStop s
             JOIN s.deliveryRequirement r
             JOIN r.packages p
             WHERE r.trip.id = :tripId AND s.trip.id = :tripId
+              AND (s.requirementDestination IS NULL
+                   OR p.requirementDestination IS NULL
+                   OR p.requirementDestination.id = s.requirementDestination.id)
             """)
     long countPackagesSentToOptimizer(@Param("tripId") Long tripId);
 

@@ -94,7 +94,8 @@ public final class WarehouseListQuery {
             if (search != null && !search.isBlank()) {
                 var type = root.join("packageType",JoinType.LEFT);
                 for (String term : terms(search)) filters.add(cb.or(
-                    contains(cb,root.get("packageCode"),term),contains(cb,root.get("packageName"),term),
+                    contains(cb,root.get("packageCode"),term),contains(cb,root.get("customerPackageCode"),term),
+                    contains(cb,root.get("packageName"),term),
                     contains(cb,root.get("trackingBarcode"),term),
                     contains(cb,root.get("destination"),term),contains(cb,type.get("name"),term),
                     contains(cb,type.get("typeCode"),term),contains(cb,((org.hibernate.query.criteria.JpaExpression<?>) root.get("id")).cast(String.class),term)));

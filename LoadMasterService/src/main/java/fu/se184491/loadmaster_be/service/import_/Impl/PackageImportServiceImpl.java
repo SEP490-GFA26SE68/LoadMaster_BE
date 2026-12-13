@@ -110,8 +110,6 @@ public class PackageImportServiceImpl implements PackageImportService {
         long totalQuantity = 0;
         BigDecimal totalWeight = BigDecimal.ZERO;
 
-        Set<String> generatedCodes = new HashSet<>();
-
         for (PackageImportRow row : preview.validRows()) {
             Integer quantity = row.quantity();
 
@@ -128,44 +126,6 @@ public class PackageImportServiceImpl implements PackageImportService {
             totalWeight = totalWeight.add(
                     row.weightKg().multiply(BigDecimal.valueOf(quantity))
             );
-
-            // Kiểm tra trước tất cả mã kiện sẽ phát sinh.
-            for (int i = 1; i <= quantity; i++) {
-                String code = buildPhysicalPackageCode(
-                        row.packageCode(), quantity, i
-                );
-
-                if (code.length() > 100) {
-                    throw new AppException(ErrorCode.INVALID_INPUT);
-                }
-
-                String normalizedCode = code.toUpperCase(Locale.ROOT);
-
-                if (!generatedCodes.add(normalizedCode)) {
-                    throw new AppException(
-                            ErrorCode.IMPORT_DUPLICATE_GENERATED_CODE
-                    );
-                }
-
-                Long existingCount = entityManager.createQuery(
-                                """
-                                SELECT COUNT(p)
-                                FROM CargoPackage p
-                                WHERE p.company.id = :companyId
-                                  AND UPPER(p.packageCode) = :code
-                                """,
-                                Long.class
-                        )
-                        .setParameter("companyId", companyId)
-                        .setParameter("code", normalizedCode)
-                        .getSingleResult();
-
-                if (existingCount > 0) {
-                    throw new AppException(
-                            ErrorCode.IMPORT_DUPLICATE_GENERATED_CODE
-                    );
-                }
-            }
         }
 
 
@@ -188,6 +148,9 @@ public class PackageImportServiceImpl implements PackageImportService {
         // Mỗi kiện vật lý một mã vạch duy nhất để kho, tài xế gõ / quét được.
         TrackingBarcodeAllocator barcodes =
                 new TrackingBarcodeAllocator(cargoPackageRepository::existsByTrackingBarcode);
+        fu.se184491.loadmaster_be.service.cargo.SystemPackageCodeAllocator systemCodes =
+                new fu.se184491.loadmaster_be.service.cargo.SystemPackageCodeAllocator(
+                        company, cargoPackageRepository::existsByPackageCode);
 
         for (PackageImportRow row : preview.validRows()) {
 
@@ -225,21 +188,24 @@ public class PackageImportServiceImpl implements PackageImportService {
             }
 
             int quantity = row.quantity();
+            String systemBase = systemCodes.nextBase();
+            fu.se184491.loadmaster_be.entity.planning.DeliveryRequirementDestination matched =
+                    fu.se184491.loadmaster_be.service.cargo.Impl.PackageServiceImpl.matchDestination(
+                            requirement, row.destination());
 
             for (int i = 1; i <= quantity; i++) {
 
-                String physicalCode = buildPhysicalPackageCode(
-                        row.packageCode(),
-                        quantity,
-                        i
-                );
+                String physicalCode = systemCodes.physical(systemBase, quantity, i);
+                String customerCode = row.packageCode() == null ? null : row.packageCode().trim();
 
                 CargoPackage pkg = CargoPackage.builder()
                         .company(company)
                         .order(savedOrder)
                         .packageType(packageType)
                         .packageCode(physicalCode)
-                        .sourcePackageCode(row.packageCode().trim())
+                        .customerPackageCode(customerCode)
+                        .sourcePackageCode(systemBase)
+                        .requirementDestination(matched)
                         .trackingBarcode(barcodes.allocate(physicalCode))
                         .packageName(row.packageName())
                         .note(row.note())
@@ -321,10 +287,17 @@ public class PackageImportServiceImpl implements PackageImportService {
                 savedOrder.getId()
         );
 
+        List<ImportConfirmResult.ImportedPackage> imported = importedPackages.stream()
+                .map(pkg -> new ImportConfirmResult.ImportedPackage(
+                        pkg.getId(),
+                        pkg.getPackageCode(),
+                        pkg.getCustomerPackageCode()))
+                .toList();
         return new ImportConfirmResult(
                 packageIds.size(),
                 packageIds,
-                savedOrder.getId()
+                savedOrder.getId(),
+                imported
         );
     }
 

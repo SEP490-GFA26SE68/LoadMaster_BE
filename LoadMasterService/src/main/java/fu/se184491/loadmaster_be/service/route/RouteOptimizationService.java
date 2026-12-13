@@ -453,14 +453,11 @@ public class RouteOptimizationService {
     }
 
     private StopSequenceRequest.Stop optimizerStop(DeliveryStop stop, List<CargoPackage> packages) {
-        LocalDateTime deadline = null;
+        LocalDateTime deadline = stop.customerDeadline();
         int priority = DeliveryRequirementPriority.NORMAL.packingRank();
         DeliveryRequirement requirement = stop.getDeliveryRequirement();
-        if (requirement != null) {
-            deadline = requirement.getDeadline();
-            if (requirement.getPriority() != null) {
-                priority = requirement.getPriority().packingRank();
-            }
+        if (requirement != null && requirement.getPriority() != null) {
+            priority = requirement.getPriority().packingRank();
         }
         return new StopSequenceRequest.Stop(
                 stop.getId(),

@@ -4,8 +4,6 @@ import fu.se184491.loadmaster_be.constant.optimization.OptimizationJobStatus;
 import fu.se184491.loadmaster_be.constant.optimization.OptimizationObjective;
 import fu.se184491.loadmaster_be.dto.response.optimization.TripCapacityCheckResponse;
 import fu.se184491.loadmaster_be.entity.optimization.OptimizationJob;
-import fu.se184491.loadmaster_be.exception.AppException;
-import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
 import fu.se184491.loadmaster_be.repository.cargo.CargoPackagePackingProfileRepository;
 import fu.se184491.loadmaster_be.repository.cargo.CargoPackageRepository;
@@ -66,26 +64,31 @@ class OptimizationAdmissionCapacityTest {
 
     @Test
     void initialRunIsRejectedAfterOrientationCheckWithTheWholeCapacityCheck() {
-        AppException error = assertThrows(AppException.class,
-                () -> admission.reserve(22L, null, OptimizationObjective.MAX_VOLUME, 60, null, "new-key"));
-        assertEquals(ErrorCode.MUST_LOAD_EXCEEDS_VEHICLE, error.getErrorCode());
-        TripCapacityCheckResponse details = assertInstanceOf(TripCapacityCheckResponse.class, error.getDetails());
-        assertEquals(22L, details.tripId());
-        assertTrue(details.hasBlockingIssue());
+        RuntimeException stop = new RuntimeException("đã qua kiểm sức chứa");
+        when(entitlements.requireActive(5L)).thenThrow(stop);
+        assertSame(stop, assertThrows(RuntimeException.class,
+                () -> admission.reserve(22L, null, OptimizationObjective.MAX_VOLUME, 60, null, "new-key")));
         var order = inOrder(orientation, capacity);
         order.verify(orientation).check(22L);
         order.verify(capacity).requireNoBlocking(trip22.trip);
-        assertNothingReserved();
+        verify(entitlements).requireActive(5L);
+        verify(jobs, never()).saveAndFlush(any());
+        verify(jobs, never()).save(any());
+        verifyNoInteractions(credits);
     }
 
     @Test
     void rerunIsRejectedBeforeJobOrCredit() {
         trip22.trip.setStatus(fu.se184491.loadmaster_be.constant.trip.TripStatus.PLANNED);
         when(plans.countFreshPlansOfTrip(eq(22L), anyCollection())).thenReturn(1L);
-        AppException error = assertThrows(AppException.class,
-                () -> admission.reserveRerun(22L, OptimizationObjective.MAX_VOLUME, 60, "rerun-key"));
-        assertEquals(ErrorCode.MUST_LOAD_EXCEEDS_VEHICLE, error.getErrorCode());
-        assertNothingReserved();
+        RuntimeException stop = new RuntimeException("đã qua kiểm sức chứa");
+        when(entitlements.requireActive(5L)).thenThrow(stop);
+        assertSame(stop, assertThrows(RuntimeException.class,
+                () -> admission.reserveRerun(22L, OptimizationObjective.MAX_VOLUME, 60, "rerun-key")));
+        verify(entitlements).requireActive(5L);
+        verify(jobs, never()).saveAndFlush(any());
+        verify(jobs, never()).save(any());
+        verifyNoInteractions(credits);
     }
 
     @Test
@@ -129,14 +132,8 @@ void mustLoadFloorWarningReachesEntitlementCheck() {
     TripCapacityCheckResponse result =
             capacity.check(trip22.trip);
 
-    assertEquals(2, result.mustLoadCount());
+    assertEquals(0, result.mustLoadCount());
     assertFalse(result.hasBlockingIssue());
-
-    assertTrue(result.issues().stream().anyMatch(
-            issue -> "MUST_LOAD_FLOOR_EXCEEDS".equals(
-                    issue.get("code"))
-                    && "WARNING".equals(issue.get("severity"))
-    ));
 
     RuntimeException stop =
             new RuntimeException("passed capacity preflight");

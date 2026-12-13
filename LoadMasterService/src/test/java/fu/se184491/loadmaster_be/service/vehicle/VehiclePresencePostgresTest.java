@@ -69,6 +69,7 @@ class VehiclePresencePostgresTest {
    return new fu.se184491.loadmaster_be.service.trip.TripLifecycleService(trips,eligibility,mock(fu.se184491.loadmaster_be.repository.trip.DeliveryStopRepository.class),mock(fu.se184491.loadmaster_be.repository.planning.DeliveryRequirementRepository.class),vehicles,mock(fu.se184491.loadmaster_be.repository.account.UserRepository.class),warehouses,mock(fu.se184491.loadmaster_be.repository.warehouse.LoadingExecutionRepository.class),mock(fu.se184491.loadmaster_be.repository.common.AuditLogRepository.class),current,mock(fu.se184491.loadmaster_be.service.trip.TripStatusService.class),mock(fu.se184491.loadmaster_be.repository.optimization.LoadPlanRepository.class),mock(fu.se184491.loadmaster_be.service.trip.TripPackageResolver.class),mock(fu.se184491.loadmaster_be.repository.monitoring.TripExceptionRepository.class));
   }
   @Bean fu.se184491.loadmaster_be.service.trip.TripVehicleChoiceService tripChoices(){return mock(fu.se184491.loadmaster_be.service.trip.TripVehicleChoiceService.class);}
+  @Bean fu.se184491.loadmaster_be.service.trip.TripVehicleSuggestionService vehicleSuggestions(){return mock(fu.se184491.loadmaster_be.service.trip.TripVehicleSuggestionService.class);}
 
   @Bean CurrentUserService current(){var c=mock(CurrentUserService.class);when(c.getCurrentUser()).thenAnswer(i->actor());when(c.getCurrentCompanyId()).thenAnswer(i->actor().getCompany().getId());return c;}
  }

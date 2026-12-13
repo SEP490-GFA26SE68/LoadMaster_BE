@@ -27,7 +27,6 @@ import fu.se184491.loadmaster_be.service.import_.Impl.PackageImportServiceImpl;
 import fu.se184491.loadmaster_be.service.import_.Impl.PackageImportValidatorServiceImpl;
 import fu.se184491.loadmaster_be.service.qr.QrCodeService;
 import jakarta.persistence.EntityManager;
-import jakarta.persistence.TypedQuery;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
@@ -51,7 +50,6 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
@@ -87,9 +85,6 @@ class PackageImportServiceImplTest {
 
     @Mock
     private DeliveryRequirementRepository deliveryRequirementRepository;
-
-    @Mock
-    private TypedQuery<Long> countQuery;
 
     @InjectMocks
     private PackageImportServiceImpl packageImportService;
@@ -150,9 +145,6 @@ class PackageImportServiceImplTest {
         when(packageImportValidatorService.validate(rows, companyId)).thenReturn(previewResult);
         when(companyRepository.getReferenceById(companyId)).thenReturn(company);
         when(qrCodeService.generateQrToken()).thenReturn("qr-token-1", "qr-token-2");
-        when(entityManager.createQuery(anyString(), eq(Long.class))).thenReturn(countQuery);
-        when(countQuery.setParameter(anyString(), any())).thenReturn(countQuery);
-        when(countQuery.getSingleResult()).thenReturn(0L);
 
         TransportOrder savedOrder = TransportOrder.builder()
                 .id(100L)
@@ -175,6 +167,11 @@ class PackageImportServiceImplTest {
         assertEquals(2, result.totalImported());
         assertEquals(List.of(10L, 11L), result.packageIds());
         assertEquals(100L, result.orderId());
+        assertEquals(2, result.packages().size());
+        assertEquals(10L, result.packages().get(0).id());
+        assertEquals("PKG-1", result.packages().get(0).packageCode());
+        assertEquals(11L, result.packages().get(1).id());
+        assertEquals("PKG-2", result.packages().get(1).packageCode());
 
         ArgumentCaptor<CargoPackage> pkgCaptor = ArgumentCaptor.forClass(CargoPackage.class);
         verify(cargoPackageRepository, times(2)).save(pkgCaptor.capture());
@@ -231,9 +228,6 @@ class PackageImportServiceImplTest {
         PackageImportValidatorServiceImpl realValidator = new PackageImportValidatorServiceImpl(
                 cargoPackageRepository, packageTypeRepository, entityManager
         );
-        when(entityManager.createQuery(anyString(), eq(Long.class))).thenReturn(countQuery);
-        when(countQuery.setParameter(anyString(), any())).thenReturn(countQuery);
-        when(countQuery.getSingleResult()).thenReturn(0L);
 
         // Build an in-memory .xlsx file with 3 data rows:
         // Row 2 (valid comma & dot <= 2 decimal places): length="2,22", width="3.45", height="10,5", weight="5,25"
@@ -327,9 +321,6 @@ class PackageImportServiceImplTest {
         PackageImportValidatorServiceImpl realValidator = new PackageImportValidatorServiceImpl(
                 cargoPackageRepository, packageTypeRepository, entityManager
         );
-        when(entityManager.createQuery(anyString(), eq(Long.class))).thenReturn(countQuery);
-        when(countQuery.setParameter(anyString(), any())).thenReturn(countQuery);
-        when(countQuery.getSingleResult()).thenReturn(0L);
 
         PackageImportRow row2 = new PackageImportRow(
                 2, "PKG-BATCH-A", "Kien A",
@@ -363,9 +354,6 @@ class PackageImportServiceImplTest {
         PackageImportValidatorServiceImpl realValidator = new PackageImportValidatorServiceImpl(
                 cargoPackageRepository, packageTypeRepository, entityManager
         );
-        when(entityManager.createQuery(anyString(), eq(Long.class))).thenReturn(countQuery);
-        when(countQuery.setParameter(anyString(), any())).thenReturn(countQuery);
-        when(countQuery.getSingleResult()).thenReturn(0L);
 
         byte[] xlsxBytes;
         try (Workbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
@@ -419,40 +407,34 @@ class PackageImportServiceImplTest {
 
         // The shipped template is localized; parser aliases preserve the same canonical fields.
         List<String> expectedHeaders = List.of(
-                "M\u00e3 ki\u1ec7n",
+                "M\u00e3 ki\u1ec7n kh\u00e1ch",
                 "T\u00ean ki\u1ec7n",
                 "D\u00e0i (cm)",
                 "R\u1ed9ng (cm)",
                 "Cao (cm)",
                 "Kh\u1ed1i l\u01b0\u1ee3ng (kg)",
                 "S\u1ed1 l\u01b0\u1ee3ng",
-                "\u0110i\u1ec3m giao",
+                "T\u00ean \u0111i\u1ec3m giao",
+                "\u0110\u1ecba ch\u1ec9 \u0111i\u1ec3m giao",
                 "H\u01b0\u1edbng \u0111\u1eb7t",
                 "Gi\u1eef th\u1eb3ng \u0111\u1ee9ng",
-                "M\u1ee9c d\u1ec5 v\u1ee1",
-                "Cho x\u1ebfp ch\u1ed3ng",
-                "T\u1ea3i tr\u00ean t\u1ed1i \u0111a (kg)",
-                "S\u1ed1 t\u1ea7ng t\u1ed1i \u0111a",
-                "T\u1ef7 l\u1ec7 \u0111\u1ee1 \u0111\u00e1y",
                 "\u0110\u1ed9 \u01b0u ti\u00ean",
-                "B\u1eaft bu\u1ed9c x\u1ebfp",
                 "Nh\u00f3m",
-                "Ghi ch\u00fa",
                 "Lo\u1ea1i h\u00e0ng",
                 "M\u00e3 lo\u1ea1i ki\u1ec7n",
-                "S\u1ee9c ch\u1ecbu n\u00e9n m\u1eb7t tr\u00ean (kg/m\u00b2)"
+                "Ghi ch\u00fa"
         );
 
         try (Workbook wb = new XSSFWorkbook(new java.io.ByteArrayInputStream(templateBytes))) {
             Sheet sheet = wb.getSheetAt(0);
             Row headerRow = sheet.getRow(0);
             assertNotNull(headerRow);
-            assertEquals(22, headerRow.getLastCellNum());
+            assertEquals(16, headerRow.getLastCellNum());
             assertEquals(2, sheet.getLastRowNum(), "Only the two sample packages belong in the data sheet");
             Sheet guide = wb.getSheetAt(1);
             assertFalse(guide.getRow(4).getCell(1).getStringCellValue().isBlank());
             assertTrue(guide.getRow(11).getCell(1).getStringCellValue().contains("LWH"));
-            assertTrue(guide.getRow(21).getCell(1).getStringCellValue().contains("22"));
+            assertTrue(guide.getRow(16).getCell(1).getStringCellValue().contains("16"));
             for (int i = 0; i < expectedHeaders.size(); i++) {
                 assertNotNull(headerRow.getCell(i), "Header cell " + i + " should not be null");
                 assertEquals(expectedHeaders.get(i), headerRow.getCell(i).getStringCellValue());
@@ -463,9 +445,6 @@ class PackageImportServiceImplTest {
         PackageImportValidatorServiceImpl realValidator = new PackageImportValidatorServiceImpl(
                 cargoPackageRepository, packageTypeRepository, entityManager
         );
-        when(entityManager.createQuery(anyString(), eq(Long.class))).thenReturn(countQuery);
-        when(countQuery.setParameter(anyString(), any())).thenReturn(countQuery);
-        when(countQuery.getSingleResult()).thenReturn(0L);
 
         MockMultipartFile templateFile = new MockMultipartFile(
                 "file",

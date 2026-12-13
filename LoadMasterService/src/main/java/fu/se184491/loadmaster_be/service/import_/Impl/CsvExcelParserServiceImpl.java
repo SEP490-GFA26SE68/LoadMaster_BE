@@ -232,7 +232,7 @@ public class CsvExcelParserServiceImpl implements CsvExcelParserService {
 
     // CSV and XLSX share the full nullable packing contract, including legacy aliases.
     private PackageImportRow buildImportRow(int rowIndex, RowFields fields) {
-        String packageCode = fields.get("packagecode", "makien", "makienhang", "code"
+        String packageCode = fields.get("packagecode", "makien", "makienhang", "makienkhach", "code"
         );
 
         String packageName = fields.get("packagename", "tenkien"
@@ -240,22 +240,22 @@ public class CsvExcelParserServiceImpl implements CsvExcelParserService {
 
 
         BigDecimal lengthCm = parseDimensionOrWeightDecimal(
-                fields.get("length", "lengthcm", "chieudai", "dai"),
+                fields.get("length", "lengthcm", "chieudai", "dai", "daicm"),
                 rowIndex, "lengthCm"
         );
 
         BigDecimal widthCm = parseDimensionOrWeightDecimal(
-                fields.get("width", "widthcm", "chieurong", "rong"),
+                fields.get("width", "widthcm", "chieurong", "rong", "rongcm"),
                 rowIndex, "widthCm"
         );
 
         BigDecimal heightCm = parseDimensionOrWeightDecimal(
-                fields.get("height", "heightcm", "chieucao", "cao"),
+                fields.get("height", "heightcm", "chieucao", "cao", "caocm"),
                 rowIndex, "heightCm"
         );
 
         BigDecimal weightKg = parseDimensionOrWeightDecimal(
-                fields.get("weight", "weightkg", "khoiluong", "cannang", "trongluong"),
+                fields.get("weight", "weightkg", "khoiluong", "khoiluongkg", "cannang", "trongluong"),
                 rowIndex, "weightKg"
         );
 
@@ -264,8 +264,11 @@ public class CsvExcelParserServiceImpl implements CsvExcelParserService {
                 ? 1
                 : parseExcelInteger(rawQuantity, rowIndex, "quantity");
 
-        String destination = fields.get("destination", "diemden", "diemgiao", "dest", "dich", "address", "stop"
+        String destination = fields.get("destination", "diemden", "diemgiao", "diachiemgiao", "dest", "dich", "address", "stop"
         );
+        if (destination == null || destination.isBlank()) {
+            destination = fields.get("tendiemgiao");
+        }
 
         String orientation = fields.get("orientation", "huongdat"
         );

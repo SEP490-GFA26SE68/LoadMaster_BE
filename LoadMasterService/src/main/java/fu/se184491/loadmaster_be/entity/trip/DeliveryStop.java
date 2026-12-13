@@ -31,6 +31,10 @@ public class DeliveryStop {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "delivery_requirement_id")
     private DeliveryRequirement deliveryRequirement;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "requirement_destination_id")
+    private fu.se184491.loadmaster_be.entity.planning.DeliveryRequirementDestination requirementDestination;
     @Positive @Column(name = "stop_sequence")
     private Integer stopSequence;
 
@@ -71,5 +75,13 @@ public class DeliveryStop {
     /** Loại điểm; dòng cũ không ghi loại là điểm giao. */
     public DeliveryStopType kind() {
         return stopType == null ? DeliveryStopType.DELIVERY : stopType;
+    }
+
+    /** Hạn giao của điểm: hạn riêng của địa chỉ Excel, không có thì hạn của yêu cầu. */
+    public LocalDateTime customerDeadline() {
+        if (requirementDestination != null && requirementDestination.getDeadline() != null) {
+            return requirementDestination.getDeadline();
+        }
+        return deliveryRequirement == null ? null : deliveryRequirement.getDeadline();
     }
 }
