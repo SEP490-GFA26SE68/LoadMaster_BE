@@ -18,6 +18,7 @@ import fu.se184491.loadmaster_be.dto.response.payroll.PayrollTripLineResponse;
 import fu.se184491.loadmaster_be.dto.response.payroll.TripPayrollDriverResponse;
 import fu.se184491.loadmaster_be.entity.account.User;
 import fu.se184491.loadmaster_be.entity.cargo.CargoPackage;
+import fu.se184491.loadmaster_be.entity.company.Company;
 import fu.se184491.loadmaster_be.entity.optimization.LoadPlan;
 import fu.se184491.loadmaster_be.entity.optimization.PackagePlacement;
 import fu.se184491.loadmaster_be.entity.payroll.CompanyPayrollRate;
@@ -44,6 +45,7 @@ import fu.se184491.loadmaster_be.repository.trip.DeliveryStopRepository;
 import fu.se184491.loadmaster_be.repository.trip.TripRepository;
 import fu.se184491.loadmaster_be.service.payroll.DriverPayrollService;
 import fu.se184491.loadmaster_be.service.payroll.PayrollMath;
+import fu.se184491.loadmaster_be.service.payroll.RegionalRateService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -81,6 +83,7 @@ public class DriverPayrollServiceImpl implements DriverPayrollService {
     private static final ZoneId VIETNAM_TIME_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     private final CompanyPayrollRateRepository rateRepository;
+    private final RegionalRateService regionalRates;
     private final CompanyRepository companyRepository;
     private final DriverBaseSalaryOverrideRepository baseSalaryOverrideRepository;
     private final PayrollPeriodRepository periodRepository;
@@ -153,7 +156,7 @@ public class DriverPayrollServiceImpl implements DriverPayrollService {
                         .effectiveFrom(effectiveFrom)
                         .build());
 
-        rate.setBaseSalaryVnd(request.baseSalaryVnd());
+        rate.setBaseSalaryVnd(PayrollMath.legacyRoleSalary(effectiveFrom, rate.getBaseSalaryVnd(), request.baseSalaryVnd()));
         rate.setRateVndPerKg(request.rateVndPerKg());
         rate.setCommissionPercent(request.commissionPercent());
         rate.setHandlingFeeVndPerKg(request.handlingFeeVndPerKg());
@@ -183,10 +186,11 @@ public class DriverPayrollServiceImpl implements DriverPayrollService {
 
         Optional<DriverBaseSalaryOverride> current = baseSalaryOverrideRepository
                 .findFirstByDriverIdAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(driverId, request.effectiveFrom());
-        BigDecimal companyBase = rateRepository
+        BigDecimal legacy = rateRepository
                 .findFirstByCompanyIdAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(companyId, request.effectiveFrom())
                 .map(CompanyPayrollRate::getBaseSalaryVnd)
                 .orElse(BigDecimal.ZERO);
+        BigDecimal companyBase = regionalRates.base(companyId, driver.getRegion(), request.effectiveFrom(), legacy);
         // Lương cứng thực nhận của tháng đó trước khi lưu: số lớn hơn giữa mức riêng đang có và mức chung của công ty.
         BigDecimal before = current.map(DriverBaseSalaryOverride::getBaseSalaryVnd)
                 .map(raise -> raise.max(companyBase)).orElse(companyBase).setScale(0, RoundingMode.HALF_UP);
@@ -395,7 +399,7 @@ public class DriverPayrollServiceImpl implements DriverPayrollService {
         PayrollPeriodStatus status = payrollPeriod == null ? null : payrollPeriod.getStatus();
         BigDecimal baseSalary = rateRepository
                 .findFirstByCompanyIdAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(companyId, periodStart)
-                .map(rate -> driverBaseSalary(driver.getId(), periodStart, rate))
+                .map(rate -> driverBaseSalary(driver, periodStart, rate))
                 .orElse(null);
         return new PayrollStatementResponse(false, month.toString(), status, driver.getId(), driver.getFullName(),
                 baseSalary, null, null, null, null, null, null, null, null, null, null, null, null, null, List.of());
@@ -580,12 +584,11 @@ public class DriverPayrollServiceImpl implements DriverPayrollService {
         return newDriverPayroll(period, driver, rate, true);
     }
 
-    /**
-     * Lương cứng của tài xế trong tháng: số lớn hơn giữa mức riêng đã đặt cho tài xế (gần nhất tới tháng này) và mức chung của công ty.
-     * Công ty nâng mức chung vượt mức riêng thì tài xế cũng lên; mức riêng cao hơn thì giữ nguyên.
-     */
-    private BigDecimal driverBaseSalary(Long driverId, LocalDate periodStart, CompanyPayrollRate rate) {
-        BigDecimal companyBase = rate.getBaseSalaryVnd();
+    /** Giữ mức lương riêng nếu cao hơn lương vùng trong tháng. */
+    private BigDecimal driverBaseSalary(User driver, LocalDate periodStart, CompanyPayrollRate rate) {
+        Long driverId = driver.getId();
+        BigDecimal companyBase = regionalRates.base(
+                driver.getCompany().getId(), driver.getRegion(), periodStart, rate.getBaseSalaryVnd());
         BigDecimal base = baseSalaryOverrideRepository
                 .findFirstByDriverIdAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(driverId, periodStart)
                 .map(DriverBaseSalaryOverride::getBaseSalaryVnd)
@@ -597,7 +600,7 @@ public class DriverPayrollServiceImpl implements DriverPayrollService {
     private DriverPayroll newDriverPayroll(PayrollPeriod period, User driver, CompanyPayrollRate rate, boolean includeBaseSalary) {
         BigDecimal baseSalary = BigDecimal.ZERO;
         if (includeBaseSalary) {
-            baseSalary = driverBaseSalary(driver.getId(), period.getPeriodStart(), rate);
+            baseSalary = driverBaseSalary(driver, period.getPeriodStart(), rate);
         }
         return DriverPayroll.builder()
                 .payrollPeriod(period)
@@ -749,8 +752,8 @@ public class DriverPayrollServiceImpl implements DriverPayrollService {
                 && user.getUserRoleType() == UserRole.DRIVER;
     }
 
-    private fu.se184491.loadmaster_be.entity.company.Company companyReference(Long companyId) {
-        return fu.se184491.loadmaster_be.entity.company.Company.builder().id(companyId).build();
+    private Company companyReference(Long companyId) {
+        return Company.builder().id(companyId).build();
     }
 
     private void lockCompanyForPayrollUpdate(Long companyId) {

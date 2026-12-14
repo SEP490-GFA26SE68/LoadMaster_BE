@@ -168,6 +168,7 @@ class DeliveryStop(Base):
         "delivery_requirements.id",
         nullable=True,
     )
+    requirement_destination_id = Column(BigInteger, nullable=True)
 
     stop_sequence = Column(Integer, nullable=False)
     stop_name = Column(String(150), nullable=True)
@@ -226,6 +227,7 @@ class CargoPackage(Base):
     id = pk_id()
     order_id = fk_id("orders.id", nullable=False)
     package_type_id = fk_id("package_types.id", nullable=True)
+    requirement_destination_id = Column(BigInteger, nullable=True)
     tracking_barcode = Column(String(100), nullable=True)
     actual_weight_kg = Column(Numeric(10, 2), nullable=True)
 

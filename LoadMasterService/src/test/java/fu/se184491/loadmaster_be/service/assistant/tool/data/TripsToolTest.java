@@ -3,6 +3,7 @@ package fu.se184491.loadmaster_be.service.assistant.tool.data;
 import fu.se184491.loadmaster_be.constant.account.UserRole;
 import fu.se184491.loadmaster_be.constant.account.UserStatus;
 import fu.se184491.loadmaster_be.constant.company.CompanyStatus;
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.constant.trip.DeliveryStopStatus;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.entity.account.User;
@@ -15,7 +16,9 @@ import fu.se184491.loadmaster_be.entity.vehicle.Vehicle;
 import fu.se184491.loadmaster_be.entity.vehicle.VehicleType;
 import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.service.assistant.tool.ToolResults;
+import fu.se184491.loadmaster_be.service.trip.TripService;
 import jakarta.persistence.EntityManager;
+import org.springframework.data.domain.PageRequest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -46,6 +49,8 @@ class TripsToolTest {
 
     @Autowired private EntityManager entityManager;
     @Autowired private TripsTool tool;
+    @Autowired private TripService trips;
+    private Long otherTripId;
 
     @MockitoBean private JwtDecoder jwtDecoder;
 
@@ -55,6 +60,7 @@ class TripsToolTest {
         Company phuongNam = company("AST-PN", "Vận tải Phương Nam");
         User dispatcher = user(longBinh, "ast-dispatcher", UserRole.DISPATCHER, "Lê Thu Trang");
         User khoa = user(longBinh, "ast-driver-khoa", UserRole.DRIVER, "Trần Minh Khoa");
+        khoa.setRegion(Region.III);
         User tuan = user(longBinh, "ast-driver-tuan", UserRole.DRIVER, "Phạm Anh Tuấn");
         User otherDispatcher = user(phuongNam, "ast-dispatcher-pn", UserRole.DISPATCHER, "Võ Hải Đăng");
         Vehicle truck = vehicle(longBinh, "Xe tải 3,5 tấn", "51C-123.45");
@@ -71,6 +77,11 @@ class TripsToolTest {
                 .objective("MIN_REHANDLING").approved(true).stale(true).build());
 
         trip(longBinh, truck, dispatcher, tuan, "AST-LB-002", "Long Thành — Nhơn Trạch", TripStatus.DRAFT);
+        User central = user(longBinh, "ast-central", UserRole.DISPATCHER, "Điều phối miền Trung");
+        central.setRegion(Region.III);
+        Vehicle centralTruck = vehicle(longBinh, "Xe miền Trung", "51C-333.33");
+        centralTruck.setRegion(Region.III);
+        otherTripId = trip(longBinh, centralTruck, central, tuan, "AST-LB-003", "Miền Trung", TripStatus.DRAFT).getId();
         trip(phuongNam, otherTruck, otherDispatcher, null, "AST-PN-001", "Cần Thơ — Sóc Trăng", TripStatus.PLANNED);
         entityManager.flush();
     }
@@ -84,12 +95,13 @@ class TripsToolTest {
     void tripOfAnotherCompanyIsNotFound() {
         signIn("ast-dispatcher");
 
+        assertThat(call(() -> tool.getTrip("AST-LB-003"))).isEqualTo("{\"error\":\"TRIP_NOT_FOUND\"}");
         assertThat(call(() -> tool.getTrip("AST-PN-001"))).isEqualTo("{\"error\":\"TRIP_NOT_FOUND\"}");
         assertThat(call(() -> tool.listTrips(null))).doesNotContain("AST-PN-001");
     }
 
     @Test
-    void dispatcherListsEveryTripOfTheCompanyAndCanFilterByStatus() {
+    void dispatcherListsOnlyCompanyTripsInWorkRegionAndCanFilterByStatus() {
         signIn("ast-dispatcher");
 
         JsonNode all = JSON.readTree(call(() -> tool.listTrips(null)));
@@ -132,17 +144,28 @@ class TripsToolTest {
     }
 
     @Test
-    void driverSeesOnlyOwnTripsAndNoPlans() {
+    void driverSeesOnlyOwnTripsEvenOutsideWorkRegionAndNoPlans() {
         signIn("ast-driver-khoa");
 
         JsonNode mine = JSON.readTree(call(() -> tool.listTrips(null)));
         JsonNode trip = JSON.readTree(call(() -> tool.getTrip("AST-LB-001")));
 
+        assertThat(mine.toString()).doesNotContain("\"error\"", "AST-LB-003");
         assertThat(mine.get("total").asInt()).isEqualTo(1);
+        assertThat(trip.toString()).doesNotContain("\"error\"");
         assertThat(mine.get("rows").get(0).get("tripCode").asString()).isEqualTo("AST-LB-001");
         assertThat(trip.get("stops").size()).isEqualTo(2);
         assertThat(trip.has("plans")).isFalse();
         assertThat(trip.has("planCount")).isFalse();
+    }
+
+    @Test
+    void driverWithoutExplicitListFilterStillSeesOnlyAssignedTrips() {
+        signIn("ast-driver-khoa");
+        var page = trips.getTrips(PageRequest.of(0, 10), null, null, null, null, null, null, false);
+        assertThat(page.getTotalElements()).isEqualTo(1);
+        assertThat(page.getContent().getFirst().tripCode()).isEqualTo("AST-LB-001");
+        assertThat(call(() -> trips.getTripDetail(otherTripId))).isEqualTo("{\"error\":\"TRIP_NOT_FOUND\"}");
     }
 
     @Test
@@ -177,7 +200,7 @@ class TripsToolTest {
     }
 
     private User user(Company company, String keycloakId, UserRole role, String fullName) {
-        User user = User.builder().keycloakId(keycloakId).company(company).email(keycloakId + "@loadmaster.test")
+        User user = User.builder().region(Region.I).keycloakId(keycloakId).company(company).email(keycloakId + "@loadmaster.test")
                 .fullName(fullName).userRoleType(role).status(UserStatus.ACTIVE).build();
         entityManager.persist(user);
         return user;
@@ -187,14 +210,14 @@ class TripsToolTest {
         VehicleType type = VehicleType.builder().company(company).name(name).innerLength(5200).innerWidth(2000)
                 .innerHeight(2000).maxPayloadKg(new BigDecimal("3500")).build();
         entityManager.persist(type);
-        Vehicle vehicle = Vehicle.builder().company(company).vehicleType(type).name(name).licensePlate(plate).build();
+        Vehicle vehicle = Vehicle.builder().region(Region.I).company(company).vehicleType(type).name(name).licensePlate(plate).build();
         entityManager.persist(vehicle);
         return vehicle;
     }
 
     private Trip trip(Company company, Vehicle vehicle, User dispatcher, User driver, String code, String name,
                       TripStatus status) {
-        Trip trip = Trip.builder().company(company).vehicle(vehicle).createdByDispatcher(dispatcher).driver(driver)
+        Trip trip = Trip.builder().region(dispatcher.getRegion()).company(company).vehicle(vehicle).createdByDispatcher(dispatcher).driver(driver)
                 .tripCode(code).tripName(name).status(status).build();
         entityManager.persist(trip);
         return trip;

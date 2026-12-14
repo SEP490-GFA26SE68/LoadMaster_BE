@@ -1,8 +1,11 @@
 package fu.se184491.loadmaster_be.service.cargo;
 
+import fu.se184491.loadmaster_be.constant.cargo.HandlingClass;
 import fu.se184491.loadmaster_be.constant.cargo.PackageFlag;
+import fu.se184491.loadmaster_be.constant.cargo.PackageStatus;
 import fu.se184491.loadmaster_be.dto.request.cargo.PackageRequest;
 import fu.se184491.loadmaster_be.dto.response.cargo.PackageResponse;
+import fu.se184491.loadmaster_be.dto.response.cargo.PackageSourceGroupUpdateResponse;
 import fu.se184491.loadmaster_be.entity.cargo.CargoPackage;
 import fu.se184491.loadmaster_be.entity.cargo.PackageType;
 import fu.se184491.loadmaster_be.entity.company.Company;
@@ -307,5 +310,83 @@ public class PackageServiceTest {
         assertNotNull(response);
         assertEquals(100L, response.getId());
         assertEquals("PKG-123456", response.getTrackingBarcode());
+    }
+
+    @Test
+    void updatePackagesBySourceCode_UpdatesSiblingsAndSkipsLocked() {
+        CargoPackage pending = sibling(1L, "BOX-001", PackageStatus.PENDING);
+        CargoPackage planned = sibling(2L, "BOX-002", PackageStatus.PLANNED);
+        CargoPackage loaded = sibling(3L, "BOX-003", PackageStatus.LOADED);
+
+        when(packageRepository.findByCompany_IdAndSourcePackageCodeIgnoreCase(1L, "BOX"))
+                .thenReturn(List.of(pending, planned, loaded));
+        when(packageRepository.save(any(CargoPackage.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(packageRepository.findByOrderId(10L)).thenReturn(List.of(pending, planned, loaded));
+        when(packageRepository.countByCompany_IdAndSourcePackageCodeIgnoreCase(1L, "BOX")).thenReturn(3L);
+
+        PackageSourceGroupUpdateResponse result =
+                packageService.updatePackagesBySourceCode(1L, "BOX", sourceGroupRequest());
+
+        assertEquals(2, result.getUpdatedCount());
+        assertEquals(1, result.getSkippedCount());
+        assertEquals("BOX-001", pending.getPackageCode());
+        assertEquals("BOX-002", planned.getPackageCode());
+        assertEquals(new BigDecimal("40"), pending.getActualLength());
+        assertEquals(new BigDecimal("40"), planned.getActualLength());
+        assertEquals(BigDecimal.TEN, loaded.getActualLength());
+        assertEquals(HandlingClass.FRAGILE, pending.getHandlingClass());
+        assertEquals("BOX", result.getSourcePackageCode());
+    }
+
+    @Test
+    void updatePackagesBySourceCode_Throws_WhenGroupMissing() {
+        when(packageRepository.findByCompany_IdAndSourcePackageCodeIgnoreCase(1L, "BOX"))
+                .thenReturn(List.of());
+
+        AppException ex = assertThrows(
+                AppException.class,
+                () -> packageService.updatePackagesBySourceCode(1L, "BOX", sourceGroupRequest())
+        );
+        assertEquals(ErrorCode.PACKAGE_SOURCE_GROUP_NOT_FOUND, ex.getErrorCode());
+    }
+
+    @Test
+    void updatePackagesBySourceCode_Throws_WhenAllLocked() {
+        when(packageRepository.findByCompany_IdAndSourcePackageCodeIgnoreCase(1L, "BOX"))
+                .thenReturn(List.of(sibling(3L, "BOX-003", PackageStatus.LOADED)));
+
+        AppException ex = assertThrows(
+                AppException.class,
+                () -> packageService.updatePackagesBySourceCode(1L, "BOX", sourceGroupRequest())
+        );
+        assertEquals(ErrorCode.PACKAGE_SOURCE_GROUP_NOT_EDITABLE, ex.getErrorCode());
+        verify(packageRepository, never()).save(any(CargoPackage.class));
+    }
+
+    private CargoPackage sibling(Long id, String packageCode, PackageStatus status) {
+        return CargoPackage.builder()
+                .id(id)
+                .company(company)
+                .order(order)
+                .packageCode(packageCode)
+                .sourcePackageCode("BOX")
+                .status(status)
+                .actualLength(BigDecimal.TEN)
+                .actualWidth(BigDecimal.TEN)
+                .actualHeight(BigDecimal.TEN)
+                .actualWeightKg(BigDecimal.ONE)
+                .build();
+    }
+
+    private PackageRequest sourceGroupRequest() {
+        return PackageRequest.builder()
+                .actualLength(new BigDecimal("40"))
+                .actualWidth(new BigDecimal("30"))
+                .actualHeight(new BigDecimal("20"))
+                .actualWeightKg(new BigDecimal("8.5"))
+                .handlingClass(HandlingClass.FRAGILE)
+                .destination("KCN Hoa Khanh")
+                .packageName("Thung sua")
+                .build();
     }
 }

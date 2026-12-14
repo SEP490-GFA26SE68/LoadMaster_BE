@@ -37,8 +37,9 @@ import static org.mockito.Mockito.*;
 
 class PackageImportParityTest {
     private final CsvExcelParserServiceImpl parser = new CsvExcelParserServiceImpl();
+    private final PackageTypeRepository packageTypeRepository = mock(PackageTypeRepository.class);
     private final PackageImportValidatorServiceImpl validator = new PackageImportValidatorServiceImpl(
-            mock(CargoPackageRepository.class), mock(PackageTypeRepository.class), mock(EntityManager.class));
+            mock(CargoPackageRepository.class), packageTypeRepository, mock(EntityManager.class));
 
     static LinkedHashMap<String, String> fields() {
         var values = new LinkedHashMap<String, String>();
@@ -139,9 +140,9 @@ class PackageImportParityTest {
         try (var in = getClass().getResourceAsStream("/templates/mau-nhap-kien-chung.xlsx");
                 var wb = new XSSFWorkbook(in)) {
             var h = wb.getSheetAt(0).getRow(0);
-            assertEquals(22, h.getLastCellNum());
-            assertEquals("Mã loại kiện", h.getCell(20).getStringCellValue());
-            assertTrue(h.getCell(21).getStringCellValue().contains("kg/m²"));
+            assertEquals(16, h.getLastCellNum());
+            assertEquals("Mã loại kiện", h.getCell(14).getStringCellValue());
+            assertEquals("Ghi chú", h.getCell(15).getStringCellValue());
         }
     }
 
@@ -307,6 +308,10 @@ class PackageImportParityTest {
         var result = service.confirm(file(values, excel), 1L, 99L, 7L);
         assertEquals(2, result.totalImported());
         assertEquals(List.of(10L, 11L), result.packageIds());
+        assertEquals(2, result.packages().size());
+        assertEquals("SYNTHETIC", result.packages().get(0).customerPackageCode());
+        assertNotEquals("SYNTHETIC", result.packages().get(0).packageCode());
+        assertTrue(result.packages().get(0).packageCode().startsWith("PKG-"));
         var profile = ArgumentCaptor.forClass(CargoPackagePackingProfile.class);
         verify(em, times(2)).persist(profile.capture());
         assertNotSame(profile.getAllValues().get(0), profile.getAllValues().get(1));
@@ -360,14 +365,61 @@ class PackageImportParityTest {
     }
 
     @Test
-    void generatedDuplicateStillRejectedBeforeConfirm() throws Exception {
+    void customerCodesMayDuplicateInTheSameFile() throws Exception {
         var first = parser.parse(file(fields(), false)).getFirst();
         var v = fields();
-        v.put("packageCode", "SYNTHETIC-001");
+        v.put("packageCode", "SYNTHETIC");
         v.put("quantity", "1");
         var second = parser.parse(file(v, false)).getFirst();
-        assertTrue(validator.validate(List.of(first, second), null).errors().stream()
-                .anyMatch(e -> e.errorCode().name().equals("IMPORT_DUPLICATE_GENERATED_CODE")));
+        assertFalse(validator.validate(List.of(first, second), null).hasErrors());
+    }
+
+    @Test
+    void requirementExcelTemplateParsesForWarehouseImport() throws Exception {
+        try (var workbook = new XSSFWorkbook(); var out = new ByteArrayOutputStream()) {
+            var sheet = workbook.createSheet();
+            var header = sheet.createRow(0);
+            String[] headers = {
+                    "Mã kiện khách", "Tên kiện", "Dài (cm)", "Rộng (cm)", "Cao (cm)",
+                    "Khối lượng (kg)", "Số lượng", "Tên điểm giao", "Địa chỉ điểm giao",
+                    "Hướng đặt", "Giữ thẳng đứng", "Độ ưu tiên", "Nhóm", "Loại hàng", "Mã loại kiện", "Ghi chú"
+            };
+            for (int i = 0; i < headers.length; i++) {
+                header.createCell(i).setCellValue(headers[i]);
+            }
+            var row = sheet.createRow(1);
+            String[] cells = {
+                    "KH-HCM-004", "Thùng carton giấy ăn", "60", "40", "50", "6.75", "2",
+                    "AEON MALL Tân Phú Celadon", "30 Bờ Bao Tân Thắng, phường Sơn Kỳ, quận Tân Phú, TP.HCM",
+                    "0,1,2,3,4,5", "Không", "2", "R3B-03", "STANDARD", "TGD-604040", ""
+            };
+            for (int i = 0; i < cells.length; i++) {
+                row.createCell(i).setCellValue(cells[i]);
+            }
+            workbook.write(out);
+            var file = new MockMultipartFile(
+                    "file",
+                    "yeu-cau-giao.xlsx",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    out.toByteArray());
+            var parsed = parser.parse(file).getFirst();
+            assertEquals("KH-HCM-004", parsed.packageCode());
+            assertEquals("Thùng carton giấy ăn", parsed.packageName());
+            assertEquals(new BigDecimal("60"), parsed.lengthCm());
+            assertEquals(new BigDecimal("40"), parsed.widthCm());
+            assertEquals(new BigDecimal("50"), parsed.heightCm());
+            assertEquals(new BigDecimal("6.75"), parsed.weightKg());
+            assertEquals(2, parsed.quantity());
+            assertEquals("30 Bờ Bao Tân Thắng, phường Sơn Kỳ, quận Tân Phú, TP.HCM", parsed.destination());
+            assertEquals("0,1,2,3,4,5", parsed.orientation());
+            assertEquals(false, parsed.uprightOnly());
+            assertEquals(2, parsed.priority());
+            assertEquals("R3B-03", parsed.packingGroup());
+            assertEquals("STANDARD", parsed.handlingClass());
+            assertEquals("TGD-604040", parsed.packageTypeCode());
+            when(packageTypeRepository.existsByCompanyIdAndTypeCodeIgnoreCase(1L, "TGD-604040")).thenReturn(true);
+            assertFalse(validator.validate(List.of(parsed), 1L).hasErrors());
+        }
     }
 
     @ParameterizedTest

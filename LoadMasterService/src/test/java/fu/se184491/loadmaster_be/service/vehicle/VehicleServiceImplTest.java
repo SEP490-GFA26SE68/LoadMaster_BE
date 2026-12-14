@@ -1,5 +1,7 @@
 package fu.se184491.loadmaster_be.service.vehicle;
 
+import fu.se184491.loadmaster_be.entity.account.User;
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.constant.vehicle.VehicleStatus;
 import fu.se184491.loadmaster_be.dto.request.vehicle.UpdateVehicleRequest;
@@ -63,9 +65,10 @@ class VehicleServiceImplTest {
     void setUp() {
         Company company = Company.builder().id(1L).companyName("Long Bình").build();
         box = VehicleType.builder().id(3L).company(company).name("Thùng 6 m").build();
-        vehicle = Vehicle.builder().id(5L).company(company).vehicleType(box).name("Xe 01")
+        vehicle = Vehicle.builder().region(Region.I).id(5L).company(company).vehicleType(box).name("Xe 01")
                 .licensePlate("51C-123.45").status(VehicleStatus.AVAILABLE).build();
         when(currentUserService.getCurrentCompanyId()).thenReturn(1L);
+        when(currentUserService.getCurrentUser()).thenReturn(User.builder().company(vehicle.getCompany()).region(Region.I).build());
         when(vehicleRepository.findByIdAndCompanyId(5L, 1L)).thenReturn(Optional.of(vehicle));
         when(vehicleRepository.save(any(Vehicle.class))).thenAnswer(call -> call.getArgument(0));
         when(tripRepository.findByVehicleIdAndStatusIn(anyLong(), any())).thenReturn(List.of());

@@ -4,22 +4,16 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import fu.se184491.loadmaster_be.config.security.WebSecurityConfig;
 import fu.se184491.loadmaster_be.constant.account.UserRole;
 import fu.se184491.loadmaster_be.constant.account.UserStatus;
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.dto.PageResponse;
 import fu.se184491.loadmaster_be.dto.request.account.CreateUserRequest;
 import fu.se184491.loadmaster_be.dto.request.account.UpdateUserRequest;
 import fu.se184491.loadmaster_be.dto.request.account.UpdateUserStatusRequest;
-import fu.se184491.loadmaster_be.dto.response.account.ResetPasswordResponse;
 import fu.se184491.loadmaster_be.dto.response.account.CreateUserResponse;
+import fu.se184491.loadmaster_be.dto.response.account.ResetPasswordResponse;
 import fu.se184491.loadmaster_be.dto.response.account.UserListItemResponse;
 import fu.se184491.loadmaster_be.exception.GlobalExceptionHandler;
 import fu.se184491.loadmaster_be.service.account.UserService;
-import java.time.LocalDateTime;
-import java.util.List;
-import org.springframework.data.domain.PageImpl;
-
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -27,15 +21,22 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.time.LocalDateTime;
+import java.util.List;
+
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -97,7 +98,7 @@ class UserControllerTest {
                 UserRole.ADMIN, null, UserStatus.ACTIVE, 10L, "Acme Logistics",
                 null, null, null, null, null, null,
                 LocalDateTime.of(2026, 12, 4, 8, 30), null,
-                LocalDateTime.of(2026, 11, 4, 15, 0));
+                LocalDateTime.of(2026, 11, 4, 15, 0), null);
         when(userService.createUser(any(CreateUserRequest.class)))
                 .thenReturn(new CreateUserResponse(item, "Tmp#123456"));
 
@@ -116,7 +117,7 @@ class UserControllerTest {
                 UserRole.ADMIN, null, UserStatus.ACTIVE, 10L, "Acme Logistics",
                 null, null, null, null, null, null,
                 LocalDateTime.of(2026, 12, 4, 8, 30), null,
-                LocalDateTime.of(2026, 11, 4, 22, 0));
+                LocalDateTime.of(2026, 11, 4, 22, 0), null);
     }
 
     @Test
@@ -128,6 +129,19 @@ class UserControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].createdAt").value("2026-11-04T22:00:00"))
                 .andExpect(jsonPath("$.data[0].subscriptionExpiresAt").value("2026-12-04 08:30:00"));
+    }
+
+    @Test
+    @WithMockUser(authorities = "USERS_UPDATE")
+    void updateDispatcherReceivesRegionFromJson() throws Exception {
+        when(userService.updateUser(eq(100L), any(UpdateUserRequest.class))).thenReturn(timestampedUser());
+        mockMvc.perform(put("/api/users/100").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {"fullName":"Dispatcher","role":"DISPATCHER","region":"II"}
+                            """))
+                .andExpect(status().isOk());
+        verify(userService).updateUser(eq(100L), argThat(
+                request -> request.region() == Region.II));
     }
 
     @Test
@@ -158,6 +172,21 @@ class UserControllerTest {
         mockMvc.perform(post("/api/users/100/reset-password"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.user.createdAt").value("2026-11-04T22:00:00"));
+    }
+
+    @Test
+    @WithMockUser(authorities = "USERS_CREATE")
+    void onlyManagerCanBeCreatedWithoutRegionAmongCompanyEmployees() throws Exception {
+        for (String role : List.of("DRIVER", "DISPATCHER", "WAREHOUSE_WORKER")) {
+            mockMvc.perform(post("/api/users").contentType(MediaType.APPLICATION_JSON).content("""
+                    {"email":"staff@example.com","fullName":"Staff","role":"%s"}
+                    """.formatted(role))).andExpect(status().isBadRequest());
+        }
+        verify(userService, never()).createUser(any());
+        when(userService.createUser(any(CreateUserRequest.class))).thenReturn(createResponse);
+        mockMvc.perform(post("/api/users").contentType(MediaType.APPLICATION_JSON).content("""
+                {"email":"manager@example.com","fullName":"Manager","role":"MANAGER"}
+                """)).andExpect(status().isCreated());
     }
 
     @Test

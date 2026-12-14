@@ -5,12 +5,14 @@ import fu.se184491.loadmaster_be.constant.cargo.PackageStatus;
 import fu.se184491.loadmaster_be.constant.planning.DeliveryRequirementStatus;
 import fu.se184491.loadmaster_be.dto.request.cargo.PackageRequest;
 import fu.se184491.loadmaster_be.dto.response.cargo.PackageResponse;
+import fu.se184491.loadmaster_be.dto.response.cargo.PackageSourceGroupUpdateResponse;
 import fu.se184491.loadmaster_be.entity.cargo.CargoPackage;
 import fu.se184491.loadmaster_be.entity.cargo.CargoPackagePackingProfile;
 import fu.se184491.loadmaster_be.entity.cargo.PackageType;
 import fu.se184491.loadmaster_be.entity.company.Company;
 import fu.se184491.loadmaster_be.entity.order.TransportOrder;
 import fu.se184491.loadmaster_be.entity.planning.DeliveryRequirement;
+import fu.se184491.loadmaster_be.entity.planning.DeliveryRequirementDestination;
 import fu.se184491.loadmaster_be.entity.common.AuditLog;
 import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
@@ -24,6 +26,7 @@ import fu.se184491.loadmaster_be.repository.order.OrderRepository;
 import fu.se184491.loadmaster_be.repository.planning.DeliveryRequirementRepository;
 import fu.se184491.loadmaster_be.service.cargo.PackageOrientation;
 import fu.se184491.loadmaster_be.service.cargo.PackageService;
+import fu.se184491.loadmaster_be.service.cargo.SystemPackageCodeAllocator;
 import fu.se184491.loadmaster_be.service.cargo.TrackingBarcodeAllocator;
 
 import jakarta.persistence.EntityManager;
@@ -95,6 +98,9 @@ public class PackageServiceImpl implements PackageService {
                         .packageTypeName(entity.getPackageType() == null ? null : entity.getPackageType().getName())
                         .packageTypeCode(entity.getPackageType() == null ? null : entity.getPackageType().getTypeCode())
                         .packageCode(entity.getPackageCode())
+                        .customerPackageCode(entity.getCustomerPackageCode())
+                        .sourcePackageCode(entity.getSourcePackageCode())
+                        .sourceGroupSize(1)
                         .packageName(entity.getPackageName())
                         .trackingBarcode(entity.getTrackingBarcode())
                         .qrToken(entity.getQrToken())
@@ -254,6 +260,153 @@ public class PackageServiceImpl implements PackageService {
         cargoPackage.setActualHeight(height);
     }
 
+    private boolean isPackageLocked(PackageStatus status) {
+        return status == PackageStatus.LOADED
+                || status == PackageStatus.DELIVERED
+                || status == PackageStatus.RETURNED
+                || status == PackageStatus.CANCELLED;
+    }
+
+    private void applySpecFields(
+            CargoPackage cargoPackage,
+            PackageRequest request,
+            PackageType packageType
+    ) {
+        cargoPackage.setPackageType(packageType);
+
+        if (request.getPackageName() != null) {
+            cargoPackage.setPackageName(request.getPackageName().trim());
+        }
+
+        if (request.getNote() != null) {
+            cargoPackage.setNote(request.getNote());
+        }
+
+        cargoPackage.setActualWeightKg(request.getActualWeightKg());
+        cargoPackage.setHandlingClass(request.getHandlingClass());
+
+        if (request.getDestination() != null) {
+            cargoPackage.setDestination(request.getDestination().trim());
+        }
+
+        if (request.getIsPinned() != null) {
+            cargoPackage.setIsPinned(request.getIsPinned());
+        }
+
+        applyDimensions(cargoPackage, request, packageType);
+    }
+
+    private void applyPackingProfile(
+            CargoPackage cargoPackage,
+            PackageRequest request
+    ) {
+        if (packingProfileRepository == null) {
+            return;
+        }
+
+        CargoPackagePackingProfile profile =
+                packingProfileRepository
+                        .findByCargoPackageId(cargoPackage.getId())
+                        .orElse(null);
+
+        if (profile == null) {
+            profile = CargoPackagePackingProfile.builder()
+                    .cargoPackage(cargoPackage)
+                    .build();
+        }
+
+        if (request.getOrientation() != null) {
+            profile.setOrientation(request.getOrientation());
+        }
+
+        if (request.getUprightOnly() != null) {
+            profile.setUprightOnly(request.getUprightOnly());
+        }
+
+        if (request.getFragilityLevel() != null) {
+            profile.setFragilityLevel(request.getFragilityLevel());
+        }
+
+        if (request.getStackable() != null) {
+            profile.setStackable(request.getStackable());
+        }
+
+        if (request.getMaxTopLoadKg() != null) {
+            profile.setMaxTopLoadKg(request.getMaxTopLoadKg());
+        }
+
+        if (request.getTopLoadCapacityKgM2() != null) {
+            profile.setTopLoadCapacityKgM2(request.getTopLoadCapacityKgM2());
+        }
+
+        if (request.getMaxLayers() != null) {
+            profile.setMaxLayers(request.getMaxLayers());
+        }
+
+        if (request.getMinSupportRatio() != null) {
+            profile.setMinSupportRatio(request.getMinSupportRatio());
+        }
+
+        if (request.getPriority() != null) {
+            profile.setPriority(request.getPriority());
+        }
+
+        if (request.getMustLoad() != null) {
+            profile.setMustLoad(request.getMustLoad());
+        }
+
+        if (request.getPackingGroup() != null) {
+            profile.setPackingGroup(request.getPackingGroup());
+        }
+
+        if (request.getClearFields() != null) {
+            for (String field : request.getClearFields()) {
+                switch (field) {
+                    case "orientation" -> profile.setOrientation(null);
+                    case "uprightOnly" -> profile.setUprightOnly(null);
+                    case "fragilityLevel" -> profile.setFragilityLevel(null);
+                    case "stackable" -> profile.setStackable(null);
+                    case "maxTopLoadKg" -> profile.setMaxTopLoadKg(null);
+                    case "topLoadCapacityKgM2" -> profile.setTopLoadCapacityKgM2(null);
+                    case "maxLayers" -> profile.setMaxLayers(null);
+                    case "minSupportRatio" -> profile.setMinSupportRatio(null);
+                    case "priority" -> profile.setPriority(null);
+                    case "mustLoad" -> profile.setMustLoad(null);
+                    case "packingGroup" -> profile.setPackingGroup(null);
+                    default -> throw new IllegalArgumentException("INVALID_INPUT");
+                }
+            }
+        }
+
+        packingProfileRepository.save(profile);
+    }
+
+    private void fillSourceGroupSize(Long companyId, List<PackageResponse> responses) {
+        if (companyId == null || responses == null || responses.isEmpty()) {
+            return;
+        }
+
+        Map<String, Integer> sizes = new HashMap<>();
+        for (PackageResponse response : responses) {
+            String source = response.getSourcePackageCode();
+            if (source == null || source.isBlank()) {
+                response.setSourceGroupSize(1);
+                continue;
+            }
+
+            String key = source.toUpperCase(Locale.ROOT);
+            Integer size = sizes.get(key);
+            if (size == null) {
+                size = (int) packageRepository.countByCompany_IdAndSourcePackageCodeIgnoreCase(
+                        companyId,
+                        source
+                );
+                sizes.put(key, size);
+            }
+            response.setSourceGroupSize(Math.max(size, 1));
+        }
+    }
+
     // =====================================================
     // HELPER: CHUẨN HÓA MÃ
     // =====================================================
@@ -334,6 +487,12 @@ public class PackageServiceImpl implements PackageService {
                 .note(request.getNote())
                 .packageType(packageType)
                 .packageCode(
+                        normalizeOptionalCode(request.getPackageCode())
+                )
+                .customerPackageCode(
+                        normalizeOptionalCode(request.getPackageCode())
+                )
+                .sourcePackageCode(
                         normalizeOptionalCode(request.getPackageCode())
                 )
                 .actualWeightKg(request.getActualWeightKg())
@@ -428,12 +587,7 @@ public class PackageServiceImpl implements PackageService {
         }
 
 
-        String baseCode = normalizeOptionalCode(request.getPackageCode());
-
-        // Cần mã gốc để sinh các mã kiện vật lý.
-        if (baseCode == null) {
-            throw new AppException(ErrorCode.IMPORT_BLANK_PACKAGE_CODE);
-        }
+        String customerCode = normalizeOptionalCode(request.getPackageCode());
 
         Company company = companyRepository.findById(companyId)
                 .orElseThrow(() ->
@@ -450,60 +604,28 @@ public class PackageServiceImpl implements PackageService {
                 request.getPackageTypeId()
         );
 
-        // Kiểm tra toàn bộ mã sẽ sinh trước khi bắt đầu lưu.
-        Set<String> generatedCodes = new HashSet<>();
-
-        for (int i = 1; i <= quantity; i++) {
-            String code = buildManualPackageCode(baseCode, quantity, i);
-
-            if (code.length() > 100) {
-                throw new AppException(ErrorCode.PACKAGE_CODE_TOO_LONG);
-            }
-
-            if (!generatedCodes.add(code.toUpperCase(Locale.ROOT))) {
-                throw new AppException(
-                        ErrorCode.IMPORT_DUPLICATE_GENERATED_CODE
-                );
-            }
-
-            Long existingCount = entityManager.createQuery(
-                            """
-                                    SELECT COUNT(p)
-                                    FROM CargoPackage p
-                                    WHERE p.company.id = :companyId
-                                      AND UPPER(p.packageCode) = :code
-                                    """,
-                            Long.class
-                    )
-                    .setParameter("companyId", companyId)
-                    .setParameter("code", code.toUpperCase(Locale.ROOT))
-                    .getSingleResult();
-
-            if (existingCount > 0) {
-                throw new AppException(
-                        ErrorCode.IMPORT_DUPLICATE_GENERATED_CODE
-                );
-            }
-        }
-
         List<CargoPackage> createdPackages = new ArrayList<>();
         List<PackageResponse> results = new ArrayList<>();
         // Mỗi kiện vật lý một mã vạch duy nhất để kho, tài xế gõ / quét được.
         TrackingBarcodeAllocator barcodes =
                 new TrackingBarcodeAllocator(packageRepository::existsByTrackingBarcode);
+        SystemPackageCodeAllocator systemCodes =
+                new SystemPackageCodeAllocator(company, packageRepository::existsByPackageCode);
+        String systemBase = systemCodes.nextBase();
+        DeliveryRequirementDestination matchedDestination =
+                matchDestination(requirement, request.getDestination());
 
         for (int i = 1; i <= quantity; i++) {
-            String packageCode = buildManualPackageCode(
-                    baseCode,
-                    quantity,
-                    i
-            );
+            String packageCode = systemCodes.physical(systemBase, quantity, i);
 
             CargoPackage cargoPackage = CargoPackage.builder()
                     .company(company)
                     .order(order)
                     .packageType(packageType)
                     .packageCode(packageCode)
+                    .customerPackageCode(customerCode)
+                    .sourcePackageCode(systemBase)
+                    .requirementDestination(matchedDestination)
                     .trackingBarcode(barcodes.allocate(packageCode))
                     .packageName(request.getPackageName())
                     .note(request.getNote())
@@ -592,10 +714,7 @@ public class PackageServiceImpl implements PackageService {
         );
 
         // Không cho sửa kiện đã xếp, đã giao hoặc đã hủy.
-        if (cargoPackage.getStatus() == PackageStatus.LOADED
-                || cargoPackage.getStatus() == PackageStatus.DELIVERED
-                || cargoPackage.getStatus() == PackageStatus.RETURNED
-                || cargoPackage.getStatus() == PackageStatus.CANCELLED) {
+        if (isPackageLocked(cargoPackage.getStatus())) {
             throw new IllegalStateException(
                     "Không thể chỉnh sửa kiện ở trạng thái hiện tại"
             );
@@ -620,126 +739,13 @@ public class PackageServiceImpl implements PackageService {
         }
 
         cargoPackage.setOrder(newOrder);
-        cargoPackage.setPackageType(packageType);
-
-        cargoPackage.setPackageCode(
+        cargoPackage.setCustomerPackageCode(
                 normalizeOptionalCode(request.getPackageCode())
         );
-
-        if (request.getPackageName() != null) {
-            cargoPackage.setPackageName(request.getPackageName().trim());
-        }
-
-        if (request.getNote() != null) {
-            cargoPackage.setNote(request.getNote());
-        }
-
-        cargoPackage.setActualWeightKg(
-                request.getActualWeightKg()
-        );
-
-        cargoPackage.setHandlingClass(
-                request.getHandlingClass()
-        );
-
-        if (request.getDestination() != null) {
-            cargoPackage.setDestination(
-                    request.getDestination().trim()
-            );
-        }
-
-        if (request.getIsPinned() != null) {
-            cargoPackage.setIsPinned(
-                    request.getIsPinned()
-            );
-        }
-
-        applyDimensions(
-                cargoPackage,
-                request,
-                packageType
-        );
+        applySpecFields(cargoPackage, request, packageType);
 
         cargoPackage = packageRepository.save(cargoPackage);
-
-        if (packingProfileRepository != null) {
-            CargoPackagePackingProfile profile =
-                    packingProfileRepository
-                            .findByCargoPackageId(cargoPackage.getId())
-                            .orElse(null);
-
-            if (profile == null) {
-                profile = CargoPackagePackingProfile.builder()
-                        .cargoPackage(cargoPackage)
-                        .build();
-            }
-
-            if (request.getOrientation() != null) {
-                profile.setOrientation(request.getOrientation());
-            }
-
-            if (request.getUprightOnly() != null) {
-                profile.setUprightOnly(request.getUprightOnly());
-            }
-
-            if (request.getFragilityLevel() != null) {
-                profile.setFragilityLevel(request.getFragilityLevel());
-            }
-
-            if (request.getStackable() != null) {
-                profile.setStackable(request.getStackable());
-            }
-
-            if (request.getMaxTopLoadKg() != null) {
-                profile.setMaxTopLoadKg(request.getMaxTopLoadKg());
-            }
-
-            if (request.getTopLoadCapacityKgM2() != null) {
-                profile.setTopLoadCapacityKgM2(request.getTopLoadCapacityKgM2());
-            }
-
-            if (request.getMaxLayers() != null) {
-                profile.setMaxLayers(request.getMaxLayers());
-            }
-
-            if (request.getMinSupportRatio() != null) {
-                profile.setMinSupportRatio(request.getMinSupportRatio());
-            }
-
-            if (request.getPriority() != null) {
-                profile.setPriority(request.getPriority());
-            }
-
-            if (request.getMustLoad() != null) {
-                profile.setMustLoad(request.getMustLoad());
-            }
-
-            if (request.getPackingGroup() != null) {
-                profile.setPackingGroup(request.getPackingGroup());
-            }
-
-            if (request.getClearFields() != null) {
-                for (String field : request.getClearFields()) {
-                    switch (field) {
-                        case "orientation" -> profile.setOrientation(null);
-                        case "uprightOnly" -> profile.setUprightOnly(null);
-                        case "fragilityLevel" -> profile.setFragilityLevel(null);
-                        case "stackable" -> profile.setStackable(null);
-                        case "maxTopLoadKg" -> profile.setMaxTopLoadKg(null);
-                        case "topLoadCapacityKgM2" -> profile.setTopLoadCapacityKgM2(null);
-                        case "maxLayers" -> profile.setMaxLayers(null);
-                        case "minSupportRatio" -> profile.setMinSupportRatio(null);
-                        case "priority" -> profile.setPriority(null);
-                        case "mustLoad" -> profile.setMustLoad(null);
-                        case "packingGroup" -> profile.setPackingGroup(null);
-                        default -> throw new IllegalArgumentException("INVALID_INPUT");
-                    }
-                }
-            }
-
-            packingProfileRepository.save(profile);
-        }
-
+        applyPackingProfile(cargoPackage, request);
 
         // Đơn cũ và đơn mới giống nhau:
         // vẫn phải tính lại vì khối lượng kiện có thể thay đổi.
@@ -757,6 +763,72 @@ public class PackageServiceImpl implements PackageService {
         }
 
         return mapToResponse(cargoPackage);
+    }
+
+    @Override
+    @Transactional
+    public PackageSourceGroupUpdateResponse updatePackagesBySourceCode(
+            Long companyId,
+            String sourcePackageCode,
+            PackageRequest request
+    ) {
+        request.validatePackingClearFields();
+        PackageOrientation.requireValid(request.getOrientation());
+
+        String source = normalizeOptionalCode(sourcePackageCode);
+        if (source == null) {
+            throw new AppException(ErrorCode.INVALID_INPUT);
+        }
+
+        List<CargoPackage> group = packageRepository
+                .findByCompany_IdAndSourcePackageCodeIgnoreCase(companyId, source);
+        if (group.isEmpty()) {
+            throw new AppException(ErrorCode.PACKAGE_SOURCE_GROUP_NOT_FOUND);
+        }
+
+        PackageType packageType = resolvePackageType(
+                companyId,
+                request.getPackageTypeId()
+        );
+
+        List<CargoPackage> updated = new ArrayList<>();
+        int skipped = 0;
+        Map<Long, TransportOrder> orders = new LinkedHashMap<>();
+
+        for (CargoPackage cargoPackage : group) {
+            if (isPackageLocked(cargoPackage.getStatus())) {
+                skipped++;
+                continue;
+            }
+
+            applySpecFields(cargoPackage, request, packageType);
+            packageRepository.save(cargoPackage);
+            applyPackingProfile(cargoPackage, request);
+            updated.add(cargoPackage);
+
+            TransportOrder order = cargoPackage.getOrder();
+            if (order != null && order.getId() != null) {
+                orders.put(order.getId(), order);
+            }
+        }
+
+        if (updated.isEmpty()) {
+            throw new AppException(ErrorCode.PACKAGE_SOURCE_GROUP_NOT_EDITABLE);
+        }
+
+        orders.values().forEach(this::recalculateOrderTotalWeight);
+
+        List<PackageResponse> updatedResponses = updated.stream()
+                .map(this::mapToResponse)
+                .toList();
+        fillSourceGroupSize(companyId, updatedResponses);
+
+        return PackageSourceGroupUpdateResponse.builder()
+                .sourcePackageCode(source)
+                .updatedCount(updated.size())
+                .skippedCount(skipped)
+                .updated(updatedResponses)
+                .build();
     }
 
     // =====================================================
@@ -892,7 +964,9 @@ public class PackageServiceImpl implements PackageService {
                 id
         );
 
-        return mapToResponse(cargoPackage);
+        PackageResponse response = mapToResponse(cargoPackage);
+        fillSourceGroupSize(companyId, List.of(response));
+        return response;
     }
 
     // =====================================================
@@ -962,12 +1036,14 @@ public class PackageServiceImpl implements PackageService {
                         ));
 
         // 3. Mapping DTO, không gọi thêm Repository.
-        return packageIds.stream()
+        List<PackageResponse> responses = packageIds.stream()
                 .map(id -> mapToResponse(
                         packagesById.get(id),
                         profilesByPackageId.get(id)
                 ))
                 .toList();
+        fillSourceGroupSize(companyId, responses);
+        return responses;
     }
 
     @Override
@@ -1149,7 +1225,7 @@ public class PackageServiceImpl implements PackageService {
                                 Function.identity()
                         ));
 
-        return packagePage.map(pkg -> {
+        Page<PackageResponse> mapped = packagePage.map(pkg -> {
             PackageResponse response = mapToResponse(
                     pkg,
                     profilesByPackageId.get(pkg.getId())
@@ -1172,6 +1248,23 @@ public class PackageServiceImpl implements PackageService {
 
             return response;
         });
+        fillSourceGroupSize(companyId, mapped.getContent());
+        return mapped;
 
+    }
+
+    public static DeliveryRequirementDestination matchDestination(DeliveryRequirement requirement, String address) {
+        if (requirement.getDestinations() == null || requirement.getDestinations().isEmpty()) {
+            return null;
+        }
+        if (address == null || address.isBlank()) {
+            return requirement.getDestinations().get(0);
+        }
+        String needle = address.trim();
+        return requirement.getDestinations().stream()
+                .filter(destination -> needle.equalsIgnoreCase(destination.getAddress())
+                        || needle.equalsIgnoreCase(destination.getStopName()))
+                .findFirst()
+                .orElse(requirement.getDestinations().get(0));
     }
 }

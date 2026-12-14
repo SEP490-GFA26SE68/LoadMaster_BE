@@ -13,6 +13,8 @@ import fu.se184491.loadmaster_be.entity.vehicle.Vehicle;
 import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
+import fu.se184491.loadmaster_be.service.vehicle.VehicleDepartureEligibility;
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.repository.trip.TripRepository;
 import fu.se184491.loadmaster_be.repository.vehicle.VehicleRepository;
 import lombok.RequiredArgsConstructor;
@@ -39,7 +41,7 @@ public class TripVehicleChoiceService {
     private static final List<TripStatus> BUSY = List.of(TripStatus.LOADING, TripStatus.IN_TRANSIT);
 
     private final TripRepository tripRepository;
-    private final fu.se184491.loadmaster_be.service.vehicle.VehicleDepartureEligibility vehicleEligibility;
+    private final VehicleDepartureEligibility vehicleEligibility;
     private final VehicleRepository vehicleRepository;
     private final TripPackageResolver tripPackageResolver;
     private final CurrentUserService currentUserService;
@@ -49,6 +51,7 @@ public class TripVehicleChoiceService {
         Long companyId = currentUserService.getCurrentCompanyId();
         Trip trip = tripRepository.findByIdAndCompanyId(tripId, companyId)
                 .orElseThrow(() -> new AppException(ErrorCode.TRIP_NOT_FOUND));
+        Region.requireSame(trip.getRegion(), currentUserService.getCurrentUser().getRegion());
         List<CargoPackage> packages = tripPackageResolver.packagesOfTrip(tripId);
 
         Map<Long, String> busyTrip = new HashMap<>();
@@ -63,7 +66,7 @@ public class TripVehicleChoiceService {
 
         List<Choice> choices = new ArrayList<>();
         for (Vehicle vehicle : vehicleRepository.findByCompanyId(companyId, Pageable.unpaged()).getContent()) {
-            if (vehicle.getVehicleType() == null) {
+            if (vehicle.getRegion() != trip.getRegion() || vehicle.getVehicleType() == null) {
                 continue;
             }
             boolean current = Objects.equals(vehicle.getId(), currentId);

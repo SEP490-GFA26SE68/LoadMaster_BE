@@ -1,17 +1,19 @@
 package fu.se184491.loadmaster_be.commitment;
 
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.constant.planning.DeliveryRequirementPriority;
 import fu.se184491.loadmaster_be.constant.planning.DeliveryRequirementStatus;
 import fu.se184491.loadmaster_be.dto.request.planning.DeliveryRequirementRequest;
 import fu.se184491.loadmaster_be.dto.response.planning.DeliveryRequirementResponse;
-import fu.se184491.loadmaster_be.entity.company.Company;
 import fu.se184491.loadmaster_be.entity.Customer;
+import fu.se184491.loadmaster_be.entity.account.User;
+import fu.se184491.loadmaster_be.entity.company.Company;
 import fu.se184491.loadmaster_be.entity.planning.DeliveryRequirement;
 import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
+import fu.se184491.loadmaster_be.repository.account.UserRepository;
 import fu.se184491.loadmaster_be.repository.cargo.CargoPackageRepository;
 import fu.se184491.loadmaster_be.repository.common.AuditLogRepository;
-import fu.se184491.loadmaster_be.repository.account.UserRepository;
 import fu.se184491.loadmaster_be.repository.customer.CustomerRepository;
 import fu.se184491.loadmaster_be.repository.planning.DeliveryRequirementRepository;
 import fu.se184491.loadmaster_be.repository.trip.DeliveryStopRepository;
@@ -20,7 +22,6 @@ import fu.se184491.loadmaster_be.service.planning.RequirementPackageResolver;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -70,12 +71,16 @@ class CommitmentF04DeliveryRequirementTest {
     void tcF04_01_requirementIsCreatedPending() {
         Customer customer = Customer.builder().id(7L).company(Company.builder().id(1L).build()).build();
         when(customerRepository.findById(7L)).thenReturn(Optional.of(customer));
+        when(userRepository.findById(9L)).thenReturn(Optional.of(
+                User.builder().id(9L).company(customer.getCompany())
+                        .region(Region.II).build()));
         when(requirementPackageResolver.resolve(1L, null, List.of())).thenReturn(new LinkedHashSet<>());
         when(deliveryRequirementRepository.save(any(DeliveryRequirement.class))).thenAnswer(call -> call.getArgument(0));
 
         DeliveryRequirementResponse response = service.create(1L, 9L, request(4, LocalDateTime.now().plusDays(1)));
 
         assertEquals(DeliveryRequirementStatus.PENDING, response.getStatus());
+        assertEquals(Region.II, response.getRegion());
         assertEquals("12 Nguyễn Huệ, Quận 1, TP.HCM", response.getDestination());
         assertEquals(4, response.getExpectedPackageCount());
         assertEquals(0, response.getReceivedPackageCount());

@@ -41,26 +41,8 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
         List<RowWarning> warnings = new ArrayList<>();
         List<PackageImportRow> validRows = new ArrayList<>();
 
-        // 1. Detect duplicates within the same batch
-        Map<String, Integer> seenCodes = new HashMap<>();
+        // Mã kiện khách được trùng; mã hệ thống sinh lúc confirm.
         Set<Integer> duplicateRowIndices = new HashSet<>();
-
-        for (PackageImportRow row : rows) {
-            if (row.packageCode() != null && !row.packageCode().trim().isEmpty()) {
-                String code = row.packageCode().trim().toUpperCase(Locale.ROOT);
-                if (seenCodes.containsKey(code)) {
-                    int originalRowIndex = seenCodes.get(code);
-                    duplicateRowIndices.add(row.rowIndex());
-                    addError(errors, new RowError(
-                            row.rowIndex(),
-                            "packageCode",
-                            ErrorCode.IMPORT_DUPLICATE_CODE,
-                            "trùng với dòng " + originalRowIndex));
-                } else {
-                    seenCodes.put(code, row.rowIndex());
-                }
-            }
-        }
 
         // 2. Validate fields for each row
         for (PackageImportRow row : rows) {
@@ -283,9 +265,7 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
             }
         }
 
-        // 3. Validate generated physical package codes.
-        // Must follow the same naming convention as Confirm Import.
-        Map<String, Integer> generatedCodeOwners = new HashMap<>();
+        // 3. Giới hạn tổng kiện vật lý. Mã hệ thống sinh lúc confirm, mã khách được trùng.
         Set<Integer> generatedCodeErrorRows = new HashSet<>();
 
         long totalPhysicalPackages = 0;
@@ -295,16 +275,12 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
 
             Integer quantity = row.quantity();
 
-            if (quantity == null || quantity < 1
-                    || row.packageCode() == null
-                    || row.packageCode().isBlank()) {
+            if (quantity == null || quantity < 1) {
                 continue;
             }
 
-            // Count physical packages, not Excel rows.
             totalPhysicalPackages += quantity;
 
-            // Avoid unnecessarily generating huge numbers of codes.
             if (totalPhysicalPackages > maxPhysicalPackages) {
                 addError(errors, new RowError(
                         row.rowIndex(),
@@ -312,73 +288,9 @@ public class PackageImportValidatorServiceImpl implements PackageImportValidator
                         ErrorCode.BATCH_SIZE_LIMIT_EXCEEDED,
                         "Tổng số kiện vật lý vượt quá 1000"));
                 generatedCodeErrorRows.add(row.rowIndex());
-                continue;
-            }
-
-            for (int i = 1; i <= quantity; i++) {
-
-                String generatedCode = buildPhysicalPackageCode(
-                        row.packageCode(),
-                        quantity,
-                        i);
-
-                if (generatedCode.length() > 100) {
-                    addError(errors, new RowError(
-                            row.rowIndex(),
-                            "packageCode",
-                            ErrorCode.INVALID_INPUT,
-                            "Mã kiện sau khi sinh vượt quá 100 ký tự"));
-                    generatedCodeErrorRows.add(row.rowIndex());
-                    break;
-                }
-
-                String normalizedCode = generatedCode
-                        .toUpperCase(Locale.ROOT);
-
-                // Duplicate generated code within this import file.
-                Integer originalRow = generatedCodeOwners.putIfAbsent(
-                        normalizedCode,
-                        row.rowIndex());
-
-                if (originalRow != null) {
-                    addError(errors, new RowError(
-                            row.rowIndex(),
-                            "packageCode",
-                            ErrorCode.IMPORT_DUPLICATE_GENERATED_CODE,
-                            "'" + generatedCode
-                                    + "' trùng với dòng " + originalRow));
-                    generatedCodeErrorRows.add(row.rowIndex());
-                    continue;
-                }
-
-                // Duplicate generated code in this company's DB.
-                if (companyId != null) {
-                    Long existingCount = entityManager.createQuery(
-                            """
-                                    SELECT COUNT(p)
-                                    FROM CargoPackage p
-                                    WHERE p.company.id = :companyId
-                                      AND UPPER(p.packageCode) = :code
-                                    """,
-                            Long.class)
-                            .setParameter("companyId", companyId)
-                            .setParameter("code", normalizedCode)
-                            .getSingleResult();
-
-                    if (existingCount > 0) {
-                        addError(errors, new RowError(
-                                row.rowIndex(),
-                                "packageCode",
-                                ErrorCode.IMPORT_DUPLICATE_GENERATED_CODE,
-                                "'" + generatedCode
-                                        + "' đã tồn tại trong hệ thống"));
-                        generatedCodeErrorRows.add(row.rowIndex());
-                    }
-                }
             }
         }
 
-        // Remove rows with generated-code errors from validRows.
         validRows.removeIf(
                 row -> generatedCodeErrorRows.contains(row.rowIndex()));
 

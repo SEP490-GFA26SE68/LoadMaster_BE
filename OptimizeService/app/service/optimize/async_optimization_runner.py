@@ -256,7 +256,13 @@ class AsyncOptimizationRunner:
                 DeliveryStop,
                 (DeliveryStop.delivery_requirement_id
                  == DeliveryRequirement.id)
-                & (DeliveryStop.trip_id == DeliveryRequirement.trip_id),
+                & (DeliveryStop.trip_id == DeliveryRequirement.trip_id)
+                & (
+                    (CargoPackage.requirement_destination_id.is_(None))
+                    | (DeliveryStop.requirement_destination_id.is_(None))
+                    | (CargoPackage.requirement_destination_id
+                       == DeliveryStop.requirement_destination_id)
+                ),
                 )
             .filter(
                 DeliveryRequirement.trip_id == job.trip_id
@@ -461,15 +467,15 @@ class AsyncOptimizationRunner:
                         else None
                     ),
 
-                    max_layers=getattr(profile, "max_layers", None),
+                    max_layers=None,
                     fragility_level=getattr(profile, "fragility_level", None),
-                    stackable=getattr(profile, "stackable", None),
-                    max_top_load_kg=getattr(profile, "max_top_load_kg", None),
-                    top_load_capacity_kg_m2=sigma,
-                    min_support_ratio=support,
-                    must_load=getattr(profile, "must_load", None) is True,
-                    priority=getattr(profile, "priority", None),
-                    packing_group=getattr(profile, "packing_group", None),
+                    stackable=None,
+                    max_top_load_kg=None,
+                    top_load_capacity_kg_m2=None,
+                    min_support_ratio=None,
+                    must_load=False,
+                    priority=None,
+                    packing_group=None,
                 )
             )
 

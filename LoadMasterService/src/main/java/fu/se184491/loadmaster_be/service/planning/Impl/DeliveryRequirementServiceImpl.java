@@ -1,18 +1,23 @@
 package fu.se184491.loadmaster_be.service.planning.Impl;
 
+import fu.se184491.loadmaster_be.constant.account.UserRole;
 import fu.se184491.loadmaster_be.constant.cargo.PackageStatus;
+import fu.se184491.loadmaster_be.constant.company.Region;
+import fu.se184491.loadmaster_be.constant.planning.DeliveryRequirementStatus;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.dto.request.planning.DeliveryRequirementRequest;
 import fu.se184491.loadmaster_be.dto.request.planning.ExtendDeliveryDeadlineRequest;
 import fu.se184491.loadmaster_be.dto.request.planning.UpdateDeliveryRequirementRequest;
 import fu.se184491.loadmaster_be.dto.request.planning.UpdateRequirementCoordinatesRequest;
 import fu.se184491.loadmaster_be.dto.response.planning.DeliveryRequirementResponse;
-import fu.se184491.loadmaster_be.constant.planning.DeliveryRequirementStatus;
+import fu.se184491.loadmaster_be.dto.response.planning.RequirementExcelPreview;
 import fu.se184491.loadmaster_be.entity.Customer;
 import fu.se184491.loadmaster_be.entity.account.User;
 import fu.se184491.loadmaster_be.entity.common.AuditLog;
 import fu.se184491.loadmaster_be.entity.company.Company;
+import fu.se184491.loadmaster_be.entity.company.CompanyWarehouse;
 import fu.se184491.loadmaster_be.entity.planning.DeliveryRequirement;
+import fu.se184491.loadmaster_be.entity.planning.DeliveryRequirementDestination;
 import fu.se184491.loadmaster_be.entity.trip.DeliveryStop;
 import fu.se184491.loadmaster_be.entity.trip.Trip;
 import fu.se184491.loadmaster_be.exception.AppException;
@@ -20,18 +25,20 @@ import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.repository.account.UserRepository;
 import fu.se184491.loadmaster_be.repository.cargo.CargoPackageRepository;
 import fu.se184491.loadmaster_be.repository.common.AuditLogRepository;
+import fu.se184491.loadmaster_be.repository.company.CompanyWarehouseRepository;
 import fu.se184491.loadmaster_be.repository.customer.CustomerRepository;
+import fu.se184491.loadmaster_be.repository.planning.DeliveryRequirementFileRepository;
 import fu.se184491.loadmaster_be.repository.planning.DeliveryRequirementRepository;
 import fu.se184491.loadmaster_be.repository.trip.DeliveryStopRepository;
 import fu.se184491.loadmaster_be.service.planning.DeliveryRequirementService;
+import fu.se184491.loadmaster_be.service.planning.RequirementListQuery;
 import fu.se184491.loadmaster_be.service.planning.RequirementPackageResolver;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.domain.Specification;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -53,6 +60,8 @@ public class DeliveryRequirementServiceImpl implements DeliveryRequirementServic
     private final UserRepository userRepository;
     private final CargoPackageRepository cargoPackageRepository;
     private final RequirementPackageResolver requirementPackageResolver;
+    private final DeliveryRequirementFileRepository deliveryRequirementFileRepository;
+    private final CompanyWarehouseRepository companyWarehouseRepository;
 
 
     private record PackageSummary(
@@ -78,7 +87,11 @@ public class DeliveryRequirementServiceImpl implements DeliveryRequirementServic
             throw new AppException(ErrorCode.INVALID_INPUT);
         }
 
+        User creator = userRepository.findById(userId)
+                .filter(u -> u.getCompany() != null && companyId.equals(u.getCompany().getId()))
+                .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
         DeliveryRequirement requirement = DeliveryRequirement.builder()
+                .region(resolveRegion(companyId, creator, request.getOriginWarehouseId()))
                 .company(Company.builder().id(companyId).build())
                 .customer(customer)
                 .destination(request.getDestination().trim())
@@ -89,15 +102,40 @@ public class DeliveryRequirementServiceImpl implements DeliveryRequirementServic
                 .expectedPackageCount(request.getExpectedPackageCount())
                 .note(request.getNote() == null ? null : request.getNote().trim())
                 .status(DeliveryRequirementStatus.PENDING)
-                .createdBy(User.builder().id(userId).build())
+                .createdBy(creator)
                 // Kiện điều phối viên chọn từ kho kiện; kho vẫn bổ sung kiện sau khi tiếp nhận hàng.
                 .packages(requirementPackageResolver.resolve(companyId, null, request.getPackageIds()))
                 .build();
+        requirement.getDestinations().add(DeliveryRequirementDestination.builder()
+                .requirement(requirement)
+                .sequenceNo(1)
+                .stopName(request.getDestination().trim())
+                .address(request.getDestination().trim())
+                .latitude(request.getDestinationLat())
+                .longitude(request.getDestinationLng())
+                .build());
 
         DeliveryRequirement saved =
                 deliveryRequirementRepository.save(requirement);
 
         return toResponse(saved);
+    }
+
+    private Region resolveRegion(Long companyId, User creator, Long originWarehouseId) {
+        if (creator.getUserRoleType() == UserRole.MANAGER) {
+            if (originWarehouseId == null) {
+                throw new AppException(ErrorCode.INVALID_INPUT, "Vui lòng chọn kho xuất phát");
+            }
+            return companyWarehouseRepository.findByIdAndCompanyId(originWarehouseId, companyId)
+                    .filter(CompanyWarehouse::isActive)
+                    .map(CompanyWarehouse::getRegion)
+                    .orElseThrow(() -> new AppException(ErrorCode.INVALID_INPUT,
+                            "Vui lòng chọn kho đang hoạt động và đã gán vùng trong công ty"));
+        }
+        if (creator.getRegion() == null) {
+            throw new AppException(ErrorCode.INVALID_INPUT, "Người tạo chưa có vùng làm việc");
+        }
+        return creator.getRegion();
     }
 
     @Override
@@ -122,8 +160,8 @@ public class DeliveryRequirementServiceImpl implements DeliveryRequirementServic
     @Override
     public Page<DeliveryRequirementResponse> search(Long companyId, String search, String status, String priority,
             LocalDateTime deadlineFrom, LocalDateTime deadlineTo, boolean exclusive, Pageable pageable) {
-        fu.se184491.loadmaster_be.service.planning.RequirementListQuery.validate(status, priority, deadlineFrom, deadlineTo, pageable);
-        var spec = fu.se184491.loadmaster_be.service.planning.RequirementListQuery.spec(
+        RequirementListQuery.validate(status, priority, deadlineFrom, deadlineTo, pageable);
+        var spec = RequirementListQuery.spec(
                 companyId, search, status, priority, deadlineFrom, deadlineTo, exclusive, pageable.getSort());
         Page<DeliveryRequirement> page =
                 deliveryRequirementRepository.findAll(
@@ -602,6 +640,7 @@ public class DeliveryRequirementServiceImpl implements DeliveryRequirementServic
         return DeliveryRequirementResponse.builder()
                 .id(requirement.getId())
                 .companyId(requirement.getCompany().getId())
+                .region(requirement.getRegion())
 
                 // Khách hàng gửi hàng
                 .customerId(customer == null ? null : customer.getId())
@@ -611,6 +650,10 @@ public class DeliveryRequirementServiceImpl implements DeliveryRequirementServic
                 .destination(requirement.getDestination())
                 .destinationLat(requirement.getDestinationLat())
                 .destinationLng(requirement.getDestinationLng())
+                .destinations(destinationsOf(requirement))
+                .hasExcelFile(requirement.getId() != null
+                        && deliveryRequirementFileRepository != null
+                        && deliveryRequirementFileRepository.existsByRequirementId(requirement.getId()))
                 .deadline(requirement.getDeadline())
                 .priority(requirement.getPriority())
 
@@ -635,9 +678,46 @@ public class DeliveryRequirementServiceImpl implements DeliveryRequirementServic
                 .createdBy(requirement.getCreatedBy() == null
                         ? null
                         : requirement.getCreatedBy().getId())
+                .createdByName(requirement.getCreatedBy() == null
+                        ? null
+                        : requirement.getCreatedBy().getFullName())
                 .createdAt(requirement.getCreatedAt())
 
                 .build();
+    }
+
+    private List<RequirementExcelPreview.Destination> destinationsOf(DeliveryRequirement requirement) {
+        if (requirement.getDestinations() == null || requirement.getDestinations().isEmpty()) {
+            return List.of();
+        }
+        Map<Long, Integer> counts = new HashMap<>();
+        if (requirement.getPackages() != null) {
+            for (var pkg : requirement.getPackages()) {
+                if (pkg.getRequirementDestination() != null && pkg.getRequirementDestination().getId() != null) {
+                    counts.merge(pkg.getRequirementDestination().getId(), 1, Integer::sum);
+                }
+            }
+        }
+        List<DeliveryRequirementDestination> unique = new ArrayList<>();
+        Set<Long> seen = new HashSet<>();
+        for (DeliveryRequirementDestination destination : requirement.getDestinations()) {
+            if (destination.getId() != null && !seen.add(destination.getId())) {
+                continue;
+            }
+            unique.add(destination);
+        }
+        unique.sort(Comparator.comparing(
+                DeliveryRequirementDestination::getSequenceNo,
+                Comparator.nullsLast(Integer::compareTo)));
+        return unique.stream()
+                .map(destination -> new RequirementExcelPreview.Destination(
+                        destination.getStopName(),
+                        destination.getAddress(),
+                        counts.getOrDefault(destination.getId(), 0),
+                        destination.getLatitude(),
+                        destination.getLongitude(),
+                        destination.getDeadline()))
+                .toList();
     }
 
 }

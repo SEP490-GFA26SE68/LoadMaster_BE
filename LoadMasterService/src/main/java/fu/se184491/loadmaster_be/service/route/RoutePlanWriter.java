@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -124,6 +125,14 @@ public class RoutePlanWriter {
         return saved;
     }
 
+    public record LegOverride(
+            Integer distanceMeters,
+            Integer durationSeconds,
+            String polyline,
+            List<Map<String, Object>> steps
+    ) {
+    }
+
     @Transactional
     public RoutePlan cloneActiveWithLegOverride(
             Trip trip,
@@ -149,15 +158,37 @@ public class RoutePlanWriter {
             String polyline,
             List<Map<String, Object>> steps
     ) {
+        Map<Long, LegOverride> overrides = new HashMap<>();
+        if (targetLegId != null) {
+            overrides.put(targetLegId, new LegOverride(distanceMeters, durationSeconds, polyline, steps));
+        }
+        return cloneActiveWithLegOverrides(trip, active, currentLegs, overrides);
+    }
+
+    /** Clone the active plan, replacing every listed leg's geometry; other legs keep their current polyline. */
+    @Transactional
+    public RoutePlan cloneActiveWithLegOverrides(
+            Trip trip,
+            RoutePlan active,
+            List<RouteLeg> currentLegs,
+            Map<Long, LegOverride> overrides
+    ) {
+        Map<Long, LegOverride> map = overrides == null ? Map.of() : overrides;
         List<LegDraft> drafts = new ArrayList<>();
         int totalDistance = 0;
         int totalDuration = 0;
         for (RouteLeg leg : currentLegs) {
-            boolean match = leg.getId() != null && leg.getId().equals(targetLegId);
-            int distance = match && distanceMeters != null ? distanceMeters : leg.getDistanceMeters();
-            int duration = match && durationSeconds != null ? durationSeconds : leg.getDurationSeconds();
-            String line = match && polyline != null ? polyline : leg.getPolyline();
-            List<Map<String, Object>> stepList = match && steps != null ? steps : leg.getSteps();
+            LegOverride override = leg.getId() != null ? map.get(leg.getId()) : null;
+            int distance = override != null && override.distanceMeters() != null
+                    ? override.distanceMeters()
+                    : zero(leg.getDistanceMeters());
+            int duration = override != null && override.durationSeconds() != null
+                    ? override.durationSeconds()
+                    : zero(leg.getDurationSeconds());
+            String line = override != null && override.polyline() != null ? override.polyline() : leg.getPolyline();
+            List<Map<String, Object>> stepList = override != null && override.steps() != null
+                    ? override.steps()
+                    : leg.getSteps();
             drafts.add(new LegDraft(
                     leg.getLegSequence(),
                     leg.getStartStop(),
@@ -170,5 +201,9 @@ public class RoutePlanWriter {
             totalDuration += duration;
         }
         return persistNewActivePlan(trip, totalDistance, totalDuration, drafts);
+    }
+
+    private static int zero(Integer value) {
+        return value == null ? 0 : value;
     }
 }

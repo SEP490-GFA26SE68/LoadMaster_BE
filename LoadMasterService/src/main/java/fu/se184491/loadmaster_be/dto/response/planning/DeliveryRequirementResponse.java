@@ -1,6 +1,6 @@
-
 package fu.se184491.loadmaster_be.dto.response.planning;
 
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.constant.planning.DeliveryRequirementPriority;
 import fu.se184491.loadmaster_be.constant.planning.DeliveryRequirementStatus;
 import lombok.Builder;
@@ -16,6 +16,7 @@ public class DeliveryRequirementResponse {
 
     private Long id;
     private Long companyId;
+    private Region region;
 
     // Khách hàng gửi yêu cầu vận chuyển
     private Long customerId;
@@ -25,6 +26,8 @@ public class DeliveryRequirementResponse {
     private String destination;
     private BigDecimal destinationLat;
     private BigDecimal destinationLng;
+    private List<RequirementExcelPreview.Destination> destinations;
+    private Boolean hasExcelFile;
     private LocalDateTime deadline;
     private DeliveryRequirementPriority priority;
 
@@ -48,5 +51,6 @@ public class DeliveryRequirementResponse {
 
     // Thông tin tạo
     private Long createdBy;
+    private String createdByName;
     private LocalDateTime createdAt;
 }

@@ -4,6 +4,7 @@ import fu.se184491.loadmaster_be.constant.account.UserRole;
 import fu.se184491.loadmaster_be.constant.account.UserStatus;
 import fu.se184491.loadmaster_be.constant.account.UserType;
 import fu.se184491.loadmaster_be.constant.company.CompanyStatus;
+import fu.se184491.loadmaster_be.constant.company.Region;
 import lombok.Builder;
 
 @Builder
@@ -20,6 +21,7 @@ public record UserProfileResponse(
         String companyTaxCode,
         String companyBillingEmail,
         CompanyStatus companyStatus,
+        Region region,
 
         UserRole userRoleType,
         UserType userType,

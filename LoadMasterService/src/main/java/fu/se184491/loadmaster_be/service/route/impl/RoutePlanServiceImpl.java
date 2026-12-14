@@ -5,6 +5,7 @@ import fu.se184491.loadmaster_be.dto.request.route.CreateRoutePlanRequest;
 import fu.se184491.loadmaster_be.dto.request.route.CreateRouteSuggestionRequest;
 import fu.se184491.loadmaster_be.dto.response.route.RouteLegResponse;
 import fu.se184491.loadmaster_be.dto.response.route.RoutePlanDetailResponse;
+import fu.se184491.loadmaster_be.dto.response.route.RoutePlanLateStopResponse;
 import fu.se184491.loadmaster_be.dto.response.route.RoutePlanSummaryResponse;
 import fu.se184491.loadmaster_be.dto.response.route.RouteSuggestionResponse;
 import fu.se184491.loadmaster_be.entity.route.RouteLeg;
@@ -20,6 +21,7 @@ import fu.se184491.loadmaster_be.repository.route.RouteSuggestionRepository;
 import fu.se184491.loadmaster_be.repository.trip.DeliveryStopRepository;
 import fu.se184491.loadmaster_be.repository.trip.TripRepository;
 import fu.se184491.loadmaster_be.service.route.RouteGuidanceMapper;
+import fu.se184491.loadmaster_be.service.route.RoutePlanProposalLateStops;
 import fu.se184491.loadmaster_be.service.route.RoutePlanService;
 import fu.se184491.loadmaster_be.service.route.RoutePlanWriter;
 import lombok.RequiredArgsConstructor;
@@ -29,11 +31,13 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -98,7 +102,7 @@ public class RoutePlanServiceImpl implements RoutePlanService {
 
         List<RouteLeg> savedLegs = routeLegRepository.saveAll(legsToSave);
 
-        return mapToDetailResponse(savedPlan, savedLegs);
+        return mapToDetailResponse(savedPlan, savedLegs, deadlinesByStopId(tripId));
     }
 
     @Override
@@ -108,14 +112,15 @@ public class RoutePlanServiceImpl implements RoutePlanService {
                 .orElseThrow(() -> new AppException(ErrorCode.ROUTE_PLAN_NOT_FOUND));
 
         List<RouteLeg> legs = routeLegRepository.findByRoutePlanIdOrderByLegSequenceAsc(plan.getId());
-        return mapToDetailResponse(plan, legs);
+        return mapToDetailResponse(plan, legs, deadlinesByStopId(tripId));
     }
 
     @Override
     @Transactional(readOnly = true)
     public Page<RoutePlanSummaryResponse> getRoutePlans(Long companyId, Long tripId, Pageable pageable) {
+        Map<Long, LocalDateTime> deadlinesByStopId = deadlinesByStopId(tripId);
         return routePlanRepository.findByTripIdAndTripCompanyIdOrderByPlanVersionDesc(tripId, companyId, pageable)
-                .map(this::mapToSummaryResponse);
+                .map(plan -> mapToSummaryResponse(plan, deadlinesByStopId));
     }
 
     @Override
@@ -216,10 +221,17 @@ public class RoutePlanServiceImpl implements RoutePlanService {
 
     // ── Mapping Helpers ────────────────────────────────────────────────────────
 
-    private RoutePlanDetailResponse mapToDetailResponse(RoutePlan plan, List<RouteLeg> legs) {
+    private RoutePlanDetailResponse mapToDetailResponse(
+            RoutePlan plan,
+            List<RouteLeg> legs,
+            Map<Long, LocalDateTime> deadlinesByStopId
+    ) {
         List<RouteLegResponse> legResponses = legs != null
                 ? legs.stream().map(this::mapToLegResponse).toList()
                 : Collections.emptyList();
+        List<Long> missed = proposalIds(plan, "deadlineMissedStops");
+        List<RoutePlanLateStopResponse> lateStops = RoutePlanProposalLateStops.build(
+                plan.getProposalJson(), missed, deadlinesByStopId);
 
         return RoutePlanDetailResponse.builder()
                 .id(plan.getId())
@@ -233,14 +245,20 @@ public class RoutePlanServiceImpl implements RoutePlanService {
                 .objective(plan.getObjective())
                 .approved(plan.getApproved())
                 .orderedStops(proposalIds(plan, "orderedStops"))
-                .deadlineMissedStops(proposalIds(plan, "deadlineMissedStops"))
+                .deadlineMissedStops(missed)
+                .lateStops(lateStops)
                 .createdAt(plan.getCreatedAt())
                 .legs(legResponses)
                 .build();
     }
 
-    private RoutePlanSummaryResponse mapToSummaryResponse(RoutePlan plan) {
+    private RoutePlanSummaryResponse mapToSummaryResponse(
+            RoutePlan plan,
+            Map<Long, LocalDateTime> deadlinesByStopId
+    ) {
         List<Long> missed = proposalIds(plan, "deadlineMissedStops");
+        List<RoutePlanLateStopResponse> lateStops = RoutePlanProposalLateStops.build(
+                plan.getProposalJson(), missed, deadlinesByStopId);
         return RoutePlanSummaryResponse.builder()
                 .id(plan.getId())
                 .tripId(plan.getTrip() != null ? plan.getTrip().getId() : null)
@@ -253,9 +271,20 @@ public class RoutePlanServiceImpl implements RoutePlanService {
                 .objective(plan.getObjective())
                 .approved(plan.getApproved())
                 .orderedStops(proposalIds(plan, "orderedStops"))
+                .deadlineMissedStops(missed)
                 .deadlineMissedCount(missed == null ? null : missed.size())
+                .lateStops(lateStops)
                 .createdAt(plan.getCreatedAt())
                 .build();
+    }
+
+    private Map<Long, LocalDateTime> deadlinesByStopId(Long tripId) {
+        return deliveryStopRepository.findByTripIdOrderByStopSequenceAsc(tripId).stream()
+                .collect(Collectors.toMap(
+                        DeliveryStop::getId,
+                        DeliveryStop::customerDeadline,
+                        (left, right) -> left,
+                        HashMap::new));
     }
 
     private static List<Long> proposalIds(RoutePlan plan, String key) {

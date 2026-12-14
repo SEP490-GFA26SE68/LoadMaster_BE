@@ -206,6 +206,7 @@ public class RoutePlanServiceTest {
 
         when(routePlanRepository.findByTripIdAndTripCompanyIdOrderByPlanVersionDesc(10L, 1L, pageable))
                 .thenReturn(page);
+        when(deliveryStopRepository.findByTripIdOrderByStopSequenceAsc(10L)).thenReturn(List.of());
 
         Page<RoutePlanSummaryResponse> result = routePlanService.getRoutePlans(1L, 10L, pageable);
 

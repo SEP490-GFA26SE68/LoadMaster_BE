@@ -14,6 +14,7 @@ import fu.se184491.loadmaster_be.dto.response.payroll.DispatcherPayrollPeriodRes
 import fu.se184491.loadmaster_be.dto.response.payroll.DispatcherPayrollStatementResponse;
 import fu.se184491.loadmaster_be.dto.response.payroll.DispatcherPayrollSummaryResponse;
 import fu.se184491.loadmaster_be.entity.account.User;
+import fu.se184491.loadmaster_be.entity.company.Company;
 import fu.se184491.loadmaster_be.entity.payroll.CompanyDispatcherPayrollRate;
 import fu.se184491.loadmaster_be.entity.payroll.DispatcherBaseSalaryOverride;
 import fu.se184491.loadmaster_be.entity.payroll.DispatcherPayroll;
@@ -29,6 +30,7 @@ import fu.se184491.loadmaster_be.repository.payroll.DispatcherPayrollPeriodRepos
 import fu.se184491.loadmaster_be.repository.payroll.DispatcherPayrollRepository;
 import fu.se184491.loadmaster_be.service.payroll.DispatcherPayrollService;
 import fu.se184491.loadmaster_be.service.payroll.PayrollMath;
+import fu.se184491.loadmaster_be.service.payroll.RegionalRateService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -62,6 +64,7 @@ public class DispatcherPayrollServiceImpl implements DispatcherPayrollService {
     private static final ZoneId VIETNAM_TIME_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     private final CompanyDispatcherPayrollRateRepository rateRepository;
+    private final RegionalRateService regionalRates;
     private final CompanyRepository companyRepository;
     private final DispatcherBaseSalaryOverrideRepository baseSalaryOverrideRepository;
     private final DispatcherPayrollPeriodRepository periodRepository;
@@ -115,7 +118,7 @@ public class DispatcherPayrollServiceImpl implements DispatcherPayrollService {
                         .company(companyReference(companyId))
                         .effectiveFrom(effectiveFrom)
                         .build());
-        rate.setBaseSalaryVnd(request.baseSalaryVnd());
+        rate.setBaseSalaryVnd(PayrollMath.legacyRoleSalary(effectiveFrom, rate.getBaseSalaryVnd(), request.baseSalaryVnd()));
         rate.setOvertimeVndPerHour(request.overtimeVndPerHour());
         rate.setOvertimeHoursPerDay(request.overtimeHoursPerDay());
         rate.setOvertimeDaysPerMonth(request.overtimeDaysPerMonth());
@@ -145,10 +148,11 @@ public class DispatcherPayrollServiceImpl implements DispatcherPayrollService {
         Optional<DispatcherBaseSalaryOverride> current = baseSalaryOverrideRepository
                 .findFirstByDispatcherIdAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(
                         dispatcherId, request.effectiveFrom());
-        BigDecimal companyBase = rateRepository
+        BigDecimal legacy = rateRepository
                 .findFirstByCompanyIdAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(companyId, request.effectiveFrom())
                 .map(CompanyDispatcherPayrollRate::getBaseSalaryVnd)
                 .orElse(BigDecimal.ZERO);
+        BigDecimal companyBase = regionalRates.base(companyId, dispatcher.getRegion(), request.effectiveFrom(), legacy);
         BigDecimal before = current.map(DispatcherBaseSalaryOverride::getBaseSalaryVnd)
                 .map(raise -> raise.max(companyBase)).orElse(companyBase).setScale(0, RoundingMode.HALF_UP);
 
@@ -359,8 +363,10 @@ public class DispatcherPayrollServiceImpl implements DispatcherPayrollService {
                 line.getBaseSalaryVnd(), overtimeAmount, BigDecimal.ZERO, kpi, penaltyOf(line)));
     }
 
-    private BigDecimal dispatcherBaseSalary(Long dispatcherId, LocalDate periodStart, CompanyDispatcherPayrollRate rate) {
-        BigDecimal companyBase = rate.getBaseSalaryVnd();
+    private BigDecimal dispatcherBaseSalary(User dispatcher, LocalDate periodStart, CompanyDispatcherPayrollRate rate) {
+        Long dispatcherId = dispatcher.getId();
+        BigDecimal companyBase = regionalRates.base(
+                dispatcher.getCompany().getId(), dispatcher.getRegion(), periodStart, rate.getBaseSalaryVnd());
         BigDecimal base = baseSalaryOverrideRepository
                 .findFirstByDispatcherIdAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(dispatcherId, periodStart)
                 .map(DispatcherBaseSalaryOverride::getBaseSalaryVnd)
@@ -475,8 +481,8 @@ public class DispatcherPayrollServiceImpl implements DispatcherPayrollService {
                 && user.getUserRoleType() == UserRole.DISPATCHER;
     }
 
-    private fu.se184491.loadmaster_be.entity.company.Company companyReference(Long companyId) {
-        return fu.se184491.loadmaster_be.entity.company.Company.builder().id(companyId).build();
+    private Company companyReference(Long companyId) {
+        return Company.builder().id(companyId).build();
     }
 
     private void lockCompanyForPayrollUpdate(Long companyId) {
@@ -505,7 +511,7 @@ public class DispatcherPayrollServiceImpl implements DispatcherPayrollService {
                 .penaltyVnd(inputs.penaltyVnd())
                 .penaltyNote(inputs.penaltyNote())
                 .build();
-        line.setBaseSalaryVnd(dispatcherBaseSalary(dispatcher.getId(), period.getPeriodStart(), rate));
+        line.setBaseSalaryVnd(dispatcherBaseSalary(dispatcher, period.getPeriodStart(), rate));
         applyAmounts(line, inputs.overtimeDays(), resolvedKpiAmount(rate, inputs.kpiAchieved()));
         return line;
     }

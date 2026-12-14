@@ -27,6 +27,7 @@ from app.service.optimize.candidate_plans import (
     pick_candidates,
 )
 from app.service.optimize.stop_zone_calculator import StopZoneCalculator
+from app.dto.optimization.engine.zone_data import ZoneData, StopZoneCalculationResponse
 from app.constant.optimization.violation_codes import LIFO_BLOCKED, MUST_LOAD_UNPLACED
 from app.service.optimize.load_balance_search import LoadBalanceSearch, validate_plan
 from app.service.optimize.load_order import loading_order
@@ -570,11 +571,7 @@ class OptimizationClient:
         # kiện bắt buộc thì dựng lại từ đầu bằng hai lượt — lượt 1 chỉ kiện must_load của mọi vùng, lượt 2 phần còn lại —
         # để hàng tràn từ vùng sâu không chiếm chỗ của kiện bắt buộc ở vùng sát cửa. Bản hai lượt chỉ được giữ khi đủ kiện
         # bắt buộc và qua validate_plan; không thì giữ bản một lượt. Bài một lượt đã đủ kiện bắt buộc: y hệt trước.
-        two_pass_allowed = bool(
-            physics_v2
-            and settings.H13_TWO_PASS
-            and any(p.must_load and str(p.id) not in pinned_ids for p in problem.packages)
-        )
+        two_pass_allowed = False
         two_pass = False
         one_pass_state = None
         base_weight, base_volume = total_placed_weight, total_placed_volume
@@ -607,12 +604,9 @@ class OptimizationClient:
                 # Thứ tự do GA / SA đưa vào; kiện không có trong order đứng cuối, giữ thứ tự cũ.
                 sorted_pkgs = sorted(zone_pkgs, key=lambda p: rank.get(str(p.id), len(rank)))
             elif strategy == LayoutStrategy.HEAVY_FIRST:
-                sorted_pkgs = sorted(zone_pkgs, key=lambda p: (p.weight, p.l * p.w * p.h), reverse=True)
+                sorted_pkgs = sorted(zone_pkgs, key=lambda p: (int(p.stop_index or 0), p.weight, p.l * p.w * p.h), reverse=True)
             else:
-                sorted_pkgs = sorted(zone_pkgs, key=lambda p: (p.l * p.w * p.h, p.weight), reverse=True)
-            if physics_v2:
-                # H13 (spec 7.1 bước 3.1): kiện bắt buộc xét trước; sắp xếp ổn định giữ nguyên thứ tự còn lại.
-                sorted_pkgs = sorted(sorted_pkgs, key=lambda p: not p.must_load)
+                sorted_pkgs = sorted(zone_pkgs, key=lambda p: (int(p.stop_index or 0), p.l * p.w * p.h, p.weight), reverse=True)
 
 
             # Các vị trí ứng viên ban đầu trong stop zone.
@@ -1204,11 +1198,9 @@ class OptimizationClient:
         """Kiện theo điểm giao, vùng điểm giao (StopZoneCalculator) và điểm giao của từng kiện."""
         vt = problem.vehicle
         stops_dict: dict[Any, list[PackageData]] = {}
-        stop_seq_map: dict[Any, int] = {}
         if problem.stops:
             for s in problem.stops:
                 stops_dict[s.id] = []
-                stop_seq_map[s.id] = s.sequence
 
         for pkg in problem.packages:
             # Map by stop_index or stop ID if available
@@ -1234,26 +1226,31 @@ class OptimizationClient:
                 stops_dict[matched_stop_id] = []
             stops_dict[matched_stop_id].append(pkg)
 
-        # Build stops input for StopZoneCalculator
-        # Điểm giao không còn kiện nào (kho bỏ kiện cuối của nó) không chiếm vùng nào trong thùng.
-        stops_input = []
-        for stop_id, pkgs in stops_dict.items():
-            if not pkgs:
-                continue
-            stops_input.append({
-                "stop_id": stop_id,
-                "sequence": stop_seq_map.get(stop_id, 1),
-                "packages": [{"volume": p.l * p.w * p.h, "weight": p.weight} for p in pkgs],
-            })
-
-        # Tính stop zones
-        zone_calc_res = StopZoneCalculator.calculate_zones(vt, stops_input)
-
         package_stop = {
             str(p.id): stop_id
             for stop_id, pkgs in stops_dict.items()
             for p in pkgs
         }
+        # Review 3: xếp toàn thùng (LIFO theo stop_index), không cắt zone theo điểm giao.
+        inner_l = float(getattr(vt, "inner_l", 0) or 0)
+        inner_w = float(getattr(vt, "inner_w", 0) or 0)
+        inner_h = float(getattr(vt, "inner_h", 0) or 0)
+        merged = [pkg for pkgs in stops_dict.values() for pkg in pkgs]
+        merged.sort(key=lambda p: int(p.stop_index or 0), reverse=True)
+        bay_id = "__bay__"
+        stops_dict = {bay_id: merged}
+        zone_calc_res = StopZoneCalculationResponse(zones=[
+            ZoneData(
+                stop_id=bay_id,
+                zone_start_x=0.0,
+                zone_end_x=inner_l,
+                zone_volume=inner_l * inner_w * inner_h,
+                zone_weight_limit=float(getattr(vt, "max_payload_kg", 0) or 0),
+                volume_ratio=1.0,
+                zone_length=inner_l,
+                sequence=1,
+            )
+        ])
         return stops_dict, zone_calc_res, package_stop
 
     @staticmethod

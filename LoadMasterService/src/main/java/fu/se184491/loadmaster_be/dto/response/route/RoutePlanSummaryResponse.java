@@ -36,7 +36,11 @@ public class RoutePlanSummaryResponse {
 
     private List<Long> orderedStops;
 
+    private List<Long> deadlineMissedStops;
+
     private Integer deadlineMissedCount;
+
+    private List<RoutePlanLateStopResponse> lateStops;
 
     private LocalDateTime createdAt;
 }

@@ -28,6 +28,7 @@ import fu.se184491.loadmaster_be.repository.route.RoutePlanRepository;
 import fu.se184491.loadmaster_be.repository.route.RouteSuggestionRepository;
 import fu.se184491.loadmaster_be.repository.trip.DeliveryStopRepository;
 import fu.se184491.loadmaster_be.repository.trip.TripRepository;
+import fu.se184491.loadmaster_be.service.monitoring.EtaCalculationService;
 import fu.se184491.loadmaster_be.service.monitoring.MonitoringTime;
 import fu.se184491.loadmaster_be.service.monitoring.RerouteService;
 import fu.se184491.loadmaster_be.service.monitoring.TripLookupHelper;
@@ -37,9 +38,17 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Instant;
 import java.time.LocalDateTime;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -54,8 +63,10 @@ public class RerouteServiceImpl implements RerouteService {
     static final double RING_ROAD_SPEED_KMH = 55.0;
     static final double HIGHWAY_DISTANCE_FACTOR = 1.50;
     static final double HIGHWAY_SPEED_KMH = 80.0;
-    /** Cao tốc chỉ đề xuất khi chặng còn lại từ chừng này km. */
+    /** Cao tốc chỉ đề xuất khi chặng đủ dài (fallback ước lượng). */
     static final double HIGHWAY_MIN_KM = 15.0;
+    static final double BYPASS_RATIO_MAX = 1.08;
+    static final double HIGHWAY_RATIO_MIN = 1.15;
 
     private final TripLookupHelper tripLookupHelper;
     private final GpsTrackingRepository gpsTrackingRepository;
@@ -68,6 +79,7 @@ public class RerouteServiceImpl implements RerouteService {
     private final RouteSuggestionRepository routeSuggestionRepository;
     private final RoutePlanWriter routePlanWriter;
     private final TripRepository tripRepository;
+    private final EtaCalculationService etaCalculationService;
 
     @Override
     @Transactional
@@ -90,23 +102,27 @@ public class RerouteServiceImpl implements RerouteService {
         LatLng to = new LatLng(nextStop.getLatitude().doubleValue(), nextStop.getLongitude().doubleValue());
         LocalDateTime requestedAt = MonitoringTime.now();
 
-        LegMetrics baseline = resolveBaseline(from, to);
-        List<RerouteOptionResponse> options = buildOptions(baseline, requestedAt);
+        List<DirectionsResponse.Route> goongRoutes = directionsRoutes(from, to, true);
+        boolean mock = goongRoutes.size() < 2;
+        List<ProposedRoute> proposed = mock
+                ? scaledFallback(goongRoutes, from, to, requestedAt)
+                : fromGoong(goongRoutes, requestedAt);
 
+        List<RerouteOptionResponse> options = proposed.stream().map(ProposedRoute::option).toList();
         RerouteProposalResponse proposal = RerouteProposalResponse.builder()
                 .tripId(trip.getTripCode())
                 .requestedAt(MonitoringTime.toIso(requestedAt))
                 .stopId(String.valueOf(nextStop.getId()))
                 .stopNumber(nextStop.getStopSequence())
                 .options(options)
-                .isMockResult(false)
+                .isMockResult(mock)
                 .build();
 
         tripRerouteRepository.save(TripReroute.builder()
                 .trip(trip)
                 .stopId(nextStop.getId())
                 .stopNumber(nextStop.getStopSequence())
-                .proposalJson(toProposalMap(proposal))
+                .proposalJson(toProposalMap(proposal, proposed))
                 .requestedAt(requestedAt)
                 .build());
 
@@ -154,7 +170,8 @@ public class RerouteServiceImpl implements RerouteService {
         latest.setConfirmedJson(toConfirmedMap(response));
         tripRerouteRepository.save(latest);
 
-        applyConfirmedRerouteToRoutePlan(trip, latest, selected);
+        applyConfirmedRerouteToRoutePlan(trip, latest, selected, confirmedAt);
+        refreshEtas(trip);
 
         return response;
     }
@@ -186,8 +203,14 @@ public class RerouteServiceImpl implements RerouteService {
 
     /**
      * Bridges monitoring TripReroute into canonical RouteSuggestion + new RoutePlan version.
+     * Uses the chosen proposal polyline; remaining PENDING legs are recomputed with Goong.
      */
-    private void applyConfirmedRerouteToRoutePlan(Trip trip, TripReroute reroute, Map<String, Object> selected) {
+    private void applyConfirmedRerouteToRoutePlan(
+            Trip trip,
+            TripReroute reroute,
+            Map<String, Object> selected,
+            LocalDateTime confirmedAt
+    ) {
         Optional<RoutePlan> activeOpt = routePlanRepository.findByTripIdAndIsActiveTrue(trip.getId());
         if (activeOpt.isEmpty()) {
             log.debug("No active RoutePlan for trip {} — skip route bridge on reroute confirm", trip.getId());
@@ -206,31 +229,39 @@ public class RerouteServiceImpl implements RerouteService {
                 .findFirst()
                 .orElse(legs.getFirst());
 
-        int selectedDistanceMeters = selected.get("distanceKm") instanceof Number n
-                ? (int) Math.round(n.doubleValue() * 1000)
-                : targetLeg.getDistanceMeters();
-        int selectedDurationSeconds = selected.get("durationMinutes") instanceof Number n
-                ? n.intValue() * 60
-                : targetLeg.getDurationSeconds();
+        int selectedDistanceMeters = metersOf(selected, targetLeg.getDistanceMeters());
+        int selectedDurationSeconds = secondsOf(selected, targetLeg.getDurationSeconds());
+        String polyline = stringVal(selected.get("polyline"));
+        List<Map<String, Object>> steps = stepsVal(selected.get("steps"));
+        if (polyline == null || polyline.isBlank()) {
+            DirectionsResponse.Route refreshed = refreshDirections(trip, targetLeg);
+            if (refreshed != null) {
+                if (refreshed.getPolyline() != null) {
+                    polyline = refreshed.getPolyline();
+                }
+                List<Map<String, Object>> guidance = refreshed.toGuidanceSteps();
+                if (!guidance.isEmpty()) {
+                    steps = guidance;
+                }
+                if (refreshed.getDistanceMeters() > 0) {
+                    selectedDistanceMeters = (int) refreshed.getDistanceMeters();
+                }
+                if (refreshed.getDurationSeconds() > 0) {
+                    selectedDurationSeconds = (int) refreshed.getDurationSeconds();
+                }
+            } else {
+                polyline = targetLeg.getPolyline();
+                if (steps == null) {
+                    steps = targetLeg.getSteps();
+                }
+            }
+        }
 
-        Integer distanceDiff = selectedDistanceMeters - targetLeg.getDistanceMeters();
-        Integer durationDiff = selectedDurationSeconds - targetLeg.getDurationSeconds();
+        Integer distanceDiff = selectedDistanceMeters - zero(targetLeg.getDistanceMeters());
+        Integer durationDiff = selectedDurationSeconds - zero(targetLeg.getDurationSeconds());
         String suggestionType = stringVal(selected.get("route"));
         if (suggestionType == null) {
             suggestionType = "REROUTE";
-        }
-
-        String polyline = targetLeg.getPolyline();
-        List<Map<String, Object>> steps = targetLeg.getSteps();
-        DirectionsResponse.Route refreshed = refreshDirections(trip, targetLeg);
-        if (refreshed != null) {
-            if (refreshed.getPolyline() != null) {
-                polyline = refreshed.getPolyline();
-            }
-            List<Map<String, Object>> guidance = refreshed.toGuidanceSteps();
-            if (!guidance.isEmpty()) {
-                steps = guidance;
-            }
         }
 
         RouteSuggestion suggestion = routeSuggestionRepository.save(RouteSuggestion.builder()
@@ -242,15 +273,13 @@ public class RerouteServiceImpl implements RerouteService {
                 .isAccepted(true)
                 .build());
 
-        RoutePlan newPlan = routePlanWriter.cloneActiveWithLegOverride(
-                trip,
-                active,
-                legs,
-                targetLeg.getId(),
-                selectedDistanceMeters,
-                selectedDurationSeconds,
-                polyline,
-                steps);
+        LocalDateTime etaAtTarget = confirmedAt.plusSeconds(selectedDurationSeconds);
+        Map<Long, RoutePlanWriter.LegOverride> overrides = new LinkedHashMap<>();
+        overrides.put(targetLeg.getId(), new RoutePlanWriter.LegOverride(
+                selectedDistanceMeters, selectedDurationSeconds, polyline, steps));
+        overrides.putAll(remainingLegOverrides(targetLeg, legs, etaAtTarget));
+
+        RoutePlan newPlan = routePlanWriter.cloneActiveWithLegOverrides(trip, active, legs, overrides);
 
         Map<String, Object> cache = trip.getRoutePlan() != null
                 ? new HashMap<>(trip.getRoutePlan())
@@ -262,6 +291,97 @@ public class RerouteServiceImpl implements RerouteService {
         cache.put("lastRerouteSuggestionId", suggestion.getId());
         trip.setRoutePlan(cache);
         tripRepository.save(trip);
+    }
+
+    private Map<Long, RoutePlanWriter.LegOverride> remainingLegOverrides(
+            RouteLeg targetLeg,
+            List<RouteLeg> legs,
+            LocalDateTime etaAtTarget
+    ) {
+        Map<Long, RoutePlanWriter.LegOverride> overrides = new LinkedHashMap<>();
+        LocalDateTime eta = etaAtTarget;
+        DeliveryStop previousEnd = targetLeg.getEndStop();
+        int targetSequence = targetLeg.getLegSequence() == null ? 0 : targetLeg.getLegSequence();
+        for (RouteLeg leg : legs) {
+            int sequence = leg.getLegSequence() == null ? 0 : leg.getLegSequence();
+            if (sequence <= targetSequence) {
+                continue;
+            }
+            DeliveryStop end = leg.getEndStop();
+            if (end != null && end.getStatus() == DeliveryStopStatus.COMPLETED) {
+                previousEnd = end;
+                eta = eta.plusSeconds(zero(leg.getDurationSeconds()));
+                continue;
+            }
+            LatLng from = coords(previousEnd);
+            LatLng to = coords(end);
+            if (from == null || to == null) {
+                eta = eta.plusSeconds(zero(leg.getDurationSeconds()));
+                previousEnd = end != null ? end : previousEnd;
+                continue;
+            }
+            try {
+                DirectionsResponse directions = goongMapsClient.getDirections(from, to, true);
+                List<DirectionsResponse.Route> routes = routesOf(directions);
+                if (routes.isEmpty()) {
+                    eta = eta.plusSeconds(zero(leg.getDurationSeconds()));
+                    previousEnd = end != null ? end : previousEnd;
+                    continue;
+                }
+                DirectionsResponse.Route chosen = pickForDeadline(routes, eta, end == null ? null : end.getPlannedArrival());
+                int distance = (int) Math.max(1, chosen.getDistanceMeters());
+                int duration = (int) Math.max(1, chosen.getDurationSeconds());
+                List<Map<String, Object>> guidance = chosen.toGuidanceSteps();
+                overrides.put(leg.getId(), new RoutePlanWriter.LegOverride(
+                        distance,
+                        duration,
+                        chosen.getPolyline(),
+                        guidance.isEmpty() ? leg.getSteps() : guidance));
+                eta = eta.plusSeconds(duration);
+            } catch (ServiceUnavailableException ex) {
+                log.debug("Goong unavailable for remaining reroute leg {}: {}", leg.getId(), ex.getMessage());
+                eta = eta.plusSeconds(zero(leg.getDurationSeconds()));
+            } catch (Exception ex) {
+                log.debug("Goong failed for remaining reroute leg {}: {}", leg.getId(), ex.getMessage());
+                eta = eta.plusSeconds(zero(leg.getDurationSeconds()));
+            }
+            previousEnd = end != null ? end : previousEnd;
+        }
+        return overrides;
+    }
+
+    static DirectionsResponse.Route pickForDeadline(
+            List<DirectionsResponse.Route> routes,
+            LocalDateTime start,
+            LocalDateTime deadline
+    ) {
+        DirectionsResponse.Route recommended = routes.getFirst();
+        if (deadline == null) {
+            return recommended;
+        }
+        LocalDateTime eta = start.plusSeconds(Math.max(0, recommended.getDurationSeconds()));
+        if (!eta.isAfter(deadline)) {
+            return recommended;
+        }
+        DirectionsResponse.Route fastest = recommended;
+        for (DirectionsResponse.Route route : routes) {
+            if (route.getDurationSeconds() > 0 && route.getDurationSeconds() < fastest.getDurationSeconds()) {
+                fastest = route;
+            }
+        }
+        return fastest;
+    }
+
+    private void refreshEtas(Trip trip) {
+        GpsTracking gps = gpsTrackingRepository.findFirstByTripIdOrderByRecordedAtDescIdDesc(trip.getId()).orElse(null);
+        if (gps == null) {
+            return;
+        }
+        try {
+            etaCalculationService.recalculateAndAlert(trip, gps);
+        } catch (Exception ex) {
+            log.debug("ETA refresh after reroute failed for trip {}: {}", trip.getId(), ex.getMessage());
+        }
     }
 
     @Override
@@ -288,26 +408,112 @@ public class RerouteServiceImpl implements RerouteService {
                 .build();
     }
 
-    private LegMetrics resolveBaseline(LatLng from, LatLng to) {
-        double haversineKm = haversineKm(from.latitude(), from.longitude(), to.latitude(), to.longitude());
-        long haversineSeconds = Math.max(1, Math.round((haversineKm / FALLBACK_SPEED_KMH) * 3600));
-
+    private List<DirectionsResponse.Route> directionsRoutes(LatLng from, LatLng to, boolean alternatives) {
         try {
-            DirectionsResponse directions = goongMapsClient.getDirections(from, to);
-            if (directions != null && directions.getRoutes() != null && !directions.getRoutes().isEmpty()) {
-                DirectionsResponse.Route route = directions.getRoutes().getFirst();
-                long seconds = route.getDurationSeconds();
-                double km = route.getDistanceMeters() / 1000.0;
-                if (seconds > 0 && km > 0) {
-                    return new LegMetrics(km, seconds);
-                }
-            }
+            return routesOf(goongMapsClient.getDirections(from, to, alternatives));
         } catch (ServiceUnavailableException ex) {
-            log.debug("Goong unavailable for reroute baseline: {}", ex.getMessage());
+            log.debug("Goong unavailable for reroute: {}", ex.getMessage());
         } catch (Exception ex) {
-            log.debug("Goong failed for reroute baseline: {}", ex.getMessage());
+            log.debug("Goong failed for reroute: {}", ex.getMessage());
         }
-        return new LegMetrics(haversineKm, haversineSeconds);
+        return List.of();
+    }
+
+    private static List<DirectionsResponse.Route> routesOf(DirectionsResponse directions) {
+        if (directions == null || directions.getRoutes() == null) {
+            return List.of();
+        }
+        return directions.getRoutes().stream()
+                .filter(route -> route.getDistanceMeters() > 0 && route.getDurationSeconds() > 0)
+                .toList();
+    }
+
+    static List<ProposedRoute> fromGoong(List<DirectionsResponse.Route> routes, LocalDateTime requestedAt) {
+        DirectionsResponse.Route baselineRoute = routes.getFirst();
+        LegMetrics baseline = new LegMetrics(
+                baselineRoute.getDistanceMeters() / 1000.0,
+                baselineRoute.getDurationSeconds());
+        Set<RerouteRouteType> used = new LinkedHashSet<>();
+        List<ProposedRoute> proposed = new ArrayList<>();
+        int index = 0;
+        for (DirectionsResponse.Route route : routes) {
+            if (index >= 3) {
+                break;
+            }
+            double km = route.getDistanceMeters() / 1000.0;
+            long seconds = route.getDurationSeconds();
+            RerouteRouteType type = labelOf(km, seconds, baseline, used);
+            used.add(type);
+            proposed.add(new ProposedRoute(
+                    option(index, type, km, seconds, baseline, requestedAt),
+                    (int) route.getDistanceMeters(),
+                    (int) seconds,
+                    route.getPolyline(),
+                    route.toGuidanceSteps()));
+            index++;
+        }
+        return proposed;
+    }
+
+    static RerouteRouteType labelOf(
+            double distanceKm,
+            long durationSeconds,
+            LegMetrics baseline,
+            Set<RerouteRouteType> used
+    ) {
+        double ratio = baseline.distanceKm <= 0 ? 1.0 : distanceKm / baseline.distanceKm;
+        boolean faster = durationSeconds < baseline.durationSeconds;
+        RerouteRouteType preferred;
+        if (ratio <= BYPASS_RATIO_MAX) {
+            preferred = RerouteRouteType.BYPASS;
+        } else if (faster && ratio >= HIGHWAY_RATIO_MIN) {
+            preferred = RerouteRouteType.HIGHWAY;
+        } else {
+            preferred = RerouteRouteType.RING_ROAD;
+        }
+        if (!used.contains(preferred)) {
+            return preferred;
+        }
+        for (RerouteRouteType type : RerouteRouteType.values()) {
+            if (!used.contains(type)) {
+                return type;
+            }
+        }
+        return preferred;
+    }
+
+    private List<ProposedRoute> scaledFallback(
+            List<DirectionsResponse.Route> goongRoutes,
+            LatLng from,
+            LatLng to,
+            LocalDateTime requestedAt
+    ) {
+        LegMetrics baseline;
+        String polyline = null;
+        List<Map<String, Object>> steps = List.of();
+        if (!goongRoutes.isEmpty()) {
+            DirectionsResponse.Route first = goongRoutes.getFirst();
+            baseline = new LegMetrics(first.getDistanceMeters() / 1000.0, first.getDurationSeconds());
+            polyline = first.getPolyline();
+            steps = first.toGuidanceSteps();
+        } else {
+            double haversineKm = haversineKm(from.latitude(), from.longitude(), to.latitude(), to.longitude());
+            long haversineSeconds = Math.max(1, Math.round((haversineKm / FALLBACK_SPEED_KMH) * 3600));
+            baseline = new LegMetrics(haversineKm, haversineSeconds);
+        }
+        List<ProposedRoute> proposed = new ArrayList<>();
+        int index = 0;
+        for (RerouteOptionResponse option : buildOptions(baseline, requestedAt)) {
+            boolean first = index == 0;
+            proposed.add(new ProposedRoute(
+                    option,
+                    (int) Math.round(option.getDistanceKm() * 1000),
+                    option.getDurationMinutes() * 60,
+                    first ? polyline : null,
+                    first ? steps : List.of()));
+            index++;
+        }
+        return proposed;
     }
 
     /** Hai tuyến (đường tránh, vành đai), thêm cao tốc khi chặng đủ dài; thời gian = quãng đường / tốc độ của loại đường. */
@@ -348,7 +554,7 @@ public class RerouteServiceImpl implements RerouteService {
                 .build();
     }
 
-    private Map<String, Object> toProposalMap(RerouteProposalResponse proposal) {
+    private Map<String, Object> toProposalMap(RerouteProposalResponse proposal, List<ProposedRoute> proposed) {
         Map<String, Object> map = new HashMap<>();
         map.put("tripId", proposal.getTripId());
         map.put("requestedAt", proposal.getRequestedAt());
@@ -356,15 +562,24 @@ public class RerouteServiceImpl implements RerouteService {
         map.put("stopNumber", proposal.getStopNumber());
         map.put("isMockResult", proposal.getIsMockResult());
         List<Map<String, Object>> options = new ArrayList<>();
-        for (RerouteOptionResponse option : proposal.getOptions()) {
-            Map<String, Object> item = new HashMap<>();
-            item.put("index", option.getIndex());
-            item.put("route", option.getRoute());
-            item.put("distanceKm", option.getDistanceKm());
-            item.put("durationMinutes", option.getDurationMinutes());
-            item.put("extraMs", option.getExtraMs());
-            item.put("eta", option.getEta());
-            options.add(item);
+        for (ProposedRoute item : proposed) {
+            RerouteOptionResponse option = item.option();
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("index", option.getIndex());
+            row.put("route", option.getRoute());
+            row.put("distanceKm", option.getDistanceKm());
+            row.put("durationMinutes", option.getDurationMinutes());
+            row.put("extraMs", option.getExtraMs());
+            row.put("eta", option.getEta());
+            row.put("distanceMeters", item.distanceMeters());
+            row.put("durationSeconds", item.durationSeconds());
+            if (item.polyline() != null) {
+                row.put("polyline", item.polyline());
+            }
+            if (item.steps() != null && !item.steps().isEmpty()) {
+                row.put("steps", item.steps());
+            }
+            options.add(row);
         }
         map.put("options", options);
         return map;
@@ -386,28 +601,26 @@ public class RerouteServiceImpl implements RerouteService {
 
     private DirectionsResponse.Route refreshDirections(Trip trip, RouteLeg targetLeg) {
         DeliveryStop end = targetLeg.getEndStop();
-        if (end == null || end.getLatitude() == null || end.getLongitude() == null) {
+        LatLng to = coords(end);
+        if (to == null) {
             return null;
         }
         GpsTracking gps = gpsTrackingRepository.findFirstByTripIdOrderByRecordedAtDescIdDesc(trip.getId()).orElse(null);
         if (gps == null || gps.getLatitude() == null || gps.getLongitude() == null) {
             return null;
         }
-        try {
-            DirectionsResponse directions = goongMapsClient.getDirections(
-                    new LatLng(gps.getLatitude().doubleValue(), gps.getLongitude().doubleValue()),
-                    new LatLng(end.getLatitude().doubleValue(), end.getLongitude().doubleValue()));
-            if (directions == null || directions.getRoutes() == null || directions.getRoutes().isEmpty()) {
-                return null;
-            }
-            return directions.getRoutes().getFirst();
-        } catch (ServiceUnavailableException ex) {
-            log.debug("Goong unavailable when refreshing reroute geometry: {}", ex.getMessage());
-            return null;
-        } catch (Exception ex) {
-            log.debug("Goong failed when refreshing reroute geometry: {}", ex.getMessage());
+        List<DirectionsResponse.Route> routes = directionsRoutes(
+                new LatLng(gps.getLatitude().doubleValue(), gps.getLongitude().doubleValue()),
+                to,
+                false);
+        return routes.isEmpty() ? null : routes.getFirst();
+    }
+
+    private LatLng coords(DeliveryStop stop) {
+        if (stop == null || stop.getLatitude() == null || stop.getLongitude() == null) {
             return null;
         }
+        return new LatLng(stop.getLatitude().doubleValue(), stop.getLongitude().doubleValue());
     }
 
     private double haversineKm(double lat1, double lng1, double lat2, double lng2) {
@@ -446,6 +659,63 @@ public class RerouteServiceImpl implements RerouteService {
         return value != null ? Long.parseLong(String.valueOf(value)) : null;
     }
 
+    private int metersOf(Map<String, Object> selected, Integer fallback) {
+        Integer meters = intVal(selected.get("distanceMeters"));
+        if (meters != null && meters > 0) {
+            return meters;
+        }
+        Double km = doubleVal(selected.get("distanceKm"));
+        if (km != null) {
+            return (int) Math.round(km * 1000);
+        }
+        return zero(fallback);
+    }
+
+    private int secondsOf(Map<String, Object> selected, Integer fallback) {
+        Integer seconds = intVal(selected.get("durationSeconds"));
+        if (seconds != null && seconds > 0) {
+            return seconds;
+        }
+        Integer minutes = intVal(selected.get("durationMinutes"));
+        if (minutes != null) {
+            return minutes * 60;
+        }
+        return zero(fallback);
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> stepsVal(Object value) {
+        if (!(value instanceof List<?> list) || list.isEmpty()) {
+            return null;
+        }
+        List<Map<String, Object>> steps = new ArrayList<>();
+        for (Object item : list) {
+            if (item instanceof Map<?, ?> map) {
+                Map<String, Object> copy = new LinkedHashMap<>();
+                for (Map.Entry<?, ?> entry : map.entrySet()) {
+                    if (entry.getKey() != null) {
+                        copy.put(String.valueOf(entry.getKey()), entry.getValue());
+                    }
+                }
+                steps.add(copy);
+            }
+        }
+        return steps.isEmpty() ? null : steps;
+    }
+
+    private static int zero(Integer value) {
+        return value == null ? 0 : value;
+    }
+
     record LegMetrics(double distanceKm, long durationSeconds) {
+    }
+
+    record ProposedRoute(
+            RerouteOptionResponse option,
+            int distanceMeters,
+            int durationSeconds,
+            String polyline,
+            List<Map<String, Object>> steps
+    ) {
     }
 }

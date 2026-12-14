@@ -1,4 +1,5 @@
 package fu.se184491.loadmaster_be.service.trip;
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.service.vehicle.VehicleDepartureEligibility;
 import fu.se184491.loadmaster_be.service.trip.impl.TripServiceImpl;
 import fu.se184491.loadmaster_be.repository.trip.*;
@@ -36,12 +37,12 @@ class TripVehiclePresenceAdmissionTest {
  @InjectMocks TripServiceImpl create;
  @InjectMocks TripLifecycleService edit;
  @BeforeEach void fixture(){
-  var company=Company.builder().id(1L).build();when(current.getCurrentUser()).thenReturn(User.builder().id(7L).company(company).build());
-  var warehouse=CompanyWarehouse.builder().id(101L).company(company).isActive(true).latitude(BigDecimal.ONE).longitude(BigDecimal.ONE).build();
+  var company=Company.builder().id(1L).build();when(current.getCurrentUser()).thenReturn(User.builder().region(Region.I).id(7L).company(company).build());
+  var warehouse=CompanyWarehouse.builder().region(Region.I).id(101L).company(company).isActive(true).latitude(BigDecimal.ONE).longitude(BigDecimal.ONE).build();
   when(warehouses.findByIdAndCompanyId(101L,1L)).thenReturn(Optional.of(warehouse));
-  when(trips.findByIdAndCompanyIdForUpdate(10L,1L)).thenReturn(Optional.of(Trip.builder().id(10L).company(company).originWarehouse(warehouse).vehicle(Vehicle.builder().id(1L).build()).status(TripStatus.DRAFT).build()));
+  when(trips.findByIdAndCompanyIdForUpdate(10L,1L)).thenReturn(Optional.of(Trip.builder().region(Region.I).id(10L).company(company).originWarehouse(warehouse).vehicle(Vehicle.builder().id(1L).build()).status(TripStatus.DRAFT).build()));
  }
- @Test void createCallsTheSharedResolverWithPrincipalCompany(){when(eligibility.requireLocked(1,101L,3,null)).thenThrow(new AppException(ErrorCode.VEHICLE_DEPARTURE_INELIGIBLE));assertThrows(AppException.class,()->create.createTrip(new TripCreateRequest("Synthetic",java.time.LocalDateTime.now(),3L,null,101L)));verify(eligibility).requireLocked(1,101L,3,null);verify(trips,never()).save(any());}
+ @Test void createCallsTheSharedResolverWithPrincipalCompany(){when(eligibility.requireLocked(1,101L,3,null)).thenThrow(new AppException(ErrorCode.VEHICLE_DEPARTURE_INELIGIBLE));assertThrows(AppException.class,()->create.createTrip(new TripCreateRequest("Synthetic",java.time.LocalDateTime.now(),3L,null,101L,101L)));verify(eligibility).requireLocked(1,101L,3,null);verify(trips,never()).save(any());}
  @Test void warehouseOnlyPatchRevalidatesExistingVehicle(){when(eligibility.requireLocked(1,102L,1,10L)).thenThrow(new AppException(ErrorCode.VEHICLE_DEPARTURE_INELIGIBLE));assertThrows(AppException.class,()->edit.updateTrip(10L,new TripUpdateRequest(null,null,null,null,null,102L)));verify(eligibility).requireLocked(1,102L,1,10L);verify(trips,never()).save(any());}
  @Test void unchangedVehicleStillCannotBypassEligibility(){when(eligibility.requireLocked(1,101L,1,10L)).thenThrow(new AppException(ErrorCode.VEHICLE_DEPARTURE_INELIGIBLE));assertThrows(AppException.class,()->edit.updateTrip(10L,new TripUpdateRequest(null,null,1L,null,null,null)));verify(eligibility).requireLocked(1,101L,1,10L);verify(trips,never()).save(any());}
 }

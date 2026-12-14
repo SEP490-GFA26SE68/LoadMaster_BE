@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.service.account;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import fu.se184491.loadmaster_be.client.BrevoClient;
 import fu.se184491.loadmaster_be.client.KeycloakAdminClient;
 import fu.se184491.loadmaster_be.client.KeycloakPasswordVerifier;
@@ -7,9 +8,11 @@ import fu.se184491.loadmaster_be.constant.account.UserRole;
 import fu.se184491.loadmaster_be.constant.account.UserStatus;
 import fu.se184491.loadmaster_be.constant.billing.SubscriptionStatus;
 import fu.se184491.loadmaster_be.constant.company.AgreementStatus;
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.dto.PageResponse;
 import fu.se184491.loadmaster_be.dto.request.account.ChangeMyPasswordRequest;
 import fu.se184491.loadmaster_be.dto.request.account.CreateUserRequest;
+import fu.se184491.loadmaster_be.dto.request.account.UpdateMyProfileRequest;
 import fu.se184491.loadmaster_be.dto.request.account.UpdateUserRequest;
 import fu.se184491.loadmaster_be.dto.request.account.UpdateUserStatusRequest;
 import fu.se184491.loadmaster_be.dto.response.account.CreateUserResponse;
@@ -18,13 +21,13 @@ import fu.se184491.loadmaster_be.dto.response.account.UserListItemResponse;
 import fu.se184491.loadmaster_be.dto.response.account.UserProfileResponse;
 import fu.se184491.loadmaster_be.entity.account.User;
 import fu.se184491.loadmaster_be.entity.billing.CompanySubscription;
+import fu.se184491.loadmaster_be.entity.common.AuditLog;
 import fu.se184491.loadmaster_be.entity.company.Company;
 import fu.se184491.loadmaster_be.entity.company.CompanyAgreement;
 import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
 import fu.se184491.loadmaster_be.helpers.TemporaryPasswordGenerator;
-import fu.se184491.loadmaster_be.entity.common.AuditLog;
 import fu.se184491.loadmaster_be.repository.account.UserRepository;
 import fu.se184491.loadmaster_be.repository.billing.CompanySubscriptionRepository;
 import fu.se184491.loadmaster_be.repository.common.AuditLogRepository;
@@ -46,8 +49,6 @@ import org.springframework.security.oauth2.jwt.Jwt;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -62,7 +63,9 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -109,6 +112,25 @@ class UserServiceImplTest {
     private User targetEmployeeInCompany10;
     private User targetEmployeeInCompany99;
 
+    @Test
+    void profileExposesTheSignedInUsersWorkRegion() {
+        var jwt = Jwt.withTokenValue("test").header("alg", "none").subject("kc-100").build();
+        targetEmployeeInCompany10.setRegion(Region.II);
+        when(userRepository.findByKeycloakId("kc-100")).thenReturn(Optional.of(targetEmployeeInCompany10));
+
+        var mapper = new ObjectMapper();
+        var json = mapper.valueToTree(userService.getUserProfile(jwt));
+        assertEquals("II", json.path("region").asText());
+
+        targetEmployeeInCompany10.setUserRoleType(UserRole.MANAGER);
+        var manager = mapper.valueToTree(userService.getUserProfile(jwt));
+        assertTrue(manager.path("region").isNull() || manager.path("region").isMissingNode());
+        assertEquals(Region.II, targetEmployeeInCompany10.getRegion());
+        targetEmployeeInCompany10.setRegion(null);
+        var unassigned = mapper.valueToTree(userService.getUserProfile(jwt));
+        assertTrue(unassigned.path("region").isNull() || unassigned.path("region").isMissingNode());
+    }
+
     @BeforeEach
     void setUp() {
         company10 = Company.builder()
@@ -154,6 +176,7 @@ class UserServiceImplTest {
                 .phoneNumber("0901111111")
                 .company(company10)
                 .userRoleType(UserRole.DRIVER)
+                .region(Region.I)
                 .status(UserStatus.ACTIVE)
                 .build();
 
@@ -190,7 +213,7 @@ class UserServiceImplTest {
                 "Acme Dispatcher",
                 "0908888888",
                 10L,
-                UserRole.DISPATCHER
+                UserRole.DISPATCHER, Region.I
         );
 
         CreateUserResponse createRes = userService.createUser(createReq);
@@ -351,7 +374,7 @@ class UserServiceImplTest {
                 "Acme Dispatcher",
                 "0908888888",
                 10L,
-                UserRole.DISPATCHER
+                UserRole.DISPATCHER, Region.I
         );
 
         CreateUserResponse response = userService.createUser(request);
@@ -377,7 +400,7 @@ class UserServiceImplTest {
                 "Other Dispatcher",
                 "0908888888",
                 99L,
-                UserRole.DISPATCHER
+                UserRole.DISPATCHER, Region.I
         );
 
         AppException ex = assertThrows(AppException.class, () -> userService.createUser(request));
@@ -421,7 +444,7 @@ class UserServiceImplTest {
                 "Acme Dispatcher",
                 "0908888888",
                 10L,
-                UserRole.DISPATCHER
+                UserRole.DISPATCHER, Region.I
         );
 
         AppException ex = assertThrows(AppException.class, () -> userService.createUser(request));
@@ -441,6 +464,83 @@ class UserServiceImplTest {
 
         assertNotNull(result);
         assertEquals(1, result.getData().size());
+    }
+
+    @Test
+    void managerCannotBeAssignedARegionEvenIfAnOldClientSendsOne() {
+        targetEmployeeInCompany10.setUserRoleType(UserRole.MANAGER);
+        targetEmployeeInCompany10.setRegion(null);
+        when(currentUserService.getCurrentUser()).thenReturn(companyAdminCaller);
+        when(userRepository.findById(100L)).thenReturn(Optional.of(targetEmployeeInCompany10));
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        var response = userService.updateUser(100L, new UpdateUserRequest(
+                "Old Driver", "0901111111", UserRole.MANAGER, null, targetEmployeeInCompany10.getEmail(), Region.II));
+
+        assertEquals(null, response.region());
+        assertEquals(null, targetEmployeeInCompany10.getRegion());
+        assertEquals(UserRole.MANAGER, response.userRoleType());
+        verifyNoInteractions(keycloakAdminClient, brevoClient, temporaryPasswordGenerator);
+    }
+
+    @Test
+    void managerCreationDiscardsRegionAndOperationalRolesRequireOne() {
+        when(currentUserService.getCurrentUser()).thenReturn(companyAdminCaller);
+        var manager = new CreateUserRequest("manager@acme.vn", "Manager", null, 10L, UserRole.MANAGER, Region.I);
+        assertEquals(null, manager.region());
+        assertTrue(manager.isRegionValid());
+        for (var role : List.of(UserRole.DRIVER, UserRole.DISPATCHER, UserRole.WAREHOUSE_WORKER)) {
+            var request = new CreateUserRequest("staff@acme.vn", "Staff", null, 10L, role);
+            assertFalse(request.isRegionValid());
+            var error = assertThrows(AppException.class, () -> userService.createUser(request));
+            assertEquals(ErrorCode.INVALID_INPUT, error.getErrorCode());
+        }
+        verifyNoInteractions(keycloakAdminClient, brevoClient);
+    }
+
+    @Test
+    void changingFromManagerRequiresExplicitRegionEvenForLegacyManagers() {
+        targetEmployeeInCompany10.setUserRoleType(UserRole.MANAGER);
+        targetEmployeeInCompany10.setRegion(Region.III);
+        when(currentUserService.getCurrentUser()).thenReturn(companyAdminCaller);
+        when(userRepository.findById(100L)).thenReturn(Optional.of(targetEmployeeInCompany10));
+        for (var role : List.of(UserRole.DRIVER, UserRole.DISPATCHER, UserRole.WAREHOUSE_WORKER)) {
+            var request = new UpdateUserRequest("Staff", null, role);
+            var error = assertThrows(AppException.class, () -> userService.updateUser(100L, request));
+            assertEquals(ErrorCode.INVALID_INPUT, error.getErrorCode());
+        }
+        verify(userRepository, never()).save(any(User.class));
+    }
+
+    @Test
+    void promotionToManagerClearsTheOldOperationalRegion() {
+        when(currentUserService.getCurrentUser()).thenReturn(companyAdminCaller);
+        when(userRepository.findById(100L)).thenReturn(Optional.of(targetEmployeeInCompany10));
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+        var result = userService.updateUser(100L, new UpdateUserRequest("Manager", null, UserRole.MANAGER));
+        assertEquals(null, result.region());
+        assertEquals(null, targetEmployeeInCompany10.getRegion());
+    }
+
+    @Test
+    void changingAnEmployeesRegionAndOmittingItOnLaterEditsPreservesTheNewRegion() {
+        targetEmployeeInCompany10.setRegion(Region.I);
+        when(currentUserService.getCurrentUser()).thenReturn(companyAdminCaller);
+        when(userRepository.findById(100L)).thenReturn(Optional.of(targetEmployeeInCompany10));
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+        userService.updateUser(100L, new UpdateUserRequest("Driver", "0901111111", UserRole.DRIVER, null, null, Region.IV));
+        var result = userService.updateUser(100L, new UpdateUserRequest("Driver", "0901111111", UserRole.DRIVER));
+        assertEquals(Region.IV, result.region());
+    }
+
+    @Test
+    void regionUpdateCannotCrossCompanies() {
+        when(currentUserService.getCurrentUser()).thenReturn(companyAdminCaller);
+        when(userRepository.findById(200L)).thenReturn(Optional.of(targetEmployeeInCompany99));
+        var change = new UpdateUserRequest("Other Driver", "0902222222", UserRole.DRIVER, null, null, Region.II);
+        var error = assertThrows(AppException.class, () -> userService.updateUser(200L, change));
+        assertEquals(ErrorCode.UNAUTHORIZED, error.getErrorCode());
+        verify(userRepository, never()).save(any());
     }
 
     @Test
@@ -786,7 +886,7 @@ class UserServiceImplTest {
         });
 
         userService.createUser(new CreateUserRequest(
-                "dispatcher@acme.vn", "Acme Dispatcher", "0908888888", 10L, UserRole.DISPATCHER));
+                "dispatcher@acme.vn", "Acme Dispatcher", "0908888888", 10L, UserRole.DISPATCHER, Region.I));
 
         AuditLog created = savedAuditLog();
         assertEquals("USER_CREATED", created.getActionType());
@@ -799,7 +899,7 @@ class UserServiceImplTest {
         userService.deleteUser(100L);
 
         ArgumentCaptor<AuditLog> captor = ArgumentCaptor.forClass(AuditLog.class);
-        verify(auditLogRepository, org.mockito.Mockito.times(2)).save(captor.capture());
+        verify(auditLogRepository, times(2)).save(captor.capture());
         AuditLog deleted = captor.getAllValues().get(1);
         assertEquals("USER_DELETED", deleted.getActionType());
         assertEquals(10L, deleted.getCompanyId());
@@ -995,8 +1095,8 @@ class UserServiceImplTest {
                 .build();
         when(userRepository.findByKeycloakId("kc-driver-1")).thenReturn(Optional.of(user));
 
-        fu.se184491.loadmaster_be.dto.request.account.UpdateMyProfileRequest request =
-                new fu.se184491.loadmaster_be.dto.request.account.UpdateMyProfileRequest("Tên Mới", "0911222333");
+        UpdateMyProfileRequest request =
+                new UpdateMyProfileRequest("Tên Mới", "0911222333");
         UserProfileResponse response = userService.updateMyProfile(jwt, request);
 
         assertEquals("Tên Mới", user.getFullName());

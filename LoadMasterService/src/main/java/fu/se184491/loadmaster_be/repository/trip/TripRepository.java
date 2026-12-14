@@ -27,6 +27,11 @@ public interface TripRepository extends
 
     List<Trip> findByCompanyId(Long companyId);
 
+    @Query("select distinct t.driver.id from Trip t where t.company.id = :companyId " +
+            "and t.driver is not null and t.status in :statuses")
+    List<Long> findAssignedDriverIds(@Param("companyId") Long companyId,
+                                     @Param("statuses") Collection<TripStatus> statuses);
+
     List<Trip> findByCompanyIdAndStatus(Long companyId, TripStatus status);
 
     List<Trip> findByCompanyIdAndStatusAndCompletedAtGreaterThanEqualAndCompletedAtLessThan(

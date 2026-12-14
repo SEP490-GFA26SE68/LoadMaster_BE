@@ -35,6 +35,18 @@ public class CargoPackage {
     @Column(name = "package_code", length = 100, unique = true)
     private String packageCode;
 
+    /** Mã kiện gốc lúc tạo/nhập; các kiện sinh từ cùng quantity chia sẻ mã này. */
+    @Column(name = "source_package_code", length = 100)
+    private String sourcePackageCode;
+
+    /** Mã kiện phía khách; được trùng. Mã quét/soạn là {@link #packageCode}. */
+    @Column(name = "customer_package_code", length = 100)
+    private String customerPackageCode;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "requirement_destination_id")
+    private fu.se184491.loadmaster_be.entity.planning.DeliveryRequirementDestination requirementDestination;
+
     @Column(name = "package_name", length = 150)
     private String packageName;
 
@@ -110,6 +122,11 @@ public class CargoPackage {
         }
         if (this.status == null) {
             this.status = PackageStatus.PENDING;
+        }
+        if ((this.sourcePackageCode == null || this.sourcePackageCode.isBlank())
+                && this.packageCode != null
+                && !this.packageCode.isBlank()) {
+            this.sourcePackageCode = this.packageCode;
         }
     }
 }

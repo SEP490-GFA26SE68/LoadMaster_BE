@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.commitment;
 
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.constant.account.UserRole;
 import fu.se184491.loadmaster_be.constant.account.UserStatus;
 import fu.se184491.loadmaster_be.constant.cargo.PackageStatus;
@@ -186,8 +187,9 @@ class CommitmentF07DispatchTest {
         VehiclePresenceStore store = mock(VehiclePresenceStore.class);
         VehicleDepartureEligibility eligibility = new VehicleDepartureEligibility(store, vehicleRepository, tripRepository,
                 currentUserService);
-        when(store.warehouse(4L, 1L)).thenReturn(true);
-        when(store.lockVehicle(3L, 1L)).thenReturn(Map.of("status", "AVAILABLE"));
+        when(currentUserService.getCurrentUser()).thenReturn(User.builder().region(Region.I).build());
+        when(store.warehouseInRegion(4L, 1L, Region.I)).thenReturn(true);
+        when(store.lockVehicle(3L, 1L)).thenReturn(Map.of("status", "AVAILABLE", "region", "I"));
         when(store.lockWarehouse(4L, 1L)).thenReturn(true);
         when(store.presence(3L, 1L)).thenReturn(new VehiclePresenceStore.Presence(3L, 1L, 4L, "AT_WAREHOUSE",
                 Instant.now(), 9L, "Kho", 1L));
@@ -202,42 +204,89 @@ class CommitmentF07DispatchTest {
     @Test
     @DisplayName("TC-F07-06 – the selected driver must have the DRIVER role (USER_IS_NOT_DRIVER) and no trip is created")
     void tcF07_06_nonDriverCannotBeAssigned() {
-        User dispatcher = User.builder().id(9L).company(company).build();
+        User dispatcher = User.builder().id(9L).company(company).region(Region.I).build();
         when(currentUserService.getCurrentUser()).thenReturn(dispatcher);
         when(companyWarehouseRepository.findByIdAndCompanyId(4L, 1L)).thenReturn(Optional.of(CompanyWarehouse.builder()
-                .id(4L).company(company).warehouseName("Kho Thủ Đức").latitude(new BigDecimal("10.85"))
+                .id(4L).company(company).region(Region.I).warehouseName("Kho Thủ Đức").latitude(new BigDecimal("10.85"))
                 .longitude(new BigDecimal("106.77")).build()));
-        when(vehicleEligibility.requireLocked(1L, 4L, 3L, null)).thenReturn(Vehicle.builder().id(3L).build());
-        when(userRepository.findById(8L)).thenReturn(Optional.of(User.builder().id(8L).company(company)
+        when(vehicleEligibility.requireLocked(1L, 4L, 3L, null)).thenReturn(Vehicle.builder().region(Region.I).id(3L).build());
+        when(userRepository.lockForAssignment(8L, 1L)).thenReturn(Optional.of(User.builder().id(8L).company(company)
                 .userRoleType(UserRole.WAREHOUSE_WORKER).status(UserStatus.ACTIVE).build()));
 
         AppException error = assertThrows(AppException.class, () -> service.createTrip(
-                new TripCreateRequest("Chuyến Q7", LocalDateTime.now().plusHours(2), 3L, 8L, 4L)));
+                new TripCreateRequest("Chuyến Q7", LocalDateTime.now().plusHours(2), 3L, 8L, 4L, 4L)));
 
         assertEquals(ErrorCode.USER_IS_NOT_DRIVER, error.getErrorCode());
         verify(tripRepository, never()).save(any());
     }
 
     @Test
+    void dispatcherOnlySeesDriversInOwnWorkRegion() {
+        when(currentUserService.getCurrentUser()).thenReturn(User.builder().company(company)
+                .userRoleType(UserRole.DISPATCHER).region(Region.II).build());
+        when(userRepository.findByCompanyIdAndUserRoleTypeAndStatus(1L, UserRole.DRIVER, UserStatus.ACTIVE))
+                .thenReturn(List.of(User.builder().id(1L).region(Region.I).build(),
+                        User.builder().id(2L).region(Region.II).build(), User.builder().id(3L).build()));
+        assertEquals(List.of(2L), service.getDrivers().stream().map(d -> d.id()).toList());
+    }
+
+    @Test
+    void cannotDirectlyAssignDriverFromAnotherRegion() {
+        var driver = User.builder().id(8L).company(company).userRoleType(UserRole.DRIVER)
+                .status(UserStatus.ACTIVE).region(Region.I).build();
+        when(currentUserService.getCurrentUser()).thenReturn(User.builder().id(9L).company(company).region(Region.II).build());
+        when(companyWarehouseRepository.findByIdAndCompanyId(4L, 1L)).thenReturn(Optional.of(CompanyWarehouse.builder()
+                .id(4L).company(company).region(Region.II).latitude(BigDecimal.ONE).longitude(BigDecimal.TEN).build()));
+        when(vehicleEligibility.requireLocked(1L, 4L, 3L, null)).thenReturn(Vehicle.builder().region(Region.II).id(3L).build());
+        when(userRepository.lockForAssignment(8L, 1L)).thenReturn(Optional.of(driver));
+        var failure = assertThrows(AppException.class, () -> service.createTrip(
+                new TripCreateRequest("Chuyến mới", LocalDateTime.now().plusHours(2), 3L, 8L, 4L, 4L)));
+        assertEquals("DRIVER_REGION_MISMATCH", failure.getErrorCode().name());
+        verify(tripRepository, never()).save(any());
+    }
+
+    @Test
+    void cannotAssignDriverAlreadyOnDraftEvenWithDifferentDepartureDates() {
+        User driver = User.builder().id(8L).company(company).userRoleType(UserRole.DRIVER).status(UserStatus.ACTIVE).build();
+        when(currentUserService.getCurrentUser()).thenReturn(User.builder().id(9L).company(company).region(Region.I).build());
+        when(companyWarehouseRepository.findByIdAndCompanyId(4L, 1L)).thenReturn(Optional.of(CompanyWarehouse.builder()
+                .id(4L).company(company).region(Region.I).latitude(BigDecimal.ONE).longitude(BigDecimal.TEN).build()));
+        when(vehicleEligibility.requireLocked(1L, 4L, 3L, null)).thenReturn(Vehicle.builder().region(Region.I).id(3L).build());
+        when(userRepository.lockForAssignment(8L, 1L)).thenReturn(Optional.of(driver));
+        when(tripRepository.findByDriver_IdAndCompany_IdOrderByDepartureTimeDesc(8L, 1L))
+                .thenReturn(List.of(Trip.builder().driver(driver).status(TripStatus.DRAFT)
+                        .departureTime(LocalDateTime.now().plusDays(1)).build()));
+        var failure = assertThrows(AppException.class, () -> service.createTrip(
+                new TripCreateRequest("Chuyến sau", LocalDateTime.now().plusDays(2), 3L, 8L, 4L, 4L)));
+        assertEquals("DRIVER_TRIP_UNFINISHED", failure.getErrorCode().name());
+        verify(tripRepository, never()).save(any());
+    }
+
+    @Test
     @DisplayName("TC-F07-07 – an eligible vehicle and an active driver give a new DRAFT trip starting at the warehouse")
     void tcF07_07_eligibleVehicleAndDriverCreateDraftTrip() {
-        User dispatcher = User.builder().id(9L).company(company).build();
-        User driver = User.builder().id(8L).company(company).fullName("Tài xế A")
+        User dispatcher = User.builder().id(9L).company(company).region(Region.I).build();
+        User driver = User.builder().id(8L).company(company).region(Region.I).fullName("Tài xế A")
                 .userRoleType(UserRole.DRIVER).status(UserStatus.ACTIVE).build();
         when(currentUserService.getCurrentUser()).thenReturn(dispatcher);
         when(companyWarehouseRepository.findByIdAndCompanyId(4L, 1L)).thenReturn(Optional.of(CompanyWarehouse.builder()
-                .id(4L).company(company).warehouseName("Kho Thủ Đức").latitude(new BigDecimal("10.85"))
+                .id(4L).company(company).region(Region.I).warehouseName("Kho Thủ Đức").latitude(new BigDecimal("10.85"))
                 .longitude(new BigDecimal("106.77")).build()));
-        when(vehicleEligibility.requireLocked(1L, 4L, 3L, null)).thenReturn(Vehicle.builder().id(3L).name("Xe 5 tấn").build());
-        when(userRepository.findById(8L)).thenReturn(Optional.of(driver));
+        when(vehicleEligibility.requireLocked(1L, 4L, 3L, null)).thenReturn(Vehicle.builder().region(Region.I).id(3L).name("Xe 5 tấn").build());
+        when(companyWarehouseRepository.findByIdAndCompanyId(8L, 1L)).thenReturn(Optional.of(CompanyWarehouse.builder()
+                .id(8L).company(company).region(Region.III).warehouseName("Kho đích")
+                .latitude(BigDecimal.ONE).longitude(BigDecimal.TEN).build()));
+        when(userRepository.lockForAssignment(8L, 1L)).thenReturn(Optional.of(driver));
         when(tripRepository.save(any(Trip.class))).thenAnswer(call -> call.getArgument(0));
 
-        service.createTrip(new TripCreateRequest(" Chuyến Q7 ", LocalDateTime.now().plusHours(2), 3L, 8L, 4L));
+        service.createTrip(new TripCreateRequest(" Chuyến Q7 ", LocalDateTime.now().plusHours(2), 3L, 8L, 4L, 8L));
 
         ArgumentCaptor<Trip> saved = ArgumentCaptor.forClass(Trip.class);
         verify(tripRepository).save(saved.capture());
         assertEquals(TripStatus.DRAFT, saved.getValue().getStatus());
         assertEquals("Chuyến Q7", saved.getValue().getTripName());
+        assertEquals(Region.I, saved.getValue().getRegion());
+        assertEquals(Region.III, saved.getValue().getDestinationWarehouse().getRegion());
         assertSame(driver, saved.getValue().getDriver());
         assertEquals(0, new BigDecimal("10.85").compareTo(saved.getValue().getOriginLatitude()));
         assertTrue(saved.getValue().getTripCode().startsWith("TRIP-"));

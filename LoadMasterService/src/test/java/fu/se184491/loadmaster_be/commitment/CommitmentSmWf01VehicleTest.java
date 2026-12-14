@@ -1,5 +1,7 @@
 package fu.se184491.loadmaster_be.commitment;
 
+import fu.se184491.loadmaster_be.entity.account.User;
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.constant.vehicle.VehicleStatus;
 import fu.se184491.loadmaster_be.dto.response.vehicle.VehicleResponse;
@@ -58,11 +60,12 @@ class CommitmentSmWf01VehicleTest {
 
     @BeforeEach
     void setUp() {
-        vehicle = Vehicle.builder().id(3L).name("Xe 5 tấn").licensePlate("51C-123.45")
+        vehicle = Vehicle.builder().region(Region.I).id(3L).name("Xe 5 tấn").licensePlate("51C-123.45")
                 .company(Company.builder().id(1L).companyName("LM Logistics").build())
                 .vehicleType(VehicleType.builder().id(2L).name("Thùng 6 m").build())
                 .status(VehicleStatus.AVAILABLE).build();
         when(currentUserService.getCurrentCompanyId()).thenReturn(1L);
+        when(currentUserService.getCurrentUser()).thenReturn(User.builder().company(vehicle.getCompany()).region(Region.I).build());
         when(vehicleRepository.findByIdAndCompanyId(3L, 1L)).thenReturn(Optional.of(vehicle));
     }
 

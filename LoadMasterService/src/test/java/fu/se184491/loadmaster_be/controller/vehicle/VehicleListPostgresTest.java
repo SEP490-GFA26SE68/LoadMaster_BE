@@ -1,4 +1,5 @@
 package fu.se184491.loadmaster_be.controller.vehicle;
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.repository.vehicle.*;
 import fu.se184491.loadmaster_be.repository.trip.TripRepository;
 import fu.se184491.loadmaster_be.service.vehicle.Impl.VehicleServiceImpl;
@@ -94,7 +95,7 @@ class VehicleListPostgresTest {
     if (token.getToken().getSubject().equals("no-company")) return User.builder().status(UserStatus.ACTIVE).build();
     var company=new fu.se184491.loadmaster_be.entity.company.Company();
     company.setId(token.getToken().getSubject().equals("company-b")?2L:1L);
-    return User.builder().company(company).status(UserStatus.ACTIVE).build();
+    return User.builder().company(company).region(Region.I).status(UserStatus.ACTIVE).build();
    });
    when(p.getCurrentCompanyId()).thenAnswer(a->{
     var token=(JwtAuthenticationToken)SecurityContextHolder.getContext().getAuthentication();
@@ -116,8 +117,8 @@ class VehicleListPostgresTest {
   sql.update("INSERT INTO companies(id,company_code,company_name,tax_code,billing_email,status) VALUES(1,'C1','Fixture A','T1','one@example.test','ACTIVE'),(2,'C2','Fixture B','T2','two@example.test','ACTIVE')");
   sql.update("INSERT INTO users(id,company_id,keycloak_id,email,full_name,user_role_type,status,created_at,updated_at) VALUES(8,1,'fixture','fixture@example.test','Fixture','DISPATCHER','ACTIVE','2026-11-12 00:00:00','2026-11-12 00:00:00')");
   for(int i=1;i<=3;i++)sql.update("INSERT INTO vehicle_types(id,company_id,name,inner_length,inner_width,inner_height,max_payload_kg,max_cog_offset_ratio,hazardous_capable) VALUES(?,?,?,400,200,200,2000,0.15,false)",i,i==3?2:1,i==2?"Cold":"Box");
-  for(int i=1;i<=100;i++)sql.update("INSERT INTO vehicles(id,company_id,vehicle_type_id,name,license_plate,status) VALUES(?,1,?,?,?,?)",i,i%2==0?2:1,i==90?"Target truck":i==10||i==11?"Same name":"Vehicle "+String.format("%03d",i),"PLATE-"+String.format("%03d",i),i==76||i==77?"MAINTENANCE":i==78?"RETIRED":i==4?"IN_TRIP":"AVAILABLE");
-  sql.update("INSERT INTO vehicles(id,company_id,vehicle_type_id,name,license_plate,status) VALUES(101,2,3,'Foreign truck','FOREIGN','MAINTENANCE')");
+  for(int i=1;i<=100;i++)sql.update("INSERT INTO vehicles(id,company_id,vehicle_type_id,name,license_plate,status,region) VALUES(?,1,?,?,?,?,'I')",i,i%2==0?2:1,i==90?"Target truck":i==10||i==11?"Same name":"Vehicle "+String.format("%03d",i),"PLATE-"+String.format("%03d",i),i==76||i==77?"MAINTENANCE":i==78?"RETIRED":i==4?"IN_TRIP":"AVAILABLE");
+  sql.update("INSERT INTO vehicles(id,company_id,vehicle_type_id,name,license_plate,status,region) VALUES(101,2,3,'Foreign truck','FOREIGN','MAINTENANCE','I')");
   trip(1,1,"LOADING");trip(2,2,"IN_TRANSIT");trip(3,1,"IN_TRANSIT");trip(4,76,"LOADING");trip(5,78,"IN_TRANSIT");
   sql.queryForObject("SELECT setval(pg_get_serial_sequence('vehicles','id'),101,true)",Long.class);
   trip(6,5,"DRAFT");trip(7,6,"PLANNED");trip(8,7,"DELIVERED");trip(9,8,"CANCELLED");
