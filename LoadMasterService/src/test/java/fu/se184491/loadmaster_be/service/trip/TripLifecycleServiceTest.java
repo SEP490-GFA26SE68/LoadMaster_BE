@@ -1,9 +1,12 @@
 package fu.se184491.loadmaster_be.service.trip;
 
+import fu.se184491.loadmaster_be.constant.account.UserRole;
+import fu.se184491.loadmaster_be.constant.account.UserStatus;
 import fu.se184491.loadmaster_be.constant.cargo.PackageStatus;
 import fu.se184491.loadmaster_be.constant.optimization.LoadingExecutionStatus;
 import fu.se184491.loadmaster_be.constant.planning.DeliveryRequirementStatus;
 import fu.se184491.loadmaster_be.constant.trip.DeliveryStopStatus;
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.entity.common.AuditLog;
 import fu.se184491.loadmaster_be.repository.monitoring.TripExceptionRepository;
@@ -84,17 +87,50 @@ class TripLifecycleServiceTest {
             return vehicleRepository.findById(id).orElseGet(() -> trip.getVehicle());
         });
         Company company = Company.builder().id(1L).build();
-        User dispatcher = User.builder().id(7L).company(company).build();
-        trip = Trip.builder()
+        User dispatcher = User.builder().id(7L).company(company).region(Region.I).build();
+        trip = Trip.builder().region(Region.I)
                 .id(10L)
                 .company(company)
-                .vehicle(Vehicle.builder().id(3L).build())
+                .vehicle(Vehicle.builder().region(Region.I).id(3L).build())
                 .tripName("Chuyến sáng")
                 .departureTime(LocalDateTime.of(2026, 11, 6, 8, 0))
                 .status(TripStatus.PLANNED)
                 .build();
         when(currentUserService.getCurrentUser()).thenReturn(dispatcher);
         when(tripRepository.findByIdAndCompanyIdForUpdate(10L, 1L)).thenReturn(Optional.of(trip));
+    }
+
+    @Test
+    void cannotSwitchToDriverOutsideTripRegion() {
+        var driver = User.builder().id(45L).company(trip.getCompany()).userRoleType(UserRole.DRIVER)
+                .region(Region.II).status(UserStatus.ACTIVE).build();
+        when(userRepository.lockForAssignment(45L, 1L)).thenReturn(Optional.of(driver));
+        var failure = assertThrows(AppException.class, () -> service.updateTrip(10L,
+                new TripUpdateRequest(null, null, null, 45L, null, null)));
+        assertEquals("DRIVER_REGION_MISMATCH", failure.getErrorCode().name());
+        assertNull(trip.getDriver());
+    }
+
+    @Test
+    void cannotSwitchToDriverWithAnotherUnfinishedTrip() {
+        var busy = User.builder().id(45L).company(trip.getCompany()).userRoleType(UserRole.DRIVER)
+                .status(UserStatus.ACTIVE).build();
+        when(userRepository.lockForAssignment(45L, 1L)).thenReturn(Optional.of(busy));
+        when(tripRepository.findByDriver_IdAndCompany_IdOrderByDepartureTimeDesc(45L, 1L))
+                .thenReturn(List.of(Trip.builder().id(98L).driver(busy).status(TripStatus.LOADING).build()));
+        var failure = assertThrows(AppException.class, () -> service.updateTrip(10L,
+                new TripUpdateRequest(null, null, null, 45L, null, null)));
+        assertEquals("DRIVER_TRIP_UNFINISHED", failure.getErrorCode().name());
+        assertNull(trip.getDriver());
+        verify(tripRepository, never()).save(any());
+    }
+
+    @Test
+    void dispatcherCannotEditVehicleOfTripInAnotherRegion() {
+        trip.setRegion(Region.III);
+        currentUserService.getCurrentUser().setRegion(Region.I);
+        assertThrows(AppException.class, () -> service.updateTrip(10L,
+                new TripUpdateRequest(null, null, 3L, null, null, null)));
     }
 
     @Test
@@ -335,7 +371,7 @@ class TripLifecycleServiceTest {
                 .maxPayloadKg(BigDecimal.valueOf(payloadKg))
                 .innerLength(length).innerWidth(width).innerHeight(height)
                 .build();
-        return Vehicle.builder().id(id).company(trip.getCompany()).status(VehicleStatus.AVAILABLE).vehicleType(type).build();
+        return Vehicle.builder().region(Region.I).id(id).company(trip.getCompany()).status(VehicleStatus.AVAILABLE).vehicleType(type).build();
     }
 
     private static CargoPackage box(String barcode, double length, double width, double height, double kg) {

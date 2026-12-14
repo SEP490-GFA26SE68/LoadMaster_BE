@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.entity.planning;
 
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.constant.planning.DeliveryRequirementPriority;
 import fu.se184491.loadmaster_be.constant.planning.DeliveryRequirementStatus;
 import fu.se184491.loadmaster_be.entity.Customer;
@@ -27,6 +28,10 @@ public class DeliveryRequirement {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "region", length = 4)
+    private Region region;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "company_id", nullable = false)

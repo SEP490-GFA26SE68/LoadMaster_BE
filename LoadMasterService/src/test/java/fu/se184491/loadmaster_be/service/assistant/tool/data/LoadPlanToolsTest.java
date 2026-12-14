@@ -3,6 +3,7 @@ package fu.se184491.loadmaster_be.service.assistant.tool.data;
 import fu.se184491.loadmaster_be.constant.account.UserRole;
 import fu.se184491.loadmaster_be.constant.account.UserStatus;
 import fu.se184491.loadmaster_be.constant.company.CompanyStatus;
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.constant.optimization.UnplacedReason;
 import fu.se184491.loadmaster_be.constant.trip.DeliveryStopStatus;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
@@ -282,7 +283,7 @@ class LoadPlanToolsTest {
     }
 
     private User user(Company company, String keycloakId, UserRole role, String fullName) {
-        User user = User.builder().keycloakId(keycloakId).company(company).email(keycloakId + "@loadmaster.test")
+        User user = User.builder().region(Region.I).keycloakId(keycloakId).company(company).email(keycloakId + "@loadmaster.test")
                 .fullName(fullName).userRoleType(role).status(UserStatus.ACTIVE).build();
         entityManager.persist(user);
         return user;
@@ -293,13 +294,13 @@ class LoadPlanToolsTest {
         VehicleType type = VehicleType.builder().company(company).name(name).innerLength(520).innerWidth(200)
                 .innerHeight(200).maxPayloadKg(new BigDecimal("3500")).build();
         entityManager.persist(type);
-        Vehicle vehicle = Vehicle.builder().company(company).vehicleType(type).name(name).licensePlate(plate).build();
+        Vehicle vehicle = Vehicle.builder().region(Region.I).company(company).vehicleType(type).name(name).licensePlate(plate).build();
         entityManager.persist(vehicle);
         return vehicle;
     }
 
     private Trip trip(Company company, Vehicle vehicle, User dispatcher, String code) {
-        Trip trip = Trip.builder().company(company).vehicle(vehicle).createdByDispatcher(dispatcher)
+        Trip trip = Trip.builder().region(dispatcher.getRegion()).company(company).vehicle(vehicle).createdByDispatcher(dispatcher)
                 .tripCode(code).tripName(code).status(TripStatus.PLANNED).build();
         entityManager.persist(trip);
         return trip;

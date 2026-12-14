@@ -1,5 +1,9 @@
 package fu.se184491.loadmaster_be.service.payroll;
 
+import fu.se184491.loadmaster_be.constant.company.Region;
+import fu.se184491.loadmaster_be.repository.payroll.RegionalRateRepository;
+import fu.se184491.loadmaster_be.service.payroll.impl.RegionalRateServiceImpl;
+import org.mockito.Spy;
 import fu.se184491.loadmaster_be.client.BrevoClient;
 import fu.se184491.loadmaster_be.constant.account.UserRole;
 import fu.se184491.loadmaster_be.constant.account.UserStatus;
@@ -81,6 +85,8 @@ class DriverPayrollServiceImplTest {
     @Mock private UserRepository userRepository;
     @Mock private BrevoClient brevoClient;
 
+    @Spy private RegionalRateServiceImpl regionalRates = new RegionalRateServiceImpl(
+            org.mockito.Mockito.mock(RegionalRateRepository.class));
     @InjectMocks private DriverPayrollServiceImpl service;
 
     private Company company;
@@ -102,6 +108,37 @@ class DriverPayrollServiceImplTest {
                 .status(TripStatus.DELIVERED)
                 .completedAt(LocalDateTime.of(2026, 11, 12, 12, 0))
                 .build();
+    }
+
+    @Test
+    void regionalRateSettingsNeedNoRoleSalary() {
+        var month = LocalDate.of(2030, 1, 1);
+        var settings = new CompanyPayrollRateRequest(month, null, BigDecimal.TEN, BigDecimal.ONE, BigDecimal.TEN, BigDecimal.ONE);
+        try (var factory = jakarta.validation.Validation.buildDefaultValidatorFactory()) {
+            assertEquals(0, factory.getValidator().validate(settings).size());
+        }
+        when(rateRepository.save(any(CompanyPayrollRate.class))).thenAnswer(call -> call.getArgument(0));
+        var result = service.createRate(10L, settings);
+        assertEquals(BigDecimal.ZERO, result.baseSalaryVnd());
+    }
+
+    @Test
+    void januaryUsesAccountRegionInsteadOfHistoricalRoleSalary() {
+        var month = LocalDate.of(2027, 1, 1);
+        driverOne.setRegion(Region.II);
+        driverTwo.setRegion(Region.IV);
+        var rate = kpiRate(company, null, BigDecimal.ZERO);
+        when(rateRepository.findFirstByCompanyIdAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(10L, month))
+                .thenReturn(Optional.of(rate));
+        when(userRepository.findByCompanyIdAndUserRoleTypeAndStatus(10L, UserRole.DRIVER, UserStatus.ACTIVE))
+                .thenReturn(List.of(driverOne, driverTwo));
+        when(baseSalaryOverrideRepository.findFirstByDriverIdAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(21L, month))
+                .thenReturn(Optional.of(DriverBaseSalaryOverride.builder().baseSalaryVnd(new BigDecimal("4800000")).build()));
+        when(baseSalaryOverrideRepository.findFirstByDriverIdAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(22L, month))
+                .thenReturn(Optional.of(DriverBaseSalaryOverride.builder().baseSalaryVnd(new BigDecimal("6600000")).build()));
+        var result = service.calculatePeriod(10L, "2027-01");
+        assertEquals(new BigDecimal("5080000"), result.drivers().getFirst().baseSalaryVnd());
+        assertEquals(new BigDecimal("6600000"), result.drivers().getLast().totalSalaryVnd());
     }
 
     @Test
@@ -241,7 +278,7 @@ class DriverPayrollServiceImplTest {
 
     @Test
     void updatesExistingRateAndRecalculatesAnotherDraftPayrollPeriod() {
-        LocalDate month = YearMonth.now(ZoneId.of("Asia/Ho_Chi_Minh")).atDay(1);
+        LocalDate month = LocalDate.of(2026, 10, 1);
         LocalDate nextMonth = month.plusMonths(1);
         CompanyPayrollRate existing = CompanyPayrollRate.builder()
                 .id(5L).company(company).effectiveFrom(month)
@@ -323,8 +360,8 @@ class DriverPayrollServiceImplTest {
     }
 
     @Test
-    void updatesExistingRateWhenPeriodIsNotLocked() {
-        LocalDate nextMonth = YearMonth.now(ZoneId.of("Asia/Ho_Chi_Minh")).plusMonths(1).atDay(1);
+    void updatesProductivityRatesButIgnoresLegacyRoleSalaryForRegionalMonths() {
+        LocalDate nextMonth = LocalDate.of(2027, 1, 1);
         CompanyPayrollRate existing = CompanyPayrollRate.builder()
                 .id(5L)
                 .company(company)
@@ -345,7 +382,7 @@ class DriverPayrollServiceImplTest {
 
         assertNotNull(response);
         assertEquals(5L, response.id());
-        assertEquals(new BigDecimal("9000000"), response.baseSalaryVnd());
+        assertEquals(new BigDecimal("8000000"), response.baseSalaryVnd());
         assertEquals(new BigDecimal("150"), response.rateVndPerKg());
         assertEquals(new BigDecimal("15"), response.commissionPercent());
     }

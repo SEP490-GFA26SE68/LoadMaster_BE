@@ -3,9 +3,14 @@ package fu.se184491.loadmaster_be.service.optimization.Impl;
 import fu.se184491.loadmaster_be.client.OptimizationClient;
 import fu.se184491.loadmaster_be.constant.billing.SubscriptionStatus;
 import fu.se184491.loadmaster_be.constant.billing.SubscriptionTier;
+import fu.se184491.loadmaster_be.constant.company.Region;
+import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.dto.response.credit.CreditBalanceResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobStartResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobStatusResponse;
+import fu.se184491.loadmaster_be.entity.optimization.LoadPlan;
+import fu.se184491.loadmaster_be.entity.optimization.PackagePlacement;
+import fu.se184491.loadmaster_be.entity.trip.Trip;
 import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
@@ -13,10 +18,6 @@ import fu.se184491.loadmaster_be.repository.billing.CompanySubscriptionRepositor
 import fu.se184491.loadmaster_be.repository.optimization.LoadPlanRepository;
 import fu.se184491.loadmaster_be.repository.optimization.PackagePlacementRepository;
 import fu.se184491.loadmaster_be.repository.trip.TripRepository;
-import fu.se184491.loadmaster_be.constant.trip.TripStatus;
-import fu.se184491.loadmaster_be.entity.optimization.LoadPlan;
-import fu.se184491.loadmaster_be.entity.optimization.PackagePlacement;
-import fu.se184491.loadmaster_be.entity.trip.Trip;
 import fu.se184491.loadmaster_be.service.credit.CreditService;
 import fu.se184491.loadmaster_be.service.credit.Impl.CreditServiceImpl;
 import fu.se184491.loadmaster_be.service.optimization.LoadPlanQueryService;
@@ -60,6 +61,9 @@ public class LoadingOptimizationServiceImpl implements LoadingOptimizationServic
         Long companyId = currentUserService.getCurrentCompanyId();
         Trip trip = tripRepository.findByIdAndCompanyId(tripId, companyId)
                 .orElseThrow(() -> new AppException(ErrorCode.TRIP_NOT_FOUND));
+        if (trip.getRegion() != null) {
+            Region.requireSame(trip.getRegion(), currentUserService.getCurrentUser().getRegion());
+        }
         List<Map<String, Object>> pins = keepPinsFromPlanId == null
                 ? List.of()
                 : pinsOf(trip, keepPinsFromPlanId);

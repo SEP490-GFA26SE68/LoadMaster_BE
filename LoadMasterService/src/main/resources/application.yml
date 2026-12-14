@@ -199,3 +199,6 @@ app:
       poll-ms: 2000
     retry:
       poll-ms: 5000
+  apibox:
+    base-url: ${APIBOX_BASE_URL:https://apibox.io.vn}
+    api-key: ${APIBOX_API_KEY:}

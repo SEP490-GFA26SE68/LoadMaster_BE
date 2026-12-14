@@ -1,8 +1,6 @@
 package fu.se184491.loadmaster_be.service.trip;
 
 import fu.se184491.loadmaster_be.service.audit.AuditCompany;
-import fu.se184491.loadmaster_be.constant.account.UserRole;
-import fu.se184491.loadmaster_be.constant.account.UserStatus;
 import fu.se184491.loadmaster_be.constant.cargo.PackageStatus;
 import fu.se184491.loadmaster_be.constant.optimization.LoadingExecutionStatus;
 import fu.se184491.loadmaster_be.constant.planning.DeliveryRequirementStatus;
@@ -24,6 +22,8 @@ import fu.se184491.loadmaster_be.entity.vehicle.Vehicle;
 import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
+import fu.se184491.loadmaster_be.service.vehicle.VehicleDepartureEligibility;
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.repository.account.UserRepository;
 import fu.se184491.loadmaster_be.repository.common.AuditLogRepository;
 import fu.se184491.loadmaster_be.repository.company.CompanyWarehouseRepository;
@@ -64,7 +64,7 @@ public class TripLifecycleService {
             EnumSet.of(TripExceptionStatus.OPEN, TripExceptionStatus.ESCALATED);
 
     private final TripRepository tripRepository;
-    private final fu.se184491.loadmaster_be.service.vehicle.VehicleDepartureEligibility vehicleEligibility;
+    private final VehicleDepartureEligibility vehicleEligibility;
     private final DeliveryStopRepository deliveryStopRepository;
     private final DeliveryRequirementRepository deliveryRequirementRepository;
     private final VehicleRepository vehicleRepository;
@@ -91,10 +91,12 @@ public class TripLifecycleService {
             throw new AppException(ErrorCode.TRIP_NOT_EDITABLE);
         }
 
+        Region.requireSame(actor.getRegion(), trip.getRegion());
         // Validate even a warehouse-only PATCH or a repeated unchanged vehicle ID.
         Vehicle eligibleVehicle = vehicleEligibility.requireLocked(companyId,
                 request.originWarehouseId() != null ? request.originWarehouseId() : trip.getOriginWarehouse() == null ? null : trip.getOriginWarehouse().getId(),
                 request.vehicleId() != null ? request.vehicleId() : trip.getVehicle().getId(), tripId);
+        Region.requireSame(trip.getRegion(), eligibleVehicle.getRegion());
 
         Map<String, Object> before = new HashMap<>();
         Map<String, Object> after = new HashMap<>();
@@ -123,6 +125,7 @@ public class TripLifecycleService {
             Long currentWarehouseId = trip.getOriginWarehouse() != null ? trip.getOriginWarehouse().getId() : null;
             if (!request.originWarehouseId().equals(currentWarehouseId)) {
                 CompanyWarehouse warehouse = requireUsableWarehouse(request.originWarehouseId(), companyId);
+                Region.requireSame(trip.getRegion(), warehouse.getRegion());
                 record(before, after, "originWarehouseId", currentWarehouseId, warehouse.getId());
                 trip.setOriginWarehouse(warehouse);
                 trip.setOriginName(warehouse.getWarehouseName());
@@ -153,7 +156,8 @@ public class TripLifecycleService {
         } else if (request.driverId() != null) {
             Long currentDriverId = trip.getDriver() != null ? trip.getDriver().getId() : null;
             if (!request.driverId().equals(currentDriverId)) {
-                User driver = requireUsableDriver(request.driverId(), companyId);
+                User driver = DriverAssignment.lockForDirectAssignment(
+                        userRepository, tripRepository, companyId, request.driverId(), trip.getRegion());
                 record(before, after, "driverId", currentDriverId, driver.getId());
                 trip.setDriver(driver);
             }
@@ -441,21 +445,6 @@ public class TripLifecycleService {
             throw new AppException(ErrorCode.VEHICLE_NOT_AVAILABLE);
         }
         return vehicle;
-    }
-
-    private User requireUsableDriver(Long driverId, Long companyId) {
-        User driver = userRepository.findById(driverId)
-                .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
-        if (driver.getCompany() == null || !companyId.equals(driver.getCompany().getId())) {
-            throw new AppException(ErrorCode.DRIVER_COMPANY_MISMATCH);
-        }
-        if (driver.getUserRoleType() != UserRole.DRIVER) {
-            throw new AppException(ErrorCode.USER_IS_NOT_DRIVER);
-        }
-        if (driver.getStatus() != UserStatus.ACTIVE) {
-            throw new AppException(ErrorCode.DRIVER_NOT_AVAILABLE);
-        }
-        return driver;
     }
 
     private static void record(

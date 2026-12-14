@@ -1,6 +1,6 @@
 package fu.se184491.loadmaster_be.dto.response.company;
 
-
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.entity.company.CompanyWarehouse;
 
 import java.math.BigDecimal;
@@ -16,7 +16,8 @@ public record CompanyWarehouseResponse(
         boolean isDefault,
         boolean isActive,
         Instant createdAt,
-        Instant updatedAt
+        Instant updatedAt,
+        Region region
 ) {
 
     public static CompanyWarehouseResponse fromEntity(
@@ -32,7 +33,8 @@ public record CompanyWarehouseResponse(
                 warehouse.isDefault(),
                 warehouse.isActive(),
                 warehouse.getCreatedAt(),
-                warehouse.getUpdatedAt()
+                warehouse.getUpdatedAt(),
+                warehouse.getRegion()
         );
     }
 }

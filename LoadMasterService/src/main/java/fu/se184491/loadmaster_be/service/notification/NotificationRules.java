@@ -49,11 +49,13 @@ public final class NotificationRules {
         ACTIONS.put(UserRole.MANAGER, Set.of(
                 "TRIP_COMPLETED", "DELIVERY_ISSUE_REPORTED", "TRIP_CANCELLED", "TRIP_EXCEPTION_ESCALATED", TICKET_UPDATED));
         ACTIONS.put(UserRole.DISPATCHER, Set.of(
+                "TRIP_CLAIM_APPROVED", "TRIP_CLAIM_REJECTED",
                 "PLAN_APPROVED", "LOADING_COMPLETED", "DELIVERY_ISSUE_REPORTED", "DELIVERY_ETA_RISK", "TRIP_COMPLETED",
                 "TRIP_CANCELLED", "MANUAL_CONFIRM_REQUESTED", "TRIP_EXCEPTION_REPORTED", "TRIP_EXCEPTION_ESCALATED",
                 "DEADLINE_RENEGOTIATED", TICKET_UPDATED));
         ACTIONS.put(UserRole.WAREHOUSE_WORKER, Set.of("TRIP_CANCELLED", TICKET_UPDATED));
         ACTIONS.put(UserRole.DRIVER, Set.of(
+                "TRIP_CLAIM_REJECTED",
                 "MANUAL_CONFIRM_REJECTED", "TRIP_STATUS_TRANSITION", "LOADING_COMPLETED", "TRIP_CANCELLED", "TRIP_UPDATED",
                 "TRIP_STOPS_REORDERED",
                 TICKET_UPDATED));
@@ -116,6 +118,7 @@ public final class NotificationRules {
 
     private static boolean concernsDriver(Event event, Long driverId) {
         return switch (event.action()) {
+            case "TRIP_CLAIM_REJECTED" -> sameId(value(event.newValues(), "driverId"), driverId);
             case "MANUAL_CONFIRM_REJECTED" -> sameId(value(event.newValues(), "requestedBy"), driverId);
             // Đổi tài xế khi chuyến đã ở kho: báo người mới và người vừa bị thay
             case "TRIP_UPDATED" -> driverKnows(text(value(event.newValues(), "tripStatus")))

@@ -12,7 +12,8 @@ import java.time.LocalDate;
 
 public record CompanyDispatcherPayrollRateRequest(
         @NotNull LocalDate effectiveFrom,
-        @NotNull @DecimalMin("0.00") @Digits(integer = 13, fraction = 2) BigDecimal baseSalaryVnd,
+        // Chỉ dùng khi sửa dữ liệu theo cơ chế lương cũ.
+        @DecimalMin("0.00") @Digits(integer = 13, fraction = 2) BigDecimal baseSalaryVnd,
         @NotNull @DecimalMin("0.00") @Digits(integer = 13, fraction = 2) BigDecimal overtimeVndPerHour,
         @NotNull @DecimalMin("0.00") @DecimalMax("24.00") @Digits(integer = 2, fraction = 2) BigDecimal overtimeHoursPerDay,
         @NotNull @Min(0) @Max(31) Integer overtimeDaysPerMonth,

@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.repository.vehicle;
 
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.constant.vehicle.VehicleStatus;
 import fu.se184491.loadmaster_be.dto.response.vehicle.VehicleResponse;
@@ -38,7 +39,7 @@ public class VehicleListRepository {
             throw new IllegalArgumentException("sortDir must be ASC or DESC");
     }
 
-    public Page<VehicleResponse> search(Long companyId, int page, int size, String search,
+    public Page<VehicleResponse> search(Long companyId, Region region, int page, int size, String search,
                                         Long typeId, VehicleStatus status, String sortBy, String sortDir) {
         var window = PageRequest.of(page, size);
         String field = sortBy == null ? "name" : sortBy;
@@ -54,7 +55,7 @@ public class VehicleListRepository {
         var company = root.join("company");
         var rank = statusRank(root, query, cb);
         // Keep enum hydration validation for storedStatus while returning the effective rank.
-        query.multiselect(root.get("id").alias("id"), root.get("name").alias("name"),
+        query.multiselect(root.get("region").alias("region"), root.get("id").alias("id"), root.get("name").alias("name"),
                 root.get("licensePlate").alias("licensePlate"), root.get("status").alias("storedStatus"),
                 type.get("id").alias("typeId"),
                 type.get("name").alias("typeName"), company.get("id").alias("companyId"),
@@ -63,7 +64,7 @@ public class VehicleListRepository {
                 currentTripValue(root, query, cb, "id", Long.class).alias("currentTripId"),
                 currentTripValue(root, query, cb, "tripCode", String.class).alias("currentTripCode"),
                 currentTripValue(root, query, cb, "status", TripStatus.class).alias("currentTripStatus"));
-        query.where(filters(companyId, search, typeId, status, root, rank, cb));
+        query.where(filters(companyId, region, search, typeId, status, root, rank, cb));
         Expression<?> sort = switch (field) {
             case "vehicleTypeId" -> type.get("id");
             case "vehicleTypeName" -> type.get("name");
@@ -81,7 +82,7 @@ public class VehicleListRepository {
         var count = cb.createQuery(Long.class);
         var countRoot = count.from(Vehicle.class);
         count.select(cb.count(countRoot));
-        count.where(filters(companyId, search, typeId, status, countRoot, statusRank(countRoot, count, cb), cb));
+        count.where(filters(companyId, region, search, typeId, status, countRoot, statusRank(countRoot, count, cb), cb));
         return new PageImpl<>(rows, window, em.createQuery(count).getSingleResult());
     }
 
@@ -96,10 +97,11 @@ public class VehicleListRepository {
                 .when(cb.exists(occupied), 1).otherwise(0);
     }
 
-    private Predicate[] filters(Long companyId, String search, Long typeId, VehicleStatus status,
+    private Predicate[] filters(Long companyId, Region region, String search, Long typeId, VehicleStatus status,
                                 Root<Vehicle> root, Expression<Integer> rank, CriteriaBuilder cb) {
         List<Predicate> filters = new ArrayList<>();
         filters.add(cb.equal(root.get("company").get("id"), companyId));
+        if (region != null) filters.add(cb.equal(root.get("region"), region));
         if (typeId != null) filters.add(cb.equal(root.get("vehicleType").get("id"), typeId));
         if (status != null) filters.add(cb.equal(rank, STATUS_ORDER.indexOf(status)));
         if (search != null && !search.isBlank()) {
@@ -135,6 +137,7 @@ public class VehicleListRepository {
                 .licensePlate(row.get("licensePlate", String.class))
                 .vehicleTypeId(row.get("typeId", Long.class)).vehicleTypeName(row.get("typeName", String.class))
                 .companyId(row.get("companyId", Long.class)).companyName(row.get("companyName", String.class))
+                .region(row.get("region", Region.class))
                 .status(status)
                 .maintenanceNote(status == VehicleStatus.MAINTENANCE ? row.get("maintenanceNote", String.class) : null)
                 .maintenanceSince(status == VehicleStatus.MAINTENANCE ? row.get("maintenanceSince", java.time.LocalDateTime.class) : null)

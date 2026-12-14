@@ -153,6 +153,8 @@ public enum ErrorCode {
     // -------------------------------------------------------------------------
     // Phiếu xin chuyến của tài xế
     // -------------------------------------------------------------------------
+    DRIVER_REGION_MISMATCH("Chỉ được gán trực tiếp tài xế cùng vùng làm việc với chuyến", HttpStatus.CONFLICT),
+    DRIVER_TRIP_UNFINISHED("Tài xế còn chuyến chưa hoàn thành", HttpStatus.CONFLICT),
     TRIP_CLAIM_NOT_FOUND("Không tìm thấy phiếu xin chuyến", HttpStatus.NOT_FOUND),
     TRIP_CLAIM_DUPLICATE("Bạn đã gửi phiếu xin chuyến này rồi", HttpStatus.CONFLICT),
     TRIP_CLAIM_TRIP_TAKEN("Chuyến này đã có tài xế nhận", HttpStatus.CONFLICT),
@@ -431,7 +433,12 @@ public enum ErrorCode {
     ASSISTANT_MESSAGE_TOO_LONG("Câu hỏi quá dài", HttpStatus.BAD_REQUEST),
     ASSISTANT_LEARNING_UNAVAILABLE("Tính năng học của trợ lý tạm thời chưa dùng được", HttpStatus.SERVICE_UNAVAILABLE),
     ASSISTANT_KNOWLEDGE_FULL("Kho kiến thức đã đủ số mục hoặc độ dài cho phép của đối tượng này. Hãy ngừng dùng bớt một mục cũ trước khi duyệt thêm", HttpStatus.CONFLICT),
-    ASSISTANT_KNOWLEDGE_STATE("Mục kiến thức không ở trạng thái cho phép thao tác này, hoặc nội dung vừa bị đổi. Hãy đọc lại rồi làm lại", HttpStatus.CONFLICT);
+    ASSISTANT_KNOWLEDGE_STATE("Mục kiến thức không ở trạng thái cho phép thao tác này, hoặc nội dung vừa bị đổi. Hãy đọc lại rồi làm lại", HttpStatus.CONFLICT),
+
+    // -------------------------------------------------------------------------
+    // Vùng địa lý / APIBox
+    // -------------------------------------------------------------------------
+    APIBOX_LOOKUP_FAILED("Không tra cứu được vùng từ APIBox", HttpStatus.BAD_GATEWAY);
 
     private final String message;
     private final HttpStatus httpStatus;

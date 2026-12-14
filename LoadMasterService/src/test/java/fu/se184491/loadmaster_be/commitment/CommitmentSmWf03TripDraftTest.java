@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.commitment;
 
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.constant.cargo.PackageStatus;
 import fu.se184491.loadmaster_be.constant.planning.DeliveryRequirementPriority;
 import fu.se184491.loadmaster_be.constant.planning.DeliveryRequirementStatus;
@@ -83,15 +84,15 @@ class CommitmentSmWf03TripDraftTest {
     @Test
     @DisplayName("TC-SM09 – Trip: [new] -> DRAFT when the dispatcher creates it (driver optional)")
     void tcSm09_newTripStartsAsDraft() {
-        when(currentUserService.getCurrentUser()).thenReturn(User.builder().id(9L).company(company).build());
+        when(currentUserService.getCurrentUser()).thenReturn(User.builder().id(9L).company(company).region(Region.I).build());
         when(companyWarehouseRepository.findByIdAndCompanyId(4L, 1L)).thenReturn(Optional.of(CompanyWarehouse.builder()
-                .id(4L).company(company).warehouseName("Kho Thủ Đức").latitude(new BigDecimal("10.85"))
+                .id(4L).company(company).region(Region.I).warehouseName("Kho Thủ Đức").latitude(new BigDecimal("10.85"))
                 .longitude(new BigDecimal("106.77")).build()));
-        when(vehicleEligibility.requireLocked(1L, 4L, 3L, null)).thenReturn(Vehicle.builder().id(3L).build());
+        when(vehicleEligibility.requireLocked(1L, 4L, 3L, null)).thenReturn(Vehicle.builder().region(Region.I).id(3L).build());
         when(tripRepository.save(any(Trip.class))).thenAnswer(call -> call.getArgument(0));
 
         TripResponse response = service.createTrip(
-                new TripCreateRequest("Chuyến Q7", LocalDateTime.now().plusHours(2), 3L, null, 4L));
+                new TripCreateRequest("Chuyến Q7", LocalDateTime.now().plusHours(2), 3L, null, 4L, 4L));
 
         assertEquals(TripStatus.DRAFT, response.status());
     }
@@ -102,14 +103,15 @@ class CommitmentSmWf03TripDraftTest {
         VehiclePresenceStore store = mock(VehiclePresenceStore.class);
         VehicleDepartureEligibility eligibility = new VehicleDepartureEligibility(store, vehicleRepository, tripRepository,
                 currentUserService);
-        Vehicle truck = Vehicle.builder().id(3L).build();
-        when(store.warehouse(4L, 1L)).thenReturn(true);
+        Vehicle truck = Vehicle.builder().region(Region.I).id(3L).build();
+        when(currentUserService.getCurrentUser()).thenReturn(User.builder().region(Region.I).build());
+        when(store.warehouseInRegion(4L, 1L, Region.I)).thenReturn(true);
         when(store.lockWarehouse(4L, 1L)).thenReturn(true);
         when(store.presence(3L, 1L)).thenReturn(new VehiclePresenceStore.Presence(3L, 1L, 4L, "AT_WAREHOUSE",
                 Instant.now(), 9L, "Kho", 1L));
         when(store.busy(3L, null)).thenReturn(false);
         when(vehicleRepository.findByIdAndCompanyId(3L, 1L)).thenReturn(Optional.of(truck));
-        when(store.lockVehicle(3L, 1L)).thenReturn(Map.of("status", "AVAILABLE"), Map.of("status", "MAINTENANCE"));
+        when(store.lockVehicle(3L, 1L)).thenReturn(Map.of("status", "AVAILABLE", "region", "I"), Map.of("status", "MAINTENANCE", "region", "I"));
 
         assertSame(truck, eligibility.requireLocked(1L, 4L, 3L, null));
         AppException error = assertThrows(AppException.class, () -> eligibility.requireLocked(1L, 4L, 3L, null));
@@ -126,7 +128,7 @@ class CommitmentSmWf03TripDraftTest {
         Trip planned = Trip.builder().id(10L).company(company).status(TripStatus.PLANNED)
                 .routePlan(Map.of("orderedStops", List.of(1, 2))).build();
         when(currentUserService.getCurrentCompanyId()).thenReturn(1L);
-        when(currentUserService.getCurrentUser()).thenReturn(User.builder().id(9L).company(company).build());
+        when(currentUserService.getCurrentUser()).thenReturn(User.builder().id(9L).company(company).region(Region.I).build());
         when(tripRepository.findByIdAndCompanyIdForUpdate(10L, 1L)).thenReturn(Optional.of(planned));
         when(deliveryRequirementRepository.findByIdAndCompanyIdForUpdate(20L, 1L)).thenReturn(Optional.of(requirement));
         when(cargoPackageRepository.findIdsByRequirementId(20L)).thenReturn(List.of(31L));

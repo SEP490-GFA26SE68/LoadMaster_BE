@@ -2,10 +2,12 @@ package fu.se184491.loadmaster_be.controller.planning;
 
 import fu.se184491.loadmaster_be.constant.account.UserRole;
 import fu.se184491.loadmaster_be.constant.account.UserStatus;
+import fu.se184491.loadmaster_be.constant.cargo.HandlingClass;
 import fu.se184491.loadmaster_be.constant.cargo.PackageFlag;
 import fu.se184491.loadmaster_be.constant.cargo.PackageStatus;
-import fu.se184491.loadmaster_be.constant.cargo.HandlingClass;
 import fu.se184491.loadmaster_be.constant.company.CompanyStatus;
+import fu.se184491.loadmaster_be.constant.company.Region;
+import fu.se184491.loadmaster_be.constant.order.OrderStatus;
 import fu.se184491.loadmaster_be.constant.planning.DeliveryRequirementPriority;
 import fu.se184491.loadmaster_be.constant.planning.DeliveryRequirementStatus;
 import fu.se184491.loadmaster_be.entity.Customer;
@@ -13,9 +15,12 @@ import fu.se184491.loadmaster_be.entity.account.User;
 import fu.se184491.loadmaster_be.entity.cargo.CargoPackage;
 import fu.se184491.loadmaster_be.entity.cargo.PackageType;
 import fu.se184491.loadmaster_be.entity.company.Company;
-import fu.se184491.loadmaster_be.helpers.TestSubscriptions;
+import fu.se184491.loadmaster_be.entity.company.CompanyWarehouse;
 import fu.se184491.loadmaster_be.entity.order.TransportOrder;
 import fu.se184491.loadmaster_be.entity.planning.DeliveryRequirement;
+import fu.se184491.loadmaster_be.exception.AppException;
+import fu.se184491.loadmaster_be.helpers.TestSubscriptions;
+import fu.se184491.loadmaster_be.service.planning.DeliveryRequirementService;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
@@ -28,19 +33,20 @@ import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequ
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
-import fu.se184491.loadmaster_be.service.planning.DeliveryRequirementService;
-import fu.se184491.loadmaster_be.exception.AppException;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -80,6 +86,7 @@ class DeliveryRequirementApiIntegrationTest {
     private TransportOrder order;
     private PackageType packageType;
     private Company company;
+    private CompanyWarehouse origin;
     private User manager;
     private Customer customer;
 
@@ -96,6 +103,9 @@ class DeliveryRequirementApiIntegrationTest {
         entityManager.persist(company);
         TestSubscriptions.activate(entityManager, company);
 
+        origin = CompanyWarehouse.builder().company(company).warehouseName("Kho Đà Nẵng")
+                .address("Đà Nẵng").isActive(true).region(Region.III).build();
+        entityManager.persist(origin);
         manager = User.builder()
                 .keycloakId("manager-subject")
                 .company(company)
@@ -107,6 +117,7 @@ class DeliveryRequirementApiIntegrationTest {
         entityManager.persist(manager);
 
         entityManager.persist(User.builder().keycloakId("dispatcher-subject").company(company)
+                .region(Region.II)
                 .email("dispatcher-api@example.test").fullName("Fixture Dispatcher")
                 .userRoleType(UserRole.DISPATCHER).status(UserStatus.ACTIVE).build());
         customer = persistCustomer(company, "Da Nang Retail");
@@ -124,7 +135,7 @@ class DeliveryRequirementApiIntegrationTest {
         order = TransportOrder.builder()
                 .company(company)
                 .orderCode("ORDER-001")
-                .status(fu.se184491.loadmaster_be.constant.order.OrderStatus.PENDING)
+                .status(OrderStatus.PENDING)
                 .build();
         entityManager.persist(order);
 
@@ -146,6 +157,7 @@ class DeliveryRequirementApiIntegrationTest {
         String deadline = LocalDateTime.now().plusDays(2).withNano(0).toString();
         String request = """
                 {
+                  "originWarehouseId": %d,
                   "customerId": %d,
                   "destination": "Da Nang Distribution Center",
                   "destinationLat": 16.054407,
@@ -154,7 +166,7 @@ class DeliveryRequirementApiIntegrationTest {
                   "priority": "HIGH",
                   "expectedPackageCount": 3
                 }
-                """.formatted(customer.getId(), deadline);
+                """.formatted(origin.getId(), customer.getId(), deadline);
 
         String location = mockMvc.perform(post("/api/delivery-requirements")
                         .with(asManager())
@@ -162,6 +174,7 @@ class DeliveryRequirementApiIntegrationTest {
                         .content(request))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.destination").value("Da Nang Distribution Center"))
+                .andExpect(jsonPath("$.data.region").value("III"))
                 .andExpect(jsonPath("$.data.customerId").value(customer.getId()))
                 .andExpect(jsonPath("$.data.priority").value("HIGH"))
                 .andExpect(jsonPath("$.data.status").value("PENDING"))
@@ -192,13 +205,14 @@ class DeliveryRequirementApiIntegrationTest {
 
         String request = """
                 {
+                  "originWarehouseId": %d,
                   "customerId": %d,
                   "destination": "Da Nang Distribution Center",
                   "deadline": "%s",
                   "priority": "NORMAL",
                   "expectedPackageCount": 1
                 }
-                """.formatted(otherCustomer.getId(), LocalDateTime.now().plusDays(2).withNano(0));
+                """.formatted(origin.getId(), otherCustomer.getId(), LocalDateTime.now().plusDays(2).withNano(0));
 
         mockMvc.perform(post("/api/delivery-requirements")
                         .with(asManager())
@@ -227,6 +241,7 @@ class DeliveryRequirementApiIntegrationTest {
 
         String request = """
                 {
+                  "originWarehouseId": %d,
                   "customerId": %d,
                   "destination": "Da Nang Distribution Center",
                   "deadline": "%s",
@@ -235,7 +250,7 @@ class DeliveryRequirementApiIntegrationTest {
                   "packageIds": [%d, %d]
                 }
                 """.formatted(
-                customer.getId(),
+                origin.getId(), customer.getId(),
                 LocalDateTime.now().plusDays(2).withNano(0),
                 packageId,
                 fragilePackage.getId());
@@ -251,13 +266,14 @@ class DeliveryRequirementApiIntegrationTest {
     void managerCannotCreateRequirementWithPastDeadline() throws Exception {
         String request = """
                 {
+                  "originWarehouseId": %d,
                   "customerId": %d,
                   "destination": "Da Nang Distribution Center",
                   "deadline": "%s",
                   "priority": "NORMAL",
                   "expectedPackageCount": 1
                 }
-                """.formatted(customer.getId(), LocalDateTime.now().minusMinutes(1).withNano(0));
+                """.formatted(origin.getId(), customer.getId(), LocalDateTime.now().minusMinutes(1).withNano(0));
 
         mockMvc.perform(post("/api/delivery-requirements")
                         .with(asManager())
@@ -354,8 +370,8 @@ class DeliveryRequirementApiIntegrationTest {
                         .content(request))
                 .andExpect(status().isForbidden());
         entityManager.refresh(requirement);
-        org.junit.jupiter.api.Assertions.assertEquals(DeliveryRequirementPriority.NORMAL, requirement.getPriority());
-        org.junit.jupiter.api.Assertions.assertNotEquals(newDeadline, requirement.getDeadline().format(JSON_DATE_TIME));
+        assertEquals(DeliveryRequirementPriority.NORMAL, requirement.getPriority());
+        assertNotEquals(newDeadline, requirement.getDeadline().format(JSON_DATE_TIME));
     }
 
     @Test
@@ -406,10 +422,10 @@ class DeliveryRequirementApiIntegrationTest {
                 DeliveryRequirementStatus.PENDING);
         entityManager.flush();
 
-        org.junit.jupiter.api.Assertions.assertEquals(
+        assertEquals(
                 DeliveryRequirementStatus.ASSIGNED,
                 deliveryRequirementService.markAssigned(company.getId(), requirement.getId()).getStatus());
-        org.junit.jupiter.api.Assertions.assertEquals(
+        assertEquals(
                 DeliveryRequirementStatus.IN_TRIP,
                 deliveryRequirementService.markInTrip(company.getId(), requirement.getId()).getStatus());
     }
@@ -424,7 +440,7 @@ class DeliveryRequirementApiIntegrationTest {
                 DeliveryRequirementStatus.PENDING);
         entityManager.flush();
 
-        org.junit.jupiter.api.Assertions.assertThrows(
+        assertThrows(
                 AppException.class,
                 () -> deliveryRequirementService.markInTrip(company.getId(), requirement.getId()));
     }
@@ -447,10 +463,11 @@ class DeliveryRequirementApiIntegrationTest {
     @Test
     void dispatcherCanCreateRequirementWithPoolPackages() throws Exception {
         mockMvc.perform(post("/api/delivery-requirements")
-                        .with(asManager())
+                        .with(asDispatcher())
                         .contentType("application/json")
                         .content(requirementWithPackages(packageId)))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.region").value("II"))
                 .andExpect(jsonPath("$.data.packageIds.length()").value(1))
                 .andExpect(jsonPath("$.data.packageIds[0]").value(packageId));
     }
@@ -549,6 +566,7 @@ class DeliveryRequirementApiIntegrationTest {
     private String requirementWithPackages(Long id) {
         return """
                 {
+                  "originWarehouseId": %d,
                   "customerId": %d,
                   "destination": "Da Nang Distribution Center",
                   "deadline": "%s",
@@ -556,7 +574,7 @@ class DeliveryRequirementApiIntegrationTest {
                   "expectedPackageCount": 1,
                   "packageIds": [%d]
                 }
-                """.formatted(customer.getId(), LocalDateTime.now().plusDays(2).withNano(0), id);
+                """.formatted(origin.getId(), customer.getId(), LocalDateTime.now().plusDays(2).withNano(0), id);
     }
 
     /** Ghi cần DELIVERY_DEMAND_MANAGE, đọc cần DELIVERY_READ. */
