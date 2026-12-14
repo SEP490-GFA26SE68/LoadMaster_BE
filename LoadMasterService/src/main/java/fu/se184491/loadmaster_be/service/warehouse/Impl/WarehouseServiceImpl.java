@@ -1,18 +1,21 @@
 package fu.se184491.loadmaster_be.service.warehouse.Impl;
 
-import fu.se184491.loadmaster_be.service.audit.AuditCompany;
-import fu.se184491.loadmaster_be.constant.optimization.LoadingExecutionStatus;
+import fu.se184491.loadmaster_be.constant.cargo.LabelMethod;
 import fu.se184491.loadmaster_be.constant.cargo.PackageStatus;
+import fu.se184491.loadmaster_be.constant.optimization.LoadingExecutionStatus;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
+import fu.se184491.loadmaster_be.constant.vehicle.VehicleBodyStyle;
+import fu.se184491.loadmaster_be.dto.request.warehouse.ConfirmPlacementRequest;
 import fu.se184491.loadmaster_be.dto.request.warehouse.RecordDeviationRequest;
 import fu.se184491.loadmaster_be.dto.request.warehouse.StartLoadingRequest;
+import fu.se184491.loadmaster_be.dto.response.trip.TripVehicleConfigResponse;
 import fu.se184491.loadmaster_be.dto.response.warehouse.CompleteLoadingResponse;
 import fu.se184491.loadmaster_be.dto.response.warehouse.ConfirmPlacementResponse;
 import fu.se184491.loadmaster_be.dto.response.warehouse.DeviationResponse;
 import fu.se184491.loadmaster_be.dto.response.warehouse.PlacementStepResponse;
 import fu.se184491.loadmaster_be.dto.response.warehouse.StartLoadingResponse;
-import fu.se184491.loadmaster_be.dto.response.warehouse.WarehouseTaskResponse;
 import fu.se184491.loadmaster_be.dto.response.warehouse.VehiclePresenceSummary;
+import fu.se184491.loadmaster_be.dto.response.warehouse.WarehouseTaskResponse;
 import fu.se184491.loadmaster_be.entity.account.User;
 import fu.se184491.loadmaster_be.entity.cargo.CargoPackage;
 import fu.se184491.loadmaster_be.entity.common.AuditLog;
@@ -39,13 +42,15 @@ import fu.se184491.loadmaster_be.repository.warehouse.DeviationRepository;
 import fu.se184491.loadmaster_be.repository.warehouse.LoadingDamageRepository;
 import fu.se184491.loadmaster_be.repository.warehouse.LoadingExecutionRepository;
 import fu.se184491.loadmaster_be.repository.warehouse.PlacementConfirmationRepository;
+import fu.se184491.loadmaster_be.service.audit.AuditCompany;
 import fu.se184491.loadmaster_be.service.trip.TripPackageResolver;
 import fu.se184491.loadmaster_be.service.trip.TripStatusService;
+import fu.se184491.loadmaster_be.service.vehicle.VehicleDepartureEligibility;
+import fu.se184491.loadmaster_be.service.vehicle.VehiclePresenceStore;
+import fu.se184491.loadmaster_be.service.warehouse.WarehouseLabelVerifier;
 import fu.se184491.loadmaster_be.service.warehouse.WarehouseProgress;
 import fu.se184491.loadmaster_be.service.warehouse.WarehouseService;
 import fu.se184491.loadmaster_be.service.warehouse.WarehouseSessionLookup;
-import fu.se184491.loadmaster_be.service.warehouse.WarehouseLabelVerifier;
-import fu.se184491.loadmaster_be.dto.request.warehouse.ConfirmPlacementRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -65,7 +70,7 @@ public class WarehouseServiceImpl implements WarehouseService {
 
     private final WarehouseSessionLookup lookup;
     private final TripRepository tripRepository;
-    private final fu.se184491.loadmaster_be.service.vehicle.VehicleDepartureEligibility vehicleEligibility;
+    private final VehicleDepartureEligibility vehicleEligibility;
     private final LoadPlanRepository loadPlanRepository;
     private final LoadingExecutionRepository loadingExecutionRepository;
     private final PackagePlacementRepository packagePlacementRepository;
@@ -79,7 +84,7 @@ public class WarehouseServiceImpl implements WarehouseService {
     private final TripPackageResolver tripPackageResolver;
     private final WarehouseProgress warehouseProgress;
     private final LoadingDamageRepository loadingDamageRepository;
-    private final fu.se184491.loadmaster_be.service.vehicle.VehiclePresenceStore presenceStore;
+    private final VehiclePresenceStore presenceStore;
 
     /**
      * Nhiệm vụ của kho: chuyến Đã lập kế hoạch của công ty người đăng nhập, có phương án đã
@@ -288,6 +293,7 @@ public class WarehouseServiceImpl implements WarehouseService {
         }
         Trip trip = tripRepository.findByIdAndCompanyIdForUpdate(tripId, companyOf(worker))
                 .orElseThrow(() -> new AppException(ErrorCode.TRIP_NOT_FOUND));
+        lookup.requireOriginAssignment(trip, worker, true);
         if (trip.getStatus() == TripStatus.LOADING) {
             throw new AppException(ErrorCode.TRIP_ALREADY_LOADING);
         }
@@ -454,8 +460,8 @@ public class WarehouseServiceImpl implements WarehouseService {
                 .doorHeight(type != null ? type.getDoorHeight() : null)
                 .maxPayloadKg(type != null ? type.getMaxPayloadKg() : null)
                 .obstacles(type == null ? List.of()
-                        : fu.se184491.loadmaster_be.dto.response.trip.TripVehicleConfigResponse.of(vehicle).obstacles())
-                .bodyStyle(fu.se184491.loadmaster_be.constant.vehicle.VehicleBodyStyle.nameOf(type))
+                        : TripVehicleConfigResponse.of(vehicle).obstacles())
+                .bodyStyle(VehicleBodyStyle.nameOf(type))
                 .totalPackages(steps.size())
                 .confirmedCount(confirmedCount)
                 .deviationCount(deviationCount)
@@ -531,7 +537,7 @@ public class WarehouseServiceImpl implements WarehouseService {
 
         PlacementConfirmation confirmation = PlacementConfirmation.builder()
                 .placement(placement)
-                .method(fu.se184491.loadmaster_be.constant.cargo.LabelMethod.valueOf(request.getMethod().name()))
+                .method(LabelMethod.valueOf(request.getMethod().name()))
                 .confirmedBy(worker)
                 .confirmedAt(LocalDateTime.now())
                 .build();

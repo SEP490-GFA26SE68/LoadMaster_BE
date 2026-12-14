@@ -4,8 +4,8 @@ import com.fasterxml.jackson.annotation.JsonFormat;
 import fu.se184491.loadmaster_be.constant.account.UserRole;
 import fu.se184491.loadmaster_be.constant.account.UserStatus;
 import fu.se184491.loadmaster_be.constant.account.UserType;
+import fu.se184491.loadmaster_be.constant.company.Region;
 
-import java.time.Instant;
 import java.time.LocalDateTime;
 
 public record UserListItemResponse(
@@ -29,7 +29,8 @@ public record UserListItemResponse(
         LocalDateTime subscriptionExpiresAt,
         Integer creditBalance,
         @JsonFormat(shape = JsonFormat.Shape.STRING, timezone = "UTC")
-        LocalDateTime createdAt
+        LocalDateTime createdAt,
+        Region region
 ) {
     public UserListItemResponse(
             Long id,
@@ -43,6 +44,6 @@ public record UserListItemResponse(
             String companyName
     ) {
         this(id, keycloakId, email, fullName, phoneNumber, userRoleType, UserType.OFFICIAL, status,
-                companyId, companyName, null, null, null, null, null, null, null, null, null);
+                companyId, companyName, null, null, null, null, null, null, null, null, null, null);
     }
 }

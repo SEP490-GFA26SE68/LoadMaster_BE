@@ -1,12 +1,13 @@
-
 package fu.se184491.loadmaster_be.service.trip.impl;
+
 import fu.se184491.loadmaster_be.constant.account.UserRole;
 import fu.se184491.loadmaster_be.constant.account.UserStatus;
 import fu.se184491.loadmaster_be.constant.cargo.PackageStatus;
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.constant.planning.DeliveryRequirementStatus;
 import fu.se184491.loadmaster_be.constant.trip.DeliveryStopStatus;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
-import fu.se184491.loadmaster_be.constant.vehicle.VehicleStatus;
+import fu.se184491.loadmaster_be.constant.vehicle.VehicleBodyStyle;
 import fu.se184491.loadmaster_be.dto.request.trip.DriverResponse;
 import fu.se184491.loadmaster_be.dto.request.trip.TripCreateRequest;
 import fu.se184491.loadmaster_be.dto.response.trip.TripDetailResponse;
@@ -23,16 +24,23 @@ import fu.se184491.loadmaster_be.entity.vehicle.Vehicle;
 import fu.se184491.loadmaster_be.entity.vehicle.VehicleType;
 import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
+import fu.se184491.loadmaster_be.exception.RequirementPackagesIncompleteException;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
 import fu.se184491.loadmaster_be.repository.account.UserRepository;
+import fu.se184491.loadmaster_be.repository.cargo.CargoPackageRepository;
 import fu.se184491.loadmaster_be.repository.company.CompanyWarehouseRepository;
+import fu.se184491.loadmaster_be.repository.optimization.LoadPlanRepository;
 import fu.se184491.loadmaster_be.repository.planning.DeliveryRequirementRepository;
 import fu.se184491.loadmaster_be.repository.route.RoutePlanRepository;
 import fu.se184491.loadmaster_be.repository.trip.DeliveryStopRepository;
 import fu.se184491.loadmaster_be.repository.trip.TripRepository;
 import fu.se184491.loadmaster_be.repository.vehicle.VehicleRepository;
+import fu.se184491.loadmaster_be.service.company.RegionalRules;
+import fu.se184491.loadmaster_be.service.planning.RequirementCargoPriority;
+import fu.se184491.loadmaster_be.service.trip.DriverAssignment;
 import fu.se184491.loadmaster_be.service.trip.TripService;
 import fu.se184491.loadmaster_be.service.trip.TripStatusService;
+import fu.se184491.loadmaster_be.service.vehicle.VehicleDepartureEligibility;
 import jakarta.persistence.criteria.JoinType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -43,17 +51,16 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.*;
 
 @Service
 @RequiredArgsConstructor
 public class TripServiceImpl implements TripService {
 
-    private final fu.se184491.loadmaster_be.repository.cargo.CargoPackageRepository cargoPackageRepository;
+    private final CargoPackageRepository cargoPackageRepository;
     private final CompanyWarehouseRepository companyWarehouseRepository;
     private final TripRepository tripRepository;
-    private final fu.se184491.loadmaster_be.service.vehicle.VehicleDepartureEligibility vehicleEligibility;
+    private final VehicleDepartureEligibility vehicleEligibility;
     private final VehicleRepository vehicleRepository;
     private final UserRepository userRepository;
     private final CurrentUserService currentUserService;
@@ -61,8 +68,8 @@ public class TripServiceImpl implements TripService {
     private final DeliveryRequirementRepository deliveryRequirementRepository;
     private final RoutePlanRepository routePlanRepository;
     private final TripStatusService tripStatusService;
-    private final fu.se184491.loadmaster_be.repository.optimization.LoadPlanRepository loadPlanRepository;
-    private final fu.se184491.loadmaster_be.service.planning.RequirementCargoPriority requirementCargoPriority;
+    private final LoadPlanRepository loadPlanRepository;
+    private final RequirementCargoPriority requirementCargoPriority;
 
     @Transactional
     public TripResponse createTrip(TripCreateRequest request) {
@@ -88,7 +95,12 @@ public class TripServiceImpl implements TripService {
                         new AppException(ErrorCode.INVALID_INPUT)
                 );
 
-        // Không cho sử dụng kho đã ngừng hoạt động.
+        Region.requireSame(creator.getRegion(), warehouse.getRegion());
+        if (request.destinationWarehouseId() == null) throw new AppException(ErrorCode.INVALID_INPUT);
+        CompanyWarehouse destination = companyWarehouseRepository
+                .findByIdAndCompanyId(request.destinationWarehouseId(), companyId)
+                .filter(w -> w.isActive() && w.getRegion() != null && w.getLatitude() != null && w.getLongitude() != null)
+                .orElseThrow(() -> new AppException(ErrorCode.INVALID_INPUT, "Kho đích không hợp lệ"));
         if (!warehouse.isActive()) {
             throw new AppException(ErrorCode.INVALID_INPUT);
         }
@@ -103,37 +115,11 @@ public class TripServiceImpl implements TripService {
         // 2. Kiểm tra xe.
         Vehicle vehicle = vehicleEligibility.requireLocked(companyId, request.originWarehouseId(), request.vehicleId(), null);
 
+        Region.requireSame(creator.getRegion(), vehicle.getRegion());
+
         // 3. Kiểm tra tài xế (không bắt buộc).
-        User driver = null;
-
-        if (request.driverId() != null) {
-            driver = userRepository
-                    .findById(request.driverId())
-                    .orElseThrow(() ->
-                            new AppException(
-                                    ErrorCode.USER_NOT_FOUND
-                            )
-                    );
-
-            if (driver.getCompany() == null
-                    || !companyId.equals(driver.getCompany().getId())) {
-                throw new AppException(
-                        ErrorCode.DRIVER_COMPANY_MISMATCH
-                );
-            }
-
-            if (driver.getUserRoleType() != UserRole.DRIVER) {
-                throw new AppException(
-                        ErrorCode.USER_IS_NOT_DRIVER
-                );
-            }
-
-            if (driver.getStatus() != UserStatus.ACTIVE) {
-                throw new AppException(
-                        ErrorCode.DRIVER_NOT_AVAILABLE
-                );
-            }
-        }
+        User driver = request.driverId() == null ? null : DriverAssignment
+                .lockForDirectAssignment(userRepository, tripRepository, companyId, request.driverId(), creator.getRegion());
 
         // 4. Sinh mã chuyến.
         String tripCode = "TRIP-"
@@ -148,11 +134,13 @@ public class TripServiceImpl implements TripService {
                 .vehicle(vehicle)
                 .driver(driver)
                 .createdByDispatcher(creator)
+                .region(creator.getRegion())
                 .tripCode(tripCode)
                 .tripName(request.tripName().trim())
                 .departureTime(request.departureTime())
 
                 .originWarehouse(warehouse)
+                .destinationWarehouse(destination)
                 .originName(warehouse.getWarehouseName())
                 .originAddress(warehouse.getAddress())
                 .originLatitude(warehouse.getLatitude())
@@ -179,6 +167,7 @@ public class TripServiceImpl implements TripService {
 
         Long companyId = currentUser.getCompany().getId();
 
+        Region workRegion = RegionalRules.workRegion(currentUser);
         List<User> drivers =
                 userRepository.findByCompanyIdAndUserRoleTypeAndStatus(
                         companyId,
@@ -186,30 +175,33 @@ public class TripServiceImpl implements TripService {
                         UserStatus.ACTIVE
                 );
 
+        Set<Long> busy = new HashSet<>(tripRepository.findAssignedDriverIds(companyId, TripStatus.UNFINISHED));
         return drivers.stream()
+                .filter(driver -> driver.getRegion() == workRegion)
                 .map(driver -> new DriverResponse(
                         driver.getId(),
-                        driver.getFullName()
+                        driver.getFullName(),
+                        busy.contains(driver.getId())
                 ))
                 .toList();
+    }
+
+    private Trip visibleTrip(Long tripId) {
+        Long companyId = currentUserService.getCurrentCompanyId();
+        User actor = currentUserService.getCurrentUser();
+        boolean driver = actor.getUserRoleType() == UserRole.DRIVER;
+        Region region = driver ? null : RegionalRules.viewRegion(actor);
+        return tripRepository.findByIdAndCompanyId(tripId, companyId)
+                .filter(trip -> driver
+                        ? trip.getDriver() != null && actor.getId().equals(trip.getDriver().getId())
+                        : region == null || trip.getRegion() == region)
+                .orElseThrow(() -> new AppException(ErrorCode.TRIP_NOT_FOUND));
     }
 
     @Override
     @Transactional(readOnly = true)
     public TripResponse getTripById(Long tripId) {
-
-        // 1. Xác định công ty từ người đăng nhập.
-        Long companyId = currentUserService.getCurrentCompanyId();
-
-        // 2. Chỉ tìm chuyến thuộc công ty hiện tại.
-        Trip trip = tripRepository
-                .findByIdAndCompanyId(tripId, companyId)
-                .orElseThrow(() ->
-                        new AppException(ErrorCode.TRIP_NOT_FOUND)
-                );
-
-        // 3. Trả DTO, không trả trực tiếp JPA Entity.
-        return toResponse(trip);
+        return toResponse(visibleTrip(tripId));
     }
 
     @Override
@@ -232,6 +224,9 @@ public class TripServiceImpl implements TripService {
 
         Long companyId = currentUser.getCompany().getId();
 
+        // Vùng làm việc dùng tính lương. Tài xế vẫn theo chuyến được giao khi đi liên vùng.
+        boolean driver = currentUser.getUserRoleType() == UserRole.DRIVER;
+        Region region = driver ? null : RegionalRules.viewRegion(currentUser);
         Specification<Trip> spec = (root, query, cb) -> {
 
             // Chỉ fetch quan hệ khi lấy danh sách Trips.
@@ -243,10 +238,11 @@ public class TripServiceImpl implements TripService {
                 root.fetch("driver", JoinType.LEFT);
             }
 
-            return cb.equal(
-                    root.get("company").get("id"),
-                    companyId
-            );
+            var sameCompany = cb.equal(root.get("company").get("id"), companyId);
+            if (driver) {
+                return cb.and(sameCompany, cb.equal(root.get("driver").get("id"), currentUser.getId()));
+            }
+            return region == null ? sameCompany : cb.and(sameCompany, cb.equal(root.get("region"), region));
         };
 
         if (search != null && !search.isBlank()) {
@@ -347,14 +343,7 @@ public class TripServiceImpl implements TripService {
     @Override
     @Transactional(readOnly = true)
     public TripDetailResponse getTripDetail(Long tripId) {
-        Long companyId = currentUserService.getCurrentCompanyId();
-
-        // Kiểm tra chuyến thuộc công ty đang đăng nhập.
-        Trip trip = tripRepository
-                .findByIdAndCompanyId(tripId, companyId)
-                .orElseThrow(() ->
-                        new AppException(ErrorCode.TRIP_NOT_FOUND)
-                );
+        Trip trip = visibleTrip(tripId);
 
         // Lấy Stops cùng Delivery Requirements trong một SELECT.
         List<TripStopResponse> stops = deliveryStopRepository
@@ -406,6 +395,10 @@ public class TripServiceImpl implements TripService {
                         );
 
         // 4. Kiểm tra yêu cầu chưa được phân chuyến.
+        if (trip.getRegion() != null || requirement.getRegion() != null) {
+            Region.requireSame(trip.getRegion(), requirement.getRegion());
+            Region.requireSame(trip.getRegion(), currentUserService.getCurrentUser().getRegion());
+        }
         if (requirement.getStatus() != DeliveryRequirementStatus.PENDING
                 || requirement.getTrip() != null) {
             throw new AppException(
@@ -442,7 +435,7 @@ public class TripServiceImpl implements TripService {
             throw new AppException(ErrorCode.REQUIREMENT_PACKAGES_INELIGIBLE);
         }
         if (received < expected) {
-            throw new fu.se184491.loadmaster_be.exception.RequirementPackagesIncompleteException(expected, (int) received);
+            throw new RequirementPackagesIncompleteException(expected, (int) received);
         }
 
         // 6. Đề phòng yêu cầu đã có điểm giao (bỏ qua điểm của chuyến đã huỷ).
@@ -502,14 +495,7 @@ public class TripServiceImpl implements TripService {
     @Override
     @Transactional(readOnly = true)
     public TripVehicleConfigResponse getTripVehicleConfig(Long tripId) {
-        Long companyId = currentUserService.getCurrentCompanyId();
-
-        // Chỉ cho phép xem chuyến thuộc công ty hiện tại.
-        Trip trip = tripRepository
-                .findByIdAndCompanyId(tripId, companyId)
-                .orElseThrow(() ->
-                        new AppException(ErrorCode.TRIP_NOT_FOUND)
-                );
+        Trip trip = visibleTrip(tripId);
 
         Vehicle vehicle = trip.getVehicle();
 
@@ -561,7 +547,7 @@ public class TripServiceImpl implements TripService {
                 type.getEmptyRearAxleLoadKg(),
 
                 obstacles,
-                fu.se184491.loadmaster_be.constant.vehicle.VehicleBodyStyle.nameOf(type)
+                VehicleBodyStyle.nameOf(type)
         );
     }
 
@@ -570,6 +556,7 @@ public class TripServiceImpl implements TripService {
         return TripResponse.builder()
                 .id(trip.getId())
                 .tripCode(trip.getTripCode())
+                .region(trip.getRegion())
                 .tripName(trip.getTripName())
                 .companyId(trip.getCompany() != null ? trip.getCompany().getId() : null)
                 .vehicleId(trip.getVehicle().getId())
@@ -580,6 +567,7 @@ public class TripServiceImpl implements TripService {
                 .createdByDispatcherId(trip.getCreatedByDispatcher().getId())
                 .departureTime(trip.getDepartureTime())
                 .originWarehouseId(trip.getOriginWarehouse() == null ? null : trip.getOriginWarehouse().getId())
+                .destinationWarehouseId(trip.getDestinationWarehouse() == null ? null : trip.getDestinationWarehouse().getId())
                 .originName(trip.getOriginName())
                 .originAddress(trip.getOriginAddress())
                 .originLatitude(trip.getOriginLatitude())
@@ -602,6 +590,7 @@ public class TripServiceImpl implements TripService {
         return TripResponse.builder()
                 .id(trip.getId())
                 .tripCode(trip.getTripCode())
+                .region(trip.getRegion())
                 .tripName(trip.getTripName())
                 .companyId(
                         trip.getCompany() != null
@@ -626,6 +615,7 @@ public class TripServiceImpl implements TripService {
                 )
                 .departureTime(trip.getDepartureTime())
                 .originWarehouseId(trip.getOriginWarehouse() == null ? null : trip.getOriginWarehouse().getId())
+                .destinationWarehouseId(trip.getDestinationWarehouse() == null ? null : trip.getDestinationWarehouse().getId())
                 .originName(trip.getOriginName())
                 .originAddress(trip.getOriginAddress())
                 .originLatitude(trip.getOriginLatitude())

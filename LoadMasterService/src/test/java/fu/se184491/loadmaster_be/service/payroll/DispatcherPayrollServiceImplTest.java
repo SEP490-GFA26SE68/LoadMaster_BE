@@ -1,5 +1,9 @@
 package fu.se184491.loadmaster_be.service.payroll;
 
+import fu.se184491.loadmaster_be.constant.company.Region;
+import fu.se184491.loadmaster_be.repository.payroll.RegionalRateRepository;
+import fu.se184491.loadmaster_be.service.payroll.impl.RegionalRateServiceImpl;
+import org.mockito.Spy;
 import fu.se184491.loadmaster_be.client.BrevoClient;
 import fu.se184491.loadmaster_be.constant.account.UserRole;
 import fu.se184491.loadmaster_be.constant.account.UserStatus;
@@ -60,6 +64,8 @@ class DispatcherPayrollServiceImplTest {
     @Mock private UserRepository userRepository;
     @Mock private BrevoClient brevoClient;
 
+    @Spy private RegionalRateServiceImpl regionalRates = new RegionalRateServiceImpl(
+            org.mockito.Mockito.mock(RegionalRateRepository.class));
     @InjectMocks private DispatcherPayrollServiceImpl service;
 
     private Company company;
@@ -82,6 +88,28 @@ class DispatcherPayrollServiceImplTest {
                 .overtimeHoursPerDay(new BigDecimal("2.00"))
                 .overtimeDaysPerMonth(0)
                 .build();
+    }
+
+    @Test
+    void regionalRateSettingsNeedNoRoleSalary() {
+        var month = LocalDate.of(2030, 1, 1);
+        var settings = new CompanyDispatcherPayrollRateRequest(month, null, BigDecimal.TEN, BigDecimal.ONE, 1, BigDecimal.ZERO);
+        try (var factory = jakarta.validation.Validation.buildDefaultValidatorFactory()) {
+            assertEquals(0, factory.getValidator().validate(settings).size());
+        }
+        when(rateRepository.save(any(CompanyDispatcherPayrollRate.class))).thenAnswer(call -> call.getArgument(0));
+        var result = service.createRate(10L, settings);
+        assertEquals(BigDecimal.ZERO, result.baseSalaryVnd());
+    }
+
+    @Test
+    void januaryUsesAccountRegionInsteadOfHistoricalRoleSalary() {
+        var month = LocalDate.of(2027, 1, 1);
+        dispatcher.setRegion(Region.III);
+        stubCalculate(month, Optional.empty());
+        var result = service.calculatePeriod(10L, "2027-01");
+        assertEquals(new BigDecimal("4450000"), result.dispatchers().getFirst().baseSalaryVnd());
+        assertEquals(new BigDecimal("4450000"), result.dispatchers().getFirst().totalSalaryVnd());
     }
 
     @Test

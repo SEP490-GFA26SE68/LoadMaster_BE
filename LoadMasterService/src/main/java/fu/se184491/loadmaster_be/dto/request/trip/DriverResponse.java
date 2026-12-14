@@ -5,7 +5,8 @@ import lombok.Builder;
 @Builder
 public record DriverResponse(
         Long id,
-        String fullName
+        String fullName,
+        boolean busy
 ) {
 
 }

@@ -1,5 +1,7 @@
 package fu.se184491.loadmaster_be.service.trip;
 
+import fu.se184491.loadmaster_be.entity.account.User;
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.constant.vehicle.VehicleStatus;
 import fu.se184491.loadmaster_be.dto.response.trip.TripVehicleChoicesResponse;
@@ -51,16 +53,17 @@ class TripVehicleChoiceServiceTest {
     private static Vehicle vehicle(long id, String name, int payloadKg, VehicleStatus status) {
         VehicleType type = VehicleType.builder().id(id).innerLength(600).innerWidth(240).innerHeight(240)
                 .maxPayloadKg(BigDecimal.valueOf(payloadKg)).obstacles(new ArrayList<>()).build();
-        return Vehicle.builder().id(id).name(name).status(status).vehicleType(type).build();
+        return Vehicle.builder().region(Region.I).id(id).name(name).status(status).vehicleType(type).build();
     }
 
     @BeforeEach
     void setUp() {
         org.mockito.Mockito.lenient().when(vehicleEligibility.eligible(any(), org.mockito.ArgumentMatchers.<Long>any(), any())).thenAnswer(i -> ((Vehicle)i.getArgument(0)).getStatus()==VehicleStatus.AVAILABLE);
         when(currentUserService.getCurrentCompanyId()).thenReturn(1L);
+        when(currentUserService.getCurrentUser()).thenReturn(User.builder().region(Region.I).build());
         Vehicle current = vehicle(3L, "Xe A", 5000, VehicleStatus.AVAILABLE);
         when(tripRepository.findByIdAndCompanyId(10L, 1L))
-                .thenReturn(Optional.of(Trip.builder().id(10L).vehicle(current).build()));
+                .thenReturn(Optional.of(Trip.builder().id(10L).region(Region.I).vehicle(current).build()));
         when(tripPackageResolver.packagesOfTrip(10L)).thenReturn(List.of(CargoPackage.builder().packageCode("PK-1")
                 .actualLength(BigDecimal.valueOf(100)).actualWidth(BigDecimal.valueOf(100))
                 .actualHeight(BigDecimal.valueOf(100)).actualWeightKg(BigDecimal.valueOf(800)).build()));
@@ -68,8 +71,10 @@ class TripVehicleChoiceServiceTest {
         when(tripRepository.findByCompanyIdAndStatus(1L, TripStatus.LOADING))
                 .thenReturn(List.of(Trip.builder().id(11L).tripCode("TRIP-011").vehicle(busy).build()));
         when(tripRepository.findByCompanyIdAndStatus(1L, TripStatus.IN_TRANSIT)).thenReturn(List.of());
+        Vehicle foreignRegion = vehicle(8L, "Xe khác vùng", 5000, VehicleStatus.AVAILABLE);
+        foreignRegion.setRegion(Region.III);
         when(vehicleRepository.findByCompanyId(eq(1L), any(Pageable.class))).thenReturn(new PageImpl<>(List.of(
-                current, busy,
+                current, busy, foreignRegion,
                 vehicle(5L, "Xe C", 500, VehicleStatus.AVAILABLE),
                 vehicle(6L, "Xe D", 5000, VehicleStatus.MAINTENANCE),
                 vehicle(7L, "Xe E", 5000, VehicleStatus.AVAILABLE))));

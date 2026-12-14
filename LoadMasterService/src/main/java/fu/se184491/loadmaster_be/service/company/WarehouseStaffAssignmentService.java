@@ -17,7 +17,7 @@ import java.util.*;
 public class WarehouseStaffAssignmentService {
     private final JdbcTemplate sql;
     private final CurrentUserService current;
-    public record Staff(long userId, String fullName, String status) {}
+    public record Staff(long userId, String fullName, String status, String region) {}
     public record Assignment(long userId, String fullName, String status, boolean active) {}
     public record Change(long id, long actorId, String actorName, long userId,
                          Boolean oldActive, boolean newActive, Instant recordedAt) {}
@@ -30,17 +30,18 @@ public class WarehouseStaffAssignmentService {
         if(rows.isEmpty()) throw new AppException(ErrorCode.UNAUTHORIZED);
         return u;
     }
-    private void warehouse(long company,long warehouse,boolean lock,boolean requireActive) {
-        var rows=sql.queryForList("SELECT is_active FROM company_warehouses WHERE id=? AND company_id=?"+(lock?" FOR SHARE":""),warehouse,company);
+    private String warehouse(long company,long warehouse,boolean lock,boolean requireActive) {
+        var rows=sql.queryForList("SELECT is_active,region FROM company_warehouses WHERE id=? AND company_id=?"+(lock?" FOR SHARE":""),warehouse,company);
         if(rows.isEmpty()) throw new AppException(ErrorCode.VEHICLE_WAREHOUSE_FORBIDDEN);
         if(requireActive && !Boolean.TRUE.equals(rows.getFirst().get("is_active")))
             throw new AppException(ErrorCode.WAREHOUSE_ASSIGNMENT_INVALID);
+        return (String) rows.getFirst().get("region");
     }
     @Transactional(readOnly=true)
     public List<Staff> staff() {
         long company=manager(false).getCompany().getId();
-        return sql.query("SELECT id,full_name,status FROM users WHERE company_id=? AND user_role_type='WAREHOUSE_WORKER' ORDER BY full_name,id",
-            (r,n)->new Staff(r.getLong("id"),r.getString("full_name"),r.getString("status")),company);
+        return sql.query("SELECT id,full_name,status,region FROM users WHERE company_id=? AND user_role_type='WAREHOUSE_WORKER' ORDER BY full_name,id",
+            (r,n)->new Staff(r.getLong("id"),r.getString("full_name"),r.getString("status"),r.getString("region")),company);
     }
     @Transactional(readOnly=true)
     public List<Assignment> assignments(long warehouse) {
@@ -51,11 +52,11 @@ public class WarehouseStaffAssignmentService {
     @Transactional
     public List<Assignment> change(long warehouse,long staff,boolean active) {
         User actor=manager(true);long company=actor.getCompany().getId();
-        warehouse(company,warehouse,true,active);
+        String region = warehouse(company,warehouse,true,active);
         // Shared parent locks are compatible with check-in; only the assignment is updated exclusively.
-        var users=sql.queryForList("SELECT user_role_type,status FROM users WHERE id=? AND company_id=? FOR SHARE",staff,company);
+        var users=sql.queryForList("SELECT user_role_type,status,region FROM users WHERE id=? AND company_id=? FOR SHARE",staff,company);
         if(users.isEmpty()) throw new AppException(ErrorCode.VEHICLE_WAREHOUSE_FORBIDDEN);
-        if(active && (!"WAREHOUSE_WORKER".equals(users.getFirst().get("user_role_type")) || !"ACTIVE".equals(users.getFirst().get("status"))))
+        if(active && (region == null || !region.equals(users.getFirst().get("region")) || !"WAREHOUSE_WORKER".equals(users.getFirst().get("user_role_type")) || !"ACTIVE".equals(users.getFirst().get("status"))))
             throw new AppException(ErrorCode.WAREHOUSE_ASSIGNMENT_INVALID);
         // Serializes absent-row creation as well as revoke/reactivate. PK remains the final duplicate guard.
         sql.queryForList("SELECT pg_advisory_xact_lock(hashtextextended(?,0))","warehouse-staff:"+company+":"+warehouse+":"+staff);

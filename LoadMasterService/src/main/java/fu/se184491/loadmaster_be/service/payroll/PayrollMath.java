@@ -6,6 +6,7 @@ import fu.se184491.loadmaster_be.exception.ErrorCode;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -15,6 +16,15 @@ public final class PayrollMath {
     private static final BigDecimal ONE_HUNDRED = BigDecimal.valueOf(100);
 
     private PayrollMath() {
+    }
+
+    /** Cột cũ bắt buộc có giá trị. Mức lương của kỳ vùng được xác định riêng cho từng nhân viên. */
+    public static BigDecimal legacyRoleSalary(LocalDate effectiveFrom, BigDecimal existing, BigDecimal submitted) {
+        if (effectiveFrom.isBefore(RegionalRateService.START)) {
+            if (submitted != null) return submitted;
+            if (existing == null) throw new AppException(ErrorCode.PAYROLL_INVALID_PERIOD);
+        }
+        return existing == null ? BigDecimal.ZERO : existing;
     }
 
     /**

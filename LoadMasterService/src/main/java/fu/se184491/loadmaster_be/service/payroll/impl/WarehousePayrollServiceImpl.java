@@ -34,6 +34,7 @@ import fu.se184491.loadmaster_be.repository.payroll.WarehousePayrollPeriodReposi
 import fu.se184491.loadmaster_be.repository.payroll.WarehousePayrollRepository;
 import fu.se184491.loadmaster_be.repository.warehouse.PlacementConfirmationRepository;
 import fu.se184491.loadmaster_be.service.payroll.PayrollMath;
+import fu.se184491.loadmaster_be.service.payroll.RegionalRateService;
 import fu.se184491.loadmaster_be.service.payroll.WarehousePayrollService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -73,6 +74,7 @@ public class WarehousePayrollServiceImpl implements WarehousePayrollService {
     private static final ZoneId VIETNAM_TIME_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     private final CompanyWarehousePayrollRateRepository rateRepository;
+    private final RegionalRateService regionalRates;
     private final CompanyRepository companyRepository;
     private final WarehouseBaseSalaryOverrideRepository baseSalaryOverrideRepository;
     private final WarehousePayrollPeriodRepository periodRepository;
@@ -141,7 +143,7 @@ public class WarehousePayrollServiceImpl implements WarehousePayrollService {
                         .company(companyReference(companyId))
                         .effectiveFrom(effectiveFrom)
                         .build());
-        rate.setBaseSalaryVnd(request.baseSalaryVnd());
+        rate.setBaseSalaryVnd(PayrollMath.legacyRoleSalary(effectiveFrom, rate.getBaseSalaryVnd(), request.baseSalaryVnd()));
         rate.setRateVndPerKg(request.rateVndPerKg());
         rate.setKpiTargetKg(kpiTargetKg);
         rate.setKpiBonusVnd(kpiBonusVnd);
@@ -170,10 +172,11 @@ public class WarehousePayrollServiceImpl implements WarehousePayrollService {
 
         Optional<WarehouseBaseSalaryOverride> current = baseSalaryOverrideRepository
                 .findFirstByWorkerIdAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(workerId, effectiveFrom);
-        BigDecimal companyBase = rateRepository
+        BigDecimal legacy = rateRepository
                 .findFirstByCompanyIdAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(companyId, effectiveFrom)
                 .map(CompanyWarehousePayrollRate::getBaseSalaryVnd)
                 .orElse(BigDecimal.ZERO);
+        BigDecimal companyBase = regionalRates.base(companyId, worker.getRegion(), effectiveFrom, legacy);
         // Lương cứng thực nhận của tháng đó trước khi lưu: số lớn hơn giữa mức riêng đang có và mức chung của công ty.
         BigDecimal before = current.map(WarehouseBaseSalaryOverride::getBaseSalaryVnd)
                 .map(raise -> raise.max(companyBase)).orElse(companyBase).setScale(0, RoundingMode.HALF_UP);
@@ -354,7 +357,7 @@ public class WarehousePayrollServiceImpl implements WarehousePayrollService {
         PayrollPeriodStatus status = payrollPeriod == null ? null : payrollPeriod.getStatus();
         BigDecimal baseSalary = rateRepository
                 .findFirstByCompanyIdAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(companyId, periodStart)
-                .map(rate -> workerBaseSalary(worker.getId(), periodStart, rate))
+                .map(rate -> workerBaseSalary(worker, periodStart, rate))
                 .orElse(null);
         return new WarehousePayrollStatementResponse(false, month.toString(), status, worker.getId(), worker.getFullName(),
                 baseSalary, null, null, null, null, null, null, null, null, null, null, List.of());
@@ -427,9 +430,11 @@ public class WarehousePayrollServiceImpl implements WarehousePayrollService {
         return periodResponse(payrollPeriod);
     }
 
-    /** Lương cứng của tháng: số lớn hơn giữa mức riêng gần nhất tới tháng này và mức chung của công ty, làm tròn đồng. */
-    private BigDecimal workerBaseSalary(Long workerId, LocalDate periodStart, CompanyWarehousePayrollRate rate) {
-        BigDecimal companyBase = rate.getBaseSalaryVnd();
+    /** Giữ mức lương riêng nếu cao hơn lương vùng trong tháng. */
+    private BigDecimal workerBaseSalary(User worker, LocalDate periodStart, CompanyWarehousePayrollRate rate) {
+        Long workerId = worker.getId();
+        BigDecimal companyBase = regionalRates.base(
+                worker.getCompany().getId(), worker.getRegion(), periodStart, rate.getBaseSalaryVnd());
         BigDecimal base = baseSalaryOverrideRepository
                 .findFirstByWorkerIdAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(workerId, periodStart)
                 .map(WarehouseBaseSalaryOverride::getBaseSalaryVnd)
@@ -441,7 +446,7 @@ public class WarehousePayrollServiceImpl implements WarehousePayrollService {
     private WarehousePayroll newWorkerPayroll(
             WarehousePayrollPeriod period, User worker, CompanyWarehousePayrollRate rate, boolean includeBaseSalary) {
         BigDecimal baseSalary = includeBaseSalary
-                ? workerBaseSalary(worker.getId(), period.getPeriodStart(), rate)
+                ? workerBaseSalary(worker, period.getPeriodStart(), rate)
                 : BigDecimal.ZERO;
         return WarehousePayroll.builder()
                 .payrollPeriod(period)

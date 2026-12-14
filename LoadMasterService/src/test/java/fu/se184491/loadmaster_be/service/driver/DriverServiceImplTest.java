@@ -1,5 +1,7 @@
 package fu.se184491.loadmaster_be.service.driver;
 
+import fu.se184491.loadmaster_be.constant.company.Region;
+import fu.se184491.loadmaster_be.entity.company.CompanyWarehouse;
 import fu.se184491.loadmaster_be.constant.cargo.LabelMethod;
 import fu.se184491.loadmaster_be.constant.cargo.PackageStatus;
 import fu.se184491.loadmaster_be.constant.optimization.LoadingExecutionStatus;
@@ -322,6 +324,21 @@ class DriverServiceImplTest {
 
     @Test
     void completingLastStopDeliversTripThroughStatusService() {
+        completeLastStop();
+    }
+
+    @Test
+    void completingInterWarehouseTripWithoutGpsKeepsHomeRegionAndDestination() {
+        driver.setRegion(Region.I);
+        trip.setRegion(Region.I);
+        trip.setDestinationWarehouse(CompanyWarehouse.builder().id(77L).company(trip.getCompany())
+                .region(Region.III).isActive(true).build());
+        completeLastStop();
+        assertEquals(Region.I, driver.getRegion());
+        assertEquals(Region.III, trip.getDestinationWarehouse().getRegion());
+    }
+
+    private void completeLastStop() {
         trip.setStatus(TripStatus.IN_TRANSIT);
         DeliveryStop stop = DeliveryStop.builder().id(30L).trip(trip).stopSequence(1)
                 .status(DeliveryStopStatus.ARRIVED).build();

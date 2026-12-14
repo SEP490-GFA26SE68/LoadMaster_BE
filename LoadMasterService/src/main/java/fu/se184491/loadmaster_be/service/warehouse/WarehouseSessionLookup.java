@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.service.warehouse;
 
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.constant.optimization.LoadingExecutionStatus;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.entity.account.User;
@@ -10,6 +11,7 @@ import fu.se184491.loadmaster_be.entity.optimization.LoadingExecution;
 import fu.se184491.loadmaster_be.entity.optimization.PackagePlacement;
 import fu.se184491.loadmaster_be.entity.trip.DeliveryStop;
 import fu.se184491.loadmaster_be.entity.trip.Trip;
+import fu.se184491.loadmaster_be.entity.warehouse.StagingShortage;
 import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
@@ -22,16 +24,18 @@ import fu.se184491.loadmaster_be.repository.warehouse.LoadingExecutionRepository
 import fu.se184491.loadmaster_be.repository.warehouse.PlacementConfirmationRepository;
 import fu.se184491.loadmaster_be.service.audit.AuditCompany;
 import fu.se184491.loadmaster_be.service.trip.TripPackageResolver;
+import fu.se184491.loadmaster_be.service.vehicle.VehiclePresenceStore;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import jakarta.persistence.PersistenceContext;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import jakarta.persistence.EntityManager;
-import jakarta.persistence.PersistenceContext;
-import jakarta.persistence.LockModeType;
-import java.util.Objects;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Tìm phiên xếp đang mở của kho cho các việc ngoài xác nhận vị trí (soạn hàng, báo thiếu, xác nhận tay, kiện hỏng, seal): chuyến của công
@@ -43,6 +47,20 @@ public class WarehouseSessionLookup {
 
     @PersistenceContext private EntityManager entityManager;
     private final CurrentUserService currentUserService;
+    @Autowired
+    private VehiclePresenceStore presence;
+
+    public void requireOriginAssignment(Trip trip, User worker, boolean lock) {
+        if (trip.getRegion() == null && worker.getRegion() == null) return;
+        Region.requireSame(trip.getRegion(), worker.getRegion());
+        var origin = trip.getOriginWarehouse();
+        if (origin == null || !origin.isActive()) throw new AppException(ErrorCode.VEHICLE_WAREHOUSE_FORBIDDEN);
+        Region.requireSame(trip.getRegion(), origin.getRegion());
+        long company = worker.getCompany().getId();
+        boolean assigned = lock ? presence.lockAssignment(worker.getId(), company, origin.getId())
+                : presence.assigned(worker.getId(), company, origin.getId());
+        if (!assigned) throw new AppException(ErrorCode.VEHICLE_WAREHOUSE_FORBIDDEN);
+    }
     private final TripRepository tripRepository;
     private final LoadPlanRepository loadPlanRepository;
     private final LoadingExecutionRepository loadingExecutionRepository;
@@ -73,6 +91,7 @@ public class WarehouseSessionLookup {
                 : tripRepository.findByIdAndCompanyId(tripId, worker.getCompany().getId()))
                 .orElseThrow(() -> new AppException(ErrorCode.TRIP_NOT_FOUND));
         if (lock) entityManager.refresh(trip);
+        requireOriginAssignment(trip, worker, lock);
         if (trip.getStatus() != TripStatus.LOADING) {
             throw new AppException(ErrorCode.TRIP_NOT_LOADING);
         }
@@ -93,7 +112,7 @@ public class WarehouseSessionLookup {
     }
 
     /** Serialize shortage decisions with loading/trip changes, then re-read both rows. */
-    public void lock(Trip trip, fu.se184491.loadmaster_be.entity.warehouse.StagingShortage shortage) {
+    public void lock(Trip trip, StagingShortage shortage) {
         entityManager.refresh(trip, LockModeType.PESSIMISTIC_WRITE);
         entityManager.refresh(shortage, LockModeType.PESSIMISTIC_WRITE);
         if (shortage.getTrip() == null || !Objects.equals(trip.getId(), shortage.getTrip().getId())) {

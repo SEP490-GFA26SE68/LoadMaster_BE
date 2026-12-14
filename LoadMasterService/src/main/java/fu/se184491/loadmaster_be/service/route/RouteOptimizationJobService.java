@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.service.route;
 
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.constant.route.RouteOptimizationJobStatus;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.dto.route.RouteOptimizationJobStatusResponse;
@@ -12,11 +13,13 @@ import fu.se184491.loadmaster_be.entity.trip.Trip;
 import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.exception.MissingCoordinatesException;
+import fu.se184491.loadmaster_be.helpers.CurrentUserService;
 import fu.se184491.loadmaster_be.repository.route.RouteOptimizationJobRepository;
 import fu.se184491.loadmaster_be.repository.route.RouteOptimizeOutboxRepository;
 import fu.se184491.loadmaster_be.repository.trip.DeliveryStopRepository;
 import fu.se184491.loadmaster_be.repository.trip.TripRepository;
 import fu.se184491.loadmaster_be.service.trip.TripStatusService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
@@ -37,6 +40,8 @@ public class RouteOptimizationJobService {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final TripRepository tripRepository;
+    @Autowired
+    private CurrentUserService currentUserService;
     private final DeliveryStopRepository deliveryStopRepository;
     private final TripStatusService tripStatusService;
     private final RouteOptimizationJobRepository jobRepository;
@@ -59,6 +64,10 @@ public class RouteOptimizationJobService {
     @Transactional
     public RouteOptimizationJobSubmitResponse submit(Long companyId, Long tripId, Long actorUserId) {
         PreparedTrip prepared = prepare(companyId, tripId);
+        Trip trip = prepared.trip();
+        if (trip.getRegion() != null) {
+            Region.requireSame(trip.getRegion(), currentUserService.getCurrentUser().getRegion());
+        }
         String fingerprint = RouteStopFingerprint.of(prepared.trip(), prepared.stops());
         List<RouteOptimizationJob> openJobs = jobRepository.findByTripIdAndStatusIn(tripId, OPEN_STATUSES);
         if (!openJobs.isEmpty()) {

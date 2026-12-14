@@ -21,6 +21,9 @@ public class DeliveryRequirementRequest {
     @Positive
     private Long customerId;
 
+    @Positive
+    private Long originWarehouseId;
+
     @NotBlank
     @Size(max = 255)
     private String destination;

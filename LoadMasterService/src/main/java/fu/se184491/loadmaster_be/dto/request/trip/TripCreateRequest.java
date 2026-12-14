@@ -25,6 +25,10 @@ public record TripCreateRequest(
 
         @NotNull(message = "Vui lòng chọn kho xuất phát")
         @Positive
-        Long originWarehouseId
-
-) {}
+        Long originWarehouseId,
+        @NotNull @Positive Long destinationWarehouseId
+) {
+    public TripCreateRequest(String tripName, LocalDateTime departureTime, Long vehicleId, Long driverId, Long originWarehouseId) {
+        this(tripName, departureTime, vehicleId, driverId, originWarehouseId, null);
+    }
+}
