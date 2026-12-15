@@ -11,6 +11,12 @@ import fu.se184491.loadmaster_be.helpers.CurrentUserService;
 import fu.se184491.loadmaster_be.repository.company.CompanyRepository;
 import fu.se184491.loadmaster_be.repository.company.CompanyWarehouseRepository;
 import fu.se184491.loadmaster_be.service.company.Impl.CompanyWarehouseServiceImpl;
+import fu.se184491.loadmaster_be.helpers.VietnamTime;
+import fu.se184491.loadmaster_be.service.payroll.MinimumWageFixture;
+import fu.se184491.loadmaster_be.service.payroll.RegionalDraftService;
+import fu.se184491.loadmaster_be.service.payroll.impl.RegionalRateServiceImpl;
+import fu.se184491.loadmaster_be.repository.payroll.RegionalRateRepository;
+import java.time.LocalDate;
 import org.junit.jupiter.api.Test;
 import java.math.BigDecimal;
 import java.util.Optional;
@@ -27,7 +33,7 @@ class RegionalOperationsTest {
         when(companies.findById(7L)).thenReturn(Optional.of(Company.builder().id(7L).build()));
         var lat = BigDecimal.valueOf(12.24);
         var lng = BigDecimal.valueOf(109.19);
-        when(client.lookupWageAt(lat, lng, "2027-01-01"))
+        when(client.lookupWageAt(lat, lng, java.time.LocalDate.now(VietnamTime.ZONE).toString()))
                 .thenReturn(new WarehouseRegionResponse(Region.II, 5080000, "2027-01-01", "Nha Trang"));
         when(warehouses.save(any(CompanyWarehouse.class))).thenAnswer(i -> i.getArgument(0));
         var service = new CompanyWarehouseServiceImpl(warehouses, companies, current, client);
@@ -51,9 +57,9 @@ class RegionalOperationsTest {
     }
 
     @Test void salaryFloorAndOverride() {
-        assertEquals(5700000, Region.I.monthly2027());
-        assertEquals(5080000, Region.II.monthly2027());
-        assertEquals(4450000, Region.III.monthly2027());
-        assertEquals(4040000, Region.IV.monthly2027());
+        var rates = new RegionalRateServiceImpl(mock(RegionalRateRepository.class), MinimumWageFixture.history(), org.mockito.Mockito.mock(RegionalDraftService.class));
+        var settings = rates.settings(7L, LocalDate.of(2027, 1, 1));
+        assertArrayEquals(new int[]{5700000, 5080000, 4450000, 4040000},
+                settings.stream().mapToInt(row -> row.minimumMonthly().intValueExact()).toArray());
     }
 }

@@ -2,6 +2,7 @@ package fu.se184491.loadmaster_be.client;
 
 import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.dto.response.company.WarehouseRegionResponse;
+import fu.se184491.loadmaster_be.entity.payroll.MinimumWage;
 import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
 import lombok.extern.slf4j.Slf4j;
@@ -12,13 +13,17 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.math.BigDecimal;
 import java.net.URI;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -148,9 +153,84 @@ public class ApiboxClient {
         try {
             return restTemplate.exchange(uri, HttpMethod.GET, new HttpEntity<Void>(headers), type).getBody();
         } catch (RestClientException ex) {
+            if (type == NationalRates.class) {
+                if (ex instanceof RestClientResponseException response) {
+                    int status = response.getStatusCode().value();
+                    String reason = switch (status) {
+                        case 401, 403 -> "AUTH";
+                        case 429 -> "LIMIT";
+                        default -> "HTTP";
+                    };
+                    throw syncFailure(reason, "HTTP " + status);
+                }
+                throw syncFailure(ex instanceof ResourceAccessException ? "NETWORK" : "DATA", ex.getClass().getSimpleName());
+            }
             log.warn("APIBox {} failed: {}", type.getSimpleName(), ex.getClass().getSimpleName());
             throw new AppException(ErrorCode.APIBOX_LOOKUP_FAILED);
         }
+    }
+
+    private static AppException syncFailure(String reason, String detail) {
+        log.warn("APIBox NationalRates failed: {} ({})", reason, detail);
+        return new AppException(ErrorCode.APIBOX_LOOKUP_FAILED, Map.of("reason", reason));
+    }
+
+    private record Schedule(String decree, LocalDate effective_from, Map<String, Integer> monthly,
+                            Map<String, Integer> hourly) {
+        void appendTo(List<MinimumWage> rows) {
+            if (decree == null || decree.isBlank() || decree.length() > 100 || effective_from == null
+                    || monthly == null || hourly == null)
+                throw syncFailure("DATA", "missing decree, effective_from, monthly or hourly");
+            for (Region region : Region.values()) {
+                Integer salary = monthly.get(region.name());
+                Integer hour = hourly.get(region.name());
+                if (salary == null || salary <= 0 || hour == null || hour <= 0)
+                    throw syncFailure("DATA", "invalid monthly or hourly for region " + region);
+                rows.add(new MinimumWage(region, effective_from, salary, hour, decree));
+            }
+        }
+    }
+
+    private record RegionWage(String region, Integer monthly, Integer hourly) {}
+
+    private record NationalRates(LocalDate date, String decree, LocalDate effective_from, LocalDate effective_to,
+                                 List<RegionWage> rates, Map<String, Integer> monthly, Map<String, Integer> hourly,
+                                 Schedule upcoming) {
+        Schedule current() {
+            if (rates == null) return new Schedule(decree, effective_from, monthly, hourly);
+            if (rates.size() != Region.values().length) {
+                throw syncFailure("DATA", "unexpected number of regions");
+            }
+            var months = new LinkedHashMap<String, Integer>();
+            var hours = new LinkedHashMap<String, Integer>();
+            for (var rate : rates) {
+                if (rate == null || rate.region() == null || months.containsKey(rate.region())) {
+                    throw syncFailure("DATA", "missing or duplicate region");
+                }
+                months.put(rate.region(), rate.monthly());
+                hours.put(rate.region(), rate.hourly());
+            }
+            return new Schedule(decree, effective_from, months, hours);
+        }
+    }
+
+    public List<MinimumWage> minimumWages(LocalDate day) {
+        var payload = get(UriComponentsBuilder.fromUriString(baseUrl).pathSegment("v1", "vn-min-wage")
+                .queryParam("date", day), NationalRates.class);
+        if (payload == null || !day.equals(payload.date()) || payload.effective_from() == null
+                || payload.effective_from().isAfter(day)
+                || (payload.effective_to() != null && payload.effective_to().isBefore(day))) {
+            throw syncFailure("DATE", "missing or inconsistent effective dates for " + day);
+        }
+        var rows = new ArrayList<MinimumWage>();
+        payload.current().appendTo(rows);
+        var next = payload.upcoming();
+        if (next != null) {
+            if (next.effective_from() == null || !next.effective_from().isAfter(day))
+                throw syncFailure("DATE", "invalid upcoming effective_from");
+            next.appendTo(rows);
+        }
+        return rows;
     }
 
     private record GeoUnit(String code, String full_name, String name) {

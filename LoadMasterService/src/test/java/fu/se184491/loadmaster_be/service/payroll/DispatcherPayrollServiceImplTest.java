@@ -2,6 +2,8 @@ package fu.se184491.loadmaster_be.service.payroll;
 
 import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.repository.payroll.RegionalRateRepository;
+import fu.se184491.loadmaster_be.entity.payroll.RegionalRate;
+import fu.se184491.loadmaster_be.service.payroll.RegionalDraftService;
 import fu.se184491.loadmaster_be.service.payroll.impl.RegionalRateServiceImpl;
 import org.mockito.Spy;
 import fu.se184491.loadmaster_be.client.BrevoClient;
@@ -55,6 +57,18 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class DispatcherPayrollServiceImplTest {
+    @Test
+    void rejectsIndividualSalaryBelowFloorForEffectiveMonth() {
+        var effective = LocalDate.of(Math.max(2027, LocalDate.now().getYear()+1), 1, 1);
+        dispatcher.setRegion(Region.I);
+        when(userRepository.findById(31L)).thenReturn(Optional.of(dispatcher));
+        var error = assertThrows(AppException.class, () -> service.setDispatcherBaseSalary(
+                10L, 31L, new DispatcherBaseSalaryRequest(effective, BigDecimal.valueOf(5500000))));
+        assertEquals("PAYROLL_BELOW_REGIONAL_MINIMUM", error.getErrorCode().name());
+        assertEquals("5700000", ((java.util.Map<?,?>) error.getDetails()).get("minimum").toString());
+        org.mockito.Mockito.verify(baseSalaryOverrideRepository, org.mockito.Mockito.never()).save(any());
+    }
+
 
     @Mock private CompanyDispatcherPayrollRateRepository rateRepository;
     @Mock private CompanyRepository companyRepository;
@@ -64,8 +78,9 @@ class DispatcherPayrollServiceImplTest {
     @Mock private UserRepository userRepository;
     @Mock private BrevoClient brevoClient;
 
+    private final RegionalRateRepository regionalRepo = org.mockito.Mockito.mock(RegionalRateRepository.class);
     @Spy private RegionalRateServiceImpl regionalRates = new RegionalRateServiceImpl(
-            org.mockito.Mockito.mock(RegionalRateRepository.class));
+            regionalRepo, MinimumWageFixture.history(), org.mockito.Mockito.mock(RegionalDraftService.class));
     @InjectMocks private DispatcherPayrollServiceImpl service;
 
     private Company company;
@@ -93,13 +108,51 @@ class DispatcherPayrollServiceImplTest {
     @Test
     void regionalRateSettingsNeedNoRoleSalary() {
         var month = LocalDate.of(2030, 1, 1);
-        var settings = new CompanyDispatcherPayrollRateRequest(month, null, BigDecimal.TEN, BigDecimal.ONE, 1, BigDecimal.ZERO);
+        var settings = new CompanyDispatcherPayrollRateRequest(month, null, null, BigDecimal.ONE, 1, BigDecimal.ZERO);
         try (var factory = jakarta.validation.Validation.buildDefaultValidatorFactory()) {
             assertEquals(0, factory.getValidator().validate(settings).size());
         }
         when(rateRepository.save(any(CompanyDispatcherPayrollRate.class))).thenAnswer(call -> call.getArgument(0));
         var result = service.createRate(10L, settings);
         assertEquals(BigDecimal.ZERO, result.baseSalaryVnd());
+    }
+
+    @Test
+    void decemberUsesAccountRegionForBothMonthlyAndHourlyPay() {
+        var month = LocalDate.of(2026, 12, 1);
+        dispatcher.setRegion(Region.III);
+        rate.setOvertimeDaysPerMonth(1);
+        stubCalculate(month, Optional.empty());
+        var row = service.calculatePeriod(10L, "2026-12").dispatchers().getFirst();
+        assertEquals(new BigDecimal("4140000"), row.baseSalaryVnd());
+        assertEquals(new BigDecimal("40000"), row.overtimeAmountVnd());
+        assertEquals(new BigDecimal("4180000"), row.totalSalaryVnd());
+    }
+
+    @Test
+    void dispatcherUsesCompanyHourlyOverrideForTenHours() {
+        var month = LocalDate.of(2027, 1, 1);
+        dispatcher.setRegion(Region.I);
+        rate.setOvertimeDaysPerMonth(5);
+        var custom = new RegionalRate();
+        custom.setMonthly(BigDecimal.valueOf(7000000));
+        custom.setHourly(BigDecimal.valueOf(35000));
+        when(regionalRepo.findFirstByCompanyIdAndRegionAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(
+                10L, Region.I, month)).thenReturn(Optional.of(custom));
+        stubCalculate(month, Optional.empty());
+        var row = service.calculatePeriod(10L, "2027-01").dispatchers().getFirst();
+        assertEquals(BigDecimal.valueOf(350000), row.overtimeAmountVnd());
+        assertEquals(BigDecimal.valueOf(7350000), row.totalSalaryVnd());
+    }
+
+    @Test
+    void januaryUsesUpdatedOvertimeInSameRegion() {
+        dispatcher.setRegion(Region.III);
+        rate.setOvertimeDaysPerMonth(1);
+        stubCalculate(LocalDate.of(2027, 1, 1), Optional.empty());
+        var row = service.calculatePeriod(10L, "2027-01").dispatchers().getFirst();
+        assertEquals(new BigDecimal("42800"), row.overtimeAmountVnd());
+        assertEquals(new BigDecimal("4492800"), row.totalSalaryVnd());
     }
 
     @Test

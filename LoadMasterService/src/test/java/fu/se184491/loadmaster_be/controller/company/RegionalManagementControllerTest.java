@@ -8,8 +8,12 @@ import fu.se184491.loadmaster_be.helpers.CurrentUserService;
 import fu.se184491.loadmaster_be.repository.company.CompanyRepository;
 import fu.se184491.loadmaster_be.repository.company.CompanyWarehouseRepository;
 import fu.se184491.loadmaster_be.repository.payroll.RegionalRateRepository;
+import fu.se184491.loadmaster_be.service.payroll.MinimumWageFixture;
 import fu.se184491.loadmaster_be.service.company.Impl.CompanyWarehouseServiceImpl;
+import fu.se184491.loadmaster_be.service.payroll.MinimumWageSyncService;
+import fu.se184491.loadmaster_be.service.payroll.RegionalDraftService;
 import fu.se184491.loadmaster_be.service.payroll.impl.RegionalRateServiceImpl;
+import fu.se184491.loadmaster_be.helpers.VietnamTime;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -28,7 +32,7 @@ class RegionalManagementControllerTest {
         var warehouses = mock(CompanyWarehouseRepository.class);
         var client = mock(ApiboxClient.class);
         when(current.getCurrentCompanyId()).thenReturn(7L);
-        when(client.lookupWageAt(new BigDecimal("12.24"), new BigDecimal("109.19"), "2027-01-01"))
+        when(client.lookupWageAt(new BigDecimal("12.24"), new BigDecimal("109.19"), java.time.LocalDate.now(VietnamTime.ZONE).toString()))
                 .thenReturn(new WarehouseRegionResponse(Region.II, 5080000, "2027-01-01", "Nha Trang"));
         var service = new CompanyWarehouseServiceImpl(warehouses, mock(CompanyRepository.class), current, client);
         var mvc = MockMvcBuilders.standaloneSetup(new CompanyWarehouseController(service)).build();
@@ -48,7 +52,8 @@ class RegionalManagementControllerTest {
         when(current.getCurrentCompanyId()).thenReturn(7L);
         var repo = mock(RegionalRateRepository.class);
         var mvc = MockMvcBuilders.standaloneSetup(
-                new RegionalRateController(new RegionalRateServiceImpl(repo), current)).build();
+                new RegionalRateController(new RegionalRateServiceImpl(repo, MinimumWageFixture.history(), org.mockito.Mockito.mock(RegionalDraftService.class)),
+                        current, mock(MinimumWageSyncService.class))).build();
         var date = LocalDate.of(Math.max(2028, LocalDate.now().getYear() + 1), 1, 1);
         String base = "/api/company/regional-payroll";
         when(repo.save(any())).thenAnswer(call -> {

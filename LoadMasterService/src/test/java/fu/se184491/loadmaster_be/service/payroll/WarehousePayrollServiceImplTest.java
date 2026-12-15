@@ -2,6 +2,7 @@ package fu.se184491.loadmaster_be.service.payroll;
 
 import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.repository.payroll.RegionalRateRepository;
+import fu.se184491.loadmaster_be.service.payroll.RegionalDraftService;
 import fu.se184491.loadmaster_be.service.payroll.impl.RegionalRateServiceImpl;
 import org.mockito.Spy;
 import fu.se184491.loadmaster_be.client.BrevoClient;
@@ -70,6 +71,18 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class WarehousePayrollServiceImplTest {
+    @Test
+    void rejectsIndividualSalaryBelowFloorForEffectiveMonth() {
+        var effective = LocalDate.of(Math.max(2027, LocalDate.now().getYear()+1), 1, 1);
+        workerA.setRegion(Region.I);
+        when(userRepository.findById(31L)).thenReturn(Optional.of(workerA));
+        var error = assertThrows(AppException.class, () -> service.setWorkerBaseSalary(
+                10L, 31L, new WarehouseBaseSalaryRequest(effective, BigDecimal.valueOf(5500000))));
+        assertEquals("PAYROLL_BELOW_REGIONAL_MINIMUM", error.getErrorCode().name());
+        assertEquals("5700000", ((java.util.Map<?,?>) error.getDetails()).get("minimum").toString());
+        org.mockito.Mockito.verify(baseSalaryOverrideRepository, org.mockito.Mockito.never()).save(any());
+    }
+
 
     private static final ZoneId VN = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final LocalDate OCTOBER = LocalDate.of(2026, 10, 1);
@@ -84,7 +97,7 @@ class WarehousePayrollServiceImplTest {
     @Mock private BrevoClient brevoClient;
 
     @Spy private RegionalRateServiceImpl regionalRates = new RegionalRateServiceImpl(
-            org.mockito.Mockito.mock(RegionalRateRepository.class));
+            org.mockito.Mockito.mock(RegionalRateRepository.class), MinimumWageFixture.history(), org.mockito.Mockito.mock(RegionalDraftService.class));
     @InjectMocks private WarehousePayrollServiceImpl service;
 
     private Company company;

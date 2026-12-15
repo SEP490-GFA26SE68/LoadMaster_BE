@@ -190,7 +190,8 @@ public class DriverPayrollServiceImpl implements DriverPayrollService {
                 .findFirstByCompanyIdAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(companyId, request.effectiveFrom())
                 .map(CompanyPayrollRate::getBaseSalaryVnd)
                 .orElse(BigDecimal.ZERO);
-        BigDecimal companyBase = regionalRates.base(companyId, driver.getRegion(), request.effectiveFrom(), legacy);
+        BigDecimal companyBase = regionalRates.validateIndividualSalary(
+                companyId, driver.getRegion(), request.effectiveFrom(), legacy, request.baseSalaryVnd());
         // Lương cứng thực nhận của tháng đó trước khi lưu: số lớn hơn giữa mức riêng đang có và mức chung của công ty.
         BigDecimal before = current.map(DriverBaseSalaryOverride::getBaseSalaryVnd)
                 .map(raise -> raise.max(companyBase)).orElse(companyBase).setScale(0, RoundingMode.HALF_UP);

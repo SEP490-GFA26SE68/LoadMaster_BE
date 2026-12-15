@@ -13,6 +13,7 @@ import fu.se184491.loadmaster_be.entity.company.CompanyWarehouse;
 import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
+import fu.se184491.loadmaster_be.helpers.VietnamTime;
 import fu.se184491.loadmaster_be.repository.company.CompanyRepository;
 import fu.se184491.loadmaster_be.repository.company.CompanyWarehouseRepository;
 import fu.se184491.loadmaster_be.service.company.CompanyWarehouseService;
@@ -21,13 +22,13 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.util.List;
 
 @Service
 @RequiredArgsConstructor
 public class CompanyWarehouseServiceImpl implements CompanyWarehouseService {
 
-    private static final String REGION_DATE = "2027-01-01";
     private final CompanyWarehouseRepository warehouseRepository;
     private final CompanyRepository companyRepository;
     private final CurrentUserService currentUserService;
@@ -37,13 +38,13 @@ public class CompanyWarehouseServiceImpl implements CompanyWarehouseService {
         if (request.latitude() == null || request.longitude() == null) {
             throw new AppException(ErrorCode.INVALID_INPUT, "Cần chọn vị trí kho");
         }
-        return apibox.lookupWageAt(request.latitude(), request.longitude(), REGION_DATE).region();
+        return apibox.lookupWageAt(request.latitude(), request.longitude(), LocalDate.now(VietnamTime.ZONE).toString()).region();
     }
 
     @Override
     public WarehouseRegionResponse lookupRegion(WarehouseRegionRequest request) {
         currentUserService.getCurrentCompanyId();
-        return apibox.lookupWageAt(request.latitude(), request.longitude(), REGION_DATE);
+        return apibox.lookupWageAt(request.latitude(), request.longitude(), LocalDate.now(VietnamTime.ZONE).toString());
     }
 
     @Override

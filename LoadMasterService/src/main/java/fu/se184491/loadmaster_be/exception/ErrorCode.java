@@ -108,6 +108,8 @@ public enum ErrorCode {
     PAYROLL_FUTURE_PERIOD_CANNOT_LOCK("Chỉ được chốt bảng lương từ tháng hiện tại trở về trước", HttpStatus.CONFLICT),
     PAYROLL_DATA_INCOMPLETE("Thiếu dữ liệu phương án cân nặng hoặc quãng đường của chuyến", HttpStatus.BAD_REQUEST),
     PAYROLL_INVALID_PERIOD("Kỳ lương không hợp lệ, yêu cầu định dạng yyyy-MM", HttpStatus.BAD_REQUEST),
+    PAYROLL_MINIMUM_WAGE_MISSING("Chưa có dữ liệu lương tối thiểu vùng cho tháng này", HttpStatus.CONFLICT),
+    PAYROLL_BELOW_REGIONAL_MINIMUM("Lương riêng thấp hơn mức tối thiểu vùng của tháng áp dụng", HttpStatus.BAD_REQUEST),
     PAYROLL_INVALID_DRIVER_ASSIGNMENT("Danh sách tài xế nhận lương năng suất không hợp lệ", HttpStatus.BAD_REQUEST),
     PAYROLL_INVALID_AMOUNT("Khối lượng, quãng đường và đơn giá lương phải là số không âm", HttpStatus.BAD_REQUEST),
     PAYROLL_KPI_BONUS_REQUIRED("Đã nhập chỉ tiêu KPI thì phải nhập tiền thưởng KPI lớn hơn 0", HttpStatus.BAD_REQUEST),
