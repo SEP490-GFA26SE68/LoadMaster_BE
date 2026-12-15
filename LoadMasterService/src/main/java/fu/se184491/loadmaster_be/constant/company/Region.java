@@ -9,15 +9,6 @@ public enum Region {
     III,
     IV;
 
-    public int monthly2027() {
-        return switch (this) {
-            case I -> 5_700_000;
-            case II -> 5_080_000;
-            case III -> 4_450_000;
-            case IV -> 4_040_000;
-        };
-    }
-
     public static void requireSame(Region expected, Region actual) {
         if (expected == null || expected != actual) {
             throw new AppException(

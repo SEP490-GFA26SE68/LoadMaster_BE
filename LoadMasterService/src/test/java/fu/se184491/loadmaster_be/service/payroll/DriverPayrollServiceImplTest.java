@@ -2,6 +2,7 @@ package fu.se184491.loadmaster_be.service.payroll;
 
 import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.repository.payroll.RegionalRateRepository;
+import fu.se184491.loadmaster_be.service.payroll.RegionalDraftService;
 import fu.se184491.loadmaster_be.service.payroll.impl.RegionalRateServiceImpl;
 import org.mockito.Spy;
 import fu.se184491.loadmaster_be.client.BrevoClient;
@@ -71,6 +72,18 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class DriverPayrollServiceImplTest {
+    @Test
+    void rejectsIndividualSalaryBelowFloorForEffectiveMonth() {
+        var effective = LocalDate.of(Math.max(2027, LocalDate.now().getYear()+1), 1, 1);
+        driverOne.setRegion(Region.I);
+        when(userRepository.findById(21L)).thenReturn(Optional.of(driverOne));
+        var error = assertThrows(AppException.class, () -> service.setDriverBaseSalary(
+                10L, 21L, new DriverBaseSalaryRequest(effective, BigDecimal.valueOf(5500000))));
+        assertEquals("PAYROLL_BELOW_REGIONAL_MINIMUM", error.getErrorCode().name());
+        assertEquals("5700000", ((java.util.Map<?,?>) error.getDetails()).get("minimum").toString());
+        org.mockito.Mockito.verify(baseSalaryOverrideRepository, org.mockito.Mockito.never()).save(any());
+    }
+
 
     @Mock private CompanyPayrollRateRepository rateRepository;
     @Mock private CompanyRepository companyRepository;
@@ -86,7 +99,7 @@ class DriverPayrollServiceImplTest {
     @Mock private BrevoClient brevoClient;
 
     @Spy private RegionalRateServiceImpl regionalRates = new RegionalRateServiceImpl(
-            org.mockito.Mockito.mock(RegionalRateRepository.class));
+            org.mockito.Mockito.mock(RegionalRateRepository.class), MinimumWageFixture.history(), org.mockito.Mockito.mock(RegionalDraftService.class));
     @InjectMocks private DriverPayrollServiceImpl service;
 
     private Company company;

@@ -119,7 +119,9 @@ public class DispatcherPayrollServiceImpl implements DispatcherPayrollService {
                         .effectiveFrom(effectiveFrom)
                         .build());
         rate.setBaseSalaryVnd(PayrollMath.legacyRoleSalary(effectiveFrom, rate.getBaseSalaryVnd(), request.baseSalaryVnd()));
-        rate.setOvertimeVndPerHour(request.overtimeVndPerHour());
+        // Preserve the legacy value only for unassigned accounts and pre-regional periods.
+        rate.setOvertimeVndPerHour(PayrollMath.legacyRoleSalary(
+                effectiveFrom, rate.getOvertimeVndPerHour(), request.overtimeVndPerHour()));
         rate.setOvertimeHoursPerDay(request.overtimeHoursPerDay());
         rate.setOvertimeDaysPerMonth(request.overtimeDaysPerMonth());
         rate.setKpiAmountVnd(request.kpiAmountVnd());
@@ -152,7 +154,8 @@ public class DispatcherPayrollServiceImpl implements DispatcherPayrollService {
                 .findFirstByCompanyIdAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(companyId, request.effectiveFrom())
                 .map(CompanyDispatcherPayrollRate::getBaseSalaryVnd)
                 .orElse(BigDecimal.ZERO);
-        BigDecimal companyBase = regionalRates.base(companyId, dispatcher.getRegion(), request.effectiveFrom(), legacy);
+        BigDecimal companyBase = regionalRates.validateIndividualSalary(
+                companyId, dispatcher.getRegion(), request.effectiveFrom(), legacy, request.baseSalaryVnd());
         BigDecimal before = current.map(DispatcherBaseSalaryOverride::getBaseSalaryVnd)
                 .map(raise -> raise.max(companyBase)).orElse(companyBase).setScale(0, RoundingMode.HALF_UP);
 
@@ -506,7 +509,9 @@ public class DispatcherPayrollServiceImpl implements DispatcherPayrollService {
         DispatcherPayroll line = DispatcherPayroll.builder()
                 .payrollPeriod(period)
                 .dispatcher(dispatcher)
-                .overtimeVndPerHour(rate.getOvertimeVndPerHour())
+                .overtimeVndPerHour(regionalRates.hourly(
+                        period.getCompany().getId(), dispatcher.getRegion(), period.getPeriodStart(),
+                        rate.getOvertimeVndPerHour()))
                 .overtimeHoursPerDay(rate.getOvertimeHoursPerDay())
                 .penaltyVnd(inputs.penaltyVnd())
                 .penaltyNote(inputs.penaltyNote())

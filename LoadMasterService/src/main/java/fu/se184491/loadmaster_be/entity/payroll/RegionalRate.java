@@ -24,4 +24,8 @@ public class RegionalRate {
     private LocalDate effectiveFrom;
     @Column(nullable = false, precision = 18, scale = 0)
     private BigDecimal monthly;
+    @Column(name = "effective_until")
+    private LocalDate effectiveUntil;
+    @Column(precision = 18, scale = 0)
+    private BigDecimal hourly;
 }

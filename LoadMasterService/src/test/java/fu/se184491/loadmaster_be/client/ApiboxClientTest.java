@@ -18,6 +18,93 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 class ApiboxClientTest {
     @Test
+    void readsNationalRatesArrayAndUpcomingMaps() {
+        var http = new RestTemplate();
+        var server = MockRestServiceServer.createServer(http);
+        server.expect(requestTo("https://apibox.io.vn/v1/vn-min-wage?date=2026-12-15"))
+                .andRespond(withSuccess("""
+                        {"date":"2026-12-15","rates":[
+                          {"region":"I","monthly":5310000,"hourly":25500},
+                          {"region":"II","monthly":4730000,"hourly":22700},
+                          {"region":"III","monthly":4140000,"hourly":20000},
+                          {"region":"IV","monthly":3700000,"hourly":17800}],
+                         "decree":"293/2025/NĐ-CP","effective_from":"2026-01-01","effective_to":"2026-12-31",
+                         "reviewed":"2026-11-11","note":"Pass ward",
+                         "upcoming":{"decree":"399/2026/NĐ-CP","effective_from":"2027-01-01",
+                           "monthly":{"I":5700000,"II":5080000,"III":4450000,"IV":4040000},
+                           "hourly":{"I":27400,"II":24400,"III":21400,"IV":19400}}}
+                        """, MediaType.APPLICATION_JSON));
+        var rows = new ApiboxClient(http, "https://apibox.io.vn", "test-key")
+                .minimumWages(java.time.LocalDate.parse("2026-12-15"));
+        assertEquals(8, rows.size());
+        assertEquals(5310000, rows.getFirst().getMonthly());
+        assertEquals(22700, rows.get(1).getHourly());
+        assertEquals(4450000, rows.get(6).getMonthly());
+        assertEquals(19400, rows.getLast().getHourly());
+        server.verify();
+    }
+
+    @Test
+    void rejectsDuplicateRegionBeforeSaving() {
+        var http = new RestTemplate();
+        MockRestServiceServer.createServer(http).expect(method(HttpMethod.GET))
+                .andRespond(withSuccess("""
+                        {"date":"2026-12-15","decree":"current","effective_from":"2026-01-01","rates":[
+                          {"region":"I","monthly":5310000,"hourly":25500},
+                          {"region":"II","monthly":4730000,"hourly":22700},
+                          {"region":"III","monthly":4140000,"hourly":20000},
+                          {"region":"IV","monthly":3700000,"hourly":17800},
+                          {"region":"IV","monthly":3700000,"hourly":17800}]}
+                        """, MediaType.APPLICATION_JSON));
+        var client = new ApiboxClient(http, "https://apibox.io.vn", "test-key");
+        assertThrows(AppException.class, () -> client.minimumWages(java.time.LocalDate.parse("2026-12-15")));
+    }
+
+    @Test
+    void reportsQuotaSeparatelyFromAnInvalidWageTable() {
+        var http = new RestTemplate();
+        MockRestServiceServer.createServer(http).expect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS));
+        var client = new ApiboxClient(http, "https://apibox.io.vn", "test-key");
+        var error = assertThrows(AppException.class, () -> client.minimumWages(java.time.LocalDate.parse("2026-12-01")));
+        assertEquals(java.util.Map.of("reason", "LIMIT"), error.getDetails());
+    }
+
+    @Test
+    void fetchesNationalRatesWithoutSendingEmployeeOrWarehouseData() {
+        var http = new RestTemplate();
+        var server = MockRestServiceServer.createServer(http);
+        server.expect(requestTo("https://apibox.io.vn/v1/vn-min-wage?date=2026-12-01"))
+                .andRespond(withSuccess("""
+                        {"date":"2026-12-01","decree":"current","effective_from":"2026-01-01",
+                         "monthly":{"I":5310000,"II":4730000,"III":4140000,"IV":3700000},
+                         "hourly":{"I":25500,"II":22700,"III":20000,"IV":17800},
+                         "upcoming":{"decree":"next","effective_from":"2027-01-01",
+                         "monthly":{"I":5700000,"II":5080000,"III":4450000,"IV":4040000},
+                         "hourly":{"I":27400,"II":24400,"III":21400,"IV":19400}}}
+                        """, MediaType.APPLICATION_JSON));
+        var client = new ApiboxClient(http, "https://apibox.io.vn", "test-key");
+        var rows = client.minimumWages(java.time.LocalDate.parse("2026-12-01"));
+        assertEquals(8, rows.size());
+        assertEquals(25500, rows.getFirst().getHourly());
+        assertEquals(5700000, rows.get(4).getMonthly());
+        assertEquals(19400, rows.getLast().getHourly());
+        server.verify();
+    }
+
+    @Test
+    void rejectsAnIncompleteDecreeBeforeSaving() {
+        var http = new RestTemplate();
+        MockRestServiceServer.createServer(http)
+                .expect(method(HttpMethod.GET)).andRespond(withSuccess("""
+                        {"date":"2026-12-01","decree":"bad","effective_from":"2026-01-01",
+                         "monthly":{"I":1},"hourly":{"I":1}}
+                        """, MediaType.APPLICATION_JSON));
+        var client = new ApiboxClient(http, "https://apibox.io.vn", "test-key");
+        var error = assertThrows(AppException.class, () -> client.minimumWages(java.time.LocalDate.parse("2026-12-01")));
+        assertEquals(java.util.Map.of("reason", "DATA"), error.getDetails());
+    }
+    @Test
     void previewsMonthlyWageForSelectedWardAndDate() {
         var http = new RestTemplate();
         var server = MockRestServiceServer.createServer(http);
