@@ -90,6 +90,8 @@ class GenConfig:
     vehicle_pool: str = "van"                   # chỉ "van" (đơn BED-BPP ~1 m³ — quá nhỏ cho xe tải 20–40 m³)
     # --- v3: luật vật lý mới (M5). Các số dưới đây là GIẢ ĐỊNH để mô hình gặp đủ trường hợp, không phải số xe / hàng thật.
     v3: bool = False
+    # Luật cứng Review 3 (`Problem.review3`); chỉ đổi luật khi xếp / chấm, không đổi bài sinh ra (cùng seed → cùng bài)
+    review3: bool = False
     p_sigma_missing: float = 0.05               # mã hàng không khai σ lẫn tải chồng → không nhận tải (như backend)
     p_must_load: float = 0.10                   # chỉ khi fill ≤ must_load_max_fill
     must_load_max_fill: float = 0.85
@@ -265,7 +267,7 @@ def _generate(seed: int, cfg: GenConfig) -> Problem:
     order = rng.permutation(len(pkgs))
     pkgs = [pkgs[i] for i in order]
     stops = [Stop(id=str(s + 1), sequence=s + 1) for s in range(s_count)]
-    return Problem(veh, pkgs, stops, seed=int(seed), physics_v2=cfg.v3)
+    return Problem(veh, pkgs, stops, seed=int(seed), physics_v2=cfg.v3, review3=cfg.review3)
 
 
 def _apply_v3(pkgs: List[Package], skus: Sequence, veh: Vehicle, fill: float, cfg: GenConfig,
@@ -430,7 +432,7 @@ def generate_real(seed: int, cfg: GenConfig = GenConfig(kind="real")) -> Problem
     stops = [Stop(id=str(s + 1), sequence=s + 1) for s in range(len(chosen))]
     return Problem(veh, pkgs, stops, seed=int(seed),
                    source={"dataset": "bed-bpp", "split": cfg.split, "orders": [o.id for o in chosen]},
-                   physics_v2=cfg.v3)
+                   physics_v2=cfg.v3, review3=cfg.review3)
 
 
 def dataset(seeds: Sequence[int], cfg: GenConfig = GenConfig()) -> List[Problem]:

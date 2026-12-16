@@ -81,7 +81,7 @@ class Packer:
         self.zone_i = 0
         self._rank = None if cfg.order == "vol" and cfg.onoise <= 0 else self._ranks(cfg)
         # lượt 0 = chỉ kiện must_load (khi bật bộ dựng biết H13), lượt 1 = phần còn lại / mọi kiện
-        self.phase = 0 if (H13_TWO_PASS and problem.physics_v2 and any(
+        self.phase = 0 if (H13_TWO_PASS and problem.v2_rules and any(
             p.must_load for i, p in enumerate(problem.packages) if i not in self.pinned)) else 1
         self.two_pass = self.phase == 0 or bool(pinned)   # → result.finish đánh lại step_sequence theo thứ tự bốc (load_order)
         self.queue: deque = deque()
@@ -119,13 +119,13 @@ class Packer:
             idx = [i for i, p in enumerate(self.problem.packages) if p.stop_index == s and i not in self.pinned]
             if self.phase == 0:
                 idx = [i for i in idx if self.problem.packages[i].must_load]
-            elif self.problem.physics_v2 and H13_TWO_PASS:
+            elif self.problem.v2_rules and H13_TWO_PASS:
                 idx = [i for i in idx if not self.problem.packages[i].must_load]
             if self._rank is None:
                 idx.sort(key=lambda i: (self.problem.packages[i].volume, self.problem.packages[i].weight), reverse=True)
             else:
                 idx.sort(key=lambda i: self._rank[i], reverse=True)
-            if self.problem.physics_v2:
+            if self.problem.v2_rules:
                 # H13 (như backend solve_in_process): kiện must_load xét trước, giữ thứ tự còn lại
                 idx.sort(key=lambda i: not self.problem.packages[i].must_load)
             if idx:

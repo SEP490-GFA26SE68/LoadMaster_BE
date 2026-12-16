@@ -130,7 +130,7 @@ def recfg(pk: Packer, sol: Sol2) -> None:
             idx.sort(key=lambda i: (pkgs[i].volume, pkgs[i].weight), reverse=True)
         else:
             idx.sort(key=lambda i: pk._rank[i], reverse=True)
-        if pk.problem.physics_v2:
+        if pk.problem.v2_rules:
             idx.sort(key=lambda i: not pkgs[i].must_load)
         pk.buffer, pk.queue = [], deque(idx)
     elif new.buffer_k < len(pk.buffer):
@@ -204,7 +204,7 @@ def build(problem: Problem, sol: Sol2, profile, start: Optional[Ckpt] = None, mi
         if len(pk.unplaced) > seen:
             if min_count and n_total - len(pk.unplaced) < min_count:
                 return Plan(Draft(problem, pk, True, time.perf_counter() - t0, step), segs, [])
-            if must_abort and any(problem.packages[i].must_load for i in pk.unplaced[seen:]):
+            if must_abort and not problem.review3 and any(problem.packages[i].must_load for i in pk.unplaced[seen:]):
                 return Plan(Draft(problem, pk, True, time.perf_counter() - t0, step), segs, [])
             seen = len(pk.unplaced)
         if step in marks and (start is None or step > start.step):

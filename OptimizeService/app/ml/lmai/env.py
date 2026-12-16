@@ -182,13 +182,15 @@ class PackingEnv:
             if not res.verdict.valid:
                 ver = res.verdict
                 v = self.problem.vehicle
-                if self.problem.physics_v2:   # H11 chỉ trọng tâm ngang theo r_y
+                if self.problem.review3:   # Review 3: trọng tâm / tải trục không làm phương án hỏng → không phạt
+                    excess = 0.0
+                elif self.problem.physics_v2:   # H11 chỉ trọng tâm ngang theo r_y
                     ry = max(1e-6, v.cog_limit_y)
                     excess = max(0.0, ver.cog_y - ry) / ry
                 else:
                     excess = max(0.0, ver.cog_x - v.max_cog_offset_ratio) / v.max_cog_offset_ratio + \
                         max(0.0, ver.cog_y - v.max_cog_offset_ratio) / v.max_cog_offset_ratio
-                if not ver.axle_ok:
+                if ver.balance_hard and not ver.axle_ok:
                     excess += 0.5
                 if not ver.unload_ok:
                     excess += 1.0

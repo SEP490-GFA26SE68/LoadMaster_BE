@@ -49,12 +49,13 @@ class Verdict:
     input_violations: List[str] = field(default_factory=list)  # thiếu / sai cấu hình xe hay dữ liệu kiện
     unload_code: Optional[str] = None  # mã lý do khi unload_ok = False (như violation_code của backend)
     must_load_missing: List[str] = field(default_factory=list)  # H13 (luật mới): kiện must_load chưa xếp
+    balance_hard: bool = True   # False dưới Review 3: cog_ok / axle_ok chỉ là số tham khảo, không phải lý do hỏng
 
     def reasons(self) -> List[str]:
         r = list(self.input_violations) + list(self.placement_violations[:5])
-        if not self.cog_ok:
+        if self.balance_hard and not self.cog_ok:
             r.append("CENTER_OF_GRAVITY_OUT_OF_RANGE")
-        if not self.axle_ok:
+        if self.balance_hard and not self.axle_ok:
             r.append("AXLE_LOAD_EXCEEDED")
         if not self.unload_ok:
             r.append(self.unload_code or "MULTI_DROP_LIFO_VIOLATION")
@@ -138,6 +139,8 @@ def input_violations(problem: Problem) -> List[str]:
         return ["DOOR_CONFIG_MISSING"]
     if not (_finite_pos(v.door_w) and _finite_pos(v.door_h)):
         return ["DOOR_CONFIG_INVALID"]
+    if problem.review3:   # Review 3: tải trục chỉ là số tham khảo → xe không khai (hay khai sai) trục vẫn xếp được
+        return _package_input_violations(problem)
     for f in _AXLE_FIELDS:
         x = getattr(v, f)
         if x is None:
@@ -150,6 +153,10 @@ def input_violations(problem: Problem) -> List[str]:
     if (v.rear_axle_x - v.front_axle_x <= 0 or v.front_axle_limit_kg <= 0 or v.rear_axle_limit_kg <= 0
             or v.empty_front_axle_load_kg < 0 or v.empty_rear_axle_load_kg < 0):
         return ["AXLE_CONFIG_INVALID"]
+    return _package_input_violations(problem)
+
+
+def _package_input_violations(problem: Problem) -> List[str]:
     for p in problem.packages:
         if not all(_finite_pos(x) for x in (p.l, p.w, p.h, p.weight)):
             return ["INVALID_PACKAGE_DATA"]
@@ -161,12 +168,13 @@ def final_checks(problem: Problem, pls: List[Placement], deadline=None) -> Verdi
     check(deadline)
     v = problem.vehicle
     pk = {p.id: p for p in problem.packages}
-    ver = Verdict(valid=True)
+    ver = Verdict(valid=True, balance_hard=not problem.review3)
     if not pls:
         return ver
     # Backend chặn ngay ở kiểm đầu vào, không xếp gì → phương án nào cũng không hợp lệ. Các mục dưới vẫn tính để chẩn đoán.
     ver.input_violations = input_violations(problem)
-    ver.placement_violations = _package_stacking(pls, pk, list(v.obstacles or []), deadline=deadline)
+    ver.placement_violations = _package_stacking(pls, pk, list(v.obstacles or []), deadline=deadline,
+                                                 layers=not problem.review3)
     check(deadline)
     tw = sum(pk[p.package_id].weight for p in pls)
     mx = sum(pk[p.package_id].weight * (p.x + p.packed_l / 2) for p in pls)
@@ -187,10 +195,12 @@ def final_checks(problem: Problem, pls: List[Placement], deadline=None) -> Verdi
                        and ver.front_axle >= -EPS and ver.rear_axle >= -EPS)
     ver.unload_code = unload_check(problem, pls, deadline=deadline)
     ver.unload_ok = ver.unload_code is None
-    if problem.physics_v2:   # H13
+    if problem.v2_rules:   # H13 (Review 3 bỏ kiện bắt buộc)
         placed = {p.package_id for p in pls}
         ver.must_load_missing = [p.id for p in problem.packages if p.must_load and p.id not in placed]
-    ver.valid = (not ver.input_violations and not ver.placement_violations and ver.cog_ok and ver.axle_ok and ver.unload_ok
+    # Review 3: trọng tâm và tải trục vẫn tính, vẫn trả ra, nhưng không còn là điều kiện hợp lệ
+    balance_ok = (ver.cog_ok and ver.axle_ok) if ver.balance_hard else True
+    ver.valid = (not ver.input_violations and not ver.placement_violations and balance_ok and ver.unload_ok
                  and not ver.must_load_missing)
     check(deadline)
     return ver
@@ -228,7 +238,7 @@ def unload_check(problem: Problem, pls: List[Placement], deadline=None) -> Optio
     door_y_min = (inner_w - door_w) / 2.0
     door_y_max = door_y_min + door_w
     pk = {p.id: p for p in problem.packages}
-    v2 = problem.physics_v2
+    v2 = problem.v2_rules
     n = len(pls)
     stops: List[int] = []
     for p in pls:
@@ -494,14 +504,14 @@ def placement_violations(problem: Problem, pls: List[Placement]) -> List[str]:
         code = obstacle_violation(p, obstacles)
         if code:
             out.append(tag + code)
-        if not supported(p, placed, pkg.support_ratio(problem.physics_v2), obstacles):
+        if not supported(p, placed, pkg.support_ratio(problem.v2_rules), obstacles):
             out.append(tag + "INSUFFICIENT_SUPPORT_OR_STABILITY")
         # HC-09 từng cặp: backend đã bỏ khỏi check_all (chỉ còn bước dỡ cả phương án, xem unload_check)
         placed.append(p)
     # HC-07 + HC-08 (luật mới: H7 + H10): tải chỉ tăng khi thêm kiện, nên kiểm một lần trên phương án cuối là đủ
     obstacles = list(v.obstacles or [])
-    out.extend("PLAN:" + c for c in _package_stacking(placed, pk, obstacles))
-    if problem.physics_v2:
+    out.extend("PLAN:" + c for c in _package_stacking(placed, pk, obstacles, layers=not problem.review3))
+    if problem.v2_rules:
         q = v.floor_load_capacity_kg_m2
         out.extend("PLAN:" + c for c in _pressure_and_floor(placed, pk, None if q is None else float(q), obstacles))
     else:
@@ -536,7 +546,8 @@ def _transfer(placed: List[Placement], pk: Dict, obstacles: Sequence = (), deadl
     return recv, area, None
 
 
-def _package_stacking(placed: List[Placement], pk: Dict, obstacles: Sequence = (), deadline=None) -> List[str]:
+def _package_stacking(placed: List[Placement], pk: Dict, obstacles: Sequence = (), deadline=None,
+                      layers: bool = True) -> List[str]:
     recv, area, err = _transfer(placed, pk, obstacles, deadline=deadline)
     if err:
         return [err]
@@ -546,7 +557,7 @@ def _package_stacking(placed: List[Placement], pk: Dict, obstacles: Sequence = (
             return ["PACKAGE_NOT_STACKABLE"]
         if pkg.max_top_load_kg is not None and recv[i] > pkg.max_top_load_kg + EPS:
             return ["PACKAGE_TOP_LOAD_EXCEEDED"]
-    if any(pkg.max_layers is not None for pkg in pk.values()):
+    if layers and any(pkg.max_layers is not None for pkg in pk.values()):   # Review 3 bỏ luật số tầng
         boxes = [(p.x, p.y, p.z, p.packed_l, p.packed_w, p.packed_h) for p in placed]
         graph = [[(j, a) for j, a in package_contacts(box, boxes, EPS) if j != i]
                  for i, box in enumerate(boxes)]

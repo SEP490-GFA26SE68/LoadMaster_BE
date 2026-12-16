@@ -167,7 +167,8 @@ def _guard(name: str, kiem_cuoi: bool) -> None:
                               f"(hoặc {FINAL_TEST_ENV}=1) khi đúng là lần chạy đó")
 
 
-def one(name: str, o: Optional[int], k: int, kiem_cuoi: bool = False) -> Bai:
+def one(name: str, o: Optional[int], k: int, kiem_cuoi: bool = False, review3: bool = False) -> Bai:
+    """review3: bật luật cứng Review 3 trên bài (`Problem.review3`); bài sinh ra không đổi."""
     _guard(name, kiem_cuoi)
     seed = seed_of(name, o, k)
     if "n" in SETS[name]:
@@ -179,6 +180,7 @@ def one(name: str, o: Optional[int], k: int, kiem_cuoi: bool = False) -> Bai:
         nhan = cell_label(int(o))
         p = generate(seed, cell_config(int(o)))
     nhan = dict(nhan, **measure(p))
+    p.review3 = bool(review3)
     return Bai(name, seed, o, k, nhan, p)
 
 

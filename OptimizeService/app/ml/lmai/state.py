@@ -206,11 +206,12 @@ class LoadState:
         self.max_top_load = np.full(n, np.inf)
         self.layers = np.ones(n, dtype=np.int64)
         self.layer_supporters: List[Tuple[Tuple[int, float], ...]] = []
-        self.enforce_layers = any(p.max_layers is not None for p in problem.packages)
+        # Review 3 bỏ luật số tầng (như check_stacking của backend)
+        self.enforce_layers = not problem.review3 and any(p.max_layers is not None for p in problem.packages)
         self.received = np.zeros(n)
         self.chain_fragile = np.zeros(n, dtype=bool)  # chính nó hoặc bên dưới có hàng dễ vỡ (luật cũ)
         # luật mới: σ (nan = trống → không nhận tải) và diện tích tiếp xúc trên mặt trên (cm²)
-        self.v2 = bool(problem.physics_v2)
+        self.v2 = problem.v2_rules   # Review 3: tải chồng so kg + dễ vỡ, ρ 0,70, không tải sàn
         self.sigma = np.full(n, np.nan)
         self.contact_top = np.zeros(n)
         q = self.veh.floor_load_capacity_kg_m2
