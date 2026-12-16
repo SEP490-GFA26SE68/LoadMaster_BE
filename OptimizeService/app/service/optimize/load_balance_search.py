@@ -131,7 +131,11 @@ class LoadBalanceSearch:
             # Review 3: không xếp hạng theo độ lệch trọng tâm (target_interval cần đủ thông số trục — xe không khai trục
             # vẫn chạy được). Hạng: số kiện, thể tích (hoặc khoá J khi bật PLAN_SCORE_J).
             rank = (len(placements), sum(p.packed_l * p.packed_w * p.packed_h for p in placements))
-            if plan_score.enabled():
+            from app.service.optimize import review3_plans
+            if review3_plans.active():
+                # Review 3 (mục 9): cùng khoá so sánh với bốn thuật toán (r3_plan.compare_key).
+                rank = review3_plans.search_key(self.problem, placements)
+            elif plan_score.enabled():
                 if self.profile is None:
                     self.profile = plan_score.resolve_profile(self.problem.plan_profile)
                 rank = tuple(plan_score.selection_key(self.problem, placements, self.profile))

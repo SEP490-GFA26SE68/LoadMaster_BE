@@ -34,6 +34,7 @@ from app.service.optimize.load_balance_search import LoadBalanceSearch, validate
 from app.service.optimize.load_order import loading_order
 from app.service.optimize import plan_score
 from app.service.optimize import job_progress
+from app.service.optimize import review3_plans
 from app.service.optimize.placement_facts import annotate_result
 from app.service.optimize.constraint_engine import ConstraintEngine
 from app.service.optimize.unload_feasibility_validator import (
@@ -192,6 +193,21 @@ class OptimizationClient:
 
         layouts = self._fill_time_limited(problem, layouts, deadline)
 
+        if review3_plans.active():
+            # Review 3 (mục 9): tối đa ba phương án Gọn nhất · Gom theo điểm giao · Vững nhất theo r3_plan — gói không
+            # tìm kiếm (BASIC) đúng một; không điểm J, kèm chỉ số và phân loại khi thiếu kiện.
+            job_progress.stage(job_progress.SELECTING)
+            candidates = review3_plans.candidates(problem, layouts, single=len(allowed) == 1)
+            logger.info("Optimization (Review 3) tier=%s tried=%s layouts=%d chosen=%s", problem.algorithm_name or
+                        "EP_DBLF", tried, len(layouts), [(c.plan_name, c.result.algorithm_name) for c in candidates])
+            head = candidates[0].result
+            total_ms = int((time.monotonic() - start) * 1000)
+            return head.model_copy(update={
+                "metrics": head.metrics.model_copy(update={"computation_ms": total_ms}),
+                "candidates": candidates,
+                "algorithms_tried": tried,
+            })
+
         job_progress.stage(job_progress.SELECTING)
         selection_start = time.perf_counter()
         candidates = pick_candidates(layouts, problem.vehicle, problem, deadline=deadline)
@@ -247,7 +263,10 @@ class OptimizationClient:
         pending = [i for i, layout in enumerate(layouts) if time_limited(layout)]
         if not pending:
             return layouts
-        best = max(pending, key=lambda i: (len(layouts[i].placements), -i))
+        if review3_plans.active():   # Review 3: cùng hàm so sánh với mọi chỗ chọn phương án (r3_plan.compare_key)
+            best = review3_plans.best_index(problem, layouts, pending)
+        else:
+            best = max(pending, key=lambda i: (len(layouts[i].placements), -i))
         try:
             filled = fill_remaining(problem, layouts[best], self, max(deadline, time.monotonic()) + grace)
         except Exception as exc:  # xếp nốt hỏng không được làm hỏng job
@@ -281,6 +300,10 @@ class OptimizationClient:
         from app.constant.optimization.plan_algorithm import PlanAlgorithm as P
         from app.service.optimize.metaheuristic import run_ga_sa
 
+        if review3_plans.active():
+            # Review 3 (mục 9): một chuỗi mỗi job (ULTIMATE Lumo Ultimate không kho, PRO SA), không Lumo-R1 / R1.1.
+            return review3_plans.advanced_layouts(self, problem, allowed, start, deadline, tried, lmai=lmai,
+                                                  ep_runs=ep_runs)
         layouts: list[EngineOptimizationResponse] = []
         if P.LUMO_ULTIMATE.value in allowed and lmai is not None and time.monotonic() < deadline:
             # Lumo Ultimate (lmai_ultimate.py): đã chạy thì thay Lumo-R1 / R1.1 + SA (cấu hình đã đo: M9 + Lumo
