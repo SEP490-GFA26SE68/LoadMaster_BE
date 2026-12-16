@@ -36,7 +36,7 @@ import numpy as np
 from .env import FC, FC3, EnvConfig, PackingEnv
 from .problem import Problem
 from .result import PlanResult
-from .teacher import F_CX, F_CY, F_OZ, F_SUP, F_TOP, F_VOL, F_WALL, F_XZ0, F_Z, PRESETS, _score
+from .teacher import F_CX, F_CY, F_OZ, F_SUP, F_TOP, F_VOL, F_WALL, F_XZ0, F_Z, PRESETS, _score, presets, score_env
 
 F_DJ, F_PEN = FC + FC3, FC + FC3 + 1      # cột obs_dj: thưởng J tức thời / phần phạt (càng cao càng tốt → trọng số âm)
 F_Y = 4                                   # y / W (trái → phải)
@@ -90,9 +90,9 @@ class SAStats:
     plans: Optional[object] = None   # Review 3: r3_plan.PlanPool các phương án gặp trên đường (None ở đường cũ)
 
 
-def default_starts() -> List[Tuple[Sol, None]]:
-    """4 bộ Heuristic-4 + PRESET_J + PRESET_DBLF (chưa dựng)."""
-    return [(Sol.of(w), None) for w in list(PRESETS) + [PRESET_J]] + [(Sol.of(PRESET_DBLF, buf=1, rot=21), None)]
+def default_starts(problem: Optional[Problem] = None) -> List[Tuple[Sol, None]]:
+    """4 bộ Heuristic-4 (`teacher.presets(problem)`) + PRESET_J + PRESET_DBLF (chưa dựng)."""
+    return [(Sol.of(w), None) for w in list(presets(problem)) + [PRESET_J]] + [(Sol.of(PRESET_DBLF, buf=1, rot=21), None)]
 
 
 def decode(problem: Problem, sol: Sol, profile, env_cfg: Optional[EnvConfig] = None) -> PlanResult:
@@ -110,7 +110,7 @@ def decode(problem: Problem, sol: Sol, profile, env_cfg: Optional[EnvConfig] = N
     rng = np.random.default_rng(sol.seed) if sol.noise > 0 else None
     while not env.done:
         n = int(obs["cand_mask"].sum())
-        s = _score(obs["cand"][:n], w)
+        s = score_env(env, obs, w)
         if rng is not None:
             s = s + sol.noise * rng.standard_normal(n)
         obs, _, _, _ = env.step(int(np.argmin(s)))
@@ -184,7 +184,7 @@ def anneal(problem: Problem, profile, deadline: float, starts: Sequence[Tuple[So
         pool = st.plans = plan_pool if plan_pool is not None else PlanPool()
     t_start = time.monotonic()
     if not starts:
-        starts = default_starts()
+        starts = default_starts(problem)
 
     def budget_left() -> bool:
         return time.monotonic() < deadline and (max_evals is None or st.evaluations < max_evals)

@@ -7,12 +7,13 @@ Mỗi bài thử nhiều bộ trọng số, giữ phương án hợp lệ chở 
 """
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, replace
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
-from .env import EnvConfig, PackingEnv
+from .env import F_CONTACT, F_FLUSH, F_MZ, R3_TERMS, EnvConfig, PackingEnv
 from .problem import Problem
 from .result import PlanResult
 
@@ -27,13 +28,71 @@ PRESETS: List[Dict[int, float]] = [
     {F_OZ: 10, F_XZ0: 0.8, F_Z: 0.8, F_CY: 0.5, F_WALL: -0.3, F_VOL: -0.8},
 ]
 
+# Review 3 bước 4.2 (KE-HOACH-CODE-LAI-REVIEW3 mục 10): bốn bộ trọng số cho bộ dựng không vùng (`Problem.review3`). Chọn
+# bằng `presets(problem)`; công tắc `LMAI_H4_R3` ("1" bộ mới, "0" bộ cũ `PRESETS`), không đặt thì theo `H4_R3_DEFAULT`.
+# Cách tìm và số đo: PROGRESS.md mục "Review 3 giai đoạn 4 (bước 4.1, 4.2)", `scripts/tim_trong_so_h4.py`.
+PRESETS_R3: List[Dict[int, float]] = [
+    {F_OZ: 10, F_XZ0: 8.0, F_Z: 1.0, F_VOL: -0.5},                                   # bộ 0 cũ, chiều sâu × 8
+    {F_OZ: 10, F_XZ0: 4.0, F_Z: 0.8, F_CY: 0.5, F_WALL: -0.3, F_VOL: -0.8},          # bộ 3 cũ, chiều sâu × 5
+    {F_OZ: 10, F_XZ0: 0.86, F_Z: 1.155, F_VOL: -0.5},                                # bộ 0 cũ ×2, tinh chỉnh
+    {F_OZ: 10, F_XZ0: 5.52, F_CX: 1.059, F_CY: 0.414, F_Z: 0.249, F_VOL: -0.22},     # bộ 1 cũ + chiều sâu, tinh chỉnh
+]
+H4_R3_ENV = "LMAI_H4_R3"
+H4_R3_DEFAULT = True
 
-def _score(cand: np.ndarray, w: Dict[int, float], absf=(F_CX, F_CY)) -> np.ndarray:
+# Review 3 bước 4.3: bộ trọng số có thêm ba số hạng chấm điểm chỗ đặt (tiếp xúc F_CONTACT, bằng mặt F_FLUSH, khối lượng
+# × cao F_MZ — `env.place_terms`). Chỉ dùng khi bộ PRESETS_R3 đang bật VÀ công tắc `LMAI_H4_DIEM` bật ("1"; không đặt thì
+# `H4_DIEM_DEFAULT`). Cách tìm và số đo: PROGRESS.md mục "Review 3 giai đoạn 4 (bước 4.3, 4.4)".
+# Tìm trên phần chỉnh (k chẵn) của rb-r3-dev (`scripts/tim_trong_so_h4.py --diem`, 73 bộ mới quanh PRESETS_R3): tổ hợp tốt
+# nhất chỉ đổi bộ 1 (thêm bằng mặt −1) — 399 / 720 bài xếp đủ so với 395 của PRESETS_R3.
+PRESETS_R3_DIEM: List[Dict[int, float]] = [
+    dict(PRESETS_R3[0]),
+    {**PRESETS_R3[1], F_FLUSH: -1.0},
+    dict(PRESETS_R3[2]),
+    dict(PRESETS_R3[3]),
+]
+H4_DIEM_ENV = "LMAI_H4_DIEM"
+H4_DIEM_DEFAULT = False
+
+
+def _switch(env: str, default: bool) -> bool:
+    v = os.environ.get(env)
+    return default if v is None or v.strip() == "" else v.strip() not in ("0", "cu", "false", "False")
+
+
+def presets(problem: Optional[Problem] = None) -> List[Dict[int, float]]:
+    """Bốn bộ trọng số Heuristic-4 cho bài `problem`: đường cũ (không Review 3, hoặc không có bài) luôn `PRESETS`; Review 3
+    theo công tắc `LMAI_H4_R3` / `H4_R3_DEFAULT`."""
+    if problem is None or not getattr(problem, "review3", False):
+        return PRESETS
+    if not _switch(H4_R3_ENV, H4_R3_DEFAULT):
+        return PRESETS
+    return PRESETS_R3_DIEM if _switch(H4_DIEM_ENV, H4_DIEM_DEFAULT) else PRESETS_R3
+
+
+def _score(cand: np.ndarray, w: Dict[int, float], absf=(F_CX, F_CY), extra: Optional[np.ndarray] = None) -> np.ndarray:
+    """Điểm từng ứng viên (nhỏ hơn là tốt hơn). Khoá trong `R3_TERMS` đọc cột của `extra` (`env.place_terms`, C × 3)."""
     s = np.zeros(len(cand))
     for k, v in w.items():
-        f = np.abs(cand[:, k]) if k in absf else cand[:, k]
+        if k in R3_TERMS:
+            if extra is None:
+                raise ValueError("bộ trọng số có số hạng bước 4.3 nhưng không có cột `place_terms`")
+            f = extra[:, k - F_CONTACT]
+        else:
+            f = np.abs(cand[:, k]) if k in absf else cand[:, k]
         s += v * f
     return s
+
+
+def needs_terms(w) -> bool:
+    keys = w.keys() if isinstance(w, dict) else (k for k, _ in w)
+    return any(k in R3_TERMS for k in keys)
+
+
+def score_env(env: PackingEnv, obs: Dict[str, np.ndarray], w: Dict[int, float]) -> np.ndarray:
+    """`_score` cho các ứng viên của bước hiện tại của `env`; chỉ tính `place_terms` khi `w` cần."""
+    n = int(obs["cand_mask"].sum())
+    return _score(obs["cand"][:n], w, extra=env.place_terms(n) if needs_terms(w) else None)
 
 
 @dataclass
@@ -57,7 +116,7 @@ def _rollout(problem: Problem, env_cfg: EnvConfig, w: Dict[int, float], noise: f
     res = None
     while not env.done:
         n = int(obs["cand_mask"].sum())
-        s = _score(obs["cand"][:n], w) + noise * rng.standard_normal(n)
+        s = score_env(env, obs, w) + noise * rng.standard_normal(n)
         a = int(np.argmin(s))
         traj_o.append(obs)
         traj_a.append(a)
@@ -97,9 +156,10 @@ def best_demo(problem: Problem, env_cfg: EnvConfig, tries: int = 16, seed: int =
         probe.problem = problem
         probe._set_profile(None)
         profile = probe.profile
+    base_set = presets(problem)
     for t in range(tries):
-        base = PRESETS[t % len(PRESETS)]
-        if t < len(PRESETS):
+        base = base_set[t % len(base_set)]
+        if t < len(base_set):
             w, noise = base, 0.0
         else:
             w = {k: v * float(np.exp(0.4 * rng.standard_normal())) for k, v in base.items()}

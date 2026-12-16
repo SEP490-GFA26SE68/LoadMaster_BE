@@ -278,7 +278,7 @@ def anneal(problem: Problem, profile, deadline: float, starts: Sequence = (), se
     best = cur = None            # Plan
     best_key = cur_key = NO_KEY
     cur_n = 0
-    for item in list(starts) or default_starts():
+    for item in list(starts) or default_starts(problem):
         sol = Sol2.from_sol(item[0] if isinstance(item, tuple) else item)
         if st.evaluations and not budget_left():
             break

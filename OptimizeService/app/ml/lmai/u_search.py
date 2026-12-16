@@ -24,13 +24,13 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from . import profiles as PF
-from .env import DJ_CLIP, _JPotential, stop_cargo
+from .env import DJ_CLIP, F_CONTACT, R3_TERMS, _JPotential, place_terms, stop_cargo
 from .packer import ORDERS, PackConfig, Packer, orders_for  # noqa: F401
 from .plan_score import score
 from .problem import Placement, Problem
 from .result import PlanResult, finish
 from .sa import (ADDABLE, BUFS, F_DJ, F_PEN, F_Y, NO_KEY, PRESET_DBLF, PRESET_J, ROTS, T0, T_END, SAStats, Sol)
-from .teacher import F_CX, F_CY, F_OZ, F_SUP, F_TOP, F_VOL, F_WALL, F_XZ0, F_Z, PRESETS
+from .teacher import F_CX, F_CY, F_OZ, F_SUP, F_TOP, F_VOL, F_WALL, F_XZ0, F_Z, PRESETS, presets
 
 COUNT_GAP = 1000.0
 F_PI = 100        # cột chính sách học (u_model.Policy); chỉ có khi truyền policy
@@ -127,6 +127,7 @@ class Scorer:
         self.n_total = max(1, len(problem.packages))
         self.zone_cargo: Dict[int, float] = stop_cargo(problem)   # Review 3: thể tích cả chuyến (như env)
         self.weights = np.array([q.weight for q in problem.packages], float)
+        self.wscale = max(1.0, max((q.weight for q in problem.packages), default=1.0))   # như PackingEnv.reset
         self.pot = _JPotential(problem) if need_dj else None
         self.prof = PF.with_w_n(profile, 3.0) if need_dj else None   # env: profile_train; w_n không vào dj / pen
         self._X = None
@@ -137,6 +138,7 @@ class Scorer:
         cands = self.pk.candidates
         self._X = np.array([(c.x, c.y, c.z, c.l, c.w, c.h, c.support_ratio, c.pkg_idx) for c in cands], float)
         self._dj = None
+        self._terms = None
         return len(cands)
 
     def col(self, k: int) -> np.ndarray:
@@ -176,6 +178,10 @@ class Scorer:
                 dj = self.prof.w_vol * (X[:, 3] * X[:, 4] * X[:, 5]) / self.v_cont * n + pen
                 self._dj = (np.clip(dj, -DJ_CLIP, DJ_CLIP), np.clip(pen, -DJ_CLIP, DJ_CLIP))
             f = self._dj[0] if k == F_DJ else self._dj[1]
+        elif k in R3_TERMS:   # Review 3 bước 4.3: cùng phép tính với PackingEnv.place_terms
+            if self._terms is None:
+                self._terms = place_terms(self.st, self.pk.candidates, self.wscale)
+            f = self._terms[:, k - F_CONTACT]
         elif k == F_PI:
             if self.policy is None:
                 return np.zeros(len(X), np.float32)
@@ -283,8 +289,9 @@ def neighbour(sol: Sol2, rng: np.random.Generator, orders: Sequence[str] = (), a
     return Sol2.of(w, noise, seed, buf, rot, order, onoise, oseed)
 
 
-def default_starts() -> List[Sol2]:
-    return [Sol2.of(w) for w in list(PRESETS) + [PRESET_J]] + [Sol2.of(PRESET_DBLF, buf=1, rot=21)]
+def default_starts(problem: Optional[Problem] = None) -> List[Sol2]:
+    """4 bộ Heuristic-4 (`teacher.presets(problem)`) + PRESET_J + PRESET_DBLF."""
+    return [Sol2.of(w) for w in list(presets(problem)) + [PRESET_J]] + [Sol2.of(PRESET_DBLF, buf=1, rot=21)]
 
 
 @dataclass
@@ -311,7 +318,7 @@ def anneal(problem: Problem, profile, deadline: float, starts: Sequence = (), se
         from .r3_plan import PlanPool, pool_add_result
         pool = st.plans = plan_pool if plan_pool is not None else PlanPool()
     t_start = time.monotonic()
-    starts = list(starts) or default_starts()
+    starts = list(starts) or default_starts(problem)
 
     def budget_left() -> bool:
         return time.monotonic() < deadline and (max_evals is None or st.evaluations < max_evals)

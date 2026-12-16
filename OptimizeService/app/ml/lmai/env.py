@@ -100,6 +100,57 @@ def obs_spec(cfg: EnvConfig) -> Dict[str, Tuple[int, ...]]:
             "hmap": (cfg.hmap_x * cfg.hmap_y,)}
 
 
+# Review 3 bước 4.3 (KE-HOACH-CODE-LAI-REVIEW3 mục 10): ba số hạng chấm điểm chỗ đặt, KHÔNG nằm trong quan sát (kích thước
+# đầu vào của mô hình không đổi) — Heuristic-4 / SA / Lumo-U đọc chúng qua cột giả `teacher.F_CONTACT` … khi bộ trọng số
+# có các khoá đó. s(c) = a·(x + l)/L + b·z/H − c·contact − d·flush + e·m·z/(M·H) (nhỏ hơn là tốt hơn).
+F_CONTACT, F_FLUSH, F_MZ = 100, 101, 102
+R3_TERMS = (F_CONTACT, F_FLUSH, F_MZ)
+TOUCH_EPS = 1e-3     # hai mặt coi là chạm khi cách ≤ 0,001 cm (như cột độ khít của đầu vào v2)
+FLUSH_TOL = 1.0      # cm: mặt trên kiện bên cạnh chênh không quá 1 cm thì coi là bằng mặt
+
+
+def place_terms(st, cands, wscale: float) -> np.ndarray:
+    """Ba số hạng của từng ứng viên (C × 3, float32), tính trên trạng thái `st` (LoadState) trước khi đặt:
+
+    - `contact` = diện tích các mặt của kiện chạm sàn (đáy nằm sàn), mặt đỡ (đáy trên kiện: `support_ratio`·l·w), vách
+      trước (x = 0), hai vách bên (bề rộng dùng để xếp: cả thùng dưới Review 3), hay chạm mặt bên của kiện đã xếp / vật
+      cản — chia tổng diện tích sáu mặt. Phía cửa và nóc không tính.
+    - `flush` = tổng chiều dài cạnh chung với kiện (hay vật cản) chạm mặt bên mà mặt trên chênh ≤ `FLUSH_TOL` — chia chu
+      vi mặt trên: kiện bằng mặt với hàng bên cạnh tạo mặt đỡ phẳng cho tầng trên.
+    - `mz` = m·z / (M·H): khối lượng × cao độ đáy, M = `wscale` (kiện nặng nhất của bài, như cột khối lượng của quan sát).
+    """
+    C = len(cands)
+    out = np.zeros((C, 3), np.float32)
+    if not C:
+        return out
+    v = st.veh
+    X = np.array([(c.x, c.y, c.z, c.l, c.w, c.h, c.support_ratio, c.pkg_idx) for c in cands], float)
+    x, y, z, l, w, h, sr = (X[:, k] for k in range(7))
+    m = np.array([st.problem.packages[int(k)].weight for k in X[:, 7]], float)
+    e = TOUCH_EPS
+    ymin, ymax = (0.0, v.inner_w) if st.full_width else (v.door_y_min, v.door_y_max)
+    area = np.where(z <= e, l * w, sr * l * w)
+    area = area + np.where(x <= e, w * h, 0.0) + np.where(y <= ymin + e, l * h, 0.0) + np.where(y + w >= ymax - e, l * h, 0.0)
+    flush = np.zeros(C)
+    B = np.vstack([st.box[: st.n], st.obs]) if len(st.obs) else st.box[: st.n]
+    if len(B):
+        bx, by, bz, bl, bw, bh = (B[:, k][None, :] for k in range(6))
+        X0, Y0, Z0, L0, W0, H0 = (a[:, None] for a in (x, y, z, l, w, h))
+
+        def ov(a0, a1, b0, b1):
+            return np.clip(np.minimum(a1, b1) - np.maximum(a0, b0), 0.0, None)
+        ox, oy, oz = ov(X0, X0 + L0, bx, bx + bl), ov(Y0, Y0 + W0, by, by + bw), ov(Z0, Z0 + H0, bz, bz + bh)
+        fx = (np.abs(bx + bl - X0) <= e) | (np.abs(bx - (X0 + L0)) <= e)      # chạm mặt vuông góc X
+        fy = (np.abs(by + bw - Y0) <= e) | (np.abs(by - (Y0 + W0)) <= e)      # chạm mặt vuông góc Y
+        area = area + ((oy * oz) * fx).sum(1) + ((ox * oz) * fy).sum(1)
+        level = (np.abs((bz + bh) - (Z0 + H0)) <= FLUSH_TOL) & (oz > e)
+        flush = ((oy * fx + ox * fy) * level).sum(1)
+    out[:, 0] = np.clip(area / (2.0 * (l * w + l * h + w * h)), 0.0, 1.0)
+    out[:, 1] = np.clip(flush / (2.0 * (l + w)), 0.0, 1.0)
+    out[:, 2] = m * z / (max(1e-9, wscale) * v.inner_h)
+    return out
+
+
 def stop_cargo(problem: Problem) -> Dict[int, float]:
     """Mẫu số của cột "thể tích kiện so với hàng của vùng": thể tích hàng của từng điểm giao (đường cũ). Review 3 không
     vùng → mọi điểm giao dùng thể tích hàng cả chuyến (giá trị trung tính, ổn định; cùng kích thước đầu vào)."""
@@ -213,6 +264,10 @@ class PackingEnv:
 
     def result(self, name: str = "AI") -> PlanResult:
         return finish(self.problem, self.packer, name, time.perf_counter() - self.t0)
+
+    def place_terms(self, n: int) -> np.ndarray:
+        """Ba số hạng của bước 4.3 cho n ứng viên đầu (cùng thứ tự với obs["cand"]) — xem `place_terms`."""
+        return place_terms(self.packer.state, self.packer.candidates[:n], self.wscale)
 
     # ---------------------------------------------------------------- quan sát
     def observe(self) -> Dict[str, np.ndarray]:

@@ -498,6 +498,11 @@ def unfit_reasons(problem) -> List[Dict[str, Any]]:
     return out
 
 
+def _improve_switches():
+    from .r3_compact import switches
+    return switches()
+
+
 # ------------------------------------------------------------------------------------------------ cửa vào cấp cao
 ALGOS = ("ep-dblf", "h4", "sa", "lumo-u")
 
@@ -511,21 +516,46 @@ class Solution:
     stats: Dict[str, Any] = field(default_factory=dict)
 
 
+def improve_plan(problem, placements: Sequence, compact: Optional[bool] = None, fill: Optional[bool] = None,
+                 deadline: Optional[float] = None):
+    """Bước 4.4 — lối vào công khai cho backend: dồn nén rồi xếp nốt một phương án BẤT KỲ (kết quả EP-DBLF của gói Basic hay
+    của bộ dựng `lmai`), dưới Review 3. `compact` / `fill` None → theo công tắc `LMAI_DON_NEN` / `LMAI_XEP_NOT`
+    (`r3_compact.switches`). Trả `r3_compact.Improved(placements, stats)`: phương án không bao giờ kém bản vào theo
+    `compare_key`, luôn qua bộ kiểm luật cứng; không đổi gì thì `placements` là chính danh sách vào."""
+    from . import r3_compact as RC
+    c0, f0 = RC.switches()
+    return RC.improve(problem, placements, compact=c0 if compact is None else compact, fill=f0 if fill is None else fill,
+                      deadline=deadline)
+
+
+def improve_result(res, compact: Optional[bool] = None, fill: Optional[bool] = None, deadline: Optional[float] = None):
+    """`improve_plan` trên một `PlanResult` của `lmai`; trả (PlanResult, stats) — chính `res` khi không đổi gì."""
+    from .result import PlanResult
+    from .validate import final_checks
+    out = improve_plan(res.problem, res.placements, compact, fill, deadline)
+    if out.placements is res.placements:
+        return res, out.stats
+    placed = {p.package_id for p in out.placements}
+    unplaced = [p.id for p in res.problem.packages if p.id not in placed]
+    return PlanResult(res.algorithm, res.problem, list(out.placements), unplaced,
+                      final_checks(res.problem, list(out.placements)), res.seconds + out.stats["giay"]), out.stats
+
+
 def build_m9(problem, with_center: bool = True) -> List[Tuple[str, Any, float]]:
     """Các lượt dựng của bước M9 (như `app/ml/lmai_worker.build` của backend): EP-DBLF, EP-trọng-tâm, Heuristic-4 (bốn bộ
-    `teacher.PRESETS`, `EnvConfig()`, không nhiễu, rng 0)."""
+    `teacher.presets(problem)` — dưới Review 3 là `PRESETS_R3` khi công tắc bật —, `EnvConfig()`, không nhiễu, rng 0)."""
     import time
     import numpy as np
     from .env import EnvConfig
     from .heuristics import ep_center, ep_dblf
-    from .teacher import PRESETS, _rollout
+    from .teacher import _rollout, presets
     out = []
     fns = [("EP-DBLF", ep_dblf)] + ([("EP-trong-tam", ep_center)] if with_center else [])
     for name, fn in fns:
         t0 = time.perf_counter()
         res = fn(problem)
         out.append((name, res, time.perf_counter() - t0))
-    for k, w in enumerate(PRESETS):
+    for k, w in enumerate(presets(problem)):
         t0 = time.perf_counter()
         res = _rollout(problem, EnvConfig(), w, 0.0, np.random.default_rng(0)).result
         out.append((f"H4-{k}", res, time.perf_counter() - t0))
@@ -561,16 +591,39 @@ def solve(problem, algo: str, deadline: Optional[float] = None, max_evals: Optio
         built = [b for b in build_m9(problem) if b[0].startswith("H4-")]
     else:
         built = build_m9(problem)
+    raw = {n: r for n, r, _ in built}                  # điểm xuất phát của chuỗi tìm kiếm: phương án đúng như bộ dựng ra
+    c_on, f_on = _improve_switches()
+    if c_on or f_on:                                    # bước 4.4: dồn nén / xếp nốt từng lượt dựng
+        from .r3_compact import job_sec
+        t_imp = time.perf_counter()
+        dl_imp = time.monotonic() + job_sec()           # trần chung của job; lượt tốt nhất (theo khoá) làm trước
+        if deadline is not None:
+            dl_imp = min(dl_imp, deadline)
+        rank = sorted(range(len(built)), key=lambda i: (compare_key(view_of_result(built[i][1])), i))
+        done = list(built)
+        for i in rank:
+            if time.monotonic() >= dl_imp:
+                break
+            n, r, sec = built[i]
+            r2, st_i = improve_result(r, c_on, f_on, dl_imp)
+            done[i] = (n, r2, sec + st_i["giay"])
+        built = done
+        imp_sec = round(time.perf_counter() - t_imp, 3)
+    else:
+        imp_sec = None
     labels = {id(r): n for n, r, _ in built}
     label = {"ep-dblf": "EP-DBLF", "h4": "H4", "sa": "SA", "lumo-u": "LUMO-U"}[algo]   # phương án gặp trong chuỗi
     for _, r, _ in built:
         pool_add_result(pool, r)
     stats: Dict[str, Any] = {"build_sec": round(time.perf_counter() - t0, 3)}
+    if imp_sec is not None:
+        stats["improve_sec"] = imp_sec
     if algo in ("sa", "lumo-u"):
         from .sa import PRESET_DBLF, PRESET_J, Sol, anneal
-        from .teacher import PRESETS
-        m9 = {n: r for n, r, _ in built}
-        starts = [(Sol.of(PRESETS[k]), m9[f"H4-{k}"]) for k in range(len(PRESETS))]
+        from .teacher import presets
+        m9 = raw
+        ws = presets(problem)
+        starts = [(Sol.of(ws[k]), m9[f"H4-{k}"]) for k in range(len(ws))]
         starts.append((Sol.of(PRESET_DBLF, buf=1, rot=21), m9["EP-DBLF"]))
         dl = deadline if deadline is not None else time.monotonic() + 1e9
         if search_sec is not None:

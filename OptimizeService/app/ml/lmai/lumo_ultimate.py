@@ -67,9 +67,9 @@ class LumoUltimate:
             fh.write("\n")
 
     def m9(self, problem: Problem):
-        from .teacher import PRESETS
+        from .teacher import presets
         env = sa.env_config()
-        sols = [sa.Sol.of(w) for w in PRESETS] + [sa.Sol.of(sa.PRESET_DBLF, buf=1, rot=21)]
+        sols = [sa.Sol.of(w) for w in presets(problem)] + [sa.Sol.of(sa.PRESET_DBLF, buf=1, rot=21)]
         return [(s, sa.decode(problem, s, None, env)) for s in sols]
 
     def search(self, problem: Problem, profile, deadline: float, m9_starts: Sequence = (), seed: int = 1,
@@ -84,7 +84,7 @@ class LumoUltimate:
             if c.get("r3_kho") and self.order:   # công tắc đo "có kho / không kho" (bước 4.7); mặc định tắt
                 pool, p_pool, more = self.order, c["p_pool"], self.order[: c["k"]]
             else:
-                pool, p_pool, more = (), 0.0, default_starts()
+                pool, p_pool, more = (), 0.0, default_starts(problem)
             r, _, st = L.anneal(problem, None, deadline, seed=seed, orders=tuple(ORDERS), pool=pool, p_pool=p_pool,
                                 starts=first + more, max_evals=max_evals, plan_pool=plan_pool)
             return r, st
