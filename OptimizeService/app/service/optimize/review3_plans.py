@@ -205,6 +205,47 @@ def unfit_of(problem, layout: EngineOptimizationResponse, lm=None) -> R3UnfitDat
                        unplaced_package_ids=unplaced)
 
 
+# ------------------------------------------------------------------------------------------------ dồn nén, xếp nốt
+def improved_layouts(client, problem, built, deadline: float) -> list[EngineOptimizationResponse]:
+    """Bước 4.4 (mục 10): dồn nén rồi xếp nốt các bản dựng M9 hợp lệ (`r3_plan.improve_result`, theo công tắc
+    `LMAI_DON_NEN` / `LMAI_XEP_NOT`), bản tốt nhất theo khoá so sánh làm trước, như `r3_plan.solve`. Trần thời gian của
+    cả bước: `r3_compact.job_sec()` và `deadline`. Bản nào đổi thì qua luật của service (`evaluate_fixed_layout`) rồi
+    thành một cách xếp của job (mã EP_DBLF — vẫn là bộ dựng); bản dựng gốc giữ nguyên làm điểm xuất phát của chuỗi."""
+    from app.ml.lmai import r3_compact
+    from app.service.optimize.lmai_builder import _to_placements, signature
+
+    out: list[EngineOptimizationResponse] = []
+    if built is None or built.lm_problem is None or not built.lm_results or not any(r3_compact.switches()):
+        return out
+    end = min(deadline, time.monotonic() + r3_compact.job_sec())
+    results = list(built.lm_results.items())
+    rank = sorted(range(len(results)), key=lambda i: (r3_plan.compare_key(r3_plan.view_of_result(results[i][1])), i))
+    for i in rank:
+        if time.monotonic() >= end:
+            break
+        name, res = results[i]
+        t0 = time.monotonic()
+        better, stats = r3_plan.improve_result(res, deadline=end)
+        if better is res:
+            continue
+        sig = signature(better)
+        if sig in built.signatures:
+            continue
+        built.signatures.add(sig)
+        if time.monotonic() >= deadline:
+            break
+        layout, reason = client.evaluate_fixed_layout(
+            problem, _to_placements(better), PlanAlgorithm.EP_DBLF.value,
+            started_at=time.time() - (time.monotonic() - t0), deadline=deadline)
+        if layout is None:
+            logger.warning("Review 3 dồn nén / xếp nốt %s: bỏ vì luật của service từ chối (%s)", name, reason)
+            continue
+        logger.info("Review 3 dồn nén / xếp nốt %s: %d → %d kiện (%s)", name, len(res.placements),
+                    len(layout.placements), stats.get("chon"))
+        out.append(layout)
+    return out
+
+
 # ------------------------------------------------------------------------------------------------ một chuỗi tìm kiếm
 def chain_seconds(algo: str, n_packages: int) -> float:
     """Trần thời gian của chuỗi (giữ như trước Review 3): SA LMAI_SA_BUDGET_SEC (15 s); Lumo Ultimate 3 × thời gian mỗi
@@ -216,12 +257,14 @@ def chain_seconds(algo: str, n_packages: int) -> float:
     return ULTIMATE_PROFILES * seconds_per_profile(n_packages, float(settings.LUMO_ULTIMATE_SEC_PER_PROFILE))
 
 
-def _starts(m9: dict, algo: str) -> list:
-    """Điểm xuất phát như `r3_plan.solve`: bốn Heuristic-4 (có thì lấy), PRESET_DBLF + phương án EP-DBLF; SA thêm PRESET_J."""
+def _starts(m9: dict, algo: str, lm=None) -> list:
+    """Điểm xuất phát như `r3_plan.solve`: bốn Heuristic-4 (có thì lấy; lời giải theo đúng bộ trọng số đã dựng chúng —
+    `teacher.presets(bài)`, bước 4.2), PRESET_DBLF + phương án EP-DBLF; SA thêm PRESET_J."""
     from app.ml.lmai.sa import PRESET_DBLF, PRESET_J, Sol
-    from app.ml.lmai.teacher import PRESETS
+    from app.ml.lmai.teacher import presets
 
-    starts = [(Sol.of(PRESETS[k]), m9[f"H4-{k}"]) for k in range(len(PRESETS)) if f"H4-{k}" in m9]
+    ws = presets(lm)
+    starts = [(Sol.of(ws[k]), m9[f"H4-{k}"]) for k in range(len(ws)) if f"H4-{k}" in m9]
     if "EP-DBLF" in m9:
         starts.append((Sol.of(PRESET_DBLF, buf=1, rot=21), m9["EP-DBLF"]))
     if algo == "sa" and starts:
@@ -243,7 +286,7 @@ def run_chain(problem, client, built, deadline: float, algo: str, max_evals: Opt
     if built is None or built.lm_problem is None:
         return out
     lm = built.lm_problem
-    starts = _starts(built.lm_results, algo)
+    starts = _starts(built.lm_results, algo, lm)
     if not starts:   # bài lớn: chưa kịp dựng cách nào của M9 thì cũng không đủ giờ để tìm kiếm
         logger.info("Review 3 %s skipped: no M9 start", algo)
         return out

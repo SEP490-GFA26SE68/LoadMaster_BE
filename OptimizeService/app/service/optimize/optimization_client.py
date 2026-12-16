@@ -174,6 +174,14 @@ class OptimizationClient:
                 lmai_built = True
             elif built is not None:
                 logger.info("lmai builder: no layout (%s %s), falling back to EP", built.skipped, built.rejected)
+            if lmai_built and review3_plans.active():
+                # Review 3 bước 4.4: dồn nén và xếp nốt các bản dựng; bản đổi được thành một cách xếp nữa của job.
+                try:
+                    for layout in review3_plans.improved_layouts(self, problem, built, deadline - reserve):
+                        layouts.append(layout)
+                        job_progress.layout_done(layout)
+                except Exception as exc:  # bước cải thiện hỏng không được làm hỏng job
+                    logger.warning("Review 3 improve step failed: %s", exc)
         for strategy in layout_strategies_for(problem.vehicle):
             if lmai_built:   # M9: đã có cách xếp từ bộ dựng lmai
                 break

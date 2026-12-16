@@ -70,9 +70,10 @@ def get_model():
 def _starts(built):
     """Cách xếp M9 đã dựng dưới dạng (lời giải sa.Sol, PlanResult) — như lmai_sa."""
     from app.ml.lmai.sa import PRESET_DBLF, Sol
-    from app.ml.lmai.teacher import PRESETS
+    from app.ml.lmai.teacher import presets
 
-    out = [(Sol.of(PRESETS[int(name[-1])]), res) for name, res in built.lm_results.items() if name.startswith("H4-")]
+    ws = presets(built.lm_problem)   # đúng bộ trọng số đã dựng các cách H4 này (Review 3: PRESETS_R3, bước 4.2)
+    out = [(Sol.of(ws[int(name[-1])]), res) for name, res in built.lm_results.items() if name.startswith("H4-")]
     dblf = built.lm_results.get("EP-DBLF")
     if dblf is not None:
         out.append((Sol.of(PRESET_DBLF, buf=1, rot=21), dblf))

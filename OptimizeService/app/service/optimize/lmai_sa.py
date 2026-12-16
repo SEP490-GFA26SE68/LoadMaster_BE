@@ -103,6 +103,16 @@ def run_review3_chain(problem, client, built, deadline: float, max_evals: Option
     return run_chain(problem, client, built, deadline, "sa", max_evals=max_evals)
 
 
+def h4_starts(built) -> list:
+    """Các cách Heuristic-4 của M9 dưới dạng (lời giải sa.Sol, PlanResult), theo đúng bộ trọng số đã dựng chúng
+    (`teacher.presets(bài)`: đường cũ PRESETS, Review 3 PRESETS_R3)."""
+    from app.ml.lmai.sa import Sol
+    from app.ml.lmai.teacher import presets
+
+    ws = presets(built.lm_problem)
+    return [(Sol.of(ws[int(name[-1])]), res) for name, res in built.lm_results.items() if name.startswith("H4-")]
+
+
 def run_lmai_sa(problem, client, built, deadline: float, max_evals: Optional[int] = None):
     """`built`: LmaiBuild của M9 (lm_problem, lm_results, check_sec). Trả MetaResult (layouts mã SA, tried, evaluations).
 
@@ -119,9 +129,8 @@ def run_lmai_sa(problem, client, built, deadline: float, max_evals: Optional[int
     if built is None or built.lm_problem is None:
         return out
     from app.ml.lmai.sa import PRESET_DBLF, PRESET_J, Sol, anneal, env_config
-    from app.ml.lmai.teacher import PRESETS
 
-    starts = [(Sol.of(PRESETS[int(name[-1])]), res) for name, res in built.lm_results.items() if name.startswith("H4-")]
+    starts = h4_starts(built)
     if not starts:   # bài lớn: chưa kịp dựng cách Heuristic-4 nào thì cũng không đủ giờ cho SA
         logger.info("lmai SA skipped: no Heuristic-4 start")
         return out
