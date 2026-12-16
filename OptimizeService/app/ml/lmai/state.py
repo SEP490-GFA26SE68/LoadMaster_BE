@@ -27,7 +27,12 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from .problem import Package, Placement, Problem, Vehicle
-from app.service.optimize.support_layers import support_layer_updates, package_contacts
+# Tính tầng đỡ: ở bản chép trong OptimizeService (gói `app.ml.lmai`) dùng đúng module của service; ở bản gốc
+# LoadMaster_AI (gói `lmai`, chạy không có backend) dùng bản sao `lmai/support_layers.py` — giữ trùng nội dung.
+if __package__.startswith("app."):
+    from app.service.optimize.support_layers import support_layer_updates, package_contacts
+else:
+    from .support_layers import support_layer_updates, package_contacts
 
 EPS = 1e-4
 SUPPORT_RATIO = 0.70   # luật cũ (HC-05); luật mới: Package.support_ratio(True)

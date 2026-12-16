@@ -1,4 +1,4 @@
-# Chép từ LoadMaster_AI/lmai/validate.py (E:/SEP490/LoadMaster_AI). Riêng `unload_check` đã sửa TẠI ĐÂY ngày 04/12/2026 (tăng tốc, cùng kết luận — PR #172) và chưa chép ngược về dự án gốc: chép lại file này từ LoadMaster_AI thì phải mang phần sửa đó theo.
+# Chép từ LoadMaster_AI/lmai/validate.py (E:/SEP490/LoadMaster_AI) để OptimizeService chạy suy luận Lumo — không sửa nội dung, sửa ở dự án gốc rồi chép lại.
 """Chấm một phương án hoàn chỉnh theo đúng luật của OptimizeService (đối chiếu `develop b0f79a4`, 25/11/2026).
 
 - Kiểm đầu vào: xe thiếu / sai cửa hoặc 6 thông số trục → mọi phương án bị chặn (như `LoadBalanceSearch.input_violations`
@@ -17,7 +17,12 @@ from __future__ import annotations
 
 from .deadline import check, current, scan
 
-from app.service.optimize.support_layers import support_layer_counts, package_contacts
+# Tính tầng đỡ: ở bản chép trong OptimizeService (gói `app.ml.lmai`) dùng đúng module của service; ở bản gốc
+# LoadMaster_AI (gói `lmai`, chạy không có backend) dùng bản sao `lmai/support_layers.py` — giữ trùng nội dung.
+if __package__.startswith("app."):
+    from app.service.optimize.support_layers import support_layer_counts, package_contacts
+else:
+    from .support_layers import support_layer_counts, package_contacts
 
 import sys
 from dataclasses import dataclass, field
