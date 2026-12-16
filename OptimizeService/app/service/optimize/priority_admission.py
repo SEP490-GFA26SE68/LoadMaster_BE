@@ -7,6 +7,7 @@ a compensating diversity slot is not itself a priority promotion.
 from __future__ import annotations
 
 import math
+from app.service.optimize.constraint_engine import ConstraintEngine
 from app.service.optimize.candidate_reuse import CandidateContext, current, service_valid
 from app.ml.lmai.deadline import check, scan
 
@@ -45,7 +46,9 @@ class PriorityAdmission:
         self.layouts, self.problem, self.deadline = layouts, problem, deadline
         self.reuse = current() or CandidateContext(deadline)
         self.pk = {str(p.id): p for p in problem.packages} if problem is not None else {}
-        configured = problem is not None and any((p.priority or 0) > 0 for p in problem.packages)
+        # Review 3 (PACKING_REVIEW3) bỏ luật độ ưu tiên: không áp dụng.
+        configured = (problem is not None and not ConstraintEngine.review3()
+                      and any((p.priority or 0) > 0 for p in problem.packages))
         self.histograms = [severity(problem, r.placements) for r in scan(layouts, deadline)] if configured else [None] * len(layouts)
         self.active = bool(configured and len({h for h in self.histograms if h is not None}) > 1)
         self.cargo_cache, self.valid_cache = {}, {}

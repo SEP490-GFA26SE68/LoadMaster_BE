@@ -3,6 +3,7 @@ package fu.se184491.loadmaster_be.service.trip;
 import fu.se184491.loadmaster_be.service.audit.AuditCompany;
 import fu.se184491.loadmaster_be.constant.cargo.PackageStatus;
 import fu.se184491.loadmaster_be.constant.optimization.LoadingExecutionStatus;
+import fu.se184491.loadmaster_be.constant.optimization.PackingReview3;
 import fu.se184491.loadmaster_be.constant.planning.DeliveryRequirementStatus;
 import fu.se184491.loadmaster_be.constant.monitoring.TripExceptionStatus;
 import fu.se184491.loadmaster_be.constant.trip.DeliveryStopStatus;
@@ -35,6 +36,7 @@ import fu.se184491.loadmaster_be.repository.optimization.LoadPlanRepository;
 import fu.se184491.loadmaster_be.entity.cargo.CargoPackage;
 import fu.se184491.loadmaster_be.repository.warehouse.LoadingExecutionRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -77,6 +79,10 @@ public class TripLifecycleService {
     private final LoadPlanRepository loadPlanRepository;
     private final TripPackageResolver tripPackageResolver;
     private final TripExceptionRepository tripExceptionRepository;
+
+    /** Cờ Review 3: tải trục chỉ còn là số tham khảo, không loại xe khi đổi xe. */
+    @Value(PackingReview3.FLAG)
+    private boolean packingReview3;
 
     /**
      * Sửa tên, giờ xuất phát, xe, tài xế, kho xuất phát của chuyến Nháp / Đã lập kế hoạch.
@@ -425,10 +431,13 @@ public class TripLifecycleService {
         return warehouse;
     }
 
-    /** Điều kiện cần trên tổng hàng (không xếp thử): kích thước + cửa, thể tích, tải trọng, tải trục ({@link VehicleCargoFit}). */
+    /**
+     * Điều kiện cần trên tổng hàng (không xếp thử): kích thước + cửa, thể tích, tải trọng, tải trục ({@link VehicleCargoFit});
+     * cờ Review 3 bật thì bỏ tải trục.
+     */
     private void requireCarriesCargo(Vehicle vehicle, Long tripId) {
-        List<VehicleCargoFit.Issue> issues =
-                VehicleCargoFit.issues(vehicle.getVehicleType(), tripPackageResolver.packagesOfTrip(tripId));
+        List<VehicleCargoFit.Issue> issues = VehicleCargoFit.issues(vehicle.getVehicleType(),
+                tripPackageResolver.packagesOfTrip(tripId), !packingReview3);
         if (!issues.isEmpty()) {
             throw new AppException(ErrorCode.VEHICLE_CANNOT_CARRY_CARGO, issues.get(0).message());
         }

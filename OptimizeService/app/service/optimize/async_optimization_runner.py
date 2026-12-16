@@ -21,6 +21,7 @@ from app.exception.app_exception import AppException
 from app.exception.error_code import ErrorCode
 from app.dto.optimization.engine.packing_profile_orientation import parse_profile_orientation
 from app.service.optimize import packing_profile_rules as profile_rules
+from app.service.optimize.constraint_engine import ConstraintEngine
 from app.service.optimize.engine_exception_handler import EngineExceptionHandler, TerminalStatusPersistenceError
 from app.service.optimize.optimization_client import OptimizationClient
 from app.service.optimize.optimization_job_service import JobAlreadyFinishedError, OptimizationJobService
@@ -304,6 +305,7 @@ class AsyncOptimizationRunner:
 
 
 
+        review3 = ConstraintEngine.review3()
         package_items: list[PackageData] = []
         missing_sigma: list[str] = []
         missing_type: list[str] = []
@@ -435,13 +437,22 @@ class AsyncOptimizationRunner:
                 allowed_rotations, rot_allowed = profile_rules.rotations_without_type(profile)
             fragile = profile_rules.resolve_fragile(fragile, profile)
             max_stack = profile_rules.resolve_max_stack(max_stack, profile, w)
-            # Spec ràng buộc vật lý 8.1: không mặc định ngầm (Q-D2).
-            sigma = profile_rules.resolve_sigma(getattr(pt, "top_load_capacity_kg_m2", None) if pt else None,
-                                                profile, l, width, w)
-            support = _first_float(getattr(profile, "min_support_ratio", None),
-                                   getattr(pt, "min_support_ratio", None) if pt else None)
-            if sigma is None:
-                missing_sigma.append(str(pkg.id))
+            if review3:
+                # Review 3 (PACKING_REVIEW3, spec SPEC-XEP-HANG-REVIEW3 mục 1): giữ hướng xoay (loại kiện, hồ sơ thu hẹp),
+                # stackable và tải trên tối đa [kg] (max_top_load_kg của hồ sơ > max_stack_weight_kg của loại —
+                # resolve_max_stack); không đọc số tầng, σ, ρ, bắt buộc xếp, độ ưu tiên, nhóm, mức dễ vỡ 0–5.
+                stackable = getattr(profile, "stackable", None)
+                fragility_level = None
+            else:
+                stackable = None
+                fragility_level = getattr(profile, "fragility_level", None)
+                # Spec ràng buộc vật lý 8.1: không mặc định ngầm (Q-D2).
+                sigma = profile_rules.resolve_sigma(getattr(pt, "top_load_capacity_kg_m2", None) if pt else None,
+                                                    profile, l, width, w)
+                support = _first_float(getattr(profile, "min_support_ratio", None),
+                                       getattr(pt, "min_support_ratio", None) if pt else None)
+                if sigma is None:
+                    missing_sigma.append(str(pkg.id))
             # Cảnh báo "chưa gắn loại kiện nên không xoay": kiện có hướng đặt riêng trong hồ sơ vẫn xoay được.
             if pt is None and not profile_rules.profile_gives_rotations(profile):
                 missing_type.append(str(pkg.id))
@@ -468,8 +479,8 @@ class AsyncOptimizationRunner:
                     ),
 
                     max_layers=None,
-                    fragility_level=getattr(profile, "fragility_level", None),
-                    stackable=None,
+                    fragility_level=fragility_level,
+                    stackable=stackable,
                     max_top_load_kg=None,
                     top_load_capacity_kg_m2=None,
                     min_support_ratio=None,

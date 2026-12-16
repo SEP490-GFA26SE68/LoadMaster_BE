@@ -215,7 +215,7 @@ def build(problem: Problem, sol, profile, min_count: int = 0, must_abort: bool =
         if len(pk.unplaced) > seen:
             if min_count and n_total - len(pk.unplaced) < min_count:
                 return Draft(problem, pk, True, time.perf_counter() - t0, steps)
-            if must_abort and any(problem.packages[i].must_load for i in pk.unplaced[seen:]):
+            if must_abort and not problem.review3 and any(problem.packages[i].must_load for i in pk.unplaced[seen:]):
                 return Draft(problem, pk, True, time.perf_counter() - t0, steps)
             seen = len(pk.unplaced)
         n = sc.begin()

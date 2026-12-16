@@ -6,6 +6,7 @@ transfer ledger (also used by its hard validator); do not duplicate physics.
 from __future__ import annotations
 
 import math
+from app.service.optimize.constraint_engine import ConstraintEngine
 from app.service.optimize.candidate_reuse import CandidateContext, current, use_context, service_valid, cached_metric
 from app.ml.lmai.deadline import check, scan
 import time
@@ -66,7 +67,9 @@ class TieBreaker:
     """Per-selection bounded validation/ledger cache; no cross-job cache."""
     def __init__(self, layouts, problem, deadline=None):
         self.layouts, self.problem = layouts, problem
-        self.active = problem is not None and any((p.fragility_level or 0) > 0 for p in problem.packages)
+        # Review 3 (PACKING_REVIEW3) bỏ mức dễ vỡ 0–5: không áp dụng.
+        self.active = (problem is not None and not ConstraintEngine.review3()
+                       and any((p.fragility_level or 0) > 0 for p in problem.packages))
         self.cache = {}
         self.reuse = current() or CandidateContext(deadline)
         self.deadline = deadline if deadline is not None else (time.monotonic() + max(float(problem.time_limit_sec or 60),1) if problem else 0)

@@ -47,7 +47,10 @@ def _debug_log(*parts) -> None:
 
 
 def must_load_missing(problem: ProblemRequest, placements) -> list[str]:
-    """H13: mã các kiện must_load không có trong phương án (rỗng = đạt)."""
+    """H13: mã các kiện must_load không có trong phương án (rỗng = đạt). Review 3 (PACKING_REVIEW3) bỏ luật kiện bắt
+    buộc: luôn rỗng — không chặn phương án, không dựng hai lượt."""
+    if ConstraintEngine.review3():
+        return []
     placed = {str(p.package_id) for p in placements}
     return [str(p.id) for p in problem.packages if p.must_load and str(p.id) not in placed]
 
@@ -396,7 +399,7 @@ class OptimizationClient:
             violations = validate_plan(placements, problem.vehicle, metadata, deadline)
             if violations:
                 raise ValueError("Remote result violates hard constraints: " + ",".join(violations))
-            if placements and ConstraintEngine.physics_v2() and must_load_missing(problem, placements):
+            if placements and ConstraintEngine.v2_rules() and must_load_missing(problem, placements):
                 raise ValueError("Remote result violates hard constraints: " + MUST_LOAD_UNPLACED)
         if plan_score.enabled():
             # M6: J + phân rã + lý do đặt do service tính (không tin số của engine ngoài).
@@ -469,7 +472,7 @@ class OptimizationClient:
         if use_lumo_scorer:
             lumo = get_lumo_scorer()
         rank = {str(pid): i for i, pid in enumerate(order)} if order is not None else None
-        physics_v2 = ConstraintEngine.physics_v2()
+        physics_v2 = ConstraintEngine.v2_rules()   # chỉ cho H13 (kiện bắt buộc) — Review 3 bỏ
         vt = problem.vehicle
         placements: list[PlacementData] = []
         unplaced: list[UnplacedData] = []
@@ -1079,7 +1082,9 @@ class OptimizationClient:
             placements.append(placement)
 
         if placements:
-            for check_fn in (ConstraintEngine.check_cog, ConstraintEngine.check_axle_load):
+            # Review 3 (PACKING_REVIEW3): trọng tâm / tải trục chỉ là số tham khảo, không chặn phương án.
+            for check_fn in ((ConstraintEngine.check_cog, ConstraintEngine.check_axle_load)
+                             if ConstraintEngine.balance_rules() else ()):
                 if deadline is not None and time.monotonic() >= deadline:
                     return None, "OPTIMIZATION_TIME_LIMIT_REACHED"
                 verdict = check_fn(all_placements=placements, vehicle=vt, packages_map=packages_map)
@@ -1092,7 +1097,7 @@ class OptimizationClient:
             )
             if not unload.passed:
                 return None, unload.violation_code or _lifo_code()
-        if ConstraintEngine.physics_v2() and must_load_missing(problem, placements):
+        if ConstraintEngine.v2_rules() and must_load_missing(problem, placements):
             return None, MUST_LOAD_UNPLACED
 
         if deadline is not None and time.monotonic() >= deadline:
@@ -1175,6 +1180,10 @@ class OptimizationClient:
                     2,
                     )
 
+
+        if ConstraintEngine.review3() and front_axle_load is None:
+            # Review 3: trọng tâm và tải trục là chỉ số tham khảo, chỉ có số khi xe khai trục (spec mục 1).
+            cog_x = cog_y = cog_z = None
 
         vol_util = round(total_placed_volume / vehicle_volume, 4) if vehicle_volume > 0 else 0.0
         wt_util = round(total_placed_weight / vt.max_payload_kg, 4) if vt.max_payload_kg > 0 else 0.0

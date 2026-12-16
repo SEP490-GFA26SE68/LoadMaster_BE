@@ -62,6 +62,10 @@ class EnvConfig:
     # CP3b: thêm cột dj / pen cho ứng viên (cần obs_v3). Mô hình đọc cột dj thêm một đường tắt vào điểm chọn nước
     # (PCTPolicy(dj=True)).
     obs_dj: bool = False
+    obs_clip: float = 0.0     # R4: > 0 → kẹp placed / cand / glob trong ±obs_clip (cột 6–7 tới 10⁴ khi vùng dài ~0)
+    # R4: vật cản cố định thành token "placed" (observe). Tắt mặc định: Lumo-R1 / R1.1 của sản phẩm học không có token
+    # này. Checkpoint cũ không có khoá thì load_policy suy từ obs_clip > 0 (chỉ R4 đặt obs_clip).
+    obs_obstacles: bool = False
 
 
 def env_from_cfg(cfg: dict) -> EnvConfig:
@@ -178,13 +182,15 @@ class PackingEnv:
             if not res.verdict.valid:
                 ver = res.verdict
                 v = self.problem.vehicle
-                if self.problem.physics_v2:   # H11 chỉ trọng tâm ngang theo r_y
+                if self.problem.review3:   # Review 3: trọng tâm / tải trục không làm phương án hỏng → không phạt
+                    excess = 0.0
+                elif self.problem.physics_v2:   # H11 chỉ trọng tâm ngang theo r_y
                     ry = max(1e-6, v.cog_limit_y)
                     excess = max(0.0, ver.cog_y - ry) / ry
                 else:
                     excess = max(0.0, ver.cog_x - v.max_cog_offset_ratio) / v.max_cog_offset_ratio + \
                         max(0.0, ver.cog_y - v.max_cog_offset_ratio) / v.max_cog_offset_ratio
-                if not ver.axle_ok:
+                if ver.balance_hard and not ver.axle_ok:
                     excess += 0.5
                 if not ver.unload_ok:
                     excess += 1.0
@@ -211,11 +217,22 @@ class PackingEnv:
         placed = np.zeros((cfg.max_placed, FP), np.float32)
         pmask = np.zeros(cfg.max_placed, bool)
         n = st.n
+        # R4 (03/12/2026): vật cản cố định = token "placed" luôn có mặt, đặt sau các kiện; không thêm cột: khối lượng 0
+        # (kiện thật luôn > 0) đánh dấu vật cản; chịu tải → cột 7 = 0, cột 8 = 1; không chịu tải → 1, 0. Bài không vật
+        # cản (hoặc obs_obstacles tắt): y hệt trước.
+        n_ob = min(len(st.obs), cfg.max_placed) if cfg.obs_obstacles else 0
+        if n_ob:
+            o = st.obs[:n_ob]
+            bear = st.obs_bear[:n_ob].astype(float)
+            placed[cfg.max_placed - n_ob:] = np.stack([
+                o[:, 0] / L, o[:, 1] / W, o[:, 2] / H, o[:, 3] / L, o[:, 4] / W, o[:, 5] / H,
+                np.zeros(n_ob), 1.0 - bear, bear, np.zeros(n_ob)], axis=1)
+            pmask[cfg.max_placed - n_ob:] = True
         if n:
             b = st.box[:n]
             centre = (zx0 + zx1) / 2
             dist = np.abs(b[:, 0] + b[:, 3] / 2 - centre)
-            sel = np.argsort(dist, kind="stable")[: cfg.max_placed]
+            sel = np.argsort(dist, kind="stable")[: cfg.max_placed - n_ob]
             if self.problem.physics_v2:
                 chain, cap = self._load_columns_v2(st)
                 chain, cap = chain[sel], cap[sel]
@@ -282,6 +299,9 @@ class PackingEnv:
             self._observe_v3(obs)
         if cfg.obs_dj:
             self._observe_dj(obs)
+        if cfg.obs_clip > 0:
+            for k in ("placed", "cand", "glob"):
+                np.clip(obs[k], -cfg.obs_clip, cfg.obs_clip, out=obs[k])
         return obs
 
     # ---------------------------------------------------------------- CP3b: thưởng tức thời của từng ứng viên

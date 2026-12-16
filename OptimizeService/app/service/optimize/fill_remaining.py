@@ -234,7 +234,9 @@ def fill_remaining(
         return None
     if time.monotonic() >= end:
         return None
-    for check in (ConstraintEngine.check_cog, ConstraintEngine.check_axle_load):
+    # Review 3 (PACKING_REVIEW3): trọng tâm / tải trục chỉ là số tham khảo, không chặn phần xếp nốt.
+    for check in ((ConstraintEngine.check_cog, ConstraintEngine.check_axle_load)
+                  if ConstraintEngine.balance_rules() else ()):
         res = check(placements, vt, packages_map)
         if not res.passed:
             logger.info("fill: bỏ phần xếp nốt (%s)", res.violation_code)

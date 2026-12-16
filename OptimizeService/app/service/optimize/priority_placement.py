@@ -6,6 +6,7 @@ estimate. A timeout returns the complete incoming assignment without mutation.
 from __future__ import annotations
 
 import math
+from app.service.optimize.constraint_engine import ConstraintEngine
 from app.service.optimize.candidate_reuse import cached_metric, use_context
 from dataclasses import dataclass
 from app.ml.lmai.deadline import BudgetExpired, check, scan
@@ -70,7 +71,8 @@ class PlacementTieBreaker(TieBreaker):
     """
     def __init__(self, layouts, problem, deadline, validation=None, trace=None):
         super().__init__(layouts, problem, deadline=deadline)
-        self.active = any((p.priority or 0) > 0 for p in problem.packages)
+        # Review 3 (PACKING_REVIEW3) bỏ luật độ ưu tiên: không áp dụng.
+        self.active = not ConstraintEngine.review3() and any((p.priority or 0) > 0 for p in problem.packages)
         if (validation is not None and validation.layouts is layouts
                 and validation.problem is problem and validation.deadline == deadline):
             self.cache = validation.cache  # diagnostic mirror, not a validity proof
@@ -131,7 +133,8 @@ def refine_placement_candidates(layouts, problem, completed, deadline, validatio
     trace = trace if trace is not None else PlacementTrace()
     try:
         check(deadline)
-        if problem is None or len(layouts) < 2 or not any((p.priority or 0) > 0 for p in problem.packages):
+        if (problem is None or len(layouts) < 2 or ConstraintEngine.review3()
+                or not any((p.priority or 0) > 0 for p in problem.packages)):
             return completed
         from app.service.optimize import candidate_plans as cp, plan_score
         keys = [cp._layout_key(r) for r in scan(layouts, deadline)]
