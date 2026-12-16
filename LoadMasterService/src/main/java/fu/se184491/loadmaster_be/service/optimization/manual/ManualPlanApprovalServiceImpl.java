@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.service.optimization.manual;
 
+import fu.se184491.loadmaster_be.constant.optimization.PackingReview3;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.dto.request.optimization.ApproveEditsRequest;
 import fu.se184491.loadmaster_be.dto.request.optimization.ApproveEditsRequest.EditedPlacement;
@@ -32,6 +33,7 @@ import fu.se184491.loadmaster_be.service.optimization.manual.ManualLayoutValidat
 import fu.se184491.loadmaster_be.service.optimization.manual.ManualLayoutValidator.Obstacle;
 import fu.se184491.loadmaster_be.service.optimization.manual.ManualLayoutValidator.Space;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -64,6 +66,10 @@ public class ManualPlanApprovalServiceImpl implements ManualPlanApprovalService 
     private final CurrentUserService currentUserService;
     private final StopZoneResolver stopZoneResolver;
     private final CargoPackagePackingProfileRepository packingProfileRepository;
+
+    /** Cờ Review 3: tải trục chỉ còn là số tham khảo, không chặn bản chỉnh tay. */
+    @Value(PackingReview3.FLAG)
+    private boolean packingReview3;
 
     @Override
     @Transactional
@@ -129,7 +135,8 @@ public class ManualPlanApprovalServiceImpl implements ManualPlanApprovalService 
         }
 
         AxleConfig axles = axleConfigOf(type);
-        ErrorCode violation = ManualLayoutValidator.firstViolation(spaceOf(type), before, after, edited, axles);
+        ErrorCode violation = ManualLayoutValidator.firstViolation(spaceOf(type), before, after, edited, axles,
+                !packingReview3);
         if (violation != null) {
             throw new AppException(violation);
         }
