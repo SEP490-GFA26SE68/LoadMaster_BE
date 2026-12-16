@@ -100,6 +100,18 @@ def obs_spec(cfg: EnvConfig) -> Dict[str, Tuple[int, ...]]:
             "hmap": (cfg.hmap_x * cfg.hmap_y,)}
 
 
+def stop_cargo(problem: Problem) -> Dict[int, float]:
+    """Mẫu số của cột "thể tích kiện so với hàng của vùng": thể tích hàng của từng điểm giao (đường cũ). Review 3 không
+    vùng → mọi điểm giao dùng thể tích hàng cả chuyến (giá trị trung tính, ổn định; cùng kích thước đầu vào)."""
+    out: Dict[int, float] = {}
+    for p in problem.packages:
+        out[p.stop_index] = out.get(p.stop_index, 0.0) + p.volume
+    if problem.review3:
+        tot = sum(out.values())
+        out = {k: tot for k in out}
+    return out
+
+
 class PackingEnv:
     def __init__(self, cfg: EnvConfig = EnvConfig(), problem_fn: Optional[Callable[[], Problem]] = None):
         if cfg.obs_dj and not cfg.obs_v3:
@@ -120,9 +132,7 @@ class PackingEnv:
         v = self.problem.vehicle
         self.wscale = max(1.0, max((p.weight for p in self.problem.packages), default=1.0))
         self.cargo = max(1e-9, self.problem.cargo_volume)
-        self.zone_cargo = {}
-        for p in self.problem.packages:
-            self.zone_cargo[p.stop_index] = self.zone_cargo.get(p.stop_index, 0.0) + p.volume
+        self.zone_cargo = stop_cargo(self.problem)
         self.ret = 0.0
         self._set_profile(profile)
         need = (self.cfg.reward_j and self.cfg.reward_dense) or self.cfg.obs_dj
@@ -393,8 +403,9 @@ class PackingEnv:
             zplaced = float((B[inz, 3] * B[inz, 4] * B[inz, 5]).sum())
         else:
             zplaced = 0.0
-        zfree = max(1.0, (zx1 - zx0) * (dy1 - dy0) * heff - zplaced)
         tfree = max(1.0, L * (dy1 - dy0) * heff - st.total_volume)
+        # Review 3: không vùng → "chỗ trống của vùng" là chỗ trống của cả thùng
+        zfree = tfree if prob.review3 else max(1.0, (zx1 - zx0) * (dy1 - dy0) * heff - zplaced)
         # --- hàng còn lại: vùng hiện tại (hàng chờ + phần sau) rồi các vùng sau
         cur = [i for i in list(pk.buffer) + list(pk.queue)]
         later = []

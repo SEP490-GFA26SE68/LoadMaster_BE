@@ -20,7 +20,7 @@ import numpy as np
 
 from . import profiles as PF
 from .env import _JPotential
-from .packer import PackConfig, Packer
+from .packer import PackConfig, Packer, orders_for
 from .problem import Problem
 from .sa import ADDABLE, F_DJ, F_PEN, NO_KEY, T0, T_END
 from .state import Candidate, LoadState, _PairCache
@@ -123,16 +123,8 @@ def recfg(pk: Packer, sol: Sol2) -> None:
         return
     pk.cfg = new
     if (old.order, old.onoise, old.oseed) != (new.order, new.onoise, new.oseed):
-        pk._rank = None if new.order == "vol" and new.onoise <= 0 else pk._ranks(new)
-        pkgs = pk.problem.packages
-        idx = list(pk.buffer) + list(pk.queue)
-        if pk._rank is None:
-            idx.sort(key=lambda i: (pkgs[i].volume, pkgs[i].weight), reverse=True)
-        else:
-            idx.sort(key=lambda i: pk._rank[i], reverse=True)
-        if pk.problem.v2_rules:
-            idx.sort(key=lambda i: not pkgs[i].must_load)
-        pk.buffer, pk.queue = [], deque(idx)
+        pk._rank = pk._ranks(new)
+        pk.buffer, pk.queue = [], deque(pk._sort_idx(list(pk.buffer) + list(pk.queue)))
     elif new.buffer_k < len(pk.buffer):
         pk.queue.extendleft(reversed(pk.buffer[new.buffer_k:]))
         pk.buffer = pk.buffer[: new.buffer_k]
@@ -252,6 +244,7 @@ def anneal(problem: Problem, profile, deadline: float, starts: Sequence = (), se
     - `cut_cf` (0…1, cần `cut_log`): phần lần cắt được thử thêm ở MỌI ảnh chụp ứng viên với cùng công thức đột biến
       (nhãn đối chứng). Giờ của các lượt thử thêm không tính vào hạn của chuỗi."""
     prof = PF.get(profile) if isinstance(profile, str) else profile
+    orders = orders_for(problem, orders)   # Review 3: chỉ xáo cấp 2–3; đường cũ: đúng các thứ tự như trước
     rng = np.random.default_rng([int(problem.seed or 0), int(seed), 12])
     st = LStats()
     t_start = time.monotonic()

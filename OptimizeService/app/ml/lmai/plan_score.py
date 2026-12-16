@@ -84,7 +84,10 @@ def _zone_at(zones, x: float):
 
 
 def rehandling_count(problem, placements: Sequence) -> int:
-    """R của S1 theo cách đếm của backend: kiện có tâm X nằm trong vùng của điểm giao khác (khác `Packer.rehandling`)."""
+    """R của S1 theo cách đếm của backend: kiện có tâm X nằm trong vùng của điểm giao khác (khác `Packer.rehandling`).
+    Review 3 bỏ vùng và chỉ số dỡ-xếp lại → 0, không tính vùng."""
+    if getattr(problem, "review3", False):
+        return 0
     from .zones import compute_zones
 
     zones = compute_zones(problem)

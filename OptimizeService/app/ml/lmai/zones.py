@@ -1,6 +1,9 @@
 # Chép từ LoadMaster_AI/lmai/zones.py (E:/SEP490/LoadMaster_AI) để OptimizeService chạy suy luận Lumo — không sửa nội dung, sửa ở dự án gốc rồi chép lại.
 """Chia thùng thành vùng theo điểm giao — chép đúng công thức StopZoneCalculator của OptimizeService.
 
+Chỉ đường cũ (`Problem.review3 = False`) còn dùng — giữ tới giai đoạn 7 của Review 3 (gỡ đường cũ); dưới Review 3 không
+đường chạy nào gọi `compute_zones` (tests/test_r3_gd2.py canh).
+
 - Chiều dài vùng tỉ lệ thể tích hàng của từng điểm, giữa hai vùng chừa 10 cm.
 - Điểm giao cuối nằm sâu nhất (x = 0), điểm giao đầu sát cửa (x = inner_l).
 """

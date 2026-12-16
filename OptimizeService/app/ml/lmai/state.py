@@ -38,6 +38,8 @@ EPS = 1e-4
 SUPPORT_RATIO = 0.70   # luật cũ (HC-05); luật mới: Package.support_ratio(True)
 # P18 (KE-HOACH-TOI-UU M2 mục 3, thí nghiệm): cho đặt kiện ngoài khung cửa (theo Y). Dỡ được nhờ dịch ngang vào khung
 # rồi kéo +X — như UnloadFeasibilityValidator của backend (b0f79a4). Tắt (mặc định) = chỉ đặt trong khung cửa như cũ.
+# Chỉ áp cho đường cũ: Review 3 (`Problem.review3`) luôn dùng cả bề rộng thùng — quyết định theo từng bài,
+# `LoadState.full_width` (KE-HOACH-CODE-LAI-REVIEW3 mục 8).
 OUTSIDE_DOOR_FRAME = os.environ.get("LMAI_NGOAI_KHUNG_CUA", "0") == "1"
 # Bộ nhớ đệm phần kiểm từng cặp của `LoadState.feasible_positions` (28/11/2026, tăng tốc bộ dựng — ưu tiên 5). Cho cùng
 # kết quả với cách tính lại từ đầu (xem `_PairCache`); LMAI_PAIR_CACHE=0 (hoặc gán state.PAIR_CACHE = False) để tắt, đối chiếu.
@@ -212,6 +214,11 @@ class LoadState:
         self.chain_fragile = np.zeros(n, dtype=bool)  # chính nó hoặc bên dưới có hàng dễ vỡ (luật cũ)
         # luật mới: σ (nan = trống → không nhận tải) và diện tích tiếp xúc trên mặt trên (cm²)
         self.v2 = problem.v2_rules   # Review 3: tải chồng so kg + dễ vỡ, ρ 0,70, không tải sàn
+        # Cả bề rộng thùng (kiện ngoài khung cửa dỡ được nhờ dịch ngang vào khung): Review 3 luôn bật; đường cũ theo cờ
+        # thí nghiệm. Cố định cho cả đời trạng thái → bộ nhớ đệm cặp (`_pairs`, của riêng trạng thái) không trộn hai chế độ.
+        self.full_width = bool(problem.review3) or OUTSIDE_DOOR_FRAME
+        self.review3 = bool(problem.review3)
+        self.strict_shift = False   # Review 3: luật cặp cùng điểm giao chặt (Packer đặt theo PackConfig trước khi xếp)
         self.sigma = np.full(n, np.nan)
         self.contact_top = np.zeros(n)
         q = self.veh.floor_load_capacity_kg_m2
@@ -310,7 +317,7 @@ class LoadState:
         # Đường dỡ: backend cho nâng kiện tới cao nhất còn lọt cửa rồi mới kéo ra, nên vật cản phía cửa chỉ chặn khi kiện
         # nâng hết cỡ vẫn chưa qua nóc vật cản.
         no_lift = (oz + oh) > (min(v.door_h, v.inner_h) - h) + EPS
-        if OUTSIDE_DOOR_FRAME:
+        if self.full_width:
             lo, hi = exit_corridor(Y, w, v.door_y_min, v.door_y_max)
             band = (np.minimum(hi, oy + ow) - np.maximum(lo, oy) > EPS) & (gz > EPS)
             bad |= band & no_lift & ((ox >= X + l - EPS) | (gx > EPS))
@@ -346,7 +353,7 @@ class LoadState:
                          or not over_limit(pkg.weight / (l * w / 1e4), self.floor_q))
         px, py, pz = points[:, 0], points[:, 1], points[:, 2]
         dy0, dy1 = v.door_y_min, v.door_y_max
-        ymin, ymax = (0.0, v.inner_w) if OUTSIDE_DOOR_FRAME else (dy0, dy1)
+        ymin, ymax = (0.0, v.inner_w) if self.full_width else (dy0, dy1)
         ztop = min(v.inner_h, v.door_h)
         ok = (px >= xlo - EPS) & (px + l <= xhi + EPS) & (py >= ymin - EPS) & (py + w <= ymax + EPS) & (pz >= -EPS) & (pz + h <= ztop + EPS)
         if not ok.any():
@@ -452,7 +459,7 @@ class LoadState:
         yz = (ovy > EPS) & (ovz > EPS)
         placed_later = sb > s   # kiện đã xếp giao sau, kiện mới giao trước
         placed_earlier = sb < s
-        if OUTSIDE_DOOR_FRAME:
+        if self.full_width:
             # hành lang dỡ của kiện giao trước (gồm đoạn dịch ngang vào khung cửa); kiện giao sau không được nằm
             # trong hành lang đó ở phía cửa, hay ngay cạnh nó (cùng đoạn X) trên đường dịch ngang
             nlo, nhi = exit_corridor(Y, w, dy0, dy1)          # kiện mới là kiện giao trước
@@ -460,6 +467,19 @@ class LoadState:
             in_new = (np.minimum(nhi, by + bw) - np.maximum(nlo, by) > EPS) & (ovz > EPS)
             in_old = (np.minimum(bhi, Y + w) - np.maximum(blo, Y) > EPS) & (ovz > EPS)
             bad = (placed_later & in_new & ((bx >= X + l - EPS) | (ovx > EPS))) |                       (placed_earlier & in_old & ((X >= bx + bl - EPS) | (ovx > EPS)))
+            if self.review3:
+                # Review 3 (cả bề rộng), hai kiện CÙNG điểm giao, cùng đoạn X và cùng tầng Z: không được nằm trên đoạn DỊCH
+                # NGANG vào khung cửa của nhau (phần hành lang dỡ ngoài bề rộng của chính kiện) — hai kiện ngoài khung cửa ở
+                # hai bên cùng phải dịch vào giữa là vòng khoá chắc chắn. Chế độ chặt (`strict_shift`, bộ dựng dùng khi
+                # phương án đầu không dỡ được) chặn cả khi chỉ MỘT kiện nằm trên đoạn dịch ngang của kiện kia: hết mọi vòng
+                # khoá đo được trên rb-r3-dev, nhưng làm mất ~7 điểm độ đầy ngưỡng nếu dùng luôn (PROGRESS.md 2026-12-16).
+                same = (sb == s) & (ovx > EPS) & (ovz > EPS)
+
+                def _hits(lo, hi, a0, a1):
+                    return (np.minimum(hi, a1) - np.maximum(lo, a0)) > EPS
+                new_shift = _hits(nlo, Y, by, by + bw) | _hits(Y + w, nhi, by, by + bw)
+                old_shift = _hits(blo, by, Y, Y + w) | _hits(by + bw, bhi, Y, Y + w)
+                bad |= same & ((new_shift | old_shift) if self.strict_shift else (new_shift & old_shift))
         else:
             bad = (placed_later & yz & (bx >= X + l - EPS)) | (placed_earlier & yz & (X >= bx + bl - EPS))
         bad |= placed_earlier & (ovx > EPS) & (ovy > EPS) & (np.abs(Z - (bz + bh)) <= EPS)
@@ -629,5 +649,6 @@ class LoadState:
         for i in range(self.n):
             x, y, z, l, w, h = (float(t) for t in self.box[i])
             pkg = self.problem.packages[int(self.pkg_of[i])]
-            out.append(Placement(pkg.id, x, y, z, l, w, h, int(self.rot_of[i]), i + 1, str(pkg.stop_index)))
+            out.append(Placement(pkg.id, x, y, z, l, w, h, int(self.rot_of[i]), i + 1,
+                                 None if self.problem.review3 else str(pkg.stop_index)))
         return out
