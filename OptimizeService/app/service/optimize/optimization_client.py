@@ -495,6 +495,8 @@ class OptimizationClient:
             else _debug_log
         )
         lumo = None
+        if ConstraintEngine.review3():
+            use_lumo_scorer = False   # Review 3 (bước 4.6): mạng Lumo-R1.1 không còn trên đường chạy, kể cả khi nơi gọi xin
         if use_lumo_scorer is None:
             use_lumo_scorer = uses_lumo(problem.algorithm_name)
         if use_lumo_scorer:
