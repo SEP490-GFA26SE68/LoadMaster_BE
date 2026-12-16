@@ -125,7 +125,10 @@ def fill_remaining(
     count = len(placements)
 
     eps_set = {(0.0, 0.0, 0.0)}
-    for start_x, end_x in zone_of.values():
+    # Không chia vùng theo điểm giao (Review 3, _stop_groups trả zones rỗng): đầu và giữa của cả thùng — đúng hai điểm
+    # mà khung cả thùng của bộ dựng EP từng cho ở đây.
+    bays = list(zone_of.values()) or [(0.0, float(vt.inner_l))]
+    for start_x, end_x in bays:
         # Đầu và giữa mỗi vùng (như điểm khởi đầu của bộ dựng cũ).
         eps_set.add((start_x, 0.0, 0.0))
         eps_set.add(((start_x + end_x) / 2.0, 0.0, 0.0))

@@ -55,6 +55,10 @@ def must_load_missing(problem: ProblemRequest, placements) -> list[str]:
     return [str(p.id) for p in problem.packages if p.must_load and str(p.id) not in placed]
 
 
+# Khoá nhóm kiện / khung xếp cả thùng của bộ dựng EP (nội bộ). Không bao giờ ra stop_zone_id hay danh sách vùng.
+WHOLE_BAY_ID = "__bay__"
+
+
 def _lifo_code() -> str:
     return LIFO_BLOCKED if ConstraintEngine.physics_v2() else "MULTI_DROP_LIFO_VIOLATION"
 
@@ -485,13 +489,13 @@ class OptimizationClient:
         # Map packages by ID
         packages_map = {str(p.id): p for p in problem.packages}
 
-        # 1. Phân nhóm packages theo stop & tính toán stop zones
+        # 1. Phân nhóm packages theo stop. Phương án không chia vùng theo điểm giao (Review 3): bộ dựng xếp trong một
+        # khung phủ cả thùng (_whole_bay) — khung đó chỉ là cửa sổ xếp của vòng dưới, không phải vùng của điểm giao
+        # nào: không ghi vào stop_zone_id, không dùng để đếm dỡ-xếp lại (zone_calc_res.zones rỗng).
         stops_dict, zone_calc_res, package_stop = self._stop_groups(problem)
-        zones_by_id = {str(z.stop_id): z for z in zone_calc_res.zones}
-
-        # Sắp xếp các zone từ sâu nhất (x = 0) đến gần cửa sau (x = inner_l)
-        # AC: Xếp hàng của stop cuối cùng trước (sâu nhất), stop đầu tiên sau (gần cửa)
-        sorted_zones = sorted(zone_calc_res.zones, key=lambda z: z.zone_start_x)
+        bay = self._whole_bay(vt)
+        zones_by_id = {str(bay.stop_id): bay}
+        sorted_zones = [bay]
 
         # Kiện đã ghim (chạy lại giữ ghim): đặt trước đúng vị trí và hướng cũ,
         # là vật cản cho các kiện còn lại; không xếp lại chúng.
@@ -827,7 +831,7 @@ class OptimizationClient:
                             packed_h=oh,
                             rotation_type=rot_type,
                             step_sequence=len(placements) + 1,
-                            stop_zone_id=zone.stop_id,
+                            stop_zone_id=None,
                         )
                         if strategy == LayoutStrategy.DEEP_FIRST:
                             # DBLF: thấp nhất, sâu nhất, sát vách trái.
@@ -919,7 +923,7 @@ class OptimizationClient:
                                 packed_h=oh,
                                 rotation_type=rot_type,
                                 step_sequence=len(placements) + 1,
-                                stop_zone_id=zone.stop_id,
+                                stop_zone_id=None,
                             )
                             if early_must and blocks_early_must(candidate):
                                 continue
@@ -1015,6 +1019,9 @@ class OptimizationClient:
                     reason="CONSTRAINT_VIOLATED",violated_constraints=(fallback_codes if str(pkg.id) in reached
                                                                        else ["OPTIMIZATION_TIME_LIMIT_REACHED"])))
                     for pkg in problem.packages if str(pkg.id) not in placed_ids]
+        # LoadBalanceSearch gắn khung cả thùng làm stop_zone_id cho kiện điểm giao 1 khi xếp lại: khung đó không phải vùng.
+        placements = [p.model_copy(update={"stop_zone_id": None}) if str(p.stop_zone_id) == WHOLE_BAY_ID else p
+                      for p in placements]
         total_placed_weight = sum(float(packages_map[str(p.package_id)].weight) for p in placements)
         total_placed_volume = sum(p.packed_l*p.packed_w*p.packed_h for p in placements)
         rehandling_count = StopZoneCalculator.count_rehandling(zone_calc_res.zones, placements, package_stop)
@@ -1240,27 +1247,30 @@ class OptimizationClient:
             for stop_id, pkgs in stops_dict.items()
             for p in pkgs
         }
-        # Review 3: xếp toàn thùng (LIFO theo stop_index), không cắt zone theo điểm giao.
+        # Review 3: xếp toàn thùng (LIFO theo stop_index), không cắt zone theo điểm giao. Một nhóm kiện cho cả thùng
+        # (khoá WHOLE_BAY_ID, cùng khung _whole_bay của bộ dựng); không có vùng theo điểm giao nào — zones rỗng, nên
+        # số dỡ-xếp lại (count_rehandling), S1 của J và mã lý do vùng (placement_facts) đều không có gì để đếm.
+        merged = [pkg for pkgs in stops_dict.values() for pkg in pkgs]
+        merged.sort(key=lambda p: int(p.stop_index or 0), reverse=True)
+        stops_dict = {WHOLE_BAY_ID: merged}
+        return stops_dict, StopZoneCalculationResponse(zones=[]), package_stop
+
+    @staticmethod
+    def _whole_bay(vt) -> ZoneData:
+        """Khung xếp phủ cả thùng của bộ dựng EP (cửa sổ X của vòng xếp). Không phải vùng của điểm giao."""
         inner_l = float(getattr(vt, "inner_l", 0) or 0)
         inner_w = float(getattr(vt, "inner_w", 0) or 0)
         inner_h = float(getattr(vt, "inner_h", 0) or 0)
-        merged = [pkg for pkgs in stops_dict.values() for pkg in pkgs]
-        merged.sort(key=lambda p: int(p.stop_index or 0), reverse=True)
-        bay_id = "__bay__"
-        stops_dict = {bay_id: merged}
-        zone_calc_res = StopZoneCalculationResponse(zones=[
-            ZoneData(
-                stop_id=bay_id,
-                zone_start_x=0.0,
-                zone_end_x=inner_l,
-                zone_volume=inner_l * inner_w * inner_h,
-                zone_weight_limit=float(getattr(vt, "max_payload_kg", 0) or 0),
-                volume_ratio=1.0,
-                zone_length=inner_l,
-                sequence=1,
-            )
-        ])
-        return stops_dict, zone_calc_res, package_stop
+        return ZoneData(
+            stop_id=WHOLE_BAY_ID,
+            zone_start_x=0.0,
+            zone_end_x=inner_l,
+            zone_volume=inner_l * inner_w * inner_h,
+            zone_weight_limit=float(getattr(vt, "max_payload_kg", 0) or 0),
+            volume_ratio=1.0,
+            zone_length=inner_l,
+            sequence=1,
+        )
 
     @staticmethod
     def _rebalance_along_x(
