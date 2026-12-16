@@ -7,7 +7,7 @@ Mỗi bài thử nhiều bộ trọng số, giữ phương án hợp lệ chở 
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
@@ -45,8 +45,13 @@ class Demo:
     j: Optional[float] = None    # Lumo-R3: J sản phẩm theo hồ sơ của lượt (phương án hợp lệ)
 
 
-def _rollout(problem: Problem, env_cfg: EnvConfig, w: Dict[int, float], noise: float, rng: np.random.Generator) -> Demo:
+def _rollout(problem: Problem, env_cfg: EnvConfig, w: Dict[int, float], noise: float, rng: np.random.Generator,
+             strict: bool = False) -> Demo:
+    from .heuristics import strict_retry
     env = PackingEnv(env_cfg)
+    if strict:
+        env.pack_cfg = replace(env.pack_cfg, strict_shift=True)
+    state = rng.bit_generator.state   # lượt dựng lại (Review 3) đi lại đúng chuỗi nhiễu
     obs = env.reset(problem)
     traj_o, traj_a, traj_r = [], [], []
     res = None
@@ -62,6 +67,9 @@ def _rollout(problem: Problem, env_cfg: EnvConfig, w: Dict[int, float], noise: f
             res = info["result"]
     if res is None:
         res = env.result("thay")
+    if not strict and strict_retry(problem, res):
+        rng.bit_generator.state = state
+        return _rollout(problem, env_cfg, w, noise, rng, strict=True)
     return Demo(traj_o, traj_a, traj_r, res)
 
 

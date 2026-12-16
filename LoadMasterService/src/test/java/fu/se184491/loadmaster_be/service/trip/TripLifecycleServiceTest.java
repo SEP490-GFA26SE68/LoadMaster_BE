@@ -41,6 +41,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
 import java.util.LinkedHashSet;
@@ -364,6 +365,42 @@ class TripLifecycleServiceTest {
                 () -> service.updateTrip(10L, new TripUpdateRequest(null, null, 4L, null, null, null)));
 
         assertEquals(ErrorCode.VEHICLE_CANNOT_CARRY_CARGO, error.getErrorCode());
+    }
+
+    /** Xe chở 1.000 kg nhưng hai nhóm trục chỉ còn nhận 500 kg; hàng của chuyến nặng 600 kg. */
+    private void tightAxleVehicleAndCargo() {
+        Vehicle tight = vehicle(4L, 1000, 600, 240, 240);
+        VehicleType type = tight.getVehicleType();
+        type.setFrontAxleX(BigDecimal.valueOf(-100));
+        type.setRearAxleX(BigDecimal.valueOf(400));
+        type.setFrontAxleLimitKg(BigDecimal.valueOf(1500));
+        type.setRearAxleLimitKg(BigDecimal.valueOf(1000));
+        type.setEmptyFrontAxleLoadKg(BigDecimal.valueOf(1200));
+        type.setEmptyRearAxleLoadKg(BigDecimal.valueOf(800));
+        when(vehicleRepository.findById(4L)).thenReturn(Optional.of(tight));
+        when(tripPackageResolver.packagesOfTrip(10L)).thenReturn(List.of(box("PK-1", 120, 80, 60, 300), box("PK-2", 120, 80, 60, 300)));
+    }
+
+    @Test
+    void axleCapacityRejectsVehicleChangeWhenReview3FlagIsOff() {
+        tightAxleVehicleAndCargo();
+
+        AppException error = assertThrows(AppException.class,
+                () -> service.updateTrip(10L, new TripUpdateRequest(null, null, 4L, null, null, null)));
+
+        assertEquals(ErrorCode.VEHICLE_CANNOT_CARRY_CARGO, error.getErrorCode());
+        verify(loadPlanRepository, never()).markStaleByTripId(any());
+    }
+
+    @Test
+    void axleCapacityNoLongerRejectsVehicleChangeWhenReview3FlagIsOn() {
+        ReflectionTestUtils.setField(service, "packingReview3", true);
+        tightAxleVehicleAndCargo();
+
+        service.updateTrip(10L, new TripUpdateRequest(null, null, 4L, null, null, null));
+
+        assertEquals(4L, trip.getVehicle().getId());
+        verify(loadPlanRepository).markStaleByTripId(10L);
     }
 
     private Vehicle vehicle(Long id, int payloadKg, int length, int width, int height) {

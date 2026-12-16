@@ -38,6 +38,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.lang.reflect.RecordComponent;
 import java.math.BigDecimal;
@@ -388,6 +389,53 @@ class ManualPlanApprovalServiceImplTest {
         assertThat(plan.getCogZ()).isEqualByComparingTo("30");
         assertThat(plan.getFrontAxleLoad()).isEqualByComparingTo("1040");
         assertThat(plan.getRearAxleLoad()).isEqualByComparingTo("1060");
+    }
+
+    /** Cùng xe với ca trên nhưng trục sau chỉ nhận 1.050 kg: dời kiện 102 làm trục sau thành 1.060 kg. */
+    private void rearAxleLimitedTo1050() {
+        VehicleType type = trip.getVehicle().getVehicleType();
+        type.setFrontAxleX(BigDecimal.valueOf(-100));
+        type.setRearAxleX(BigDecimal.valueOf(400));
+        type.setFrontAxleLimitKg(BigDecimal.valueOf(5000));
+        type.setRearAxleLimitKg(BigDecimal.valueOf(1050));
+        type.setEmptyFrontAxleLoadKg(BigDecimal.valueOf(1000));
+        type.setEmptyRearAxleLoadKg(BigDecimal.valueOf(1000));
+    }
+
+    @Test
+    void axleOverloadRejectsTheEditWhenReview3FlagIsOff() {
+        rearAxleLimitedTo1050();
+
+        assertThatThrownBy(() -> service.approveEdits(5L, move(102L, 300, 100.5, null)))
+                .extracting(ManualPlanApprovalServiceImplTest::codeOf)
+                .isEqualTo(ErrorCode.MANUAL_EDIT_AXLE_OVERLOAD);
+        verify(loadPlanRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void axleOverloadIsOnlyReportedWhenReview3FlagIsOn() {
+        ReflectionTestUtils.setField(service, "packingReview3", true);
+        rearAxleLimitedTo1050();
+
+        service.approveEdits(5L, move(102L, 300, 100.5, null));
+
+        // Vẫn lưu trọng tâm và tải trục (vượt giới hạn) làm số tham khảo.
+        LoadPlan plan = savedPlan();
+        assertThat(plan.getCogX()).isEqualByComparingTo("200");
+        assertThat(plan.getFrontAxleLoad()).isEqualByComparingTo("1040");
+        assertThat(plan.getRearAxleLoad()).isEqualByComparingTo("1060");
+    }
+
+    @Test
+    void vehicleWithoutAxlesIsApprovedWhenReview3FlagIsOn() {
+        ReflectionTestUtils.setField(service, "packingReview3", true);
+
+        service.approveEdits(5L, move(102L, 300, 100.5, null));
+
+        LoadPlan plan = savedPlan();
+        assertThat(plan.getCogX()).isEqualByComparingTo("200");
+        assertThat(plan.getFrontAxleLoad()).isNull();
+        assertThat(plan.getRearAxleLoad()).isNull();
     }
 
     @Test

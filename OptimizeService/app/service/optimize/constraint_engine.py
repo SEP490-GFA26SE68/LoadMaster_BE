@@ -62,10 +62,27 @@ class ConstraintEngine:
         """Cờ luật mới, đọc lúc kiểm (không lúc import) để bật / tắt được khi chạy và trong test."""
         return bool(settings.PHYSICS_RULES_V2)
 
+    @staticmethod
+    def review3() -> bool:
+        """Cờ PACKING_REVIEW3 (luật cứng Review 3), đọc lúc kiểm như physics_v2()."""
+        return bool(getattr(settings, "PACKING_REVIEW3", False))
+
+    @classmethod
+    def v2_rules(cls) -> bool:
+        """Các luật V2 mà Review 3 định nghĩa lại (áp lực kg/m², tải sàn, ρ theo kiện, kiện bắt buộc, bỏ HC-08) chỉ áp
+        khi PHYSICS_RULES_V2 bật và PACKING_REVIEW3 tắt. Mã LIFO (LIFO_BLOCKED) vẫn theo physics_v2()."""
+        return cls.physics_v2() and not cls.review3()
+
+    @classmethod
+    def balance_rules(cls) -> bool:
+        """Trọng tâm (HC-11 / H11) và tải trục (HC-12) là điều kiện hợp lệ — không còn khi PACKING_REVIEW3 bật (chỉ là
+        số tham khảo, xe không khai trục vẫn tối ưu được)."""
+        return not cls.review3()
+
     @classmethod
     def support_ratio_for(cls, package: Optional[PackageData]) -> float:
-        """H8: ρ của kiện = hồ sơ kiện > loại kiện (đã gộp sẵn ở PackageData) > 0,70. Luật cũ: luôn 0,70."""
-        if not cls.physics_v2() or package is None or package.min_support_ratio is None:
+        """H8: ρ của kiện = hồ sơ kiện > loại kiện (đã gộp sẵn ở PackageData) > 0,70. Luật cũ và Review 3: luôn 0,70."""
+        if not cls.v2_rules() or package is None or package.min_support_ratio is None:
             return cls.DEFAULT_SUPPORT_RATIO
         return float(package.min_support_ratio)
 
@@ -314,7 +331,9 @@ class ConstraintEngine:
             weights.append(float(pkg.weight))
 
         # 2. Tải nhận từ phía trên, và diện tích mặt trên đang chịu tải (cm², cho H7).
-        check_layers = any(packages[str(p.package_id)].max_layers is not None for p in all_placements)
+        # Review 3 bỏ luật số tầng (max_layers không còn đọc).
+        check_layers = not cls.review3() and any(
+            packages[str(p.package_id)].max_layers is not None for p in all_placements)
         support_graph = [[] for _ in all_placements] if check_layers else None
 
         received_load = [0.0] * len(all_placements)
@@ -447,11 +466,11 @@ class ConstraintEngine:
                     return fail(VC.MAX_LAYERS_EXCEEDED,
                                 f"Package {p.package_id} supports {layers[idx]} layers, exceeding {limit}")
 
-        if cls.physics_v2():
+        if cls.v2_rules():
             return cls._check_pressure(all_placements, packages, weights, received_load, loaded_top_area,
                                        floor_load_capacity_kg_m2)
 
-        # 4. Kiểm tra tải chồng trên từng kiện.
+        # 4. Kiểm tra tải chồng trên từng kiện (luật cũ, và Review 3 — so kg kể cả khi PHYSICS_RULES_V2 bật).
         for idx, p in enumerate(all_placements):
             pkg = packages[str(p.package_id)]
 
@@ -1665,7 +1684,7 @@ class ConstraintEngine:
             if not res_rot.passed:
                 violations.append(res_rot)
 
-        v2 = cls.physics_v2()
+        v2 = cls.v2_rules()   # Review 3 thắng V2: luật cũ ở đây (HC-08, tải chồng kg, không tải sàn)
 
         # 2. Support area (H8: ρ theo kiện khi bật luật mới)
         res_supp = cls.check_support_area(placement, existing_placements,
@@ -1701,13 +1720,14 @@ class ConstraintEngine:
             violations.append(res_stack)
 
         # 5. COG & Axle load with new placement added (enabled via context, e.g. for final full plan checks)
-        if vehicle and context.get("check_cog", False):
+        # Review 3: trọng tâm / tải trục không còn là điều kiện hợp lệ (balance_rules()).
+        if vehicle and context.get("check_cog", False) and cls.balance_rules():
             all_placements = existing_placements + [placement]
             res_cog = cls.check_cog(all_placements, vehicle, packages_map)
             if not res_cog.passed:
                 violations.append(res_cog)
 
-        if vehicle and context.get("check_axle", False):
+        if vehicle and context.get("check_axle", False) and cls.balance_rules():
             all_placements = existing_placements + [placement]
             res_axle = cls.check_axle_load(all_placements, vehicle, packages_map)
             if not res_axle.passed:

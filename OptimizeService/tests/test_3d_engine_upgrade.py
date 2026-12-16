@@ -127,7 +127,7 @@ class Test3DEngineUpgrade(unittest.TestCase):
         self.assertIn("ORIENTATION_NOT_ALLOWED", response.unplaced[0].violated_constraints)
 
     def test_rehandling_count_when_zone_overflows(self):
-        """When a zone cannot fit all packages of a stop, packages spill over to available vehicle space and increment rehandling_count."""
+        """Không còn vùng điểm giao (Review 3, sửa lỗi vùng giả 16/12/2026): kiện tràn chỗ vẫn xếp được, dỡ-xếp lại = 0."""
         # Thùng 500 cm; vùng chia theo thể tích, nhưng ba kiện thấp của điểm 2 không chồng được lên nhau
         # (2 x 60 > 100 cm) nên cần nhiều sàn hơn vùng của chúng: một kiện nằm ngoài vùng.
         vehicle = truck(500.0, 100.0, 100.0, 5000.0)
@@ -147,8 +147,7 @@ class Test3DEngineUpgrade(unittest.TestCase):
             stops=stops,
         )
         response = self.client.solve_in_process(problem)
-        # Check if rehandling occurred
-        self.assertGreater(response.metrics.rehandling_count, 0)
+        self.assertEqual(response.metrics.rehandling_count, 0)
 
 
 if __name__ == "__main__":

@@ -53,7 +53,8 @@ class PlanResult:
         v = self.problem.vehicle
         tw = sum(pk[p.package_id].weight for p in pls)
         cog = (None, None, None)
-        if pls and tw > 0:
+        # Review 3: trọng tâm / tải trục chỉ trả khi xe khai đủ trục (như _plan_metrics của backend)
+        if pls and tw > 0 and not (self.problem.review3 and self.verdict.front_axle is None):
             cog = tuple(round(sum(pk[p.package_id].weight * c for p, c in zip(pls, cs)) / tw, 3) for cs in (
                 [p.x + p.packed_l / 2 for p in pls], [p.y + p.packed_w / 2 for p in pls], [p.z + p.packed_h / 2 for p in pls]))
         return {

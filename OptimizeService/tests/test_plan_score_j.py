@@ -115,16 +115,16 @@ def test_abc_by_j_marks_duplicates(j_on, monkeypatch):
 
 def test_pure_j_may_leave_a_package_behind(j_on, monkeypatch):
     """
-    Ghi lại hệ quả của trọng số (chốt 26/11/2026): bỏ C (đặt ngoài vùng, tách nhóm) làm J cao hơn ở hồ sơ default, B, C
-    (default 31,23 → 35,32; B −1,92 → 11,14; C −16,44 → 34,32); hồ sơ A vẫn giữ đủ kiện (58,92 > 48,91).
-    Vì vậy sản phẩm giữ pack_count_first = true cho cả 4 hồ sơ.
+    Ghi lại hệ quả của trọng số (chốt 26/11/2026). Từ khi bỏ vùng điểm giao (Review 3, sửa lỗi vùng giả 16/12/2026)
+    S1 luôn 0, nên bỏ C (tách nhóm) chỉ còn làm J cao hơn ở hồ sơ C (33,56 → 34,32); default, A, B giữ đủ kiện
+    (default 47,90 > 35,32; A 67,25 > 48,91; B 14,75 > 11,14). Sản phẩm vẫn giữ pack_count_first = true cho cả 4 hồ sơ.
     """
     problem, placements = hand_example()
-    for code in ("default", "B", "C"):
+    profile = PS.profiles()["C"]
+    assert PS.score(problem, placements[:2], profile).j > PS.score(problem, placements, profile).j
+    for code in ("default", "A", "B"):
         profile = PS.profiles()[code]
-        assert PS.score(problem, placements[:2], profile).j > PS.score(problem, placements, profile).j
-    profile = PS.profiles()["A"]
-    assert PS.score(problem, placements[:2], profile).j < PS.score(problem, placements, profile).j
+        assert PS.score(problem, placements[:2], profile).j < PS.score(problem, placements, profile).j
     monkeypatch.setitem(PS._config(), "pack_count_first", False)
     out = pick_candidates([EngineOptimizationResponse(placements=placements[:2]),
                            EngineOptimizationResponse(placements=placements)], problem.vehicle, problem)
@@ -170,7 +170,8 @@ def test_solve_candidates_reports_j_and_reasons(j_on):
     for c in result.candidates:
         assert c.result.plan_score.profile == c.label
         if c.result.placements:
-            assert all(p.reason_codes for p in c.result.placements)
+            # Mỗi chỗ đặt có danh sách lý do (có thể rỗng: không còn mã vùng điểm giao — Review 3).
+            assert all(p.reason_codes is not None for p in c.result.placements)
 
 
 def test_remote_engine_result_gets_j_from_the_service(j_on):
@@ -184,4 +185,4 @@ def test_remote_engine_result_gets_j_from_the_service(j_on):
     assert checked.plan_score.profile == "default"
     assert checked.plan_score.j == pytest.approx(PS.score(problem, placements).j)
     assert checked.candidates[0].profile == "A" and checked.candidates[0].result.plan_score.profile == "A"
-    assert all(p.reason_codes for p in checked.placements)
+    assert all(p.reason_codes is not None for p in checked.placements)

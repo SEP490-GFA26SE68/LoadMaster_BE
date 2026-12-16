@@ -20,8 +20,8 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from . import profiles as PF
-from .env import DJ_CLIP, _JPotential
-from .packer import ORDERS, PackConfig, Packer
+from .env import DJ_CLIP, _JPotential, stop_cargo
+from .packer import ORDERS, PackConfig, Packer, orders_for  # noqa: F401
 from .plan_score import score
 from .problem import Placement, Problem
 from .result import PlanResult, finish
@@ -118,9 +118,7 @@ class Scorer:
         self.ratio = max(1e-6, v.max_cog_offset_ratio)
         self.v_cont = max(1e-9, float(v.inner_l * v.inner_w * v.inner_h))
         self.n_total = max(1, len(problem.packages))
-        self.zone_cargo: Dict[int, float] = {}
-        for q in problem.packages:
-            self.zone_cargo[q.stop_index] = self.zone_cargo.get(q.stop_index, 0.0) + q.volume
+        self.zone_cargo: Dict[int, float] = stop_cargo(problem)   # Review 3: thể tích cả chuyến (như env)
         self.weights = np.array([q.weight for q in problem.packages], float)
         self.pot = _JPotential(problem) if need_dj else None
         self.prof = PF.with_w_n(profile, 3.0) if need_dj else None   # env: profile_train; w_n không vào dj / pen
@@ -215,7 +213,7 @@ def build(problem: Problem, sol, profile, min_count: int = 0, must_abort: bool =
         if len(pk.unplaced) > seen:
             if min_count and n_total - len(pk.unplaced) < min_count:
                 return Draft(problem, pk, True, time.perf_counter() - t0, steps)
-            if must_abort and any(problem.packages[i].must_load for i in pk.unplaced[seen:]):
+            if must_abort and not problem.review3 and any(problem.packages[i].must_load for i in pk.unplaced[seen:]):
                 return Draft(problem, pk, True, time.perf_counter() - t0, steps)
             seen = len(pk.unplaced)
         n = sc.begin()
@@ -284,6 +282,7 @@ def anneal(problem: Problem, profile, deadline: float, starts: Sequence = (), se
     """Như `sa.anneal`. `starts`: Sol / Sol2 hoặc (Sol, PlanResult | Draft | None). `bound`: dừng sớm chắc chắn + hoãn kiểm
     cuối. `log`: nếu có, ghi (Sol2, khoá) của mọi lượt đã biết khoá thật."""
     prof = PF.get(profile) if isinstance(profile, str) else profile
+    orders = orders_for(problem, orders)   # Review 3: chỉ xáo cấp 2–3; đường cũ: đúng các thứ tự như trước
     rng = np.random.default_rng([int(problem.seed or 0), int(seed), 11])
     st = UStats()
     t_start = time.monotonic()

@@ -48,6 +48,9 @@ def _refine(problem, client, built, layouts, original, deadline, reserve, select
     def skip(reason):
         trace.reason = reason
         return original
+    from app.service.optimize.constraint_engine import ConstraintEngine
+    if ConstraintEngine.review3():   # Review 3 (PACKING_REVIEW3) bỏ luật độ ưu tiên
+        return skip('REVIEW3')
     if AlgorithmTierService.family_of(problem.algorithm_name) != 'BASIC' or len(allowed) != 1:
         return skip('TIER')
     if parallel_pool.enabled():
