@@ -27,6 +27,7 @@ from typing import Optional
 from app.dto.optimization.engine.engine_response import EngineOptimizationResponse, PlacementData, UnplacedData
 from app.dto.optimization.engine.problem_request import ProblemRequest
 from app.dto.optimization.engine.rotation_contract import orientations
+from app.service.optimize.build_order import review3_build_key
 from app.service.optimize.constraint_engine import ConstraintEngine
 from app.service.optimize.stop_zone_calculator import StopZoneCalculator
 from app.service.optimize.unload_feasibility_validator import UnloadFeasibilityValidator
@@ -150,7 +151,8 @@ def fill_remaining(
 
     order = sorted(
         (packages_map[str(u.package_id)] for u in targets),
-        key=lambda p: (-int(p.stop_index), -(p.l * p.w * p.h), -float(p.weight), str(p.id)),
+        key=(review3_build_key if ConstraintEngine.review3()
+             else lambda p: (-int(p.stop_index), -(p.l * p.w * p.h), -float(p.weight), str(p.id))),
     )
     timed_out = False
     for pkg in order:
@@ -162,7 +164,8 @@ def fill_remaining(
             last_codes[key] = ("OVER_WEIGHT", ["WEIGHT_LIMIT_EXCEEDED"])
             continue
         stop = int(pkg.stop_index)
-        zone = zone_of.get(str(package_stop.get(key)))
+        # Review 3: không vùng theo điểm giao — xếp nốt trên cả thùng.
+        zone = None if ConstraintEngine.review3() else zone_of.get(str(package_stop.get(key)))
         dims = [o for o in orientations(pkg)]
         # Trong vùng điểm giao trước, rồi cả thùng; trong mỗi phần: thấp trước (xếp kín từng lớp), gần giữa vùng theo X
         # trước (trọng tâm dọc giữ quanh giữa vùng — xếp sâu trước dồn cả lượt về vách trước, trọng tâm ra ngoài HC-11),

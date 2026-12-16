@@ -26,6 +26,7 @@ from app.service.optimize.candidate_plans import (
     layout_strategies_for,
     pick_candidates,
 )
+from app.service.optimize.build_order import review3_build_key
 from app.service.optimize.stop_zone_calculator import StopZoneCalculator
 from app.dto.optimization.engine.zone_data import ZoneData, StopZoneCalculationResponse
 from app.constant.optimization.violation_codes import LIFO_BLOCKED, MUST_LOAD_UNPLACED
@@ -607,7 +608,14 @@ class OptimizationClient:
             if must_pass is not None and not zone_pkgs:
                 continue
             # Sắp xếp kiện hàng trong zone: giảm dần theo thể tích
-            if rank is not None:
+            if ConstraintEngine.review3():
+                # Review 3: thứ tự ba cấp (build_order). Thứ tự của GA / SA chỉ xáo trong một điểm giao, không xáo cấp 1.
+                if rank is not None:
+                    sorted_pkgs = sorted(zone_pkgs, key=lambda p: (-int(p.stop_index or 0),
+                                                                   rank.get(str(p.id), len(rank))))
+                else:
+                    sorted_pkgs = sorted(zone_pkgs, key=review3_build_key)
+            elif rank is not None:
                 # Thứ tự do GA / SA đưa vào; kiện không có trong order đứng cuối, giữ thứ tự cũ.
                 sorted_pkgs = sorted(zone_pkgs, key=lambda p: rank.get(str(p.id), len(rank)))
             elif strategy == LayoutStrategy.HEAVY_FIRST:

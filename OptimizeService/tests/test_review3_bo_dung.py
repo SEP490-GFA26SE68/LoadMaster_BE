@@ -123,3 +123,64 @@ def test_fill_remaining_khong_dem_do_xep_lai(flags, review3):
     assert out is not None and len(out.placements) > len(keep)
     assert out.metrics.rehandling_count == 0
     assert all(p.stop_zone_id != BAY for p in out.placements)
+
+
+# ---------- (2) thứ tự ba cấp ở nhánh EP dự phòng ----------
+
+from app.service.optimize.build_order import NO_TOP_LOAD, review3_build_key, top_load_rank  # noqa: E402
+from app.service.optimize.constraint_engine import ConstraintEngine  # noqa: E402
+
+
+def _pk(pid, stop, l=50.0, w=50.0, h=50.0, weight=10.0, **kw):
+    return PackageData(id=pid, l=l, w=w, h=h, weight=weight, stop_index=stop, allowed_rotations=[0],
+                       rotation_allowed=False, **kw)
+
+
+def test_khoa_ba_cap():
+    pkgs = [
+        _pk("nho-s1", 1, 30, 30, 30, 5, max_stack_weight_kg=500),
+        _pk("yeu-nang-s2", 2, 60, 60, 60, 90),                         # không khai tải trên: đứng sau kiện chịu tải
+        _pk("vo-s2", 2, 60, 60, 60, 90, max_stack_weight_kg=900, fragile=True),
+        _pk("nen-s2", 2, 40, 40, 40, 20, max_stack_weight_kg=300),
+        _pk("nen-nang-s2", 2, 40, 40, 40, 30, max_stack_weight_kg=300),
+        _pk("rong-s2", 2, 80, 60, 20, 30, max_stack_weight_kg=300),   # cùng tải, cùng khối lượng, đáy rộng hơn
+        _pk("cung-co-b", 3, 50, 40, 30, 10, max_stack_weight_kg=100),
+        _pk("cung-co-a", 3, 40, 50, 30, 10, max_stack_weight_kg=100),  # cùng bộ ba kích thước: đi liền nhau theo mã
+        _pk("khac-co", 3, 45, 45, 30, 10, max_stack_weight_kg=100),
+    ]
+    order = [p.id for p in sorted(pkgs, key=review3_build_key)]
+    assert order == ["khac-co", "cung-co-a", "cung-co-b",   # đáy 45×45 > 50×40
+                     "rong-s2", "nen-nang-s2", "nen-s2", "vo-s2", "yeu-nang-s2",
+                     "nho-s1"]
+    assert top_load_rank(pkgs[1]) == top_load_rank(pkgs[2]) == NO_TOP_LOAD
+
+
+def _trial_order(monkeypatch, problem):
+    seen = []
+    orig = ConstraintEngine.check_all.__func__
+
+    def spy(cls, placement, context):
+        if str(placement.package_id) not in seen:
+            seen.append(str(placement.package_id))
+        return orig(cls, placement, context)
+
+    monkeypatch.setattr(ConstraintEngine, "check_all", classmethod(spy))
+    _client().solve_in_process(problem)
+    monkeypatch.undo()
+    return seen
+
+
+def test_ep_co_bat_xet_kien_theo_khoa_ba_cap(flags, monkeypatch):
+    problem = bai(31, n=24, stops=3)
+    flags(review3=True)
+    seen = _trial_order(monkeypatch, problem)
+    expected = [str(p.id) for p in sorted(problem.packages, key=review3_build_key)]
+    assert seen[:len(expected)] == expected
+
+
+def test_ep_co_tat_giu_thu_tu_cu(flags, monkeypatch):
+    problem = bai(31, n=24, stops=3)
+    seen = _trial_order(monkeypatch, problem)
+    old = [str(p.id) for p in sorted(problem.packages, key=lambda p: (int(p.stop_index or 0), p.l * p.w * p.h, p.weight),
+                                     reverse=True)]
+    assert seen[:len(old)] == old
