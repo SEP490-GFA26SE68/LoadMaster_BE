@@ -42,6 +42,14 @@ public final class VehicleCargoFit {
     }
 
     public static List<Issue> issues(VehicleType type, List<CargoPackage> packages) {
+        return issues(type, packages, true);
+    }
+
+    /**
+     * Như {@link #issues(VehicleType, List)}; {@code axleBlocking = false} (cờ Review 3: tải trục chỉ còn là số tham khảo)
+     * thì không có {@code AXLE_CAPACITY_EXCEEDED}, xe không bị loại vì tải trục.
+     */
+    public static List<Issue> issues(VehicleType type, List<CargoPackage> packages, boolean axleBlocking) {
         List<Issue> issues = new ArrayList<>();
         if (type == null) {
             return issues;
@@ -77,7 +85,7 @@ public final class VehicleCargoFit {
                     "overKg", round(totalKg - payload)));
         }
 
-        Double capacity = axleCapacityKg(type);
+        Double capacity = axleBlocking ? axleCapacityKg(type) : null;
         if (capacity != null && totalKg > capacity + EPSILON) {
             issues.add(error("AXLE_CAPACITY_EXCEEDED", "totalKg", round(totalKg), "capacityKg", round(capacity),
                     "overKg", round(totalKg - capacity)));
