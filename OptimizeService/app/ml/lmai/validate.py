@@ -210,8 +210,11 @@ def unload_feasible(problem: Problem, pls: List[Placement]) -> bool:
     return unload_check(problem, pls) is None
 
 
-def unload_check(problem: Problem, pls: List[Placement], deadline=None) -> Optional[str]:
+def unload_check(problem: Problem, pls: List[Placement], deadline=None, order: Optional[List[int]] = None) -> Optional[str]:
     """HC-09 cả phương án, cùng thuật toán `UnloadFeasibilityValidator` của backend (`b0f79a4`). None = dỡ được.
+
+    `order` (Review 3 giai đoạn 3, chỉ ĐỌC RA, không đổi kết luận): danh sách rỗng → khi dỡ được, được điền chỉ số kiện
+    (trong `pls`) theo đúng trình tự dỡ mà phép tìm này tìm ra.
 
     - Dỡ theo thứ tự điểm giao (stop nhỏ trước); trong một điểm giao thử kiện gần cửa trước: tham lam không quay lui
       trước, bế tắc thì DFS + ghi nhớ trạng thái không thể, tối đa MAX_SEARCH_STATES trạng thái.
@@ -424,6 +427,7 @@ def unload_check(problem: Problem, pls: List[Placement], deadline=None) -> Optio
         cũng trả dỡ được sau đúng n trạng thái). Bế tắc → False, chạy DFS như cũ."""
         check(deadline)
         remaining = frozenset(range(n))
+        seq: List[int] = []
         while remaining:
             check(deadline)
             mask = mask_of(remaining)
@@ -431,9 +435,12 @@ def unload_check(problem: Problem, pls: List[Placement], deadline=None) -> Optio
                 check(deadline)
                 if can_extract(i, mask) and stable_after_removal(i, remaining):
                     remaining = remaining - {i}
+                    seq.append(i)
                     break
             else:
                 return False
+        if order is not None:
+            order[:] = seq
         return True
 
     if n <= MAX_SEARCH_STATES and greedy():
@@ -462,13 +469,17 @@ def unload_check(problem: Problem, pls: List[Placement], deadline=None) -> Optio
             if not stable_after_removal(i, remaining):
                 continue
             if search(remaining - {i}):
+                path.append(i)
                 return True
             if limit_hit[0]:
                 return False
         impossible.add(remaining)
         return False
 
+    path: List[int] = []   # trình tự dỡ, ghi ngược (từ kiện dỡ cuối)
     if search(frozenset(range(n))):
+        if order is not None:
+            order[:] = path[::-1]
         return None
     return "UNLOAD_SEARCH_LIMIT_REACHED" if limit_hit[0] else lifo_code
 

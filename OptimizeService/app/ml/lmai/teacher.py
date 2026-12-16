@@ -92,7 +92,7 @@ def best_demo(problem: Problem, env_cfg: EnvConfig, tries: int = 16, seed: int =
     best_key = None
     # Lumo-R3: hồ sơ của lượt (lấy mẫu theo seed của bài, giống env khi train) → chọn theo khoá sản phẩm của hồ sơ đó
     profile = None
-    if env_cfg.reward_j or env_cfg.obs_v3:
+    if (env_cfg.reward_j or env_cfg.obs_v3) and not problem.review3:   # Review 3: khoá r3_plan qua plan_score
         probe = PackingEnv(env_cfg)
         probe.problem = problem
         probe._set_profile(None)

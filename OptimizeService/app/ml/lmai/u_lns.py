@@ -6,6 +6,9 @@ Lời giải = dãy đoạn [(bước bắt đầu, Sol2), …]: từ bước đ
 - giữ nguyên các nước tới một mốc (ảnh chụp bộ dựng) rồi dựng phần đuôi với Sol2 đột biến: rẻ hơn (trung bình nửa lượt) và
   sửa được chỗ xếp dở ở cuối mà không phá phần đầu đang tốt.
 Dựng lại được chính xác từ dãy đoạn (`replay`): tất định theo bài + đoạn.
+
+Review 3 (`Problem.review3`): khoá `r3_plan.R3Key` như `sa.py` / `u_search.py`, `profile` bị bỏ qua (không thế năng J,
+không cột J), bộ giữ phương án `r3_plan.PlanPool` trả ở `st.plans`. Thứ tự xét kiện chỉ xáo cấp 2–3 (`orders_for`).
 """
 from __future__ import annotations
 
@@ -233,7 +236,7 @@ def anneal(problem: Problem, profile, deadline: float, starts: Sequence = (), se
            t0: float = T0, t_end: float = T_END, orders: Sequence[str] = (), p_suffix: float = 0.6, n_ckpt: int = 10,
            hook: Optional[Callable] = None, log: Optional[list] = None, on_best: Optional[Callable] = None,
            policy=None, pool: Sequence[Sol2] = (), p_pool: float = 0.0,
-           cut_log: Optional[list] = None, cut_policy=None, cut_cf: float = 0.0):
+           cut_log: Optional[list] = None, cut_policy=None, cut_cf: float = 0.0, plan_pool=None):
     """SA với hai loại láng giềng. Trả (PlanResult, Segs, LStats). `pool` (thứ tự ưu tiên giảm dần) + p_pool: thỉnh thoảng
     lấy lời giải của kho (hoặc láng giềng của nó) thay cho láng giềng của lời giải hiện tại — U-A.
 
@@ -242,14 +245,26 @@ def anneal(problem: Problem, profile, deadline: float, starts: Sequence = (), se
       chụp đã chọn, công thức đột biến, khoá trước / sau, nhận / tốt nhất mới. Không đổi cách chọn, không đổi rng.
     - `cut_policy` (`r5_cut.CutPolicy` / `RulePolicy`): chọn ảnh chụp thay cho chọn đều.
     - `cut_cf` (0…1, cần `cut_log`): phần lần cắt được thử thêm ở MỌI ảnh chụp ứng viên với cùng công thức đột biến
-      (nhãn đối chứng). Giờ của các lượt thử thêm không tính vào hạn của chuỗi."""
-    prof = PF.get(profile) if isinstance(profile, str) else profile
+      (nhãn đối chứng). Giờ của các lượt thử thêm không tính vào hạn của chuỗi.
+
+    Review 3: `profile` bị bỏ qua; `plan_pool` (None → tạo mới) giữ phương án, trả ở `st.plans`."""
+    from .u_search import offer
+    r3 = bool(problem.review3)
+    prof = None if r3 else (PF.get(profile) if isinstance(profile, str) else profile)
     orders = orders_for(problem, orders)   # Review 3: chỉ xáo cấp 2–3; đường cũ: đúng các thứ tự như trước
     rng = np.random.default_rng([int(problem.seed or 0), int(seed), 12])
     st = LStats()
+    keep = None                  # bộ giữ phương án (Review 3); `pool` là kho lời giải
+    if r3:
+        from .r3_plan import PlanPool, pool_add_result
+        keep = st.plans = plan_pool if plan_pool is not None else PlanPool()
     t_start = time.monotonic()
-    cut = prof is not None and PF.pack_count_first()
-    addable = ADD_PI if policy is not None else ADDABLE
+    cut = r3 or (prof is not None and PF.pack_count_first())
+    if r3:
+        from .sa import ADDABLE_R3
+        addable = ADDABLE_R3
+    else:
+        addable = ADD_PI if policy is not None else ADDABLE
     feats = None
     if cut_log is not None or cut_policy is not None:
         from .r5_cut import CutFeats
@@ -276,8 +291,11 @@ def anneal(problem: Problem, profile, deadline: float, starts: Sequence = (), se
             continue
         if ok and d.optimistic_key(prof) <= best_key:
             st.unchecked += 1
+            offer(keep, d)
             continue
         k = d.key(prof)
+        if keep is not None:
+            pool_add_result(keep, d.result())
         if log is not None:
             log.append((pl.segs, k))
         if best is None or k > best_key:
@@ -350,8 +368,11 @@ def anneal(problem: Problem, profile, deadline: float, starts: Sequence = (), se
         opt = d.optimistic_key(prof)
         if ok and opt < cur_key and rng.random() >= math.exp(max(-700.0, (opt - cur_key) / temp)):
             st.unchecked += 1
+            offer(keep, d)
             continue
         k = d.key(prof)
+        if keep is not None:
+            pool_add_result(keep, d.result())
         if log is not None:
             log.append((pl.segs, k))
         if ck is not None:

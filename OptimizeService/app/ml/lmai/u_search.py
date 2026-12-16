@@ -9,6 +9,10 @@
 3. Không gian lời giải rộng hơn (`Sol2`): thêm thứ tự xét kiện trong vùng (`PackConfig.order`, `onoise`, `oseed`).
 
 Không dùng 3 (order="vol", onoise=0) và cùng số lần giải mã thì cho đúng phương án của `sa.anneal` (tests/test_u_search.py).
+
+Review 3 (`Problem.review3`): khoá là `r3_plan.R3Key` (như `sa.py`), `profile` bị bỏ qua, không cột J. Dừng sớm chắc
+chắn vẫn đúng: thiếu một kiện là +1000 năng lượng. Phương án đã kiểm cuối vào `r3_plan.PlanPool` (`st.plans`); lượt đủ kiện
+bị từ chối mà chưa kiểm cuối thì chỉ kiểm khi nó có thể thay một phương án đang giữ (`PlanPool.wants`) — không đụng rng.
 """
 from __future__ import annotations
 
@@ -89,6 +93,9 @@ class Draft:
     def optimistic_key(self, profile) -> float:
         if self.aborted or not self.pls:
             return NO_KEY
+        if self.problem.review3:
+            from .r3_plan import search_key
+            return search_key(self.problem, self.pls, True)
         if profile is None:
             frac = sum(p.packed_l * p.packed_w * p.packed_h for p in self.pls) / max(1e-9, self.problem.cargo_volume)
             return 1000.0 + 100.0 * frac + 0.1 * frac
@@ -230,6 +237,16 @@ def build(problem: Problem, sol, profile, min_count: int = 0, must_abort: bool =
     return Draft(problem, pk, False, time.perf_counter() - t0, steps)
 
 
+def offer(pool, d: "Draft") -> None:
+    """Review 3: đưa một lượt giải mã chưa kiểm cuối vào bộ giữ phương án nếu nó đủ kiện và có thể thay một phương án đang
+    giữ — chỉ khi đó mới chạy kiểm cuối (`Draft.result`)."""
+    if pool is None or d.aborted or len(d.pls) != len(d.problem.packages):
+        return
+    from .r3_plan import pool_add_result, view_of
+    if pool.wants(view_of(d.problem, d.pls, True)):
+        pool_add_result(pool, d.result())
+
+
 def neighbour(sol: Sol2, rng: np.random.Generator, orders: Sequence[str] = (), addable: Dict = ADDABLE) -> Sol2:
     """Như `sa.neighbour`; `orders` khác rỗng: thêm bước đổi thứ tự xét kiện."""
     w = sol.weights()
@@ -278,20 +295,28 @@ class UStats(SAStats):
 
 def anneal(problem: Problem, profile, deadline: float, starts: Sequence = (), seed: int = 0,
            max_evals: Optional[int] = None, t0: float = T0, t_end: float = T_END, orders: Sequence[str] = (),
-           bound: bool = True, hook: Optional[Callable] = None, log: Optional[list] = None):
+           bound: bool = True, hook: Optional[Callable] = None, log: Optional[list] = None, plan_pool=None):
     """Như `sa.anneal`. `starts`: Sol / Sol2 hoặc (Sol, PlanResult | Draft | None). `bound`: dừng sớm chắc chắn + hoãn kiểm
-    cuối. `log`: nếu có, ghi (Sol2, khoá) của mọi lượt đã biết khoá thật."""
-    prof = PF.get(profile) if isinstance(profile, str) else profile
+    cuối. `log`: nếu có, ghi (Sol2, khoá) của mọi lượt đã biết khoá thật. Review 3: `profile` bị bỏ qua; `plan_pool`
+    (None → tạo mới) giữ phương án, trả ở `st.plans`."""
+    r3 = bool(problem.review3)
+    prof = None if r3 else (PF.get(profile) if isinstance(profile, str) else profile)
+    from .sa import ADDABLE_R3
+    addable = ADDABLE_R3 if r3 else ADDABLE
     orders = orders_for(problem, orders)   # Review 3: chỉ xáo cấp 2–3; đường cũ: đúng các thứ tự như trước
     rng = np.random.default_rng([int(problem.seed or 0), int(seed), 11])
     st = UStats()
+    pool = None
+    if r3:
+        from .r3_plan import PlanPool, pool_add_result
+        pool = st.plans = plan_pool if plan_pool is not None else PlanPool()
     t_start = time.monotonic()
     starts = list(starts) or default_starts()
 
     def budget_left() -> bool:
         return time.monotonic() < deadline and (max_evals is None or st.evaluations < max_evals)
 
-    cut = bound and prof is not None and PF.pack_count_first()
+    cut = bound and (r3 or (prof is not None and PF.pack_count_first()))
     best = cur = None            # (sol, kết quả)
     best_key = cur_key = NO_KEY
     cur_n = 0
@@ -309,10 +334,13 @@ def anneal(problem: Problem, profile, deadline: float, starts: Sequence = (), se
                 continue
             if ok and d.optimistic_key(prof) <= best_key:
                 st.unchecked += 1
+                offer(pool, d)
                 continue
             k, res = d.key(prof), d.result()
         else:
             k = _key_of(res, prof)
+        if pool is not None:
+            pool_add_result(pool, res)
         if log is not None:
             log.append((sol, k))
         if best is None or k > best_key:
@@ -329,7 +357,7 @@ def anneal(problem: Problem, profile, deadline: float, starts: Sequence = (), se
     while budget_left() and stale < 200:
         frac = min(1.0, (time.monotonic() - t_first) / span)
         temp = t0 * (t_end / t0) ** frac
-        cand = neighbour(cur[0], rng, orders)
+        cand = neighbour(cur[0], rng, orders, addable)
         if cand in seen:
             stale += 1
             continue
@@ -348,8 +376,11 @@ def anneal(problem: Problem, profile, deadline: float, starts: Sequence = (), se
             drew = True
             if rng.random() >= math.exp(max(-700.0, (opt - cur_key) / temp)):
                 st.unchecked += 1
+                offer(pool, d)
                 continue
         k = d.key(prof)
+        if pool is not None:
+            pool_add_result(pool, d.result())
         if log is not None:
             log.append((cand, k))
         if k >= cur_key or (drew and k > NO_KEY) or (not drew and rng.random() < math.exp(max(-700.0, (k - cur_key) / temp))):
