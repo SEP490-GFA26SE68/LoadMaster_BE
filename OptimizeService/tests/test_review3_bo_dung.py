@@ -299,12 +299,7 @@ def test_chuyen_tron_ven_nhanh_ep_du_phong(flags, v2):
     assert _ngoai_khung_cua(res)   # dùng cả bề rộng thùng, không chỉ khung cửa
 
 
-# Bộ dựng lmai (bản chép app/ml/lmai) còn xếp trong bề rộng khung cửa (cờ thí nghiệm LMAI_NGOAI_KHUNG_CUA của
-# lmai/state.py), nên bài thùng rộng hơn cửa có thể thiếu kiện. Phần lmai của giai đoạn 2 sửa; tới lúc đó không chặt.
-LMAI_KHUNG_CUA = pytest.mark.xfail(strict=False, reason="lmai còn giới hạn theo khung cửa — phần lmai giai đoạn 2")
-
-
-@pytest.mark.parametrize("lmai", [pytest.param(True, marks=LMAI_KHUNG_CUA), False])
+@pytest.mark.parametrize("lmai", [True, False])
 @pytest.mark.parametrize("v2,j", [(False, False), (True, True)])
 def test_chuyen_tron_ven_qua_solve_candidates(flags, lmai, v2, j):
     flags(review3=True, v2=v2, j=j, lmai=lmai)
