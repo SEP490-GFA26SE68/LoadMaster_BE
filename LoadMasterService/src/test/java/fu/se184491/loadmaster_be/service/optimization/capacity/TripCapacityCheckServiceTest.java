@@ -9,6 +9,7 @@ import fu.se184491.loadmaster_be.repository.cargo.CargoPackageRepository;
 import fu.se184491.loadmaster_be.repository.trip.TripRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -71,6 +72,39 @@ class TripCapacityCheckServiceTest {
         assertEquals(2, result.issues().size());
         assertFalse(result.hasBlockingIssue());
         assertDoesNotThrow(() -> service.requireNoBlocking(trip22.trip));
+    }
+
+    /** Kết quả kiểm có lỗi chặn: một kiện bắt buộc xếp 40 m³ trên xe của chuyến 22 (lòng thùng 25,74 m³). */
+    private TripCapacityCheckResponse blockingCheck() {
+        TripCapacityCheckResponse blocking = TripCapacityCheck.evaluate(22L, trip22.vehicle,
+                List.of(new TripCapacityCheck.Item(40e6, 100, true, false, 0)));
+        assertTrue(blocking.hasBlockingIssue());
+        return blocking;
+    }
+
+    @Test
+    void blockingIssueRaisesMustLoadExceedsVehicleWhenReview3FlagIsOff() {
+        TripCapacityCheckResponse blocking = blockingCheck();
+        TripCapacityCheckService spied = spy(service);
+        doReturn(blocking).when(spied).check(trip22.trip);
+
+        AppException error = assertThrows(AppException.class, () -> spied.requireNoBlocking(trip22.trip));
+        assertEquals(ErrorCode.MUST_LOAD_EXCEEDS_VEHICLE, error.getErrorCode());
+        assertEquals(blocking, error.getDetails());
+    }
+
+    @Test
+    void blockingIssueNoLongerRaisesWhenReview3FlagIsOnButNumbersRemain() {
+        TripCapacityCheckResponse blocking = blockingCheck();
+        TripCapacityCheckService spied = spy(service);
+        ReflectionTestUtils.setField(spied, "packingReview3", true);
+        doReturn(blocking).when(spied).check(trip22.trip);
+
+        assertDoesNotThrow(() -> spied.requireNoBlocking(trip22.trip));
+        // Số của kiểm sức chở vẫn đọc được qua check / GET capacity-check.
+        TripCapacityCheckResponse result = spied.check(trip22.trip);
+        assertEquals(40.0, result.mustLoadVolumeM3());
+        assertEquals("MUST_LOAD_VOLUME_EXCEEDS", result.issues().get(0).get("code"));
     }
 
     @Test

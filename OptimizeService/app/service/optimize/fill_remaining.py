@@ -27,6 +27,7 @@ from typing import Optional
 from app.dto.optimization.engine.engine_response import EngineOptimizationResponse, PlacementData, UnplacedData
 from app.dto.optimization.engine.problem_request import ProblemRequest
 from app.dto.optimization.engine.rotation_contract import orientations
+from app.service.optimize.build_order import review3_build_key
 from app.service.optimize.constraint_engine import ConstraintEngine
 from app.service.optimize.stop_zone_calculator import StopZoneCalculator
 from app.service.optimize.unload_feasibility_validator import UnloadFeasibilityValidator
@@ -125,7 +126,10 @@ def fill_remaining(
     count = len(placements)
 
     eps_set = {(0.0, 0.0, 0.0)}
-    for start_x, end_x in zone_of.values():
+    # Không chia vùng theo điểm giao (Review 3, _stop_groups trả zones rỗng): đầu và giữa của cả thùng — đúng hai điểm
+    # mà khung cả thùng của bộ dựng EP từng cho ở đây.
+    bays = list(zone_of.values()) or [(0.0, float(vt.inner_l))]
+    for start_x, end_x in bays:
         # Đầu và giữa mỗi vùng (như điểm khởi đầu của bộ dựng cũ).
         eps_set.add((start_x, 0.0, 0.0))
         eps_set.add(((start_x + end_x) / 2.0, 0.0, 0.0))
@@ -147,7 +151,8 @@ def fill_remaining(
 
     order = sorted(
         (packages_map[str(u.package_id)] for u in targets),
-        key=lambda p: (-int(p.stop_index), -(p.l * p.w * p.h), -float(p.weight), str(p.id)),
+        key=(review3_build_key if ConstraintEngine.review3()
+             else lambda p: (-int(p.stop_index), -(p.l * p.w * p.h), -float(p.weight), str(p.id))),
     )
     timed_out = False
     for pkg in order:
@@ -159,7 +164,8 @@ def fill_remaining(
             last_codes[key] = ("OVER_WEIGHT", ["WEIGHT_LIMIT_EXCEEDED"])
             continue
         stop = int(pkg.stop_index)
-        zone = zone_of.get(str(package_stop.get(key)))
+        # Review 3: không vùng theo điểm giao — xếp nốt trên cả thùng.
+        zone = None if ConstraintEngine.review3() else zone_of.get(str(package_stop.get(key)))
         dims = [o for o in orientations(pkg)]
         # Trong vùng điểm giao trước, rồi cả thùng; trong mỗi phần: thấp trước (xếp kín từng lớp), gần giữa vùng theo X
         # trước (trọng tâm dọc giữ quanh giữa vùng — xếp sâu trước dồn cả lượt về vách trước, trọng tâm ra ngoài HC-11),
@@ -234,7 +240,9 @@ def fill_remaining(
         return None
     if time.monotonic() >= end:
         return None
-    for check in (ConstraintEngine.check_cog, ConstraintEngine.check_axle_load):
+    # Review 3 (PACKING_REVIEW3): trọng tâm / tải trục chỉ là số tham khảo, không chặn phần xếp nốt.
+    for check in ((ConstraintEngine.check_cog, ConstraintEngine.check_axle_load)
+                  if ConstraintEngine.balance_rules() else ()):
         res = check(placements, vt, packages_map)
         if not res.passed:
             logger.info("fill: bỏ phần xếp nốt (%s)", res.violation_code)

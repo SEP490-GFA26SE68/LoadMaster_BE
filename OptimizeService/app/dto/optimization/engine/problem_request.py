@@ -108,6 +108,8 @@ class PackageData(BaseModel):
     must_load: bool = False  # H13
     priority: Optional[int] = Field(default=None, ge=0, le=5, strict=True)
     packing_group: Optional[str] = None
+    # Review 3 (mục 9): loại kiện để gom chỉ số theo loại. Chỉ điền khi PACKING_REVIEW3 bật; bộ giải không đọc.
+    package_type_id: Optional[str] = None
 
 
 class DataWarningData(BaseModel):

@@ -138,6 +138,16 @@ class AlgorithmTierService:
         from app.constant.optimization.plan_algorithm import PlanAlgorithm as P
 
         family = cls.family_of(algorithm_name)
+        if bool(getattr(settings, "PACKING_REVIEW3", False)):
+            # Review 3 (KE-HOACH-CODE-LAI-REVIEW3 mục 4, 9): chung một bộ dựng, khác thời gian tìm kiếm. BASIC không tìm
+            # kiếm (một phương án); PRO một chuỗi SA; ULTIMATE một chuỗi Lumo Ultimate (không kho), lỗi thì lùi về SA.
+            # Lumo-R1 / R1.1 gỡ khỏi đường chạy; Lumo Ultimate không còn đòi PHYSICS_RULES_V2 + PLAN_SCORE_J (J đã bỏ).
+            codes = [P.EP_DBLF.value]
+            if family in (SubscriptionTier.PRO.value, SubscriptionTier.ULTIMATE.value):
+                codes.append(P.SA.value)
+            if family == SubscriptionTier.ULTIMATE.value and settings.OPTIMIZATION_LUMO_ULTIMATE_ENABLED:
+                codes.append(P.LUMO_ULTIMATE.value)
+            return codes
         legacy = bool(settings.TIER_LEGACY_ALGORITHMS_ENABLED)
         codes = [P.EP_DBLF.value]
         if family in (SubscriptionTier.PRO.value, SubscriptionTier.ULTIMATE.value):
