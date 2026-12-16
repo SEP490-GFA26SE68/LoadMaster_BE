@@ -184,3 +184,77 @@ def test_ep_co_tat_giu_thu_tu_cu(flags, monkeypatch):
     old = [str(p.id) for p in sorted(problem.packages, key=lambda p: (int(p.stop_index or 0), p.l * p.w * p.h, p.weight),
                                      reverse=True)]
     assert seen[:len(old)] == old
+
+
+# ---------- (5) LIFO phía backend: mô phỏng dỡ trên phương án dựng tay, cờ bật ----------
+# Quy ước: X = 0 vách trước, X = L cửa sau; Y ngang thùng; Z từ sàn. Cửa giữa bề rộng thùng: y ∈ [40; 200] khi
+# thùng rộng 240, cửa rộng 160. Điểm giao 1 giao trước.
+
+from app.service.optimize.unload_feasibility_validator import UnloadFeasibilityValidator  # noqa: E402
+
+LIFO_CODES = {"LIFO_BLOCKED", "MULTI_DROP_LIFO_VIOLATION"}
+
+
+def _xe_rong():
+    return VehicleData(inner_l=400.0, inner_w=240.0, inner_h=200.0, door_w=160.0, door_h=200.0, max_payload_kg=3000.0)
+
+
+def _box(pid, stop, x, y, z, l=60.0, w=60.0, h=60.0):
+    pkg = _pk(pid, stop, l, w, h, 20.0, max_stack_weight_kg=500.0)
+    pl = PlacementData(package_id=pid, x=x, y=y, z=z, packed_l=l, packed_w=w, packed_h=h, rotation_type=0,
+                       step_sequence=1)
+    return pkg, pl
+
+
+def _check(boxes):
+    pkgs = {p.id: p for p, _ in boxes}
+    placements = [pl for _, pl in boxes]
+    return UnloadFeasibilityValidator.validate(placements, pkgs, _xe_rong())
+
+
+def _evaluate(boxes):
+    problem = ProblemRequest(vehicle=_xe_rong(), packages=[p for p, _ in boxes],
+                             stops=[StopData(id=f"S{s}", sequence=s) for s in (1, 2)], time_limit_sec=30)
+    return _client().evaluate_fixed_layout(problem, [pl for _, pl in boxes], "TEST")
+
+
+@pytest.mark.parametrize("v2", [False, True])
+def test_lifo_a_kien_giao_truoc_nam_tren_kien_giao_sau_hop_le(flags, v2):
+    flags(review3=True, v2=v2)
+    boxes = [_box("SAU", 2, 0.0, 40.0, 0.0), _box("TRUOC", 1, 0.0, 40.0, 60.0)]
+    assert _check(boxes).passed
+    plan, reason = _evaluate(boxes)
+    assert reason is None and len(plan.placements) == 2
+
+
+@pytest.mark.parametrize("v2", [False, True])
+def test_lifo_b_kien_giao_sau_nam_tren_kien_giao_truoc_bi_chan(flags, v2):
+    flags(review3=True, v2=v2)
+    boxes = [_box("TRUOC", 1, 0.0, 40.0, 0.0), _box("SAU", 2, 0.0, 40.0, 60.0)]
+    res = _check(boxes)
+    assert not res.passed and res.violation_code in LIFO_CODES
+    plan, reason = _evaluate(boxes)
+    assert plan is None and reason in LIFO_CODES
+
+
+@pytest.mark.parametrize("v2", [False, True])
+def test_lifo_c_kien_giao_sau_chan_duong_ra_cua_bi_chan(flags, v2):
+    flags(review3=True, v2=v2)
+    # Kiện giao sau phủ trọn khung cửa (y 40–200), cao 150: kiện giao trước phía sau nó không dịch ngang tránh được,
+    # nâng tối đa 50 cm (cửa 200 − cao 150) vẫn chạm.
+    boxes = [_box("TRUOC", 1, 0.0, 40.0, 0.0, h=150.0), _box("SAU", 2, 60.0, 40.0, 0.0, w=160.0, h=150.0)]
+    res = _check(boxes)
+    assert not res.passed and res.violation_code in LIFO_CODES
+    plan, reason = _evaluate(boxes)
+    assert plan is None and reason in LIFO_CODES
+
+
+@pytest.mark.parametrize("v2", [False, True])
+def test_lifo_d_kien_sat_vach_ngoai_khung_cua_van_do_duoc(flags, v2):
+    flags(review3=True, v2=v2)
+    # Kiện giao trước nằm hẳn ngoài khung cửa (y 0–40, sát vách trái), gần cửa; kiện giao sau sâu bên trong.
+    boxes = [_box("SAU", 2, 0.0, 40.0, 0.0), _box("TRUOC", 1, 300.0, 0.0, 0.0, l=60.0, w=40.0, h=60.0)]
+    res = _check(boxes)
+    assert res.passed, res.detail
+    plan, reason = _evaluate(boxes)
+    assert reason is None and len(plan.placements) == 2
