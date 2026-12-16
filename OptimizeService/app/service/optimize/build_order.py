@@ -37,3 +37,36 @@ def review3_build_key(pkg: PackageData) -> tuple:
         tuple(-d for d in dims),
         str(pkg.id),
     )
+
+
+EPS = 1e-4
+
+
+def lifo_pair_ok(candidate, placements, packages_map) -> bool:
+    """Luật LIFO hình học từng cặp (cùng điều kiện với ConstraintEngine.check_multi_drop_lifo, chỉ xét các cặp có kiện
+    mới — O(n)): kiện giao sau không nằm phía cửa trong cùng hành lang ngang-cao (Y, Z) của kiện giao trước, và không
+    nằm ngay trên kiện giao trước. Chặt hơn mô phỏng dỡ (kiện còn dịch ngang vào khung cửa được), nên phương án dựng
+    theo luật này hầu như luôn qua UnloadFeasibilityValidator; bước kiểm cuối vẫn là mô phỏng dỡ."""
+    stop = int(packages_map[str(candidate.package_id)].stop_index)
+    x0, y0, z0 = float(candidate.x), float(candidate.y), float(candidate.z)
+    x1, y1, z1 = x0 + float(candidate.packed_l), y0 + float(candidate.packed_w), z0 + float(candidate.packed_h)
+    for p in placements:
+        other = int(packages_map[str(p.package_id)].stop_index)
+        if other == stop:
+            continue
+        ax0, ay0, az0 = float(p.x), float(p.y), float(p.z)
+        ax1, ay1, az1 = ax0 + float(p.packed_l), ay0 + float(p.packed_w), az0 + float(p.packed_h)
+        oy = min(y1, ay1) - max(y0, ay0)
+        oz = min(z1, az1) - max(z0, az0)
+        ox = min(x1, ax1) - max(x0, ax0)
+        if stop > other:   # kiện mới giao sau kiện đã đặt
+            if oy > EPS and oz > EPS and x0 >= ax1 - EPS:
+                return False
+            if ox > EPS and oy > EPS and abs(z0 - az1) <= EPS:
+                return False
+        else:              # kiện mới giao trước
+            if oy > EPS and oz > EPS and ax0 >= x1 - EPS:
+                return False
+            if ox > EPS and oy > EPS and abs(az0 - z1) <= EPS:
+                return False
+    return True

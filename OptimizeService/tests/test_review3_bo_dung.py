@@ -258,3 +258,69 @@ def test_lifo_d_kien_sat_vach_ngoai_khung_cua_van_do_duoc(flags, v2):
     assert res.passed, res.detail
     plan, reason = _evaluate(boxes)
     assert reason is None and len(plan.placements) == 2
+
+
+# ---------- (6) một chuyến chạy trọn với cờ bật ----------
+
+def _bai_rong(seed=61, n=30, stops=3):
+    """Bài rộng chỗ: thùng 400 × 240 × 200 cm, cửa 160 cm (khung cửa y 40–200), kiện chịu tải 500 kg, không dễ vỡ."""
+    problem = bai(seed, n=n, stops=stops)
+    packages = [p.model_copy(update={"max_stack_weight_kg": 500.0, "fragile": False}) for p in problem.packages]
+    return problem.model_copy(update={"vehicle": _xe_rong(), "packages": packages})
+
+
+def _ngoai_khung_cua(result):
+    return [p for p in result.placements if p.y < 40.0 - 1e-6 or p.y + p.packed_w > 200.0 + 1e-6]
+
+
+def _tron_ven(problem, result):
+    assert len(result.placements) == len(problem.packages)
+    assert not result.unplaced
+    assert result.metrics.rehandling_count == 0
+    assert all(p.stop_zone_id != BAY for p in result.placements)
+    for p in result.placements:
+        for code in p.reason_codes or []:
+            assert not code.startswith(ZONE_CODES)
+    pkgs = {str(p.id): p for p in problem.packages}
+    assert UnloadFeasibilityValidator.validate(list(result.placements), pkgs, problem.vehicle).passed
+    # Không vi phạm: kiểm lại cả phương án bằng đúng bước kiểm của service.
+    plan, reason = _client().evaluate_fixed_layout(problem, sorted(result.placements, key=lambda p: p.step_sequence),
+                                                   "TEST")
+    assert reason is None, reason
+
+
+@pytest.mark.parametrize("v2", [False, True])
+def test_chuyen_tron_ven_nhanh_ep_du_phong(flags, v2):
+    flags(review3=True, v2=v2)
+    problem = _bai_rong()
+    res = _client().solve_in_process(problem)
+    _tron_ven(problem, res)
+    assert all(p.stop_zone_id is None for p in res.placements)
+    assert _ngoai_khung_cua(res)   # dùng cả bề rộng thùng, không chỉ khung cửa
+
+
+# Bộ dựng lmai (bản chép app/ml/lmai) còn xếp trong bề rộng khung cửa (cờ thí nghiệm LMAI_NGOAI_KHUNG_CUA của
+# lmai/state.py), nên bài thùng rộng hơn cửa có thể thiếu kiện. Phần lmai của giai đoạn 2 sửa; tới lúc đó không chặt.
+LMAI_KHUNG_CUA = pytest.mark.xfail(strict=False, reason="lmai còn giới hạn theo khung cửa — phần lmai giai đoạn 2")
+
+
+@pytest.mark.parametrize("lmai", [pytest.param(True, marks=LMAI_KHUNG_CUA), False])
+@pytest.mark.parametrize("v2,j", [(False, False), (True, True)])
+def test_chuyen_tron_ven_qua_solve_candidates(flags, lmai, v2, j):
+    flags(review3=True, v2=v2, j=j, lmai=lmai)
+    problem = _bai_rong()
+    res = _client().solve_candidates(problem)
+    for r in [res] + [c.result for c in res.candidates]:
+        _tron_ven(problem, r)
+
+
+@pytest.mark.parametrize("v2,j", [(False, False), (True, True)])
+def test_chuyen_tron_ven_duong_lmai_cua_bang_long_thung(flags, v2, j):
+    """Đường lmai (mặc định) với cửa bằng lòng thùng: đủ kiện, hợp lệ, không dỡ-xếp lại, không mã vùng."""
+    flags(review3=True, v2=v2, j=j, lmai=True)
+    problem = _bai_rong()
+    problem = problem.model_copy(update={"vehicle": problem.vehicle.model_copy(update={"door_w": 240.0})})
+    res = _client().solve_candidates(problem)
+    assert res.algorithm_name
+    for r in [res] + [c.result for c in res.candidates]:
+        _tron_ven(problem, r)

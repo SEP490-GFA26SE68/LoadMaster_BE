@@ -26,7 +26,7 @@ from app.service.optimize.candidate_plans import (
     layout_strategies_for,
     pick_candidates,
 )
-from app.service.optimize.build_order import review3_build_key
+from app.service.optimize.build_order import lifo_pair_ok, review3_build_key
 from app.service.optimize.stop_zone_calculator import StopZoneCalculator
 from app.dto.optimization.engine.zone_data import ZoneData, StopZoneCalculationResponse
 from app.constant.optimization.violation_codes import LIFO_BLOCKED, MUST_LOAD_UNPLACED
@@ -569,6 +569,16 @@ class OptimizationClient:
             return normalized_x ** 2 + normalized_y ** 2
 
 
+        # Review 3 (PACKING_REVIEW3): không còn vùng điểm giao giữ thứ tự dỡ, nên mỗi chỗ đặt phải qua luật LIFO từng
+        # cặp với kiện đã đặt, và đỉnh kiện không cao hơn mép trên cửa (mô phỏng dỡ chỉ nâng, không hạ). Cả bề rộng
+        # thùng dùng được: biên Y là lòng thùng; kiện ngoài khung cửa dịch ngang vào khung lúc dỡ.
+        review3 = ConstraintEngine.review3()
+        door_top = float(vt.door_h) if vt.door_h else float(vt.inner_h)
+
+        def review3_fits(candidate: PlacementData) -> bool:
+            return (float(candidate.z) + float(candidate.packed_h) <= door_top + 1e-4
+                    and lifo_pair_ok(candidate, placements, packages_map))
+
         # Điểm ứng viên "sát cuối vùng" dưới đây dùng kích thước của `pkg` còn lại từ vòng lặp trước
         # (kiện cuối của danh sách kiện ở vùng đầu, kiện xét cuối của vùng trước ở các vùng sau).
         # Giữ đúng hành vi đó để EP + DBLF ra cùng kết quả như trước khi tách _stop_groups.
@@ -841,7 +851,9 @@ class OptimizationClient:
                             step_sequence=len(placements) + 1,
                             stop_zone_id=None,
                         )
-                        if strategy == LayoutStrategy.DEEP_FIRST:
+                        if review3 or strategy == LayoutStrategy.DEEP_FIRST:
+                            # Review 3: trọng tâm không còn là luật — mọi chiến lược xếp DBLF để kiện giao sau nằm sâu,
+                            # kiện giao trước đứng phía cửa của chúng (giữ LIFO khi không còn vùng điểm giao).
                             # DBLF: thấp nhất, sâu nhất, sát vách trái.
                             score = (float(pz), float(px), float(py))
                         else:
@@ -852,6 +864,8 @@ class OptimizationClient:
                                 + (float(pz) / float(vt.inner_h)) * 0.1,
                             )
                         if early_must and blocks_early_must(candidate):
+                            continue
+                        if review3 and not review3_fits(candidate):
                             continue
                         geometric.append((score, candidate))
 
@@ -934,6 +948,8 @@ class OptimizationClient:
                                 stop_zone_id=None,
                             )
                             if early_must and blocks_early_must(candidate):
+                                continue
+                            if review3 and not review3_fits(candidate):
                                 continue
                             violations = ConstraintEngine.check_all(candidate, context)
                             if not violations:
