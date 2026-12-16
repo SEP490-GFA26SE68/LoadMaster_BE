@@ -487,6 +487,9 @@ class AsyncOptimizationRunner:
                     must_load=False,
                     priority=None,
                     packing_group=None,
+                    # Review 3: chỉ số theo loại kiện (mục 9) cần mã loại; cờ tắt thì để trống như trước.
+                    package_type_id=(str(pkg.package_type_id)
+                                     if review3 and getattr(pkg, "package_type_id", None) is not None else None),
                 )
             )
 
