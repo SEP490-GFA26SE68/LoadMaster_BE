@@ -136,6 +136,9 @@ def _best(indexes: list[int], key, deadline=None) -> int:
 
 def _must_load_ids(problem, result: EngineOptimizationResponse) -> set[str]:
     """Mã các kiện bắt buộc (must_load) mà cách xếp này đã đặt — phương án thay thế không được bỏ kiện nào trong số đó."""
+    from app.service.optimize.constraint_engine import ConstraintEngine
+    if ConstraintEngine.review3():   # Review 3 (PACKING_REVIEW3) bỏ luật kiện bắt buộc
+        return set()
     must = {str(p.id) for p in getattr(problem, "packages", None) or [] if getattr(p, "must_load", False)}
     return must & {str(p.package_id) for p in result.placements or []}
 
