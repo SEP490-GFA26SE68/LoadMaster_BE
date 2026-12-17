@@ -530,7 +530,7 @@ class Solution:
 
 
 TIM_DON_ENV = "LMAI_TIM_DON"     # bước 4.5: phương án tốt nhất của chuỗi tìm kiếm qua bước 4.4 (`improve_result`)
-TIM_DON_DEFAULT = True           # bật 17/12/2026: Pro (SA 8 s) +0,35 điểm xếp đủ [+0,04; +0,66] trên 1.439 bài rb-r3-dev
+TIM_DON_DEFAULT = True           # bật 17/12/2026: Pro (SA 8 s) +0,35 điểm xếp đủ [+0,04; +0,66] trên 1.440 bài rb-r3-dev
 TIM_DON_SEC = 2.0                # trần của bước này, chạy SAU chuỗi (mọi bài có lợi khi đo cần ≤ 0,32 s)
 
 
