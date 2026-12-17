@@ -206,9 +206,10 @@ class TestTierRouting:
         seen = []
         original = lm_problem_module.Problem.from_request
 
-        def spy(d, physics_v2=False):
+        def spy(d, physics_v2=False, review3=False):
             seen.append(physics_v2)
-            return original(d, physics_v2=physics_v2)
+            assert review3 is False   # cờ PACKING_REVIEW3 tắt
+            return original(d, physics_v2=physics_v2, review3=review3)
 
         monkeypatch.setattr(lm_problem_module.Problem, "from_request", staticmethod(spy))
         run = lumo_models.run_lumo_models(_problem("EP_DBLF_GA_AI"), ["LUMO_R1_1"], OptimizationClient(engine_url=""),

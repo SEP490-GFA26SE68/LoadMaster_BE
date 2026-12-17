@@ -101,7 +101,7 @@ class TestPinnedSolver:
             OptimizationClient().solve_in_process(problem())
 
         assert capsys.readouterr().out == ""
-        assert any("BEFORE HC-11 / HC-12" in r.getMessage() and r.levelname == "DEBUG"
+        assert any("BEFORE FINAL VALIDATION" in r.getMessage() and r.levelname == "DEBUG"
                    for r in caplog.records)
 
     def test_pinned_package_outside_trip_is_ignored(self):

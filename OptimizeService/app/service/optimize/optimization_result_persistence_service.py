@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import logging
 import math
 from typing import Any, Optional, Union, List
@@ -17,13 +16,6 @@ from app.repository.optimization.unplaced_package_repository import UnplacedPack
 from app.service.optimize.optimization_job_service import OptimizationJobService
 
 logger = logging.getLogger(__name__)
-
-
-def _plan_score_json(score) -> Optional[dict]:
-    """PlanScoreData → dict cho cột jsonb (khoá snake_case). Số không hữu hạn thành null: jsonb không nhận NaN."""
-    if score is None:
-        return None
-    return json.loads(score.model_dump_json())
 
 
 def _reason_codes(codes) -> Optional[List[str]]:
@@ -215,8 +207,8 @@ class OptimizationResultPersistenceService:
         plan.front_axle_load = front_axle_load
         plan.rear_axle_load = rear_axle_load
         plan.rehandling_count = rehandling_count
-        # Cờ PLAN_SCORE_J (V57): tắt cờ thì solver không điền, các cột để trống (kể cả khi tái sử dụng plan rỗng).
-        plan.plan_score = _plan_score_json(getattr(result, "plan_score", None))
+        # Review 3 không còn điểm J: cột plan_score (V57) để trống, kể cả khi tái sử dụng plan cũ (giai đoạn 6 quyết cột).
+        plan.plan_score = None
         plan.candidate_profile = candidate_profile
         plan.duplicate_of = duplicate_of
 

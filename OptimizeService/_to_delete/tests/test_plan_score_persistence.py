@@ -47,7 +47,6 @@ def saved_plans(db, job):
 
 
 def test_flag_on_stores_score_profile_duplicate_and_reasons_for_every_candidate(db_session, sample_job, monkeypatch):
-    monkeypatch.setattr(settings, "PLAN_SCORE_J", True)
     result = OptimizationClient(engine_url=None).solve_candidates(problem())
 
     OptimizationResultPersistenceService().save(sample_job.job_uuid, result, db_session)
@@ -64,7 +63,8 @@ def test_flag_on_stores_score_profile_duplicate_and_reasons_for_every_candidate(
         assert {c["code"] for c in score["components"]} >= {"S1"}
         assert placements[plan.id], "phương án xếp được kiện"
         for row in placements[plan.id]:
-            assert row.reason_codes and all(isinstance(code, str) for code in row.reason_codes)
+            # Danh sách lý do luôn được lưu (có thể rỗng: không còn mã vùng điểm giao — Review 3).
+            assert row.reason_codes is not None and all(isinstance(code, str) for code in row.reason_codes)
             for column in FACT_COLUMNS:
                 assert getattr(row, column) is not None, column
             assert float(row.top_load_capacity_kg_m2) == 5000
@@ -73,7 +73,6 @@ def test_flag_on_stores_score_profile_duplicate_and_reasons_for_every_candidate(
 
 
 def test_flag_off_leaves_the_new_columns_empty(db_session, sample_job, monkeypatch):
-    monkeypatch.setattr(settings, "PLAN_SCORE_J", False)
     result = OptimizationClient(engine_url=None).solve_candidates(problem())
 
     OptimizationResultPersistenceService().save(sample_job.job_uuid, result, db_session)

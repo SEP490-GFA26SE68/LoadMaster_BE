@@ -1,6 +1,10 @@
 # Chép từ LoadMaster_AI/lmai/profiles.py (E:/SEP490/LoadMaster_AI) để OptimizeService chạy suy luận Lumo — không sửa nội dung, sửa ở dự án gốc rồi chép lại.
 """Hồ sơ ưu tiên của hàm điểm J (spec mục 6.3; KE-HOACH-TOI-UU M6) — đọc `lmai/plan_profiles.json`, bản sao giống hệt
 `OptimizeService/app/config/plan_profiles.json` của backend (tests/test_parity_j.py kiểm). Trọng số chốt 26/11/2026 (Q-D4).
+
+Review 3 (KE-HOACH-CODE-LAI-REVIEW3 mục 9): hồ sơ A / B / C và J chỉ còn cho đường cũ (`Problem.review3 = False`, tới giai
+đoạn 7); giữ tại chỗ cùng `plan_profiles.json` (file JSON không có chỗ chú thích và phải giống hệt bản của backend). Dưới
+Review 3 mọi nơi chọn phương án dùng `r3_plan` và bỏ qua hồ sơ.
 """
 from __future__ import annotations
 

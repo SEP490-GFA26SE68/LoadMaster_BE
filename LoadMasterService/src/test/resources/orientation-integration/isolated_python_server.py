@@ -81,7 +81,7 @@ class RealEpClient:
     async def solve(self,problem):
         state['solve_calls']+=1
         assert await asyncio.to_thread(gates['solver'].wait,20), 'Owned test solver gate timed out'
-        result=OptimizationClient().solve_in_process(problem,use_lumo_scorer=False)
+        result=OptimizationClient().solve_in_process(problem)
         assert_safe(result,problem)
         assert len(result.placements)==5
         return result

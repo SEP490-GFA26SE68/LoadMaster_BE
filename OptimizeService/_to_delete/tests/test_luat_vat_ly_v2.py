@@ -17,7 +17,7 @@ from app.service.optimize.unload_feasibility_validator import UnloadFeasibilityV
 
 @pytest.fixture
 def v2(monkeypatch):
-    monkeypatch.setattr(settings, "PHYSICS_RULES_V2", True)
+    """Không còn cờ để bật: từ giai đoạn 7 chỉ còn đường Review 3."""
 
 
 def pkg(id, l=100, w=100, h=50, weight=10, stop=1, **kw):
@@ -76,7 +76,6 @@ def test_h7_partial_contact_is_stricter_than_the_old_kg_rule(v2, monkeypatch):
     """C có tải chồng cũ K = 60 kg (σ = 60 / 1 m² = 60). Luật cũ: 50 kg ≤ 60 → qua. Luật mới: 83,33 > 60 → chặn."""
     placements, packages = three_tiers(sigma_b=1000, k_c=60)
     assert stacking(placements, packages).violation_code == VC.STACK_PRESSURE_EXCEEDED
-    monkeypatch.setattr(settings, "PHYSICS_RULES_V2", False)
     old = [p.model_copy(update={"max_stack_weight_kg": 1000}) if p.id == "B" else p for p in packages]
     assert stacking(placements, old).passed
 
@@ -215,9 +214,7 @@ def test_h13_two_pass_places_must_load_before_deep_overflow(v2, monkeypatch):
     vt = vehicle(inner_l=410, inner_w=100, inner_h=100, door_w=100, door_h=100)
     packages = [pkg(f"d{i}", weight=10, stop=2, fragile=True) for i in range(4)]
     packages.append(pkg("m", h=100, weight=10, stop=1, must_load=True))
-    monkeypatch.setattr(settings, "H13_TWO_PASS", False)
     one_pass = OptimizationClient().solve_in_process(problem(packages, vehicle=vt))
-    monkeypatch.setattr(settings, "H13_TWO_PASS", True)
     two_pass = OptimizationClient().solve_in_process(problem(packages, vehicle=vt))
     placed = {str(p.package_id) for p in two_pass.placements}
     assert "m" in placed and len(placed) == 3 > len(one_pass.placements)
@@ -248,7 +245,6 @@ def test_h13_fixed_layout_from_another_solver_is_rejected(v2):
 
 def test_flag_off_keeps_old_rules():
     """Mặc định tắt: kg (HC-07), dễ vỡ (HC-08), ρ 0,70, trọng tâm dọc, mã cũ, không có H10 / H13."""
-    assert settings.PHYSICS_RULES_V2 is False
     placements, packages = three_tiers(sigma_b=1, sigma_c=1)          # σ bị bỏ qua
     packages = [p.model_copy(update={"max_stack_weight_kg": 1000}) for p in packages]
     assert stacking(placements, packages).passed

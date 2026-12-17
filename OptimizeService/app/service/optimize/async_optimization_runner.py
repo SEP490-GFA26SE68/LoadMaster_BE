@@ -305,7 +305,6 @@ class AsyncOptimizationRunner:
 
 
         package_items: list[PackageData] = []
-        missing_sigma: list[str] = []
         missing_type: list[str] = []
         for pkg, requirement, stop in packages_query:
             w = float(pkg.actual_weight_kg or 0)
@@ -435,13 +434,10 @@ class AsyncOptimizationRunner:
                 allowed_rotations, rot_allowed = profile_rules.rotations_without_type(profile)
             fragile = profile_rules.resolve_fragile(fragile, profile)
             max_stack = profile_rules.resolve_max_stack(max_stack, profile, w)
-            # Spec ràng buộc vật lý 8.1: không mặc định ngầm (Q-D2).
-            sigma = profile_rules.resolve_sigma(getattr(pt, "top_load_capacity_kg_m2", None) if pt else None,
-                                                profile, l, width, w)
-            support = _first_float(getattr(profile, "min_support_ratio", None),
-                                   getattr(pt, "min_support_ratio", None) if pt else None)
-            if sigma is None:
-                missing_sigma.append(str(pkg.id))
+            # Review 3 (spec SPEC-XEP-HANG-REVIEW3 mục 1): giữ hướng xoay (loại kiện, hồ sơ thu hẹp), stackable và tải trên
+            # tối đa [kg] (max_top_load_kg của hồ sơ > max_stack_weight_kg của loại — resolve_max_stack); không đọc số tầng,
+            # σ, ρ, bắt buộc xếp, độ ưu tiên, nhóm, mức dễ vỡ 0–5.
+            stackable = getattr(profile, "stackable", None)
             # Cảnh báo "chưa gắn loại kiện nên không xoay": kiện có hướng đặt riêng trong hồ sơ vẫn xoay được.
             if pt is None and not profile_rules.profile_gives_rotations(profile):
                 missing_type.append(str(pkg.id))
@@ -468,20 +464,21 @@ class AsyncOptimizationRunner:
                     ),
 
                     max_layers=None,
-                    fragility_level=getattr(profile, "fragility_level", None),
-                    stackable=None,
+                    fragility_level=None,
+                    stackable=stackable,
                     max_top_load_kg=None,
                     top_load_capacity_kg_m2=None,
                     min_support_ratio=None,
                     must_load=False,
                     priority=None,
                     packing_group=None,
+                    # Review 3: chỉ số theo loại kiện (mục 9) cần mã loại.
+                    package_type_id=(str(pkg.package_type_id)
+                                     if getattr(pkg, "package_type_id", None) is not None else None),
                 )
             )
 
         data_warnings = []
-        if missing_sigma:
-            data_warnings.append(DataWarningData(code="TOP_LOAD_CAPACITY_MISSING", package_ids=missing_sigma))
         if missing_type:
             data_warnings.append(DataWarningData(code="PACKAGE_TYPE_MISSING", package_ids=missing_type))
 
@@ -711,13 +708,6 @@ def _status_value(status) -> Optional[str]:
 
 def _opt_float(value) -> Optional[float]:
     return float(value) if value is not None else None
-
-
-def _first_float(*values) -> Optional[float]:
-    for value in values:
-        if value is not None:
-            return float(value)
-    return None
 
 
 def save_data_warnings(job_uuid: str, problem: ProblemRequest, db) -> None:

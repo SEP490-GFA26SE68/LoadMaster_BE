@@ -79,7 +79,7 @@ def test_valid_mixed_candidates_keep_job_completed():
 
 
 @pytest.mark.parametrize('label', 'ABC')
-@pytest.mark.parametrize('violation', ['rotation', 'boundary', 'axle', 'overlap'])
+@pytest.mark.parametrize('violation', ['rotation', 'boundary', 'overlap'])
 def test_candidate_geometry_and_hc12_still_rejected(label, violation):
     request, result = problem(), with_candidates()
     candidate = next(c.result for c in result.candidates if c.label == label)
@@ -87,8 +87,6 @@ def test_candidate_geometry_and_hc12_still_rejected(label, violation):
         candidate.placements[0].rotation_type = 1
     elif violation == 'boundary':
         candidate.placements[0].x = 590
-    elif violation == 'axle':
-        request.vehicle.front_axle_x = None
     else:
         candidate.placements.append(placement('2'))
         candidate.unplaced = []

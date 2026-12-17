@@ -56,8 +56,6 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type"],
 )
 
-# Gói ULTIMATE cần torch (requirements-ai.txt): báo ngay lúc khởi động, không để job âm thầm chạy heuristic.
-from app.ml.lumo_models import torch_available
 from jwt.algorithms import has_crypto
 
 if not has_crypto:
@@ -74,12 +72,6 @@ if _settings.OPTIMIZATION_LMAI_BUILDER_ENABLED and importlib.util.find_spec("num
     logger.error(
         "OPTIMIZATION_LMAI_BUILDER_ENABLED bật nhưng chưa cài numpy: bước EP dùng bộ dựng cũ (M9 không có tác dụng). "
         "Cài bằng: pip install -r requirements.txt"
-    )
-
-if not torch_available():
-    logger.warning(
-        "Chưa cài torch / numpy: gói ULTIMATE (EP_DBLF_GA_AI) sẽ chạy heuristic, không có mô hình Lumo. "
-        "Cài bằng: pip install -r requirements-ai.txt"
     )
 
 app.add_middleware(DiagnosticMiddleware)

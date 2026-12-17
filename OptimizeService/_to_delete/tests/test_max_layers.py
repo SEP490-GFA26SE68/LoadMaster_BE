@@ -45,9 +45,8 @@ def place_at(st,index,x=150,y=50,z=0):
     st.place(index,cs[0])
 
 
-@pytest.fixture(params=[False,True],ids=['V1','V2'])
+@pytest.fixture(params=[True],ids=['V2'])
 def mode(request,monkeypatch):
-    monkeypatch.setattr(settings,'PHYSICS_RULES_V2',request.param)
     return request.param
 
 
@@ -273,7 +272,6 @@ def test_contact_tolerance_matches_service_even_with_tiny_supporter(mode,overlap
 
 @pytest.mark.parametrize('rho,allowed',[(.7,True),(.9,False)])
 def test_layers_do_not_override_support_ratio_or_sigma(monkeypatch,rho,allowed):
-    monkeypatch.setattr(settings,'PHYSICS_RULES_V2',True)
     pkgs=[data(2,key='base',h=20,l=80,top_load_capacity_kg_m2=1000),
           data(1,key='top',h=20,min_support_ratio=rho)]
     req,lm=request(pkgs,True);st=LoadState(lm);place_at(st,0)

@@ -37,10 +37,8 @@ config_defaults.update(api_docs_enabled=lambda: True, cors_origins=lambda: [])
 fake_settings_module = ModuleType('app.config.settings')
 fake_settings_module.settings = NS(**config_defaults)
 sys.modules['app.config.settings'] = fake_settings_module
-from app.ml import lumo_models as lm
-# Import main without loading real torch, model files, or weights.
-with patch.object(lm, "torch_available", return_value=False):
-    from app.main import app
+# Review 3 (giai đoạn 7): service không còn nạp mạng Lumo, nên import main không cần chặn torch.
+from app.main import app
 from app.config.database import get_db, engine
 from app.controller.optimization.optimization_router import get_async_runner, get_optimization_job_service
 from app.service.auth.auth_dependency import require_optimization_service
@@ -114,50 +112,6 @@ class EndpointAudit(unittest.TestCase):
             r=self.client.post('/api/v1/optimization/jobs',json={'trip_id':12,'job_uuid':'synthetic-job'})
         self.assertEqual(r.status_code,202)
         self.assertEqual(r.json()['data']['job_id'],'synthetic-job')
-
-class MockAiAudit(unittest.TestCase):
-    def setUp(self):
-        self.code='LUMO_R1'
-        self.problem=NS(pinned=[],packages=[NS(id='synthetic-package')],model_dump=Mock(return_value={}))
-        fake_torch=ModuleType('torch')
-        fake_torch.Generator=lambda **kwargs: NS(manual_seed=lambda seed: object())
-        fake_problem=ModuleType('app.ml.lmai.problem')
-        fake_problem.Problem=NS(from_request=Mock(return_value=object()))
-        self.mods=patch.dict(sys.modules,{'torch':fake_torch,'app.ml.lmai.problem':fake_problem})
-        self.mods.start()
-    def tearDown(self): self.mods.stop()
-    def test_ai_dependencies_unavailable_skips_without_loading(self):
-        with patch.object(lm,'torch_available',return_value=False),patch.object(lm,'_load') as load:
-            r=lm.run_lumo_models(self.problem,[self.code],Mock(),samples=0)
-        self.assertEqual(r.skipped[self.code],'TORCH_MISSING')
-        load.assert_not_called()
-    def test_ai_model_unavailable_skips_without_inference(self):
-        with patch.object(lm,'torch_available',return_value=True),patch.object(lm,'_load',side_effect=FileNotFoundError('synthetic checkpoint missing')),patch.object(lm,'_rollout') as rollout:
-            r=lm.run_lumo_models(self.problem,[self.code],Mock(),samples=0)
-        self.assertEqual(r.skipped[self.code],'LOAD_FAILED')
-        rollout.assert_not_called()
-    def test_ai_inference_failure_skips(self):
-        with patch.object(lm,'torch_available',return_value=True),patch.object(lm,'_load',return_value=(object(),object())),patch.object(lm,'_rollout',side_effect=RuntimeError('synthetic inference failure')):
-            r=lm.run_lumo_models(self.problem,[self.code],Mock(),samples=0)
-        self.assertEqual(r.skipped[self.code],'INFERENCE_FAILED')
-        self.assertEqual(r.layouts,[])
-    def test_ai_mocked_inference_success_still_validates(self):
-        result=NS(verdict=NS(valid=True),placements=[])
-        layout=NS(placements=[],metrics=NS(volume_utilization=0.0))
-        client=Mock()
-        client.evaluate_fixed_layout.return_value=(layout,None)
-        with patch.object(lm,'torch_available',return_value=True),patch.object(lm,'_load',return_value=(object(),object())),patch.object(lm,'_rollout',return_value=result) as rollout:
-            r=lm.run_lumo_models(self.problem,[self.code],client,samples=0)
-        self.assertEqual(r.layouts,[layout])
-        rollout.assert_called_once()
-        client.evaluate_fixed_layout.assert_called_once()
-    def test_ai_mock_success_rejected_by_final_validation(self):
-        client=Mock()
-        client.evaluate_fixed_layout.return_value=(None,'synthetic hard constraint')
-        with patch.object(lm,'torch_available',return_value=True),patch.object(lm,'_load',return_value=(object(),object())),patch.object(lm,'_rollout',return_value=NS(verdict=NS(valid=True),placements=[])):
-            r=lm.run_lumo_models(self.problem,[self.code],client,samples=0)
-        self.assertEqual(r.layouts,[])
-        self.assertEqual(r.skipped[self.code],'CONSTRAINT_VIOLATED')
 
 class DiagnosticLogAudit(EndpointAudit):
     def setUp(self):

@@ -122,6 +122,10 @@ def resolve_profile(request_profile=None) -> PlanProfile:
 
 
 def enabled() -> bool:
+    """Điểm J có được tính không. Review 3 (cờ PACKING_REVIEW3, KE-HOACH-CODE-LAI-REVIEW3 mục 9) bỏ điểm J: bật thì
+    không nơi nào tính J hay chọn phương án theo J, dù PLAN_SCORE_J bật — so phương án bằng `r3_plan.compare_key`."""
+    if bool(getattr(settings, "PACKING_REVIEW3", False)):
+        return False
     return bool(settings.PLAN_SCORE_J)
 
 
