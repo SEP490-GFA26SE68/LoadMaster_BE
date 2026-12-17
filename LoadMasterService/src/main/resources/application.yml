@@ -205,5 +205,5 @@ app:
 
 loadmaster:
   packing:
-    # Luật xếp hàng Review 3 (cùng biến PACKING_REVIEW3 với OptimizeService): bật thì tải trục và "bắt buộc xếp" không còn chặn chỉnh tay, đổi xe hay lần chạy tối ưu. Mặc định tắt.
-    review3: ${PACKING_REVIEW3:false}
+    # Luật xếp hàng Review 3 (cùng biến PACKING_REVIEW3 với OptimizeService): bật thì tải trục và "bắt buộc xếp" không còn chặn chỉnh tay, đổi xe hay lần chạy tối ưu. Mặc định bật (Review 3 giai đoạn 7).
+    review3: ${PACKING_REVIEW3:true}
