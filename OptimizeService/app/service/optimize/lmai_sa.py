@@ -96,8 +96,9 @@ def _anneal_parallel(anneal, lm_problem, codes, starts, per: float, chains_end: 
 
 def run_review3_chain(problem, client, built, deadline: float, max_evals: Optional[int] = None):
     """Review 3 (cờ PACKING_REVIEW3, KE-HOACH-CODE-LAI-REVIEW3 mục 9): MỘT chuỗi SA mỗi job theo khoá so sánh của
-    `r3_plan` (không J, không ba chuỗi theo hồ sơ), tối đa LMAI_SA_BUDGET_SEC (15 s) và không quá `deadline` (trừ phần
-    giữ cho bước kiểm); mọi phương án gặp trên đường vào bộ giữ phương án. Xem `review3_plans.run_chain`."""
+    `r3_plan` (không J, không ba chuỗi theo hồ sơ), tối đa R3_PRO_SEARCH_SEC và không quá `deadline` (trừ phần giữ cho
+    bước kiểm và bước dồn nén sau chuỗi); mọi phương án gặp trên đường vào bộ giữ phương án. Xem
+    `review3_plans.run_chain`."""
     from app.service.optimize.review3_plans import run_chain
 
     return run_chain(problem, client, built, deadline, "sa", max_evals=max_evals)

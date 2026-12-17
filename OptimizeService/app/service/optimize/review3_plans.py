@@ -16,6 +16,9 @@ PRESET_J). Bước dựng M9 vẫn là `lmai_builder.build_layouts` của backen
 của service) chứ không phải `r3_plan.build_m9` (dựng đủ sáu lượt, không theo hạn của job). Mọi phương án gặp trên đường
 vào một `r3_plan.PlanPool` (cùng với các cách M9); các phương án bộ giữ còn giữ được kiểm lại bằng luật của service rồi
 mới vào danh sách cách xếp.
+
+Giai đoạn 4 (mục 10): `improved_layouts` — dồn nén, xếp nốt các bản dựng M9 (bước 4.4); `chain_seconds` — hai mốc ngân
+sách R3_PRO_SEARCH_SEC / R3_ULTIMATE_SEARCH_SEC; phương án tốt nhất của chuỗi qua bước 4.4 sau khi chuỗi dừng (bước 4.5).
 """
 from __future__ import annotations
 
@@ -48,7 +51,6 @@ NOT_FOUND_IN_TIME = "NOT_FOUND_IN_TIME"   # chưa tìm ra trong thời gian cho 
 MIN_CHAIN_SEC = 0.5               # chuỗi ngắn hơn thì không chạy
 CHECK_MARGIN = 1.5                # phần giữ cho mỗi lần kiểm = CHECK_MARGIN × lần kiểm lâu nhất của M9
 CHAIN_CHECKS = 3                  # số phương án mới tối đa phải kiểm sau chuỗi (bộ giữ giữ ≤ 4, ≥ 1 là của M9)
-ULTIMATE_PROFILES = 3             # Lumo Ultimate: một chuỗi, thời gian của ba hồ sơ cũ (3 × 10 s)
 
 
 def active() -> bool:
@@ -248,13 +250,20 @@ def improved_layouts(client, problem, built, deadline: float) -> list[EngineOpti
 
 # ------------------------------------------------------------------------------------------------ một chuỗi tìm kiếm
 def chain_seconds(algo: str, n_packages: int) -> float:
-    """Trần thời gian của chuỗi (giữ như trước Review 3): SA LMAI_SA_BUDGET_SEC (15 s); Lumo Ultimate 3 × thời gian mỗi
-    hồ sơ cũ (3 × 10 s; chuyến nhỏ 3 × 4 s — `lmai_ultimate.seconds_per_profile`)."""
+    """Trần thời gian của chuỗi (bước 4.5): hai mốc chốt bằng số đo — SA của gói PRO `R3_PRO_SEARCH_SEC`, Lumo Ultimate
+    của gói ULTIMATE `R3_ULTIMATE_SEARCH_SEC`. Không theo cỡ chuyến (`n_packages` giữ cho nơi gọi): mốc được đo với cùng
+    một thời gian cho mọi bài."""
     if algo == "sa":
-        return float(settings.LMAI_SA_BUDGET_SEC)
-    from app.service.optimize.lmai_ultimate import seconds_per_profile
+        return float(settings.R3_PRO_SEARCH_SEC)
+    return float(settings.R3_ULTIMATE_SEARCH_SEC)
 
-    return ULTIMATE_PROFILES * seconds_per_profile(n_packages, float(settings.LUMO_ULTIMATE_SEC_PER_PROFILE))
+
+def chain_improve_sec() -> float:
+    """Phần chừa sau chuỗi cho bước dồn nén / xếp nốt phương án của chuỗi (`LMAI_TIM_DON`); tắt, hoặc cả hai công tắc
+    của bước 4.4 tắt, thì 0."""
+    from app.ml.lmai import r3_compact
+
+    return float(r3_plan.TIM_DON_SEC) if r3_plan.chain_improve_on() and any(r3_compact.switches()) else 0.0
 
 
 def _starts(m9: dict, algo: str, lm=None) -> list:
@@ -276,8 +285,8 @@ def run_chain(problem, client, built, deadline: float, algo: str, max_evals: Opt
     """Một chuỗi tìm kiếm Review 3 (`algo` "sa" | "lumo-u") trên bộ dựng lmai, như `r3_plan.solve`.
 
     `built`: LmaiBuild của M9. `deadline`: mốc của các bước tối ưu thêm (`optimization_client.lmai_target` trừ lề).
-    Chuỗi dừng ở min(bây giờ + `chain_seconds`, `deadline` − phần giữ cho bước kiểm) hoặc sau `max_evals` lượt (test:
-    tất định). Trả MetaResult: các phương án bộ giữ còn giữ (chưa từng kiểm ở M9) đã qua luật của service."""
+    Chuỗi dừng ở min(bây giờ + `chain_seconds`, `deadline` − phần giữ cho bước kiểm − `chain_improve_sec`) hoặc sau
+    `max_evals` lượt (test: tất định); sau đó phương án tốt nhất của chuỗi qua bước dồn nén / xếp nốt. Trả MetaResult: các phương án bộ giữ còn giữ (chưa từng kiểm ở M9) đã qua luật của service."""
     from app.service.optimize.lmai_builder import _to_placements, signature
     from app.service.optimize.metaheuristic import MetaResult
     from app.service.optimize.run_seed import chain_seed
@@ -292,8 +301,9 @@ def run_chain(problem, client, built, deadline: float, algo: str, max_evals: Opt
         return out
     code = PlanAlgorithm.SA.value if algo == "sa" else PlanAlgorithm.LUMO_ULTIMATE.value
     reserve = CHAIN_CHECKS * CHECK_MARGIN * max(built.check_sec, 0.5)
+    improve_sec = chain_improve_sec()
     now = time.monotonic()
-    chain_end = min(deadline - reserve, now + chain_seconds(algo, len(lm.packages)))
+    chain_end = min(deadline - reserve - improve_sec, now + chain_seconds(algo, len(lm.packages)))
     if max_evals is None and chain_end - now < MIN_CHAIN_SEC:
         logger.info("Review 3 %s skipped: %.1fs left", algo, chain_end - now)
         return out
@@ -307,12 +317,18 @@ def run_chain(problem, client, built, deadline: float, algo: str, max_evals: Opt
     if algo == "sa":
         from app.ml.lmai.sa import anneal
 
-        _, _, st = anneal(lm, None, chain_end, starts=starts, seed=seed, max_evals=max_evals, plan_pool=pool)
+        best, _, st = anneal(lm, None, chain_end, starts=starts, seed=seed, max_evals=max_evals, plan_pool=pool)
     else:
         from app.ml.lmai.lumo_ultimate import LumoUltimate
 
-        _, st = LumoUltimate([], []).search(lm, None, chain_end, starts, seed=seed, max_evals=max_evals,
-                                            plan_pool=pool)
+        best, st = LumoUltimate([], []).search(lm, None, chain_end, starts, seed=seed, max_evals=max_evals,
+                                               plan_pool=pool)
+    if best is not None and improve_sec > 0:
+        # Bước 4.5: phương án tốt nhất của chuỗi qua bước 4.4 sau khi chuỗi dừng, như `r3_plan.solve`; bản đổi vào bộ
+        # giữ rồi qua luật của service ở vòng kiểm bên dưới.
+        better, _ = r3_plan.improve_result(best, deadline=min(deadline, time.monotonic() + improve_sec))
+        if better is not best:
+            r3_plan.pool_add_result(pool, better)
     search_sec = time.monotonic() - t0
     out.evaluations[code] = st.evaluations
     if st.evaluations:

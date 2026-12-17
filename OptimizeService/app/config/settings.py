@@ -131,6 +131,12 @@ class Settings(BaseSettings):
     OPTIMIZATION_LMAI_SA_ENABLED: bool = True
     # 15 s (chủ dự án 27/11): đo dev, SA 15 s hơn Heuristic-4 tốt nhất +3,7 J (default) / +9,8 J (hồ sơ C).
     LMAI_SA_BUDGET_SEC: float = 15.0
+    # Review 3 (cờ PACKING_REVIEW3, KE-HOACH-CODE-LAI-REVIEW3 mục 10 bước 4.5): ba gói chung bộ dựng, khác thời gian tìm
+    # kiếm. Trần của MỘT chuỗi mỗi job: PRO một chuỗi SA, ULTIMATE một chuỗi Lumo Ultimate (app/service/optimize/
+    # review3_plans.py). Hai mốc chốt bằng số đo trên rb-r3-dev (LoadMaster_AI PROGRESS.md, mục "Review 3 giai đoạn 4
+    # (bước 4.5, 4.7)"); cờ tắt thì không đọc tới (đường cũ dùng LMAI_SA_BUDGET_SEC, LUMO_ULTIMATE_SEC_PER_PROFILE).
+    R3_PRO_SEARCH_SEC: float = 8.0
+    R3_ULTIMATE_SEARCH_SEC: float = 16.0
     # Mục tiêu thời gian của cả job cho các bước tối ưu thêm mới (SA lmai M10, biết tính trước M11): các bước này dừng
     # trước job_start + LMAI_JOB_TARGET_SEC (vẫn trong hạn của request) để còn dư khi máy chủ yếu hơn máy đo
     # (chủ dự án 27/11: 45 s; giả định máy chủ 2–4 nhân tới khi có Q-D6). Không đổi các bước cũ.

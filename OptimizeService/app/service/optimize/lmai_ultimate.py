@@ -146,8 +146,9 @@ def _search_parallel(model, lm_problem, codes, starts, chains_end: float, per_ca
 
 def run_review3_chain(problem, client, built, deadline: float, max_evals: Optional[int] = None):
     """Review 3 (cờ PACKING_REVIEW3, KE-HOACH-CODE-LAI-REVIEW3 mục 4, 9): MỘT chuỗi Lumo Ultimate mỗi job theo khoá so
-    sánh của `r3_plan`, KHÔNG nạp kho lời giải (`LumoUltimate([], [])`, bộ xuất phát mặc định), thời gian = 3 × thời gian
-    mỗi hồ sơ cũ (3 × 10 s) và không quá `deadline` (trừ phần giữ cho bước kiểm). Xem `review3_plans.run_chain`."""
+    sánh của `r3_plan`, KHÔNG nạp kho lời giải (`LumoUltimate([], [])`, bộ xuất phát mặc định), tối đa
+    R3_ULTIMATE_SEARCH_SEC và không quá `deadline` (trừ phần giữ cho bước kiểm và bước dồn nén sau chuỗi). Xem
+    `review3_plans.run_chain`."""
     from app.service.optimize.review3_plans import run_chain
 
     return run_chain(problem, client, built, deadline, "lumo-u", max_evals=max_evals)
