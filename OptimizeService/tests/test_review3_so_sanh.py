@@ -1,17 +1,15 @@
 """Review 3 giai đoạn 3 (KE-HOACH-CODE-LAI-REVIEW3 mục 4, 9): một hàm so sánh phương án, tối đa ba phương án Gọn nhất ·
 Gom theo điểm giao · Vững nhất, chỉ số của phương án, phân loại khi không xếp đủ, lưu 1–3 phương án.
 
-Cờ PACKING_REVIEW3 tắt: kết quả y hệt ảnh chụp trước khi sửa (tests/fixtures/review3_gd3_truoc.json), JSON không có
-trường mới. Tìm kiếm chạy theo số lượt (`max_evals`) để tất định.
+Tìm kiếm chạy theo số lượt (`max_evals`) để tất định. (Hai test "cờ tắt y như ảnh chụp trước" của giai đoạn 3 đã chuyển
+vào _to_delete/ cùng đường trước Review 3.)
 """
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 
-from app.config.settings import settings
 from app.dto.optimization.engine.engine_response import (
     CandidatePlanData,
     EngineOptimizationResponse,
@@ -25,9 +23,6 @@ from tests import review3_gd3_chup as chup
 from tests.review3_bai import bai, xe
 from tests.test_optimization_result_persistence import db_session, sample_job  # noqa: F401 (fixture)
 
-FIXTURE = Path(__file__).parent / "fixtures" / "review3_gd3_truoc.json"
-NEW_RESULT_FIELDS = {"plan_name", "plan_metrics", "unfit"}
-NEW_CANDIDATE_FIELDS = {"plan_name", "complete"}
 CASE = {c[0]: c for c in chup.CASES}
 
 
@@ -38,11 +33,11 @@ def _sig(result) -> tuple:
 
 @pytest.fixture
 def r3(monkeypatch):
-    """Cờ Review 3 bật, tìm kiếm theo số lượt."""
+    """Tìm kiếm theo số lượt."""
     chup.patch_search(monkeypatch)
 
     def flags(case):
-        chup.set_case_flags(monkeypatch, case, review3=True)
+        chup.set_case_flags(monkeypatch, case)
 
     return flags
 
@@ -51,29 +46,6 @@ def _run(r3, name):
     case = CASE[name]
     r3(case)
     return chup.run(case)
-
-
-# ------------------------------------------------------------------------------------------------ cờ tắt
-def test_tat_co_ket_qua_y_nhu_anh_chup_truoc(monkeypatch):
-    expected = json.loads(FIXTURE.read_text(encoding="utf-8"))
-    chup.patch_search(monkeypatch)
-    for case in chup.CASES:
-        with pytest.MonkeyPatch.context() as mc:
-            chup.set_case_flags(mc, case)
-            got = json.loads(json.dumps(chup.dump(chup.run(case)), ensure_ascii=False, sort_keys=True))
-        assert got == expected[case[0]], case[0]
-
-
-def test_tat_co_json_khong_co_truong_moi(monkeypatch):
-    chup.patch_search(monkeypatch)
-    chup.set_case_flags(monkeypatch, CASE["pro-v1"])
-    result = chup.run(CASE["pro-v1"])
-    assert not NEW_RESULT_FIELDS & set(json.loads(result.model_dump_json()))
-    for c in result.candidates:
-        assert not NEW_CANDIDATE_FIELDS & set(json.loads(c.model_dump_json()))
-        assert not NEW_RESULT_FIELDS & set(json.loads(c.result.model_dump_json()))
-    # Bài gửi bộ giải: loại kiện chỉ điền khi cờ bật (async_optimization_runner); cờ tắt là null, bộ giải không đọc.
-    assert json.loads(bai(1).packages[0].model_dump_json())["package_type_id"] is None
 
 
 # ------------------------------------------------------------------------------------------------ chọn phương án
@@ -160,14 +132,10 @@ def test_bon_thuat_toan_dung_chung_ham_so_sanh(r3, monkeypatch, name, changes):
         assert _sig(after.candidates[0].result) != _sig(before.candidates[0].result)
 
 
-def test_co_bat_khong_tinh_J_khong_ma_vung(r3, monkeypatch):
-    from app.service.optimize import plan_score
+def test_khong_tinh_J_khong_ma_vung(r3):
+    import importlib.util
 
-    def boom(*a, **kw):
-        raise AssertionError("Review 3 không được tính điểm J")
-
-    for fn in ("score", "components", "selection_key", "selection_scalar"):
-        monkeypatch.setattr(plan_score, fn, boom)
+    assert importlib.util.find_spec("app.service.optimize.plan_score") is None   # điểm J đã gỡ (giai đoạn 7)
     result = _run(r3, "pro-j")
     for c in result.candidates:
         assert c.result.plan_score is None and c.profile is None and c.duplicate_of is None

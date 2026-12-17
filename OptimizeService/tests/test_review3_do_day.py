@@ -15,7 +15,7 @@ from app.ml.lmai.problem import Problem
 from app.ml.lmai.result import PlanResult
 from app.ml.lmai.sa import Sol
 from app.ml.lmai.validate import final_checks
-from app.service.optimize import lmai_builder, lmai_sa, lmai_ultimate, review3_plans
+from app.service.optimize import lmai_builder, review3_plans
 from app.service.optimize.optimization_client import OptimizationClient
 from tests import review3_gd3_chup as chup
 from tests.review3_bai import bai
@@ -58,8 +58,6 @@ class _Built:
 @pytest.mark.parametrize("starts_of", [
     lambda b: review3_plans._starts(b.lm_results, "sa", b.lm_problem),
     lambda b: review3_plans._starts(b.lm_results, "lumo-u", b.lm_problem),
-    lambda b: lmai_ultimate._starts(b),
-    lambda b: lmai_sa.h4_starts(b),
 ])
 def test_diem_xuat_phat_cua_chuoi_dung_trong_so_review3(starts_of):
     built = _Built(_lm(SEED_H4, True))
@@ -85,7 +83,7 @@ def thieu_kien(monkeypatch):
 
 def _basic(monkeypatch):
     case = CASE["basic-v1"]
-    chup.set_case_flags(monkeypatch, case, review3=True)
+    chup.set_case_flags(monkeypatch, case)
     return chup.run(case), len(bai(case[1], **case[2]).packages)
 
 

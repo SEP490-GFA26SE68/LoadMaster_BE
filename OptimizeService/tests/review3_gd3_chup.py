@@ -1,11 +1,10 @@
-"""Ảnh chụp "trước" cho Review 3 giai đoạn 3 (KE-HOACH-CODE-LAI-REVIEW3 mục 9): kết quả đường cũ (cờ PACKING_REVIEW3 tắt)
-của các chỗ giai đoạn 3 đụng tới — chọn A / B / C, điểm J, lý do đặt, lớp bọc SA / Lumo Ultimate, nhánh EP dự phòng.
+"""Các ca và cách chụp kết quả cho test Review 3 giai đoạn 3 (KE-HOACH-CODE-LAI-REVIEW3 mục 9): ba gói, nhánh EP dự
+phòng; chụp đủ JSON của kết quả (mọi trường, kể cả `reason_codes`) trừ `computation_ms` (đồng hồ), số thực làm tròn 4
+chữ số. Tìm kiếm chạy theo số lượt (`max_evals`) để tất định. Tên ca giữ như ảnh chụp giai đoạn 3 ("-v1" / "-j" là cờ
+cũ lúc chụp, nay đã gỡ).
 
-Chụp đủ JSON của kết quả (mọi trường, kể cả `plan_score`, `reason_codes`) trừ `computation_ms` (đồng hồ), số thực làm
-tròn 4 chữ số. Tìm kiếm chạy theo số lượt (`max_evals`) để tất định.
-
-Ghi lại ảnh (chỉ khi cố ý đổi đường cũ):
-    python -m tests.review3_gd3_chup tests/fixtures/review3_gd3_truoc.json
+Chụp ra file (đối chiếu trước / sau một lần sửa):
+    python -m tests.review3_gd3_chup <file.json>
 """
 from __future__ import annotations
 
@@ -17,17 +16,15 @@ from tests.review3_bai import bai
 
 SEARCH_EVALS = 10
 
-J = {"PHYSICS_RULES_V2": True, "PLAN_SCORE_J": True}
-
 # (tên, hạt giống, tham số bai(), cờ settings, bộ dựng lmai bật)
 CASES = [
     ("basic-v1", 21, {}, {}, True),
-    ("basic-j", 22, {"extras": True}, J, True),
-    ("basic-j-chat", 23, {"n": 30}, J, True),
+    ("basic-j", 22, {"extras": True}, {}, True),
+    ("basic-j-chat", 23, {"n": 30}, {}, True),
     ("pro-v1", 24, {"algorithm": "EP_DBLF_GA"}, {}, True),
-    ("pro-j", 25, {"algorithm": "EP_DBLF_GA", "extras": True}, J, True),
-    ("ultimate-j", 26, {"algorithm": "EP_DBLF_GA_AI"}, J, True),
-    ("ep-du-phong-j", 27, {}, J, False),
+    ("pro-j", 25, {"algorithm": "EP_DBLF_GA", "extras": True}, {}, True),
+    ("ultimate-j", 26, {"algorithm": "EP_DBLF_GA_AI"}, {}, True),
+    ("ep-du-phong-j", 27, {}, {}, False),
     ("pro-ep-du-phong", 28, {"algorithm": "EP_DBLF_GA"}, {"METAHEURISTIC_MAX_EVALUATIONS": 8,
                                                          "METAHEURISTIC_TIME_BUDGET_SEC": 60.0}, False),
 ]
@@ -56,25 +53,18 @@ def dump(result) -> dict:
 
 
 def patch_search(monkeypatch, evals: int = SEARCH_EVALS):
-    """Chuỗi SA lmai / Lumo Ultimate dừng theo số lượt (tất định)."""
+    """Chuỗi SA lmai / Lumo Ultimate (một chuỗi mỗi job) dừng theo số lượt (tất định)."""
     from app.service.optimize import lmai_sa, lmai_ultimate
 
-    monkeypatch.setattr(lmai_sa, "run_lmai_sa", functools.partial(lmai_sa.run_lmai_sa, max_evals=evals))
-    monkeypatch.setattr(lmai_ultimate, "run_lumo_ultimate",
-                        functools.partial(lmai_ultimate.run_lumo_ultimate, max_evals=evals))
-    # Review 3 (cờ bật): một chuỗi mỗi job, cũng dừng theo số lượt.
     monkeypatch.setattr(lmai_sa, "run_review3_chain", functools.partial(lmai_sa.run_review3_chain, max_evals=evals))
     monkeypatch.setattr(lmai_ultimate, "run_review3_chain",
                         functools.partial(lmai_ultimate.run_review3_chain, max_evals=evals))
 
 
-def set_case_flags(monkeypatch, case, review3: bool = False):
+def set_case_flags(monkeypatch, case):
     from app.config.settings import settings
 
     _, _, _, flags, lmai = case
-    monkeypatch.setattr(settings, "PACKING_REVIEW3", review3)
-    monkeypatch.setattr(settings, "PHYSICS_RULES_V2", False)
-    monkeypatch.setattr(settings, "PLAN_SCORE_J", False)
     monkeypatch.setattr(settings, "OPTIMIZATION_LMAI_BUILDER_ENABLED", lmai)
     monkeypatch.setattr(settings, "OPTIMIZATION_PARALLEL_WORKERS", 0)
     for k, v in flags.items():

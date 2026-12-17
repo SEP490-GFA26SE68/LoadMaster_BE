@@ -1,6 +1,6 @@
 """
 Review 3 giai đoạn 3 (KE-HOACH-CODE-LAI-REVIEW3 mục 9): một hàm so sánh phương án, các phương án so sánh, chỉ số.
-Chỉ dùng khi cờ PACKING_REVIEW3 bật (`active()`); cờ tắt thì không đường chạy nào gọi tới module này.
+Từ giai đoạn 7 đây là đường chạy duy nhất (cờ PACKING_REVIEW3 bắt buộc bật).
 
 Mọi phép so hai phương án của backend dưới cờ đi qua `app.ml.lmai.r3_plan` (bản chép của LoadMaster_AI) — không viết
 lại phép so ở đây:
@@ -40,7 +40,6 @@ from app.dto.optimization.engine.engine_response import (
     R3UnfitReasonData,
 )
 from app.ml.lmai import r3_plan
-from app.service.optimize.constraint_engine import ConstraintEngine
 
 logger = logging.getLogger(__name__)
 
@@ -51,10 +50,6 @@ NOT_FOUND_IN_TIME = "NOT_FOUND_IN_TIME"   # chưa tìm ra trong thời gian cho 
 MIN_CHAIN_SEC = 0.5               # chuỗi ngắn hơn thì không chạy
 CHECK_MARGIN = 1.5                # phần giữ cho mỗi lần kiểm = CHECK_MARGIN × lần kiểm lâu nhất của M9
 CHAIN_CHECKS = 3                  # số phương án mới tối đa phải kiểm sau chuỗi (bộ giữ giữ ≤ 4, ≥ 1 là của M9)
-
-
-def active() -> bool:
-    return ConstraintEngine.review3()
 
 
 # ------------------------------------------------------------------------------------------------ bài và PlanView
@@ -71,7 +66,8 @@ def lm_problem(problem):
             return hit[1]
     from app.ml.lmai.problem import Problem
 
-    lm = Problem.from_request(problem.model_dump(mode="json"), physics_v2=ConstraintEngine.physics_v2(), review3=True)
+    # physics_v2=True: như lượt đo Review 3 của lmai (do_r3.py --luat r3); dưới review3 nó chỉ còn chọn mã LIFO_BLOCKED.
+    lm = Problem.from_request(problem.model_dump(mode="json"), physics_v2=True, review3=True)
     with _lock:
         if len(_lm_cache) >= _LM_CACHE_MAX:
             _lm_cache.clear()

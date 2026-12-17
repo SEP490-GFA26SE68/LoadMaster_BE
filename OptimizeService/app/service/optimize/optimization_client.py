@@ -6,7 +6,6 @@ from typing import Optional, Any, Sequence
 import httpx
 
 from app.config.settings import settings
-from app.service.optimize.candidate_reuse import invocation, current as reuse_current
 from app.dto.optimization.engine.problem_request import ProblemRequest
 from app.dto.optimization.engine.engine_response import (
     EngineOptimizationResponse,
@@ -16,26 +15,16 @@ from app.dto.optimization.engine.engine_response import (
 )
 from app.service.auth.keycloak_token_provider import KeycloakTokenProvider
 
-
-
-from app.ml.lumo_scorer import get_lumo_scorer, uses_lumo
-
 from app.service.optimize.candidate_plans import (
     LayoutStrategy,
-    axle_balance_target_x,
     layout_strategies_for,
-    pick_candidates,
 )
 from app.service.optimize.build_order import lifo_pair_ok, review3_build_key
-from app.service.optimize.stop_zone_calculator import StopZoneCalculator
-from app.dto.optimization.engine.zone_data import ZoneData, StopZoneCalculationResponse
-from app.constant.optimization.violation_codes import LIFO_BLOCKED, MUST_LOAD_UNPLACED
+from app.dto.optimization.engine.zone_data import ZoneData
+from app.constant.optimization.violation_codes import LIFO_BLOCKED
 from app.service.optimize.load_balance_search import LoadBalanceSearch, validate_plan
-from app.service.optimize.load_order import loading_order
-from app.service.optimize import plan_score
 from app.service.optimize import job_progress
 from app.service.optimize import review3_plans
-from app.service.optimize.placement_facts import annotate_result
 from app.service.optimize.constraint_engine import ConstraintEngine
 from app.service.optimize.unload_feasibility_validator import (
     UnloadFeasibilityValidator,
@@ -48,21 +37,13 @@ def _debug_log(*parts) -> None:
     logger.debug(" ".join(str(part) for part in parts).strip())
 
 
-def must_load_missing(problem: ProblemRequest, placements) -> list[str]:
-    """H13: mã các kiện must_load không có trong phương án (rỗng = đạt). Review 3 (PACKING_REVIEW3) bỏ luật kiện bắt
-    buộc: luôn rỗng — không chặn phương án, không dựng hai lượt."""
-    if ConstraintEngine.review3():
-        return []
-    placed = {str(p.package_id) for p in placements}
-    return [str(p.id) for p in problem.packages if p.must_load and str(p.id) not in placed]
-
-
 # Khoá nhóm kiện / khung xếp cả thùng của bộ dựng EP (nội bộ). Không bao giờ ra stop_zone_id hay danh sách vùng.
 WHOLE_BAY_ID = "__bay__"
 
 
 def _lifo_code() -> str:
-    return LIFO_BLOCKED if ConstraintEngine.physics_v2() else "MULTI_DROP_LIFO_VIOLATION"
+    """Mã LIFO của phương án không dỡ được theo thứ tự điểm giao (như mã của mô phỏng dỡ khi nó không trả mã)."""
+    return LIFO_BLOCKED
 
 
 SA_END_MARGIN_SEC = 1.0   # M10: SA lmai (gồm bước kiểm của nó) xong trước hạn chót của job ít nhất từng ấy giây
@@ -94,7 +75,7 @@ class OptimizationClient:
     """
     Client tương tác với Optimization Engine.
     Hỗ trợ:
-      1. In-process zone-aware 3D heuristic packing với Extreme Points (EP) và ConstraintEngine (S5b-04)
+      1. In-process 3D packing (Review 3: bộ dựng lmai, bộ dựng EP dự phòng) với ConstraintEngine
       2. External HTTP call qua httpx với Bearer token từ Keycloak
     """
 
@@ -122,37 +103,28 @@ class OptimizationClient:
             return self._validated_remote(problem, await self._solve_http(problem))
         return self.solve_candidates(problem)
 
-    @invocation(fresh=True)
     def solve_candidates(self, problem: ProblemRequest) -> EngineOptimizationResponse:
         """
-        Một job ra ba phương án ứng viên A · B · C (MAX_VOLUME, AXLE_BALANCE, MIN_REHANDLING).
-        Xếp thử vài cách (mỗi cách vẫn qua HC-01 → HC-12), rồi mỗi mục tiêu chọn cách tốt nhất
-        theo chỉ số của chính nó. Các cách được thử theo hạng thuật toán của job
+        Một job Review 3 (KE-HOACH-CODE-LAI-REVIEW3 mục 9): tối đa ba phương án Gọn nhất · Gom theo điểm giao · Vững
+        nhất (review3_plans), cùng một hàm so sánh (r3_plan.compare_key). Các cách xếp theo hạng thuật toán của job
         (AlgorithmTierService.plan_algorithms_for):
-          BASIC    EP + DBLF, bốn chiến lược.
-          PRO      + SA (metaheuristic.py) từ cách xếp EP tốt nhất, giải mã bằng chính bộ dựng EP + DBLF.
-          ULTIMATE + mô hình Lumo-R1 và Lumo-R1.1 tự xếp (lumo_models.py),
-                   mọi chỗ đặt của AI được kiểm lại bằng ConstraintEngine.
-                   Lumo Ultimate (lmai_ultimate.py, khi algorithm_tier_service.lumo_ultimate_on()): chạy trước, đã chạy
-                   thì thay Lumo-R1 / R1.1 + SA lmai.
-        (D2, 26/11/2026: GA, EP_LUMO_R1_1, LUMO_R2 chỉ chạy khi TIER_LEGACY_ALGORITHMS_ENABLED bật.)
-        Mỗi cách xếp mang mã thuật toán đã sinh ra nó (`algorithm_name`). Giới hạn thời gian
-        của job áp cho cả lượt: hết giờ thì dừng thử cách mới, cách đầu luôn được chạy.
-        Kết quả trả về là phương án A, kèm cả ba ở `candidates`.
+          BASIC    bộ dựng lmai (M9: EP-DBLF, EP-trọng-tâm, bốn Heuristic-4) + dồn nén / xếp nốt; một phương án.
+          PRO      + một chuỗi SA trên bộ dựng lmai (R3_PRO_SEARCH_SEC).
+          ULTIMATE + một chuỗi Lumo Ultimate không kho (R3_ULTIMATE_SEARCH_SEC).
+        Bộ dựng lmai không dùng được (kiện ghim, thiếu numpy, không cách xếp nào qua kiểm) thì lùi về bộ dựng EP của
+        `solve_in_process` (PRO: GA / SA cũ giải mã bằng chính bộ dựng đó). Mỗi cách xếp mang mã thuật toán đã sinh ra nó
+        (`algorithm_name`). Giới hạn thời gian của job áp cho cả lượt: hết giờ thì dừng thử cách mới, cách đầu luôn chạy.
+        Kết quả trả về là phương án đầu, kèm mọi phương án ở `candidates`.
         """
         from app.constant.optimization.plan_algorithm import PlanAlgorithm
         from app.service.optimize.algorithm_tier_service import AlgorithmTierService
 
         start = time.monotonic()
         deadline = start + max(int(problem.time_limit_sec or 60), 1)
-        reuse_current().deadline = deadline
         allowed = AlgorithmTierService.plan_algorithms_for(problem.algorithm_name)
         tried: list[str] = []
         layouts: list[EngineOptimizationResponse] = []
         ep_runs: list[tuple[str, EngineOptimizationResponse]] = []
-        # Cách xếp mang nhãn EP_DBLF phải là EP thuần: gói có Lumo chấm điểm thì tắt nó ở đây
-        # (Lumo-R1.1 chấm chỗ đặt là một cách xếp riêng, EP_LUMO_R1_1).
-        ep_kwargs = {"use_lumo_scorer": False} if uses_lumo(problem.algorithm_name) else {}
         job_progress.stage(job_progress.BUILDING, PlanAlgorithm.EP_DBLF.value)
         reserve = check_reserve_sec(problem)
         lmai_built = False
@@ -174,7 +146,7 @@ class OptimizationClient:
                 lmai_built = True
             elif built is not None:
                 logger.info("lmai builder: no layout (%s %s), falling back to EP", built.skipped, built.rejected)
-            if lmai_built and review3_plans.active():
+            if lmai_built:
                 # Review 3 bước 4.4: dồn nén và xếp nốt các bản dựng; bản đổi được thành một cách xếp nữa của job.
                 try:
                     for layout in review3_plans.improved_layouts(self, problem, built, deadline - reserve):
@@ -188,7 +160,7 @@ class OptimizationClient:
             # M8: không mở lượt mới khi phần còn lại chỉ đủ cho bước kiểm của lượt đó.
             if layouts and time.monotonic() >= deadline - reserve:
                 break
-            layout = self.solve_in_process(problem, strategy=strategy, job_deadline=deadline, **ep_kwargs)
+            layout = self.solve_in_process(problem, strategy=strategy, job_deadline=deadline)
             layout = layout.model_copy(update={"algorithm_name": PlanAlgorithm.EP_DBLF.value})
             layouts.append(layout)
             job_progress.layout_done(layout)
@@ -201,47 +173,12 @@ class OptimizationClient:
 
         layouts = self._fill_time_limited(problem, layouts, deadline)
 
-        if review3_plans.active():
-            # Review 3 (mục 9): tối đa ba phương án Gọn nhất · Gom theo điểm giao · Vững nhất theo r3_plan — gói không
-            # tìm kiếm (BASIC) đúng một; không điểm J, kèm chỉ số và phân loại khi thiếu kiện.
-            job_progress.stage(job_progress.SELECTING)
-            candidates = review3_plans.candidates(problem, layouts, single=len(allowed) == 1)
-            logger.info("Optimization (Review 3) tier=%s tried=%s layouts=%d chosen=%s", problem.algorithm_name or
-                        "EP_DBLF", tried, len(layouts), [(c.plan_name, c.result.algorithm_name) for c in candidates])
-            head = candidates[0].result
-            total_ms = int((time.monotonic() - start) * 1000)
-            return head.model_copy(update={
-                "metrics": head.metrics.model_copy(update={"computation_ms": total_ms}),
-                "candidates": candidates,
-                "algorithms_tried": tried,
-            })
-
+        # Review 3 (mục 9): tối đa ba phương án Gọn nhất · Gom theo điểm giao · Vững nhất theo r3_plan — gói không tìm
+        # kiếm (BASIC) đúng một; không điểm J, kèm chỉ số và phân loại khi thiếu kiện.
         job_progress.stage(job_progress.SELECTING)
-        selection_start = time.perf_counter()
-        candidates = pick_candidates(layouts, problem.vehicle, problem, deadline=deadline)
-        selection_sec = time.perf_counter() - selection_start
-        # Optional BASIC-only pass is anchored on the COMPLETE original assignment.
-        # It never enters ep_runs/lm_results or any advanced producer's seed pool.
-        from app.service.optimize.priority_generation import refine_inline
-        candidates = refine_inline(problem, self, built if lmai_built else None, layouts,
-                                   candidates, deadline, reserve, selection_sec, allowed)
-        if plan_score.enabled():
-            # Optional explanations are atomic per result; never renew a timeout's budget.
-            annotated = []
-            for c in candidates:
-                if time.monotonic() >= deadline:
-                    annotated.append(c)
-                    continue
-                result = annotate_result(problem, c.result, score_data=c.result.plan_score)
-                annotated.append(c.model_copy(update={"result": result}) if time.monotonic() < deadline else c)
-            candidates = annotated
-        logger.info(
-            "Optimization tier=%s tried=%s layouts=%d chosen A/B/C=%s",
-            problem.algorithm_name or "EP_DBLF",
-            tried,
-            len(layouts),
-            [c.result.algorithm_name for c in candidates],
-        )
+        candidates = review3_plans.candidates(problem, layouts, single=len(allowed) == 1)
+        logger.info("Optimization (Review 3) tier=%s tried=%s layouts=%d chosen=%s", problem.algorithm_name or
+                    "EP_DBLF", tried, len(layouts), [(c.plan_name, c.result.algorithm_name) for c in candidates])
         head = candidates[0].result
         total_ms = int((time.monotonic() - start) * 1000)
         return head.model_copy(update={
@@ -271,10 +208,8 @@ class OptimizationClient:
         pending = [i for i, layout in enumerate(layouts) if time_limited(layout)]
         if not pending:
             return layouts
-        if review3_plans.active():   # Review 3: cùng hàm so sánh với mọi chỗ chọn phương án (r3_plan.compare_key)
-            best = review3_plans.best_index(problem, layouts, pending)
-        else:
-            best = max(pending, key=lambda i: (len(layouts[i].placements), -i))
+        # Review 3: cùng hàm so sánh với mọi chỗ chọn phương án (r3_plan.compare_key).
+        best = review3_plans.best_index(problem, layouts, pending)
         try:
             filled = fill_remaining(problem, layouts[best], self, max(deadline, time.monotonic()) + grace)
         except Exception as exc:  # xếp nốt hỏng không được làm hỏng job
@@ -296,97 +231,12 @@ class OptimizationClient:
         lmai=None,
     ) -> list[EngineOptimizationResponse]:
         """
-        Cách xếp của gói PRO / ULTIMATE. Thứ tự: mô hình AI greedy (mỗi mô hình một lượt cố định),
-        EP + Lumo-R1.1, rồi GA → SA dùng phần thời gian còn lại (tối đa ngân sách trong settings).
-        M10: cờ OPTIMIZATION_LMAI_SA_ENABLED và bước EP đã dựng bằng bộ dựng lmai (`lmai`) → SA tối đa J trên bộ dựng
-        lmai thay cho GA + SA cũ (lmai_sa.py).
-        Lumo Ultimate (mã LUMO_ULTIMATE có trong `allowed` và `lmai` đã dựng): chạy đầu tiên; đã chạy (có lượt tìm kiếm)
-        thì trả luôn, không chạy Lumo-R1 / R1.1 và SA lmai (cấu hình đã đo: M9 + Lumo Ultimate); lỗi / không chạy được
-        chuỗi nào thì các bước dưới chạy như cũ.
-        Một bước hỏng (thiếu torch, lỗi mô hình) chỉ bị bỏ qua, không làm hỏng job.
+        Cách xếp của gói PRO / ULTIMATE (Review 3, mục 9): một chuỗi mỗi job — ULTIMATE Lumo Ultimate không kho, PRO
+        SA — trên bộ dựng lmai; bộ dựng lmai không dùng được thì GA / SA cũ giải mã bằng bộ dựng EP
+        (review3_plans.advanced_layouts). Một bước hỏng chỉ bị bỏ qua, không làm hỏng job.
         """
-        from app.constant.optimization.plan_algorithm import PlanAlgorithm as P
-        from app.service.optimize.metaheuristic import run_ga_sa
-
-        if review3_plans.active():
-            # Review 3 (mục 9): một chuỗi mỗi job (ULTIMATE Lumo Ultimate không kho, PRO SA), không Lumo-R1 / R1.1.
-            return review3_plans.advanced_layouts(self, problem, allowed, start, deadline, tried, lmai=lmai,
-                                                  ep_runs=ep_runs)
-        layouts: list[EngineOptimizationResponse] = []
-        if P.LUMO_ULTIMATE.value in allowed and lmai is not None and time.monotonic() < deadline:
-            # Lumo Ultimate (lmai_ultimate.py): đã chạy thì thay Lumo-R1 / R1.1 + SA (cấu hình đã đo: M9 + Lumo
-            # Ultimate); lỗi hoặc không chạy được chuỗi nào thì các bước dưới chạy như cũ.
-            from app.service.optimize.lmai_ultimate import run_lumo_ultimate
-
-            job_progress.stage(job_progress.IMPROVING, P.LUMO_ULTIMATE.value)
-            try:
-                meta = run_lumo_ultimate(problem, self, lmai, lmai_target(start, deadline) - SA_END_MARGIN_SEC)
-                if meta.tried:
-                    tried.extend(meta.tried)
-                    for layout in meta.layouts:
-                        job_progress.layout_done(layout)
-                    return layouts + meta.layouts
-            except Exception as exc:  # Lumo Ultimate hỏng không được làm hỏng job
-                logger.warning("Lumo Ultimate failed, falling back to Lumo-R1/R1.1 + SA: %s", exc)
-        ai_codes = [c for c in allowed if c in (P.LUMO_R1.value, P.LUMO_R1_1.value, P.LUMO_R2.value)]
-        if ai_codes:
-            try:
-                from app.ml.lumo_models import run_lumo_models
-
-                ai = run_lumo_models(problem, ai_codes, self, deadline=deadline, target=lmai_target(start, deadline))
-                tried.extend(code for code in ai.tried)
-                layouts += ai.layouts
-            except Exception as exc:  # không bao giờ làm hỏng job vì AI
-                logger.warning("Lumo models skipped: %s", exc)
-
-        if P.EP_LUMO_R1_1.value in allowed and time.monotonic() < deadline:
-            # Kiện ghim vẫn giữ nguyên: Lumo-R1.1 chỉ chọn trong các chỗ đặt hợp lệ của EP.
-            scorer = None
-            try:
-                scorer = get_lumo_scorer()
-            except Exception as exc:
-                logger.warning("EP_LUMO_R1_1 skipped: %s", exc)
-            if scorer is not None:
-                job_progress.stage(job_progress.IMPROVING, P.EP_LUMO_R1_1.value)
-                layout = self.solve_in_process(problem, strategy=LayoutStrategy.CENTER_FIRST,
-                                               use_lumo_scorer=True, quiet=True, job_deadline=deadline)
-                layouts.append(layout.model_copy(update={"algorithm_name": P.EP_LUMO_R1_1.value}))
-                job_progress.layout_done(layout)
-                tried.append(P.EP_LUMO_R1_1.value)
-            else:
-                logger.info("EP_LUMO_R1_1 skipped: Lumo-R1.1 scorer unavailable (torch or weights missing)")
-
-        if (settings.OPTIMIZATION_LMAI_SA_ENABLED and lmai is not None and P.SA.value in allowed
-                and time.monotonic() < deadline):
-            from app.service.optimize.lmai_sa import run_lmai_sa
-
-            job_progress.stage(job_progress.IMPROVING, P.SA.value)
-            try:
-                meta = run_lmai_sa(problem, self, lmai, lmai_target(start, deadline) - SA_END_MARGIN_SEC)
-                tried.extend(meta.tried)
-                layouts += meta.layouts
-                for layout in meta.layouts:
-                    job_progress.layout_done(layout)
-            except Exception as exc:  # SA mới hỏng không được làm hỏng job
-                logger.warning("lmai SA failed: %s", exc)
-            return layouts
-
-        if (P.GA.value in allowed or P.SA.value in allowed) and time.monotonic() < deadline:
-            # Chuyến lớn: một lần giải mã (một lượt EP + DBLF) có thể mất vài giây, nên ngân sách
-            # được nới tới đủ METAHEURISTIC_MIN_DECODES lần giải mã — vẫn trong giới hạn của request.
-            decode_sec = max(((r.metrics.computation_ms or 0) / 1000.0 for _, r in ep_runs), default=0.0)
-            budget = min(
-                max(float(settings.METAHEURISTIC_TIME_BUDGET_SEC),
-                    int(settings.METAHEURISTIC_MIN_DECODES) * decode_sec),
-                max(0.0, deadline - time.monotonic() - 0.2),
-            )
-            if budget > 0:
-                meta = run_ga_sa(self, problem, ep_runs, budget_sec=budget,
-                                 max_evaluations=int(settings.METAHEURISTIC_MAX_EVALUATIONS),
-                                 run_sa=P.SA.value in allowed, run_ga=P.GA.value in allowed)
-                tried.extend(meta.tried)
-                layouts += meta.layouts
-        return layouts
+        return review3_plans.advanced_layouts(self, problem, allowed, start, deadline, tried, lmai=lmai,
+                                              ep_runs=ep_runs)
 
     async def _solve_http(self, problem: ProblemRequest) -> EngineOptimizationResponse:
         headers = {}
@@ -435,18 +285,6 @@ class OptimizationClient:
             violations = validate_plan(placements, problem.vehicle, metadata, deadline)
             if violations:
                 raise ValueError("Remote result violates hard constraints: " + ",".join(violations))
-            if placements and ConstraintEngine.v2_rules() and must_load_missing(problem, placements):
-                raise ValueError("Remote result violates hard constraints: " + MUST_LOAD_UNPLACED)
-        if plan_score.enabled():
-            # M6: J + phân rã + lý do đặt do service tính (không tin số của engine ngoài).
-            known = plan_score.profiles()
-            result = annotate_result(problem, result).model_copy(update={"candidates": [
-                c.model_copy(update={
-                    "profile": c.label if c.label in known else None,
-                    "result": annotate_result(problem, c.result, profile=known.get(c.label)),
-                })
-                for c in result.candidates
-            ]})
         return result
 
     def solve_in_process(
@@ -455,25 +293,24 @@ class OptimizationClient:
         strategy: str = LayoutStrategy.CENTER_FIRST,
         order: Optional[Sequence[str]] = None,
         orientation_pref: Optional[dict[str, int]] = None,
-        use_lumo_scorer: Optional[bool] = None,
         quiet: bool = False,
         job_deadline: Optional[float] = None,
     ) -> EngineOptimizationResponse:
         """
-        Nâng cấp S5b-04: Zone-aware 3D Packing Heuristic với Extreme Points (EP)
-        và ConstraintEngine (Fragility, Stacking, Support Area, Rotation, COG, Axle Load).
+        Bộ dựng EP dự phòng (Review 3): Extreme Points + ConstraintEngine, xếp cả thùng theo thứ tự ba cấp
+        (build_order), chấm chỗ đặt DBLF (thấp nhất, sâu nhất, sát vách trái), mỗi chỗ đặt qua luật LIFO từng cặp và
+        không cao hơn mép trên cửa.
 
-        `strategy` chỉ đổi thứ tự xét kiện và cách chấm điểm chỗ đặt (xem LayoutStrategy);
-        mọi ràng buộc cứng giữ nguyên.
+        `strategy` (LayoutStrategy) không còn đổi cách dựng dưới Review 3 — mọi chiến lược ra cùng một cách xếp; nhãn chỉ
+        còn làm điểm xuất phát cho GA / SA cũ (metaheuristic.seed_genome).
 
         Lối của metaheuristic (GA / SA giải mã nhiễm sắc thể bằng chính bộ dựng này):
-          order             mã kiện theo thứ tự xét; chỉ đổi thứ tự TRONG mỗi vùng điểm giao
-                            (vùng vẫn xếp sâu trước, kiện ghim vẫn đặt trước và không xếp lại).
+          order             mã kiện theo thứ tự xét; chỉ xáo trong một điểm giao (không xáo cấp 1),
+                            kiện ghim vẫn đặt trước và không xếp lại.
           orientation_pref  mã kiện → chỉ số hướng ưu tiên trong các hướng được phép (lấy theo modulo);
                             có chỗ đặt hợp lệ với hướng đó thì chọn trong số đó, không thì như thường.
                             Vắng hoặc âm: không ưu tiên.
-        use_lumo_scorer: True thì Lumo-R1.1 chọn trong các chỗ đặt hợp lệ (nếu nạp được trọng số);
-        None giữ cách cũ (theo algorithm_name của job). quiet: tắt bản ghi gỡ lỗi trước HC-11 / HC-12.
+        quiet: tắt bản ghi gỡ lỗi.
         job_deadline: explicit monotonic parent deadline, authoritative when supplied.
         Standalone callers without a parent retain their own time_limit_sec budget.
         """
@@ -486,7 +323,7 @@ class OptimizationClient:
         stop_sequences = [stop.sequence for stop in problem.stops]
         if len(stop_ids) != len(set(stop_ids)) or len(stop_sequences) != len(set(stop_sequences)):
             raise ValueError("Stop IDs and sequences must be unique")
-        # M8: bộ dựng (EP, dựng lại hai lượt H13) dừng ở build_deadline; phần còn lại dành cho kiểm phương án
+        # M8: bộ dựng EP dừng ở build_deadline; phần còn lại dành cho kiểm phương án
         # (lần kiểm đầu trong LoadBalanceSearch và kiểm cuối) để phương án đã dựng không bị bỏ vì hết giờ.
         build_deadline = deadline - check_reserve_sec(problem)
         search = LoadBalanceSearch(problem, deadline)
@@ -502,15 +339,7 @@ class OptimizationClient:
             if quiet or not logger.isEnabledFor(logging.DEBUG)
             else _debug_log
         )
-        lumo = None
-        if ConstraintEngine.review3():
-            use_lumo_scorer = False   # Review 3 (bước 4.6): mạng Lumo-R1.1 không còn trên đường chạy, kể cả khi nơi gọi xin
-        if use_lumo_scorer is None:
-            use_lumo_scorer = uses_lumo(problem.algorithm_name)
-        if use_lumo_scorer:
-            lumo = get_lumo_scorer()
         rank = {str(pid): i for i, pid in enumerate(order)} if order is not None else None
-        physics_v2 = ConstraintEngine.v2_rules()   # chỉ cho H13 (kiện bắt buộc) — Review 3 bỏ
         vt = problem.vehicle
         placements: list[PlacementData] = []
         unplaced: list[UnplacedData] = []
@@ -525,10 +354,9 @@ class OptimizationClient:
 
         # 1. Phân nhóm packages theo stop. Phương án không chia vùng theo điểm giao (Review 3): bộ dựng xếp trong một
         # khung phủ cả thùng (_whole_bay) — khung đó chỉ là cửa sổ xếp của vòng dưới, không phải vùng của điểm giao
-        # nào: không ghi vào stop_zone_id, không dùng để đếm dỡ-xếp lại (zone_calc_res.zones rỗng).
-        stops_dict, zone_calc_res, package_stop = self._stop_groups(problem)
+        # nào: không ghi vào stop_zone_id, không dùng để đếm dỡ-xếp lại.
+        stops_dict, package_stop = self._stop_groups(problem)
         bay = self._whole_bay(vt)
-        zones_by_id = {str(bay.stop_id): bay}
         sorted_zones = [bay]
 
         # Kiện đã ghim (chạy lại giữ ghim): đặt trước đúng vị trí và hướng cũ,
@@ -550,62 +378,11 @@ class OptimizationClient:
             "vehicle": vt,
             "existing_placements": placements,
             "packages_map": packages_map,
-
-            # HC-11/HC-12 chưa hoàn thiện.
-            # Không kiểm tra COG/Axle tại từng placement.
-            "check_cog": False,
-            "check_axle": False,
         }
-        # Heuristic scoring: đánh giá COG tạm thời của các kiện đã xếp
-        # cộng với candidate hiện tại.
-        # Không thay thế final validation HC-11/HC-12.
-        # Đích trọng tâm theo X: giữa thùng, hoặc điểm chia đều mức dùng hai nhóm trục (AXLE_TARGET).
-        target_x = float(vt.inner_l) / 2.0
-        if strategy == LayoutStrategy.AXLE_TARGET:
-            axle_x = axle_balance_target_x(
-                vt, sum(float(p.weight) for p in problem.packages)
-            )
-            if axle_x is not None:
-                target_x = axle_x
 
-        def candidate_cog_score(candidate: PlacementData) -> float:
-            total_weight = 0.0
-            weighted_x = 0.0
-            weighted_y = 0.0
-
-            for placed in [*placements, candidate]:
-                package = packages_map[str(placed.package_id)]
-                weight = float(package.weight)
-
-                total_weight += weight
-
-                weighted_x += weight * (
-                        float(placed.x) + float(placed.packed_l) / 2.0
-                )
-                weighted_y += weight * (
-                        float(placed.y) + float(placed.packed_w) / 2.0
-                )
-
-            if total_weight <= 0:
-                return 0.0
-
-            cog_x = weighted_x / total_weight
-            cog_y = weighted_y / total_weight
-
-            center_x = target_x
-            center_y = float(vt.inner_w) / 2.0
-
-            # Chuẩn hóa hai trục để X không áp đảo Y.
-            normalized_x = (cog_x - center_x) / float(vt.inner_l)
-            normalized_y = (cog_y - center_y) / float(vt.inner_w)
-
-            return normalized_x ** 2 + normalized_y ** 2
-
-
-        # Review 3 (PACKING_REVIEW3): không còn vùng điểm giao giữ thứ tự dỡ, nên mỗi chỗ đặt phải qua luật LIFO từng
-        # cặp với kiện đã đặt, và đỉnh kiện không cao hơn mép trên cửa (mô phỏng dỡ chỉ nâng, không hạ). Cả bề rộng
-        # thùng dùng được: biên Y là lòng thùng; kiện ngoài khung cửa dịch ngang vào khung lúc dỡ.
-        review3 = ConstraintEngine.review3()
+        # Review 3: không còn vùng điểm giao giữ thứ tự dỡ, nên mỗi chỗ đặt phải qua luật LIFO từng cặp với kiện đã đặt,
+        # và đỉnh kiện không cao hơn mép trên cửa (mô phỏng dỡ chỉ nâng, không hạ). Cả bề rộng thùng dùng được: biên Y là
+        # lòng thùng; kiện ngoài khung cửa dịch ngang vào khung lúc dỡ.
         door_top = float(vt.door_h) if vt.door_h else float(vt.inner_h)
 
         def review3_fits(candidate: PlacementData) -> bool:
@@ -617,54 +394,16 @@ class OptimizationClient:
         # Giữ đúng hành vi đó để EP + DBLF ra cùng kết quả như trước khi tách _stop_groups.
         pkg = problem.packages[-1] if problem.packages else None
 
-# 2. Xếp hàng theo từng zone
-        # H13 dựng lại hai lượt (luật mới + bài có kiện bắt buộc chưa ghim + H13_TWO_PASS): xếp một lượt như cũ; nếu thiếu
-        # kiện bắt buộc thì dựng lại từ đầu bằng hai lượt — lượt 1 chỉ kiện must_load của mọi vùng, lượt 2 phần còn lại —
-        # để hàng tràn từ vùng sâu không chiếm chỗ của kiện bắt buộc ở vùng sát cửa. Bản hai lượt chỉ được giữ khi đủ kiện
-        # bắt buộc và qua validate_plan; không thì giữ bản một lượt. Bài một lượt đã đủ kiện bắt buộc: y hệt trước.
-        two_pass_allowed = False
-        two_pass = False
-        one_pass_state = None
-        base_weight, base_volume = total_placed_weight, total_placed_volume
-        zone_passes = [(zone, None) for zone in sorted_zones]
-        pass_i = 0
-        while True:
-            if pass_i == len(zone_passes):
-                if (two_pass_allowed and not two_pass and time.monotonic() < build_deadline
-                        and must_load_missing(problem, placements)):
-                    one_pass_state = (placements, unplaced, total_placed_weight, total_placed_volume)
-                    placements, unplaced = list(pinned_placements), []
-                    context["existing_placements"] = placements
-                    total_placed_weight, total_placed_volume = base_weight, base_volume
-                    pkg = problem.packages[-1] if problem.packages else None
-                    zone_passes = [(zone, True) for zone in sorted_zones] + [(zone, False) for zone in sorted_zones]
-                    pass_i, two_pass = 0, True
-                    continue
-                break
-            zone, must_pass = zone_passes[pass_i]
-            pass_i += 1
+# 2. Xếp hàng trong khung cả thùng
+        for zone in sorted_zones:
             if time.monotonic() >= build_deadline: break
-            zone_pkgs = [
-                p for p in stops_dict.get(zone.stop_id, [])
-                if str(p.id) not in pinned_ids and (must_pass is None or bool(p.must_load) == must_pass)
-            ]
-            if must_pass is not None and not zone_pkgs:
-                continue
-            # Sắp xếp kiện hàng trong zone: giảm dần theo thể tích
-            if ConstraintEngine.review3():
-                # Review 3: thứ tự ba cấp (build_order). Thứ tự của GA / SA chỉ xáo trong một điểm giao, không xáo cấp 1.
-                if rank is not None:
-                    sorted_pkgs = sorted(zone_pkgs, key=lambda p: (-int(p.stop_index or 0),
-                                                                   rank.get(str(p.id), len(rank))))
-                else:
-                    sorted_pkgs = sorted(zone_pkgs, key=review3_build_key)
-            elif rank is not None:
-                # Thứ tự do GA / SA đưa vào; kiện không có trong order đứng cuối, giữ thứ tự cũ.
-                sorted_pkgs = sorted(zone_pkgs, key=lambda p: rank.get(str(p.id), len(rank)))
-            elif strategy == LayoutStrategy.HEAVY_FIRST:
-                sorted_pkgs = sorted(zone_pkgs, key=lambda p: (int(p.stop_index or 0), p.weight, p.l * p.w * p.h), reverse=True)
+            zone_pkgs = [p for p in stops_dict.get(zone.stop_id, []) if str(p.id) not in pinned_ids]
+            # Thứ tự ba cấp (build_order). Thứ tự của GA / SA chỉ xáo trong một điểm giao, không xáo cấp 1.
+            if rank is not None:
+                sorted_pkgs = sorted(zone_pkgs, key=lambda p: (-int(p.stop_index or 0),
+                                                               rank.get(str(p.id), len(rank))))
             else:
-                sorted_pkgs = sorted(zone_pkgs, key=lambda p: (int(p.stop_index or 0), p.l * p.w * p.h, p.weight), reverse=True)
+                sorted_pkgs = sorted(zone_pkgs, key=review3_build_key)
 
 
             # Các vị trí ứng viên ban đầu trong stop zone.
@@ -699,15 +438,8 @@ class OptimizationClient:
                 (zone_mid_x, door_y_min, 0.0),
             ]
 
-            # Điểm ứng viên sát các kiện đã ghim (mặt sau, mặt bên, mặt trên); ở lượt 2 của H13 hai lượt, sát cả các
-            # kiện bắt buộc đã đặt ở lượt 1 (danh sách điểm dựng lại theo từng vùng nên không còn điểm của chúng).
-            anchors = list(pinned_placements)
-            if must_pass is False:
-                anchors += [
-                    p for p in placements
-                    if str(p.package_id) not in pinned_ids and packages_map[str(p.package_id)].must_load
-                ]
-            for pinned_placement in anchors:
+            # Điểm ứng viên sát các kiện đã ghim (mặt sau, mặt bên, mặt trên).
+            for pinned_placement in pinned_placements:
                 for npt in self._extreme_points_of(pinned_placement):
                     if (
                         npt[0] < vt.inner_l
@@ -790,25 +522,6 @@ class OptimizationClient:
                        )
                 ]
 
-                # Lượt 2 của H13 hai lượt: thứ tự vùng không còn đảm bảo HC-09 với kiện bắt buộc đã đặt ở lượt 1 — kiện
-                # của điểm giao sau không được chắn lối ra hay đè lên kiện bắt buộc của điểm giao trước (luật từng cặp).
-                early_must = (
-                    [
-                        p for p in placements
-                        if str(p.package_id) not in pinned_ids
-                        and packages_map[str(p.package_id)].must_load
-                        and int(packages_map[str(p.package_id)].stop_index) < int(pkg.stop_index)
-                    ]
-                    if must_pass is False
-                    else []
-                )
-
-                def blocks_early_must(candidate: PlacementData) -> bool:
-                    return any(
-                        not ConstraintEngine.check_multi_drop_lifo(candidate, [early], packages_map).passed
-                        for early in early_must
-                    )
-
                 if not orientations:
                     unplaced.append(
                         UnplacedData(
@@ -822,11 +535,9 @@ class OptimizationClient:
                     continue
 
 
-                # Thử tìm vị trí trong zone hiện tại
+                # Thử tìm vị trí trong khung
                 chosen_placement = None
                 last_violations: list[str] = []
-                valid_candidates: list[PlacementData] = []
-                best_candidate_score: Optional[tuple] = None
 
                 # Sắp xếp EP theo DBLF: x tăng dần (sâu), z tăng dần (dưới đáy), y tăng dần (trái)
                 # Ưu tiên Extreme Points gần tâm xe.
@@ -884,73 +595,34 @@ class OptimizationClient:
                             step_sequence=len(placements) + 1,
                             stop_zone_id=None,
                         )
-                        if review3 or strategy == LayoutStrategy.DEEP_FIRST:
-                            # Review 3: trọng tâm không còn là luật — mọi chiến lược xếp DBLF để kiện giao sau nằm sâu,
-                            # kiện giao trước đứng phía cửa của chúng (giữ LIFO khi không còn vùng điểm giao).
-                            # DBLF: thấp nhất, sâu nhất, sát vách trái.
-                            score = (float(pz), float(px), float(py))
-                        else:
-                            # Ưu tiên placement trên sàn trước,
-                            # sau đó mới tối ưu COG.
-                            score = (
-                                candidate_cog_score(candidate)
-                                + (float(pz) / float(vt.inner_h)) * 0.1,
-                            )
-                        if early_must and blocks_early_must(candidate):
-                            continue
-                        if review3 and not review3_fits(candidate):
+                        # Trọng tâm không còn là luật: xếp DBLF (thấp nhất, sâu nhất, sát vách trái) để kiện giao sau
+                        # nằm sâu, kiện giao trước đứng phía cửa của chúng (giữ LIFO khi không còn vùng điểm giao).
+                        score = (float(pz), float(px), float(py))
+                        if not review3_fits(candidate):
                             continue
                         geometric.append((score, candidate))
 
-                # 3. ConstraintEngine check.
-                if lumo is not None:
-                    # Lumo-R1.1 cần mọi chỗ đặt hợp lệ để chọn.
-                    for score, candidate in geometric:
-                        violations = ConstraintEngine.check_all(candidate, context)
-                        if not violations:
-                            valid_candidates.append(candidate)
-                            if best_candidate_score is None or score < best_candidate_score:
-                                best_candidate_score = score
-                                chosen_placement = candidate
-                        else:
-                            last_violations = [v.violation_code for v in violations]
-                else:
-                    # Chọn chỗ đặt hợp lệ có điểm nhỏ nhất (hoà: đứng trước) — kết quả y hệt việc kiểm
-                    # mọi chỗ rồi lấy min, nhưng chỉ kiểm ConstraintEngine tới chỗ hợp lệ đầu tiên theo
-                    # thứ tự điểm. Có hướng ưu tiên thì các chỗ đúng hướng đó được xét trước.
-                    ordered = sorted(
-                        range(len(geometric)),
-                        key=lambda i: (
-                            preferred_rot is not None and geometric[i][1].rotation_type != preferred_rot,
-                            geometric[i][0],
-                            i,
-                        ),
-                    )
-                    failed: dict[int, list[str]] = {}
-                    for i in ordered:
-                        violations = ConstraintEngine.check_all(geometric[i][1], context)
-                        if not violations:
-                            chosen_placement = geometric[i][1]
-                            break
-                        failed[i] = [v.violation_code for v in violations]
-                    if chosen_placement is None and failed:
-                        # Như vòng cũ: lý do của chỗ đặt cuối cùng theo thứ tự Extreme Points.
-                        last_violations = failed[max(failed)]
-
-                if lumo is not None and valid_candidates:
-                    remaining = sum(1 for zone_pkgs in stops_dict.values() for _ in zone_pkgs) - len(placements)
-                    picked = lumo.pick(
-                        vt,
-                        packages_map,
-                        placements,
-                        valid_candidates,
-                        max(remaining - 1, 0),
-                        len(problem.packages),
-                        zone_start,
-                        zone_end,
-                    )
-                    if picked is not None:
-                        chosen_placement = valid_candidates[picked]
+                # 3. ConstraintEngine check. Chọn chỗ đặt hợp lệ có điểm nhỏ nhất (hoà: đứng trước) — kết quả y hệt
+                # việc kiểm mọi chỗ rồi lấy min, nhưng chỉ kiểm ConstraintEngine tới chỗ hợp lệ đầu tiên theo thứ tự
+                # điểm. Có hướng ưu tiên thì các chỗ đúng hướng đó được xét trước.
+                ordered = sorted(
+                    range(len(geometric)),
+                    key=lambda i: (
+                        preferred_rot is not None and geometric[i][1].rotation_type != preferred_rot,
+                        geometric[i][0],
+                        i,
+                    ),
+                )
+                failed: dict[int, list[str]] = {}
+                for i in ordered:
+                    violations = ConstraintEngine.check_all(geometric[i][1], context)
+                    if not violations:
+                        chosen_placement = geometric[i][1]
+                        break
+                    failed[i] = [v.violation_code for v in violations]
+                if chosen_placement is None and failed:
+                    # Như vòng cũ: lý do của chỗ đặt cuối cùng theo thứ tự Extreme Points.
+                    last_violations = failed[max(failed)]
 
                 # Nếu không đặt được trong zone (zone đầy), thử fallback xếp ở vị trí khác trong xe
                 if not chosen_placement:
@@ -980,9 +652,7 @@ class OptimizationClient:
                                 step_sequence=len(placements) + 1,
                                 stop_zone_id=None,
                             )
-                            if early_must and blocks_early_must(candidate):
-                                continue
-                            if review3 and not review3_fits(candidate):
+                            if not review3_fits(candidate):
                                 continue
                             violations = ConstraintEngine.check_all(candidate, context)
                             if not violations:
@@ -1029,24 +699,13 @@ class OptimizationClient:
                     ))
 
 
-        if one_pass_state is not None:
-            # Đã dựng lại hai lượt: giữ khi đủ kiện bắt buộc và hợp lệ, không thì quay về bản một lượt.
-            keep_two_pass = (
-                time.monotonic() < deadline
-                and not must_load_missing(problem, placements)
-                and not validate_plan(placements, vt, packages_map, deadline)
-            )
-            logger.info("[H13] two-pass rebuild: placed=%d kept=%s", len(placements), keep_two_pass)
-            if not keep_two_pass:
-                placements, unplaced, total_placed_weight, total_placed_volume = one_pass_state
-                two_pass = False
-        _debug_print("=== BEFORE HC-11 / HC-12 ===")
+        _debug_print("=== BEFORE FINAL VALIDATION ===")
         logger.info("[INITIAL PLAN] Placed=%d Unplaced=%d",len(placements),len(unplaced))
         if problem.pinned:
             codes = validate_plan(placements, vt, packages_map, deadline)
             placements = [] if codes else placements
         else:
-            placements = search.improve(placements, zones_by_id)
+            placements = search.improve(placements)
             validated = search.validated_copy(placements)
             if validated is not None:
                 placements = validated
@@ -1056,18 +715,6 @@ class OptimizationClient:
                 if codes: placements = search.best_plan_copy()
         logger.info("[FINAL VALIDATION] Placed=%d Violations=%s",len(placements),codes)
         previous = {str(p.package_id): p for p in unplaced}
-        missing_must = must_load_missing(problem, placements) if physics_v2 else []
-        if missing_must:
-            # H13: thiếu kiện bắt buộc → cả phương án không hợp lệ (0 kiện); kiện bắt buộc giữ lý do riêng + mã H13.
-            logger.info("[H13] must_load packages not placed: %s", missing_must)
-            placements, codes = [], [MUST_LOAD_UNPLACED]
-            for key in missing_must:
-                old = previous.get(key)
-                previous[key] = UnplacedData(
-                    package_id=packages_map[key].id, reason="CONSTRAINT_VIOLATED",
-                    violated_constraints=[*(old.violated_constraints if old else []), MUST_LOAD_UNPLACED])
-        if two_pass and placements:
-            placements = loading_order(placements)
         placed_ids = {str(p.package_id) for p in placements}
         expired = time.monotonic() >= deadline
         fallback_codes = ["OPTIMIZATION_TIME_LIMIT_REACHED"] if expired else codes or search.last_violations or ["NO_FEASIBLE_SPACE"]
@@ -1076,14 +723,10 @@ class OptimizationClient:
                     reason="CONSTRAINT_VIOLATED",violated_constraints=(fallback_codes if str(pkg.id) in reached
                                                                        else ["OPTIMIZATION_TIME_LIMIT_REACHED"])))
                     for pkg in problem.packages if str(pkg.id) not in placed_ids]
-        # LoadBalanceSearch gắn khung cả thùng làm stop_zone_id cho kiện điểm giao 1 khi xếp lại: khung đó không phải vùng.
-        placements = [p.model_copy(update={"stop_zone_id": None}) if str(p.stop_zone_id) == WHOLE_BAY_ID else p
-                      for p in placements]
         total_placed_weight = sum(float(packages_map[str(p.package_id)].weight) for p in placements)
         total_placed_volume = sum(p.packed_l*p.packed_w*p.packed_h for p in placements)
-        rehandling_count = StopZoneCalculator.count_rehandling(zone_calc_res.zones, placements, package_stop)
         metrics = self._plan_metrics(placements,packages_map,vt,total_placed_weight,total_placed_volume,
-                                   rehandling_count,int((time.time()-start_time)*1000))
+                                     int((time.time()-start_time)*1000))
         logger.info("[OPTIMIZATION SUMMARY] Placed=%d Unplaced=%d",len(placements),len(unplaced))
         return EngineOptimizationResponse(placements=placements,unplaced=unplaced,metrics=metrics)
 
@@ -1097,10 +740,10 @@ class OptimizationClient:
         deadline: Optional[float] = None,
     ) -> tuple[Optional[EngineOptimizationResponse], Optional[str]]:
         """
-        Kiểm lại một cách xếp do bộ giải khác (mô hình AI) dựng, bằng đúng các luật và cách tính
+        Kiểm lại một cách xếp do bộ giải khác (bộ dựng lmai, chuỗi tìm kiếm) dựng, bằng đúng các luật và cách tính
         chỉ số của solve_in_process: từng chỗ đặt qua ConstraintEngine.check_all theo thứ tự xếp
-        (mỗi kiện so với các kiện đặt trước nó), rồi HC-11 / HC-12 trên cả phương án và
-        UnloadFeasibilityValidator. Không sửa chỗ đặt nào (không dời khối cân trọng tâm).
+        (mỗi kiện so với các kiện đặt trước nó), rồi UnloadFeasibilityValidator trên cả phương án. Không sửa chỗ
+        đặt nào.
         Trả (cách xếp, None) khi đạt; (None, lý do) khi vi phạm ràng buộc cứng — cả cách xếp bị bỏ.
         `deadline` (time.monotonic): giới hạn cho cả bước kiểm (từng chỗ đặt + kiểm dỡ hàng); hết giờ = chưa chứng
         minh được → bỏ (OPTIMIZATION_TIME_LIMIT_REACHED / UNLOAD_TIME_LIMIT_REACHED, fail-closed). None = không giới
@@ -1111,7 +754,7 @@ class OptimizationClient:
         start_time = started_at if started_at is not None else time.time()
         vt = problem.vehicle
         packages_map = {str(p.id): p for p in problem.packages}
-        _, zone_calc_res, package_stop = self._stop_groups(problem)
+        _, package_stop = self._stop_groups(problem)
 
         placements: list[PlacementData] = []
         seen: set[str] = set()
@@ -1119,8 +762,6 @@ class OptimizationClient:
             "vehicle": vt,
             "existing_placements": placements,
             "packages_map": packages_map,
-            "check_cog": False,
-            "check_axle": False,
         }
         for item in placements_in:
             key = str(item.package_id)
@@ -1146,23 +787,12 @@ class OptimizationClient:
             placements.append(placement)
 
         if placements:
-            # Review 3 (PACKING_REVIEW3): trọng tâm / tải trục chỉ là số tham khảo, không chặn phương án.
-            for check_fn in ((ConstraintEngine.check_cog, ConstraintEngine.check_axle_load)
-                             if ConstraintEngine.balance_rules() else ()):
-                if deadline is not None and time.monotonic() >= deadline:
-                    return None, "OPTIMIZATION_TIME_LIMIT_REACHED"
-                verdict = check_fn(all_placements=placements, vehicle=vt, packages_map=packages_map)
-                if deadline is not None and time.monotonic() >= deadline:
-                    return None, "OPTIMIZATION_TIME_LIMIT_REACHED"
-                if not verdict.passed:
-                    return None, verdict.violation_code
+            # Review 3: trọng tâm / tải trục chỉ là số tham khảo, không chặn phương án.
             unload = UnloadFeasibilityValidator.validate(
                 placements=placements, packages_map=packages_map, vehicle=vt, deadline=deadline
             )
             if not unload.passed:
                 return None, unload.violation_code or _lifo_code()
-        if ConstraintEngine.v2_rules() and must_load_missing(problem, placements):
-            return None, MUST_LOAD_UNPLACED
 
         if deadline is not None and time.monotonic() >= deadline:
             return None, "OPTIMIZATION_TIME_LIMIT_REACHED"
@@ -1173,9 +803,8 @@ class OptimizationClient:
         ]
         total_weight = sum(float(packages_map[str(p.package_id)].weight) for p in placements)
         total_volume = sum(p.packed_l * p.packed_w * p.packed_h for p in placements)
-        rehandling = StopZoneCalculator.count_rehandling(zone_calc_res.zones, placements, package_stop)
         metrics = self._plan_metrics(
-            placements, packages_map, vt, total_weight, total_volume, rehandling,
+            placements, packages_map, vt, total_weight, total_volume,
             int((time.time() - start_time) * 1000),
         )
         if deadline is not None and time.monotonic() >= deadline:
@@ -1191,10 +820,10 @@ class OptimizationClient:
         vt,
         total_placed_weight: float,
         total_placed_volume: float,
-        rehandling_count: int,
         comp_ms: int,
     ) -> MetricsData:
-        """Chỉ số của một cách xếp: thể tích, tải trọng, trọng tâm, tải trục (HC-12), số dỡ-xếp lại."""
+        """Chỉ số của một cách xếp: thể tích, tải trọng; trọng tâm và tải trục làm số tham khảo (chỉ khi xe khai trục).
+        Review 3 không còn vùng điểm giao: `rehandling_count` luôn 0 (trường giữ cho hợp đồng với Java tới giai đoạn 6)."""
         vehicle_volume = float(vt.inner_l * vt.inner_w * vt.inner_h)
         cog_x, cog_y, cog_z = None, None, None
         front_axle_load, rear_axle_load = None, None
@@ -1245,7 +874,7 @@ class OptimizationClient:
                     )
 
 
-        if ConstraintEngine.review3() and front_axle_load is None:
+        if front_axle_load is None:
             # Review 3: trọng tâm và tải trục là chỉ số tham khảo, chỉ có số khi xe khai trục (spec mục 1).
             cog_x = cog_y = cog_z = None
 
@@ -1262,13 +891,13 @@ class OptimizationClient:
             cog_z=cog_z,
             front_axle_load=front_axle_load,
             rear_axle_load=rear_axle_load,
-            rehandling_count=rehandling_count,
+            rehandling_count=0,
         )
         return metrics
 
     @staticmethod
     def _stop_groups(problem: ProblemRequest):
-        """Kiện theo điểm giao, vùng điểm giao (StopZoneCalculator) và điểm giao của từng kiện."""
+        """(nhóm kiện cho bộ dựng EP, điểm giao của từng kiện). Không vùng theo điểm giao."""
         vt = problem.vehicle
         stops_dict: dict[Any, list[PackageData]] = {}
         if problem.stops:
@@ -1305,12 +934,11 @@ class OptimizationClient:
             for p in pkgs
         }
         # Review 3: xếp toàn thùng (LIFO theo stop_index), không cắt zone theo điểm giao. Một nhóm kiện cho cả thùng
-        # (khoá WHOLE_BAY_ID, cùng khung _whole_bay của bộ dựng); không có vùng theo điểm giao nào — zones rỗng, nên
-        # số dỡ-xếp lại (count_rehandling), S1 của J và mã lý do vùng (placement_facts) đều không có gì để đếm.
+        # (khoá WHOLE_BAY_ID, cùng khung _whole_bay của bộ dựng); không có vùng theo điểm giao nào.
         merged = [pkg for pkgs in stops_dict.values() for pkg in pkgs]
         merged.sort(key=lambda p: int(p.stop_index or 0), reverse=True)
         stops_dict = {WHOLE_BAY_ID: merged}
-        return stops_dict, StopZoneCalculationResponse(zones=[]), package_stop
+        return stops_dict, package_stop
 
     @staticmethod
     def _whole_bay(vt) -> ZoneData:
@@ -1328,64 +956,6 @@ class OptimizationClient:
             zone_length=inner_l,
             sequence=1,
         )
-
-    @staticmethod
-    def _rebalance_along_x(
-        placements: list[PlacementData],
-        packages_map: dict[str, PackageData],
-        vt,
-    ) -> Optional[list[PlacementData]]:
-        """Dời theo trục X, không xoay, không đổi Y/Z: khối kiện của từng điểm giao đi nguyên khối,
-        điểm giao muộn nhất sát vách trước, các khối nối liền nhau về phía cửa (giữ LIFO); rồi dời cả
-        hàng cho trọng tâm X gần giữa thùng nhất trong lòng thùng. Trả None khi có kiện ghim, khi các
-        khối chồng lên nhau theo X, hoặc khi một kiện sau khi dời không qua ConstraintEngine."""
-        if not placements or any(p.pinned for p in placements):
-            return None
-        groups: dict[int, list[PlacementData]] = {}
-        for p in placements:
-            pkg = packages_map.get(str(p.package_id))
-            if pkg is None:
-                return None
-            groups.setdefault(int(pkg.stop_index), []).append(p)
-
-        moved: list[PlacementData] = []
-        cursor = 0.0
-        previous_end = None
-        for stop_index in sorted(groups, reverse=True):
-            group = groups[stop_index]
-            start = min(p.x for p in group)
-            end = max(p.x + p.packed_l for p in group)
-            if previous_end is not None and start < previous_end - 1e-6:
-                return None
-            previous_end = end
-            shift = cursor - start
-            moved.extend(p.model_copy(update={"x": p.x + shift}) for p in group)
-            cursor += end - start
-
-        total_weight = sum(float(packages_map[str(p.package_id)].weight) for p in moved)
-        if total_weight <= 0:
-            return None
-        cog_x = sum(
-            float(packages_map[str(p.package_id)].weight) * (p.x + p.packed_l / 2.0) for p in moved
-        ) / total_weight
-        min_x = min(p.x for p in moved)
-        max_end = max(p.x + p.packed_l for p in moved)
-        dx = float(vt.inner_l) / 2.0 - cog_x
-        dx = max(-min_x, min(dx, float(vt.inner_l) - max_end))
-        moved = [p.model_copy(update={"x": round(p.x + dx, 4)}) for p in moved]
-
-        for p in moved:
-            others = [o for o in moved if o is not p]
-            context = {
-                "vehicle": vt,
-                "existing_placements": others,
-                "packages_map": packages_map,
-                "check_cog": False,
-                "check_axle": False,
-            }
-            if ConstraintEngine.check_all(p, context):
-                return None
-        return moved
 
     @staticmethod
     def _check_overlap(

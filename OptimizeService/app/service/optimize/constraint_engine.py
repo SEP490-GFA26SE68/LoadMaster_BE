@@ -1,12 +1,8 @@
 from __future__ import annotations
-import math
 from typing import Optional, List, Dict, Any, Union
 from app.dto.optimization.engine.problem_request import VehicleData, PackageData
 from app.dto.optimization.engine.engine_response import PlacementData
 from app.dto.optimization.engine.constraint_result import ConstraintResult
-from app.config.settings import settings
-from app.service.optimize.support_layers import support_layer_counts
-from app.constant.optimization import violation_codes as VC
 
 
 class _TopFaceIndex:
@@ -47,70 +43,13 @@ class ConstraintEngine:
       2. check_stacking — Tổng weight đặt lên <= max_stack_weight_kg
       3. check_support_area — Diện tích đáy tiếp xúc >= 70% (không overhang quá 30%)
       4. check_rotation_allowed — Nếu rotation_allowed=False thì chỉ dùng rotation_type=0
-      5. check_cog — Trọng tâm không lệch quá max_cog_offset_ratio theo cả X và Y
-      6. check_axle_load — Tải trục trước/sau không vượt giới hạn
-      7. check_all — Chạy tất cả constraints, trả về list violations
+      5. check_all — Chạy tất cả constraints, trả về list violations
+    Review 3: trọng tâm và tải trục không còn là luật cứng (chỉ là số tham khảo của phương án, tính ở nơi dựng chỉ số).
     """
 
     EPSILON = 1e-4
-    # H8: tỉ lệ đáy được đỡ khi kiện không khai ρ (spec mục 5; luật cũ HC-05 viết cứng số này).
+    # Tỉ lệ đáy được đỡ tối thiểu (Review 3, SPEC-XEP-HANG-REVIEW3: cố định 0,70 cho mọi kiện).
     DEFAULT_SUPPORT_RATIO = 0.70
-
-    # ------------------------------------------------------------------ luật vật lý mới (PHYSICS_RULES_V2)
-    @staticmethod
-    def physics_v2() -> bool:
-        """Cờ luật mới, đọc lúc kiểm (không lúc import) để bật / tắt được khi chạy và trong test."""
-        return bool(settings.PHYSICS_RULES_V2)
-
-    @staticmethod
-    def review3() -> bool:
-        """Cờ PACKING_REVIEW3 (luật cứng Review 3), đọc lúc kiểm như physics_v2()."""
-        return bool(getattr(settings, "PACKING_REVIEW3", False))
-
-    @classmethod
-    def v2_rules(cls) -> bool:
-        """Các luật V2 mà Review 3 định nghĩa lại (áp lực kg/m², tải sàn, ρ theo kiện, kiện bắt buộc, bỏ HC-08) chỉ áp
-        khi PHYSICS_RULES_V2 bật và PACKING_REVIEW3 tắt. Mã LIFO (LIFO_BLOCKED) vẫn theo physics_v2()."""
-        return cls.physics_v2() and not cls.review3()
-
-    @classmethod
-    def balance_rules(cls) -> bool:
-        """Trọng tâm (HC-11 / H11) và tải trục (HC-12) là điều kiện hợp lệ — không còn khi PACKING_REVIEW3 bật (chỉ là
-        số tham khảo, xe không khai trục vẫn tối ưu được)."""
-        return not cls.review3()
-
-    @classmethod
-    def support_ratio_for(cls, package: Optional[PackageData]) -> float:
-        """H8: ρ của kiện = hồ sơ kiện > loại kiện (đã gộp sẵn ở PackageData) > 0,70. Luật cũ và Review 3: luôn 0,70."""
-        if not cls.v2_rules() or package is None or package.min_support_ratio is None:
-            return cls.DEFAULT_SUPPORT_RATIO
-        return float(package.min_support_ratio)
-
-    @staticmethod
-    def top_load_capacity(package: PackageData) -> Optional[float]:
-        """
-        H7: σ — sức chịu nén mặt trên của kiện [kg/m²]. None = không nhận tải nào đặt lên.
-
-        Thứ tự: σ đã khai > dễ vỡ (σ = 0) > tải chồng cũ K [kg] đổi sang σ = K / A_top
-        (A_top = dài × rộng của kiện / 10⁴ m²). Đúng công thức chuyển dữ liệu của V55 (spec 8.2), nên bài chưa qua V55
-        (API, bộ đo) và dữ liệu đã chuyển ra cùng một σ. Không có số nào: không nhận tải — như HC-07 cũ khi trống,
-        và kiện đã có cảnh báo TOP_LOAD_CAPACITY_MISSING (M3). Không có σ mặc định ngầm (Q-D2).
-        """
-        if package.top_load_capacity_kg_m2 is not None:
-            return float(package.top_load_capacity_kg_m2)
-        if package.fragile:
-            return 0.0
-        if package.max_stack_weight_kg is not None and package.l > 0 and package.w > 0:
-            return float(package.max_stack_weight_kg) / (float(package.l) * float(package.w) / 1e4)
-        return None
-
-    @staticmethod
-    def cog_offset_limit_y(vehicle: VehicleData) -> float:
-        """H11: r_y của loại xe; trống thì dùng max_cog_offset_ratio cũ (mặc định 0,15 — giả định, spec mục 5)."""
-        if vehicle.max_cog_offset_ratio_y is not None:
-            return float(vehicle.max_cog_offset_ratio_y)
-        return float(vehicle.max_cog_offset_ratio)
-
 
     @staticmethod
     def obstacle_overlaps_bounds(obstacle, lower, upper):
@@ -137,12 +76,7 @@ class ConstraintEngine:
         return ConstraintResult.success()
 
     @classmethod
-    def check_fragility(cls, placement, existing_placements, packages):
-        from app.service.optimize.candidate_reuse import fragility_check
-        return fragility_check(cls, placement, existing_placements, packages)
-
-    @classmethod
-    def _check_fragility_uncached(
+    def check_fragility(
             cls,
             placement: PlacementData,
             existing_placements: List[PlacementData],
@@ -262,7 +196,6 @@ class ConstraintEngine:
             existing_placements: List[PlacementData],
             packages: Dict[str, PackageData],
             *, obstacles=None,
-            floor_load_capacity_kg_m2: Optional[float] = None,
     ) -> ConstraintResult:
         """
         HC-07: Stacking Load.
@@ -273,12 +206,7 @@ class ConstraintEngine:
         Nếu một kiện có nhiều kiện đỡ, phân phối
         tải theo tỷ lệ diện tích tiếp xúc.
 
-        Đơn vị: cm, kg.
-
-        Luật mới (PHYSICS_RULES_V2), cùng cách truyền tải:
-          H7   pⱼ = Fⱼ / A_c,j ≤ σⱼ — A_c,j là tổng diện tích tiếp xúc trên mặt trên của j [m²]
-               (STACK_PRESSURE_EXCEEDED). Thay so sánh kg của HC-07 và cờ dễ vỡ HC-08.
-          H10  kiện nằm sàn: (mᵢ + Fᵢ) / (lᵢwᵢ / 10⁴) ≤ q_sàn (FLOOR_LOAD_EXCEEDED); xe không khai q_sàn → không kiểm.
+        Đơn vị: cm, kg. Review 3: so kg với tải trên tối đa của kiện (không áp lực kg/m², không tải sàn, không số tầng).
         """
         import math
 
@@ -330,12 +258,7 @@ class ConstraintEngine:
 
             weights.append(float(pkg.weight))
 
-        # 2. Tải nhận từ phía trên, và diện tích mặt trên đang chịu tải (cm², cho H7).
-        # Review 3 bỏ luật số tầng (max_layers không còn đọc).
-        check_layers = not cls.review3() and any(
-            packages[str(p.package_id)].max_layers is not None for p in all_placements)
-        support_graph = [[] for _ in all_placements] if check_layers else None
-
+        # 2. Tải nhận từ phía trên, và diện tích mặt trên đang chịu tải (cm²). Review 3 bỏ luật số tầng.
         received_load = [0.0] * len(all_placements)
         loaded_top_area = [0.0] * len(all_placements)
 
@@ -429,8 +352,6 @@ class ConstraintEngine:
                         transmitted_load * area / total_contact_area
                 )
                 if bottom_idx is not None:
-                    if support_graph is not None:
-                        support_graph[top_idx].append((bottom_idx, area))
                     received_load[bottom_idx] += load_share
                     loaded_top_area[bottom_idx] += area
 
@@ -455,22 +376,7 @@ class ConstraintEngine:
                         f"exceeding per-package top load limit {limit:.3f} kg",
                     )
 
-        if support_graph is not None:
-            try:
-                layers = support_layer_counts(support_graph)
-            except ValueError:
-                return fail("INVALID_STACKING_DATA", "Cyclic package support graph")
-            for idx, p in enumerate(all_placements):
-                limit = packages[str(p.package_id)].max_layers
-                if limit is not None and layers[idx] > limit:
-                    return fail(VC.MAX_LAYERS_EXCEEDED,
-                                f"Package {p.package_id} supports {layers[idx]} layers, exceeding {limit}")
-
-        if cls.v2_rules():
-            return cls._check_pressure(all_placements, packages, weights, received_load, loaded_top_area,
-                                       floor_load_capacity_kg_m2)
-
-        # 4. Kiểm tra tải chồng trên từng kiện (luật cũ, và Review 3 — so kg kể cả khi PHYSICS_RULES_V2 bật).
+        # 4. Kiểm tra tải chồng trên từng kiện (so kg).
         for idx, p in enumerate(all_placements):
             pkg = packages[str(p.package_id)]
 
@@ -520,50 +426,6 @@ class ConstraintEngine:
         return ConstraintResult.success()
 
     @classmethod
-    def _check_pressure(cls, all_placements, packages, weights, received_load, loaded_top_area,
-                        floor_load_capacity_kg_m2) -> ConstraintResult:
-        """H7 + H10 từ tải đã truyền của check_stacking (đơn vị: kg, cm² → m², kg/m²)."""
-        def over(value: float, limit: float) -> bool:
-            return value > limit * (1 + 1e-9) + 1e-6
-
-        for idx, p in enumerate(all_placements):
-            load = received_load[idx]
-            if load <= cls.EPSILON:
-                continue
-            pkg = packages[str(p.package_id)]
-            sigma = cls.top_load_capacity(pkg)
-            if sigma is None:
-                return ConstraintResult.fail(
-                    VC.STACK_PRESSURE_EXCEEDED,
-                    f"H7: Package {p.package_id} has no top load capacity (σ) but receives {load:.3f} kg",
-                )
-            if not math.isfinite(sigma) or sigma < 0:
-                return ConstraintResult.fail("INVALID_STACKING_DATA", f"Invalid σ for package {p.package_id}")
-            contact_m2 = loaded_top_area[idx] / 1e4
-            pressure = load / contact_m2
-            if over(pressure, sigma):
-                return ConstraintResult.fail(
-                    VC.STACK_PRESSURE_EXCEEDED,
-                    f"H7: Package {p.package_id} carries {load:.3f} kg on {contact_m2:.4f} m² = "
-                    f"{pressure:.1f} kg/m², exceeding σ {sigma:.1f} kg/m²",
-                )
-
-        if floor_load_capacity_kg_m2 is not None:
-            q = float(floor_load_capacity_kg_m2)
-            for idx, p in enumerate(all_placements):
-                if float(p.z) > cls.EPSILON:
-                    continue
-                base_m2 = float(p.packed_l) * float(p.packed_w) / 1e4
-                pressure = (weights[idx] + received_load[idx]) / base_m2
-                if over(pressure, q):
-                    return ConstraintResult.fail(
-                        VC.FLOOR_LOAD_EXCEEDED,
-                        f"H10: Package {p.package_id} presses {pressure:.1f} kg/m² on the floor, "
-                        f"exceeding {q:.1f} kg/m²",
-                    )
-        return ConstraintResult.success()
-
-    @classmethod
     def check_support_area(
             cls,
             placement: PlacementData,
@@ -572,7 +434,7 @@ class ConstraintEngine:
             required_ratio: float = DEFAULT_SUPPORT_RATIO,
     ) -> ConstraintResult:
         """
-        HC-05: Support Area >= 70%. Luật mới (H8): ngưỡng = ρ của kiện (`support_ratio_for`).
+        HC-05: Support Area >= 70% (`required_ratio`, mặc định DEFAULT_SUPPORT_RATIO).
 
         Kiện trên sàn được xem là nâng đỡ 100%.
         Kiện nằm trên cao phải có >= 70% diện tích đáy
@@ -898,282 +760,6 @@ class ConstraintEngine:
             )
         return ConstraintResult.success()
 
-
-
-
-    @classmethod
-    def check_cog(
-        cls,
-        all_placements: List[PlacementData],
-        vehicle: VehicleData,
-        packages_map: Optional[Dict[str, PackageData]] = None,
-    ) -> ConstraintResult:
-        """
-        HC-11: Center of Gravity.
-
-        Kiểm tra trọng tâm hàng hóa theo X/Y.
-        Ngưỡng thử nghiệm: tối đa 15% kích thước thùng xe
-        tính từ tâm hình học mỗi trục.
-
-        Trọng tâm Z được tính nhưng chưa áp giới hạn.
-        """
-
-        if not all_placements:
-            return ConstraintResult.success()
-
-        # 1. Bắt buộc có dữ liệu kiện hàng.
-        if packages_map is None:
-            return ConstraintResult.fail(
-                violation_code="COG_PACKAGE_DATA_MISSING",
-                detail="HC-11: packages_map is required",
-            )
-
-    # 2. Kiểm tra kích thước thùng xe.
-        length = float(vehicle.inner_l)
-        width = float(vehicle.inner_w)
-
-        if length <= 0 or width <= 0:
-            return ConstraintResult.fail(
-                violation_code="COG_CONFIG_INVALID",
-                detail="HC-11: Vehicle length and width must be positive",
-            )
-
-        max_ratio = float(vehicle.max_cog_offset_ratio)
-
-        total_mass = 0.0
-        weighted_x = 0.0
-        weighted_y = 0.0
-        weighted_z = 0.0
-
-        # 3. Tính trọng tâm dựa trên khối lượng thực tế.
-        for placement in all_placements:
-            package = packages_map.get(str(placement.package_id))
-
-            if package is None:
-                return ConstraintResult.fail(
-                    violation_code="COG_PACKAGE_DATA_MISSING",
-                    detail=(
-                        f"HC-11: Package {placement.package_id} not found"
-                    ),
-                )
-
-            mass = float(package.weight)
-
-            if not math.isfinite(mass) or mass <= 0:
-                return ConstraintResult.fail(
-                    violation_code="COG_INVALID_WEIGHT",
-                    detail=(
-                        f"HC-11: Invalid weight for package "
-                        f"{placement.package_id}: {mass}"
-                    ),
-                )
-
-            center_x = float(placement.x) + float(placement.packed_l) / 2.0
-            center_y = float(placement.y) + float(placement.packed_w) / 2.0
-            center_z = float(placement.z) + float(placement.packed_h) / 2.0
-
-            total_mass += mass
-            weighted_x += mass * center_x
-            weighted_y += mass * center_y
-            weighted_z += mass * center_z
-
-        cog_x = weighted_x / total_mass
-        cog_y = weighted_y / total_mass
-        cog_z = weighted_z / total_mass
-
-        # 4. Kiểm tra độ lệch X/Y so với tâm thùng xe.
-        center_x = length / 2.0
-        center_y = width / 2.0
-
-        offset_ratio_x = abs(cog_x - center_x) / length
-        offset_ratio_y = abs(cog_y - center_y) / width
-
-        if cls.physics_v2():
-            # H11: chỉ trọng tâm ngang, |ȳ_G − W/2| ≤ r_y·W. Trọng tâm dọc do tải trục (HC-12 / H6) lo; xe không khai
-            # trục đã bị chặn ở kiểm đầu vào (AXLE_CONFIG_MISSING), nên không xe nào mất ràng buộc dọc.
-            limit_y = cls.cog_offset_limit_y(vehicle)
-            if offset_ratio_y > limit_y + cls.EPSILON:
-                return ConstraintResult.fail(
-                    violation_code="CENTER_OF_GRAVITY_OUT_OF_RANGE",
-                    detail=(
-                        f"H11: COG y {cog_y:.2f} cm is {offset_ratio_y:.2%} of the width off centre, "
-                        f"limit {limit_y:.0%}"
-                    ),
-                )
-            return ConstraintResult.success()
-
-        if (
-                offset_ratio_x > max_ratio + cls.EPSILON
-                or offset_ratio_y > max_ratio + cls.EPSILON
-        ):
-            return ConstraintResult.fail(
-                violation_code="CENTER_OF_GRAVITY_OUT_OF_RANGE",
-                detail=(
-                    f"HC-11: COG ({cog_x:.2f}, {cog_y:.2f}, "
-                    f"{cog_z:.2f}) exceeds the X/Y "
-                    f"offset limit of {max_ratio:.0%}. "
-                    f"X offset: {offset_ratio_x:.2%}, "
-                    f"Y offset: {offset_ratio_y:.2%}"
-                ),
-            )
-
-        return ConstraintResult.success()
-
-
-
-    @classmethod
-    def check_axle_load(
-        cls,
-        all_placements: List[PlacementData],
-        vehicle: VehicleData,
-        packages_map: Optional[Dict[str, PackageData]] = None,
-    ) -> ConstraintResult:
-        """
-        HC-12: Axle Load.
-
-        Mô hình cân bằng tĩnh xe hai trục.
-        Đơn vị tọa độ: cm.
-        Đơn vị tải trọng: kg.
-        """
-
-        required_fields = (
-            "front_axle_x",
-            "rear_axle_x",
-            "front_axle_limit_kg",
-            "rear_axle_limit_kg",
-            "empty_front_axle_load_kg",
-            "empty_rear_axle_load_kg",
-        )
-
-        # 1. Kiểm tra đầy đủ cấu hình xe.
-        for field_name in required_fields:
-            value = getattr(vehicle, field_name, None)
-
-            if value is None:
-                return ConstraintResult.fail(
-                    violation_code="AXLE_CONFIG_MISSING",
-                    detail=f"HC-12: Missing vehicle field {field_name}",
-                )
-
-            if not math.isfinite(float(value)):
-                return ConstraintResult.fail(
-                    violation_code="AXLE_CONFIG_INVALID",
-                    detail=f"HC-12: Invalid vehicle field {field_name}",
-                )
-
-        front_x = float(vehicle.front_axle_x)
-        rear_x = float(vehicle.rear_axle_x)
-
-        front_limit = float(vehicle.front_axle_limit_kg)
-        rear_limit = float(vehicle.rear_axle_limit_kg)
-
-        empty_front = float(vehicle.empty_front_axle_load_kg)
-        empty_rear = float(vehicle.empty_rear_axle_load_kg)
-
-        # 2. Kiểm tra cấu hình hợp lệ.
-        wheelbase = rear_x - front_x
-
-        if (
-            wheelbase <= 0
-            or front_limit <= 0
-            or rear_limit <= 0
-            or empty_front < 0
-            or empty_rear < 0
-        ):
-            return ConstraintResult.fail(
-                violation_code="AXLE_CONFIG_INVALID",
-                detail="HC-12: Invalid axle positions, limits or empty loads",
-            )
-
-        # 3. Bắt buộc có dữ liệu khối lượng hàng.
-        if all_placements and packages_map is None:
-            return ConstraintResult.fail(
-                violation_code="AXLE_PACKAGE_DATA_MISSING",
-                detail="HC-12: packages_map is required",
-            )
-
-        total_cargo_weight = 0.0
-        cargo_moment = 0.0
-
-        for placement in all_placements:
-            package = packages_map.get(str(placement.package_id))
-
-            if package is None:
-                return ConstraintResult.fail(
-                    violation_code="AXLE_PACKAGE_DATA_MISSING",
-                    detail=(
-                        f"HC-12: Package {placement.package_id} not found"
-                    ),
-                )
-
-            mass = float(package.weight)
-
-            if not math.isfinite(mass) or mass <= 0:
-                return ConstraintResult.fail(
-                    violation_code="AXLE_INVALID_WEIGHT",
-                    detail=(
-                        f"HC-12: Invalid weight for package "
-                        f"{placement.package_id}: {mass}"
-                    ),
-                )
-
-            cargo_center_x = (
-                float(placement.x)
-                + float(placement.packed_l) / 2.0
-            )
-
-            if not math.isfinite(cargo_center_x):
-                return ConstraintResult.fail(
-                    violation_code="AXLE_CONFIG_INVALID",
-                    detail="HC-12: Invalid cargo center coordinate",
-                )
-
-            total_cargo_weight += mass
-            cargo_moment += mass * (cargo_center_x - front_x)
-
-        # 4. Phân bố khối lượng hàng lên hai trục.
-        rear_cargo_load = cargo_moment / wheelbase
-        front_cargo_load = total_cargo_weight - rear_cargo_load
-
-        # 5. Cộng tải trục xe rỗng.
-        front_total = empty_front + front_cargo_load
-        rear_total = empty_rear + rear_cargo_load
-
-        # 6. Kiểm tra giới hạn tải trục.
-        if front_total > front_limit + cls.EPSILON:
-            return ConstraintResult.fail(
-                violation_code="AXLE_LOAD_EXCEEDED",
-                detail=(
-                    f"HC-12: Front axle load {front_total:.2f} kg "
-                    f"exceeds limit {front_limit:.2f} kg"
-                ),
-            )
-
-        if rear_total > rear_limit + cls.EPSILON:
-            return ConstraintResult.fail(
-                violation_code="AXLE_LOAD_EXCEEDED",
-                detail=(
-                    f"HC-12: Rear axle load {rear_total:.2f} kg "
-                    f"exceeds limit {rear_limit:.2f} kg"
-                ),
-            )
-
-        # 7. Phản lực âm biểu thị cấu hình có vấn đề
-        # hoặc xe có nguy cơ mất tiếp xúc tại một trục.
-        if (
-            front_total < -cls.EPSILON
-            or rear_total < -cls.EPSILON
-        ):
-            return ConstraintResult.fail(
-                violation_code="AXLE_LOAD_INVALID",
-                detail=(
-                    f"HC-12: Negative axle reaction. "
-                    f"Front={front_total:.2f} kg, "
-                    f"Rear={rear_total:.2f} kg"
-                ),
-            )
-
-        return ConstraintResult.success()
 
 
 
@@ -1684,12 +1270,9 @@ class ConstraintEngine:
             if not res_rot.passed:
                 violations.append(res_rot)
 
-        v2 = cls.v2_rules()   # Review 3 thắng V2: luật cũ ở đây (HC-08, tải chồng kg, không tải sàn)
-
-        # 2. Support area (H8: ρ theo kiện khi bật luật mới)
+        # 2. Support area (đỡ đáy ≥ 0,70)
         res_supp = cls.check_support_area(placement, existing_placements,
-                                          obstacles=vehicle.obstacles if vehicle else [],
-                                          required_ratio=cls.support_ratio_for(pkg))
+                                          obstacles=vehicle.obstacles if vehicle else [])
         if not res_supp.passed:
             violations.append(res_supp)
 
@@ -1705,34 +1288,19 @@ class ConstraintEngine:
             violations.append(res_stability)
 
 
-        # 3. Fragility (HC-08). Luật mới bỏ: dễ vỡ = σ 0, H7 lo.
-        if not v2:
-            res_frag = cls.check_fragility(placement, existing_placements, packages_map)
-            if not res_frag.passed:
-                violations.append(res_frag)
+        # 3. Fragility (HC-08: kiện dễ vỡ không nhận tải)
+        res_frag = cls.check_fragility(placement, existing_placements, packages_map)
+        if not res_frag.passed:
+            violations.append(res_frag)
 
-        # 4. Stacking weight (luật mới: H7 áp lực + H10 tải sàn)
+        # 4. Stacking weight (tải chồng so kg)
         res_stack = cls.check_stacking(
             placement, existing_placements, packages_map, obstacles=vehicle.obstacles if vehicle else [],
-            floor_load_capacity_kg_m2=vehicle.floor_load_capacity_kg_m2 if (v2 and vehicle is not None) else None,
         )
         if not res_stack.passed:
             violations.append(res_stack)
 
-        # 5. COG & Axle load with new placement added (enabled via context, e.g. for final full plan checks)
-        # Review 3: trọng tâm / tải trục không còn là điều kiện hợp lệ (balance_rules()).
-        if vehicle and context.get("check_cog", False) and cls.balance_rules():
-            all_placements = existing_placements + [placement]
-            res_cog = cls.check_cog(all_placements, vehicle, packages_map)
-            if not res_cog.passed:
-                violations.append(res_cog)
-
-        if vehicle and context.get("check_axle", False) and cls.balance_rules():
-            all_placements = existing_placements + [placement]
-            res_axle = cls.check_axle_load(all_placements, vehicle, packages_map)
-            if not res_axle.passed:
-                violations.append(res_axle)
-
+        # Review 3: trọng tâm / tải trục không còn là điều kiện hợp lệ (chỉ là số tham khảo của phương án).
         return violations
 
     @classmethod

@@ -59,7 +59,7 @@ def chuoi_gia(monkeypatch):
 
 
 def _job(monkeypatch):
-    chup.set_case_flags(monkeypatch, PRO, review3=True)
+    chup.set_case_flags(monkeypatch, PRO)
     return chup.run(PRO), len(bai(PRO[1], **PRO[2]).packages)
 
 
@@ -94,7 +94,7 @@ def test_buoc_don_nen_sau_chuoi_co_tran_thoi_gian(monkeypatch, chuoi_gia):
 
 def _chain_end(monkeypatch, ends) -> float:
     """Hạn mà chuỗi SA nhận khi ngân sách của gói dư: chỉ còn bị chặn bởi hạn của job."""
-    chup.set_case_flags(monkeypatch, PRO, review3=True)
+    chup.set_case_flags(monkeypatch, PRO)
     monkeypatch.setattr(settings, "R3_PRO_SEARCH_SEC", 1000.0)
     problem = bai(PRO[1], **PRO[2])
     client = OptimizationClient(engine_url="")

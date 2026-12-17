@@ -37,7 +37,6 @@ from app.constant.optimization.plan_algorithm import PlanAlgorithm
 from app.dto.optimization.engine.engine_response import EngineOptimizationResponse, PlacementData
 from app.dto.optimization.engine.problem_request import ProblemRequest
 from app.service.optimize import parallel_pool
-from app.service.optimize.constraint_engine import ConstraintEngine
 
 logger = logging.getLogger(__name__)
 
@@ -193,8 +192,8 @@ def build_layouts(problem: ProblemRequest, client, deadline: float) -> LmaiBuild
         return out
     from app.ml.lmai.problem import Problem
 
-    lm_problem = Problem.from_request(problem.model_dump(mode="json"), physics_v2=ConstraintEngine.physics_v2(),
-                                    review3=ConstraintEngine.review3())
+    # physics_v2=True: như lượt đo Review 3 của lmai (do_r3.py --luat r3); dưới review3 nó chỉ còn chọn mã LIFO_BLOCKED.
+    lm_problem = Problem.from_request(problem.model_dump(mode="json"), physics_v2=True, review3=True)
     out.lm_problem = lm_problem
     if time.monotonic() >= deadline:
         out.rejected["BUDGET"] = "TIME_LIMIT"

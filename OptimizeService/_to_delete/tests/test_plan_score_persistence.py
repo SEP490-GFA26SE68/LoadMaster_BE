@@ -47,7 +47,6 @@ def saved_plans(db, job):
 
 
 def test_flag_on_stores_score_profile_duplicate_and_reasons_for_every_candidate(db_session, sample_job, monkeypatch):
-    monkeypatch.setattr(settings, "PLAN_SCORE_J", True)
     result = OptimizationClient(engine_url=None).solve_candidates(problem())
 
     OptimizationResultPersistenceService().save(sample_job.job_uuid, result, db_session)
@@ -74,7 +73,6 @@ def test_flag_on_stores_score_profile_duplicate_and_reasons_for_every_candidate(
 
 
 def test_flag_off_leaves_the_new_columns_empty(db_session, sample_job, monkeypatch):
-    monkeypatch.setattr(settings, "PLAN_SCORE_J", False)
     result = OptimizationClient(engine_url=None).solve_candidates(problem())
 
     OptimizationResultPersistenceService().save(sample_job.job_uuid, result, db_session)

@@ -60,15 +60,16 @@ def chup(result) -> dict:
     return out
 
 
-# Các ca của test "cờ tắt: y như trước" (chụp trước khi sửa, tests/fixtures/review3_truoc.json):
+# Các ca chụp hành vi (tên giữ như ảnh chụp giai đoạn 1 — "v1" / "v2j" là cờ cũ lúc chụp, nay đã gỡ, nên không còn
+# cờ settings nào; phần tử thứ tư giữ chỗ cho cờ của ca):
 # (tên, hạt giống, tham số bai(), cờ settings, cách chạy: "candidates" = solve_candidates, "ep" = solve_in_process).
 CASES = [
     ("v1-basic-a", 11, {}, {}, "candidates"),
     ("v1-basic-b", 12, {"n": 22, "stops": 2}, {}, "candidates"),
     ("v1-ep", 13, {}, {}, "ep"),
-    ("v2j-basic", 14, {"extras": True}, {"PHYSICS_RULES_V2": True, "PLAN_SCORE_J": True}, "candidates"),
-    ("v2j-basic-b", 15, {"extras": True, "n": 20}, {"PHYSICS_RULES_V2": True, "PLAN_SCORE_J": True}, "candidates"),
-    ("v2-ep", 16, {"extras": True}, {"PHYSICS_RULES_V2": True}, "ep"),
+    ("v2j-basic", 14, {"extras": True}, {}, "candidates"),
+    ("v2j-basic-b", 15, {"extras": True, "n": 20}, {}, "candidates"),
+    ("v2-ep", 16, {"extras": True}, {}, "ep"),
     ("v1-khong-truc", 17, {"axles": False}, {}, "candidates"),
 ]
 
