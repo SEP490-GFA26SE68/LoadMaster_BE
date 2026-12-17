@@ -78,6 +78,11 @@ def is_valid(problem: Problem, pls: Sequence[Placement]) -> bool:
     return bool(pls) and not placement_violations(problem, pls) and final_checks(problem, pls).valid
 
 
+def stop_order(problem: Problem, pls: Sequence[Placement]) -> List[Placement]:
+    """Thứ tự bốc Review 3: kiện đỡ trước kiện nằm trên, điểm giao sau trước (cấp 1), rồi sâu → thấp → trái."""
+    return loading_order(list(pls), {p.id: p.stop_index for p in problem.packages})
+
+
 def _key(problem: Problem, pls: Sequence[Placement]) -> tuple:
     from .r3_plan import compare_key, view_of
     return compare_key(view_of(problem, pls, True))
@@ -201,9 +206,9 @@ def _round(problem: Problem, pls: List[Placement], frozen: set, deadline) -> Tup
 
 def compact(problem: Problem, pls: Sequence[Placement], deadline: Optional[float] = None,
             max_rounds: int = MAX_ROUNDS) -> Tuple[List[Placement], int]:
-    """Dồn nén (xem đầu file). Trả (phương án theo thứ tự bốc `loading_order`, tổng số lần dịch kiện). Không dịch được gì
+    """Dồn nén (xem đầu file). Trả (phương án theo thứ tự bốc `stop_order`, tổng số lần dịch kiện). Không dịch được gì
     thì trả nguyên danh sách vào."""
-    cur = loading_order(list(pls))
+    cur = stop_order(problem, pls)
     total = 0
     for _ in range(max_rounds):
         frozen: set = set()
@@ -218,7 +223,7 @@ def compact(problem: Problem, pls: Sequence[Placement], deadline: Optional[float
             new = None
         if new is None or moved == 0:
             break
-        new = loading_order(new)
+        new = stop_order(problem, new)
         if not is_valid(problem, new):
             break
         cur, total = new, total + moved
@@ -335,12 +340,12 @@ def _try_fill(problem: Problem, base: List[Placement], todo: Sequence[int], dead
             cache.clear()
         else:
             failed.add(sig)
-    return st.placements(), added
+    return stop_order(problem, st.placements()), added
 
 
 def fill(problem: Problem, pls: Sequence[Placement], deadline: Optional[float] = None) -> Tuple[List[Placement], int]:
     """Xếp nốt (xem đầu file). Trả (phương án, số kiện thêm được); không thêm được thì trả nguyên danh sách vào."""
-    base = loading_order(list(pls))
+    base = stop_order(problem, pls)
     placed = {p.package_id for p in base}
     todo = [i for i, p in enumerate(problem.packages) if p.id not in placed]
     todo.sort(key=lambda i: (-problem.packages[i].volume, problem.packages[i].id))

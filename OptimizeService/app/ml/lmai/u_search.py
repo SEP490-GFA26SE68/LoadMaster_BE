@@ -81,7 +81,7 @@ class Draft:
         pls = packer.state.placements() if not aborted else []
         if pls and packer.two_pass:
             from .load_order import loading_order
-            pls = loading_order(pls)
+            pls = loading_order(pls, {p.id: p.stop_index for p in problem.packages} if problem.review3 else None)
         self.pls = pls
 
     def j(self, profile) -> float:

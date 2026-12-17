@@ -73,7 +73,7 @@ class LumoUltimate:
         return [(s, sa.decode(problem, s, None, env)) for s in sols]
 
     def search(self, problem: Problem, profile, deadline: float, m9_starts: Sequence = (), seed: int = 1,
-               max_evals: Optional[int] = None, plan_pool=None):
+               max_evals: Optional[int] = None, plan_pool=None, tick=None):
         """Một chuỗi tìm kiếm cho một hồ sơ (mã hoặc PlanProfile). `m9_starts`: [(sa.Sol, PlanResult)] đã dựng — lấy
         cái tốt nhất theo hồ sơ làm điểm xuất phát đầu. Trả (PlanResult tốt nhất của chuỗi, LStats).
         Review 3: không kho (xem đầu file); `plan_pool` / `st.plans` như `u_lns.anneal`."""
@@ -86,7 +86,7 @@ class LumoUltimate:
             else:
                 pool, p_pool, more = (), 0.0, default_starts(problem)
             r, _, st = L.anneal(problem, None, deadline, seed=seed, orders=tuple(ORDERS), pool=pool, p_pool=p_pool,
-                                starts=first + more, max_evals=max_evals, plan_pool=plan_pool)
+                                starts=first + more, max_evals=max_evals, plan_pool=plan_pool, tick=tick)
             return r, st
         prof = PF.get(profile) if isinstance(profile, str) else profile
         first = [max(m9_starts, key=lambda x: sa.key_of(x[1], prof))[0]] if c["m9"] and m9_starts else []

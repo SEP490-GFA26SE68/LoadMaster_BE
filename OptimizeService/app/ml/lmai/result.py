@@ -82,7 +82,7 @@ def finish(problem: Problem, packer, name: str, seconds: float, deadline=None) -
     pls = st.placements()
     if getattr(packer, "two_pass", False) and pls:
         from .load_order import loading_order
-        pls = loading_order(pls)
+        pls = loading_order(pls, {p.id: p.stop_index for p in problem.packages} if problem.review3 else None)
     unplaced = [problem.packages[i].id for i in packer.unplaced] + [problem.packages[i].id for i in packer.buffer] + \
         [problem.packages[i].id for i in packer.queue]
     placed_ids = {p.package_id for p in pls}

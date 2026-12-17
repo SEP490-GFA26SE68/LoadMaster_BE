@@ -236,7 +236,7 @@ def anneal(problem: Problem, profile, deadline: float, starts: Sequence = (), se
            t0: float = T0, t_end: float = T_END, orders: Sequence[str] = (), p_suffix: float = 0.6, n_ckpt: int = 10,
            hook: Optional[Callable] = None, log: Optional[list] = None, on_best: Optional[Callable] = None,
            policy=None, pool: Sequence[Sol2] = (), p_pool: float = 0.0,
-           cut_log: Optional[list] = None, cut_policy=None, cut_cf: float = 0.0, plan_pool=None):
+           cut_log: Optional[list] = None, cut_policy=None, cut_cf: float = 0.0, plan_pool=None, tick=None):
     """SA với hai loại láng giềng. Trả (PlanResult, Segs, LStats). `pool` (thứ tự ưu tiên giảm dần) + p_pool: thỉnh thoảng
     lấy lời giải của kho (hoặc láng giềng của nó) thay cho láng giềng của lời giải hiện tại — U-A.
 
@@ -247,7 +247,8 @@ def anneal(problem: Problem, profile, deadline: float, starts: Sequence = (), se
     - `cut_cf` (0…1, cần `cut_log`): phần lần cắt được thử thêm ở MỌI ảnh chụp ứng viên với cùng công thức đột biến
       (nhãn đối chứng). Giờ của các lượt thử thêm không tính vào hạn của chuỗi.
 
-    Review 3: `profile` bị bỏ qua; `plan_pool` (None → tạo mới) giữ phương án, trả ở `st.plans`."""
+    Review 3: `profile` bị bỏ qua; `plan_pool` (None → tạo mới) giữ phương án, trả ở `st.plans`.
+    `tick(lấy_tốt_nhất, số_lượt)` (tuỳ chọn): như `sa.anneal` — gọi đầu mỗi vòng và một lần khi dừng."""
     from .u_search import offer
     r3 = bool(problem.review3)
     prof = None if r3 else (PF.get(profile) if isinstance(profile, str) else profile)
@@ -311,6 +312,8 @@ def anneal(problem: Problem, profile, deadline: float, starts: Sequence = (), se
     seen = {best.segs}
     stale = 0
     while budget_left() and stale < 200:
+        if tick is not None:
+            tick(lambda: best.draft.result(), st.evaluations)
         frac = min(1.0, (time.monotonic() - t_first) / span)
         temp = t0 * (t_end / t0) ** frac
         ck = None
@@ -391,6 +394,8 @@ def anneal(problem: Problem, profile, deadline: float, starts: Sequence = (), se
             st.trace.append((st.evaluations, best_key))
             if on_best is not None:
                 on_best(pl, k)
+    if tick is not None:
+        tick(lambda: best.draft.result(), st.evaluations)
     st.best_key = best_key
     st.seconds = time.monotonic() - t_start
     res = best.draft.result()

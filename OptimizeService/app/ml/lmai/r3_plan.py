@@ -508,12 +508,41 @@ ALGOS = ("ep-dblf", "h4", "sa", "lumo-u")
 
 
 @dataclass
+class CurvePoint:
+    """Một mốc của đường cong theo thời gian (`solve(curve=…)`): trạng thái của chuỗi tìm kiếm lúc `t` giây sau khi chuỗi
+    bắt đầu (sau phần dựng). `best`: phương án tốt nhất của chuỗi lúc đó (thô, chưa qua bước 4.4; None khi chuỗi chưa có
+    phương án nào); `kept`: các `PlanView` bộ giữ đang giữ lúc đó (gồm cả các bản dựng M9); `evaluations`: số lượt đã giải
+    mã. Một lượt chạy `search_sec` = 32 cho kết quả ở 1, 2, 4, …, 32 giây."""
+    t: float
+    best: Any
+    kept: List[Any]
+    evaluations: int
+
+
+@dataclass
 class Solution:
     plans: List[Dict[str, Any]]          # tối đa ba: {name, complete, valid, source, result (PlanResult), metrics}
     best: Any                            # PlanResult tốt nhất theo khoá so sánh (kể cả thiếu kiện); None khi không dựng gì
     unfit: List[Dict[str, Any]]          # `unfit_reasons` khi phương án tốt nhất thiếu kiện (rỗng khi xếp đủ)
     built: List[Tuple[str, Any, float]]  # (nhãn, PlanResult, giây) của mọi lượt dựng + phương án tốt nhất của chuỗi
     stats: Dict[str, Any] = field(default_factory=dict)
+    curve: List[CurvePoint] = field(default_factory=list)
+
+
+TIM_DON_ENV = "LMAI_TIM_DON"     # bước 4.5: phương án tốt nhất của chuỗi tìm kiếm qua bước 4.4 (`improve_result`)
+TIM_DON_DEFAULT = True           # bật 17/12/2026: Pro (SA 8 s) +0,35 điểm xếp đủ [+0,04; +0,66] trên 1.439 bài rb-r3-dev
+TIM_DON_SEC = 2.0                # trần của bước này, chạy SAU chuỗi (mọi bài có lợi khi đo cần ≤ 0,32 s)
+
+
+def _tim_don_on() -> bool:
+    v = os.environ.get(TIM_DON_ENV)
+    return TIM_DON_DEFAULT if v is None or v.strip() == "" else v.strip() not in ("0", "false", "False")
+
+
+def chain_improve_on() -> bool:
+    """Công tắc `LMAI_TIM_DON` (phương án của chuỗi tìm kiếm qua bước 4.4, tối đa `TIM_DON_SEC` giây sau chuỗi) — lối đọc
+    công khai cho backend (chừa `TIM_DON_SEC` sau hạn của chuỗi khi bật)."""
+    return _tim_don_on()
 
 
 def improve_plan(problem, placements: Sequence, compact: Optional[bool] = None, fill: Optional[bool] = None,
@@ -562,8 +591,46 @@ def build_m9(problem, with_center: bool = True) -> List[Tuple[str, Any, float]]:
     return out
 
 
+def _build(problem, algo: str, build_deadline: Optional[float]):
+    """Các lượt dựng của job (`solve`), mỗi lượt trong `deadline.budget(build_deadline)`: lượt hết giờ giữa chừng bị bỏ
+    (không có phương án dở). Trả (built, tên lượt bị bỏ)."""
+    import time
+    import numpy as np
+    from .deadline import BudgetExpired, budget
+    from .env import EnvConfig
+    from .heuristics import ep_center, ep_dblf
+    from .teacher import _rollout, presets
+    jobs = []
+    if algo in ("ep-dblf", "sa", "lumo-u"):
+        jobs.append(("EP-DBLF", lambda: ep_dblf(problem)))
+    if algo in ("sa", "lumo-u"):
+        jobs.append(("EP-trong-tam", lambda: ep_center(problem)))
+    if algo in ("h4", "sa", "lumo-u"):
+        for k, w in enumerate(presets(problem)):
+            jobs.append((f"H4-{k}", lambda w=w: _rollout(problem, EnvConfig(), w, 0.0, np.random.default_rng(0)).result))
+    out, skipped = [], []
+    for name, fn in jobs:
+        if build_deadline is not None and time.monotonic() >= build_deadline:
+            skipped.append(name)
+            continue
+        t0 = time.perf_counter()
+        try:
+            if build_deadline is None:
+                res = fn()
+            else:
+                with budget(build_deadline):
+                    res = fn()
+        except BudgetExpired:
+            skipped.append(name)
+            continue
+        out.append((name, res, time.perf_counter() - t0))
+    return out, skipped
+
+
 def solve(problem, algo: str, deadline: Optional[float] = None, max_evals: Optional[int] = None, seed: int = 1,
-          metrics: bool = True, plan_pool: Optional[PlanPool] = None, search_sec: Optional[float] = None) -> Solution:
+          metrics: bool = True, plan_pool: Optional[PlanPool] = None, search_sec: Optional[float] = None,
+          build_deadline: Optional[float] = None, built=None, curve: Sequence[float] = (),
+          improve_chain: Optional[bool] = None) -> Solution:
     """Một job Review 3 (`problem.review3` phải bật):
 
     - "ep-dblf" (gói Basic): một lượt EP-DBLF → đúng một phương án;
@@ -572,8 +639,20 @@ def solve(problem, algo: str, deadline: Optional[float] = None, max_evals: Optio
       + phương án EP-DBLF, PRESET_J);
     - "lumo-u" (Ultimate): M9 + MỘT chuỗi `LumoUltimate.search` không kho (bộ xuất phát mặc định).
     Tìm kiếm dừng ở min(`deadline` (time.monotonic()), lúc bắt đầu chuỗi + `search_sec`) hoặc sau `max_evals` lượt
-    (tất định). Mọi phương án dựng / gặp trên
-    đường vào một `PlanPool`; cuối job `select_plans` chọn tối đa ba (đã gắn tên + `plan_metrics`)."""
+    (tất định). Mọi phương án dựng / gặp trên đường vào một `PlanPool`; cuối job `select_plans` chọn tối đa ba (đã gắn
+    tên + `plan_metrics`).
+
+    Bước 4.5 (tham số mới, đều tuỳ chọn — lời gọi cũ không đổi):
+    - `build_deadline` (time.monotonic()): hạn của phần dựng; lượt dựng chưa xong lúc hạn bị bỏ (`stats["build_skipped"]`),
+      bước 4.4 của các bản dựng cũng dừng ở hạn này.
+    - `built`: các bản dựng M9 nơi gọi đã có (danh sách (nhãn, PlanResult, giây) như `build_m9`, hoặc dict nhãn →
+      PlanResult), THÔ (chưa qua bước 4.4); nhãn như `build_m9`: "EP-DBLF", "EP-trong-tam", "H4-0"… Có thì không dựng lại;
+      `solve` vẫn áp bước 4.4 và lấy điểm xuất phát của chuỗi từ chúng (thiếu nhãn nào thì thiếu điểm xuất phát đó).
+    - `curve`: các mốc (giây kể từ lúc chuỗi bắt đầu) → `Solution.curve` (`CurvePoint`). Mốc sau lúc chuỗi dừng vì hết
+      hạn thì không có; chuỗi tự dừng trước (hết láng giềng mới / `max_evals`) thì mọi mốc còn lại là kết quả cuối.
+    - `improve_chain` (None → công tắc `LMAI_TIM_DON`): phương án tốt nhất của chuỗi qua bước 4.4 trước khi chọn, thêm vào
+      bộ giữ với nhãn "<chuỗi>+4.4". Chạy SAU khi chuỗi dừng, tối đa `TIM_DON_SEC` giây (nơi gọi chừa phần này sau hạn
+      của chuỗi)."""
     import time
     if not getattr(problem, "review3", False):
         raise ValueError("r3_plan.solve chỉ chạy dưới Review 3 (problem.review3)")
@@ -583,30 +662,33 @@ def solve(problem, algo: str, deadline: Optional[float] = None, max_evals: Optio
         raise ValueError("tìm kiếm cần deadline hoặc max_evals")
     pool = plan_pool if plan_pool is not None else PlanPool()
     t0 = time.perf_counter()
-    if algo == "ep-dblf":
-        from .heuristics import ep_dblf
-        res = ep_dblf(problem)
-        built = [("EP-DBLF", res, time.perf_counter() - t0)]
-    elif algo == "h4":
-        built = [b for b in build_m9(problem) if b[0].startswith("H4-")]
+    if built is not None:
+        rows = [(n, r, 0.0) for n, r in built.items()] if isinstance(built, dict) else [tuple(b) for b in built]
+        use = {"ep-dblf": lambda n: n == "EP-DBLF", "h4": lambda n: n.startswith("H4-")}.get(algo, lambda n: True)
+        built = [(n, r, float(sec)) for n, r, sec in rows if r is not None and use(n)]
+        skipped: List[str] = []
+        prebuilt = True
     else:
-        built = build_m9(problem)
+        built, skipped = _build(problem, algo, build_deadline)
+        prebuilt = False
     raw = {n: r for n, r, _ in built}                  # điểm xuất phát của chuỗi tìm kiếm: phương án đúng như bộ dựng ra
     c_on, f_on = _improve_switches()
-    if c_on or f_on:                                    # bước 4.4: dồn nén / xếp nốt từng lượt dựng
+    if (c_on or f_on) and built:                        # bước 4.4: dồn nén / xếp nốt từng lượt dựng
         from .r3_compact import job_sec
         t_imp = time.perf_counter()
         dl_imp = time.monotonic() + job_sec()           # trần chung của job; lượt tốt nhất (theo khoá) làm trước
         if deadline is not None:
             dl_imp = min(dl_imp, deadline)
+        if build_deadline is not None:
+            dl_imp = min(dl_imp, build_deadline)
         rank = sorted(range(len(built)), key=lambda i: (compare_key(view_of_result(built[i][1])), i))
         done = list(built)
         for i in rank:
             if time.monotonic() >= dl_imp:
                 break
-            n, r, sec = built[i]
+            n, r, sec_i = built[i]
             r2, st_i = improve_result(r, c_on, f_on, dl_imp)
-            done[i] = (n, r2, sec + st_i["giay"])
+            done[i] = (n, r2, sec_i + st_i["giay"])
         built = done
         imp_sec = round(time.perf_counter() - t_imp, 3)
     else:
@@ -615,33 +697,63 @@ def solve(problem, algo: str, deadline: Optional[float] = None, max_evals: Optio
     label = {"ep-dblf": "EP-DBLF", "h4": "H4", "sa": "SA", "lumo-u": "LUMO-U"}[algo]   # phương án gặp trong chuỗi
     for _, r, _ in built:
         pool_add_result(pool, r)
-    stats: Dict[str, Any] = {"build_sec": round(time.perf_counter() - t0, 3)}
+    stats: Dict[str, Any] = {"build_sec": round(time.perf_counter() - t0, 3), "prebuilt": prebuilt,
+                             "build_skipped": skipped}
     if imp_sec is not None:
         stats["improve_sec"] = imp_sec
-    if algo in ("sa", "lumo-u"):
+    points: List[CurvePoint] = []
+    if algo in ("sa", "lumo-u") and raw:
         from .sa import PRESET_DBLF, PRESET_J, Sol, anneal
         from .teacher import presets
         m9 = raw
         ws = presets(problem)
-        starts = [(Sol.of(ws[k]), m9[f"H4-{k}"]) for k in range(len(ws))]
-        starts.append((Sol.of(PRESET_DBLF, buf=1, rot=21), m9["EP-DBLF"]))
-        dl = deadline if deadline is not None else time.monotonic() + 1e9
+        starts = [(Sol.of(ws[k]), m9[f"H4-{k}"]) for k in range(len(ws)) if f"H4-{k}" in m9]
+        if "EP-DBLF" in m9:
+            starts.append((Sol.of(PRESET_DBLF, buf=1, rot=21), m9["EP-DBLF"]))
+        tim_don = _tim_don_on() if improve_chain is None else bool(improve_chain)
+        c_mono = time.monotonic()                        # gốc của đường cong = gốc của `search_sec`
+        dl = deadline if deadline is not None else c_mono + 1e9
         if search_sec is not None:
-            dl = min(dl, time.monotonic() + search_sec)
+            dl = min(dl, c_mono + search_sec)
         stats["chain_sec_budget"] = round(max(0.0, dl - time.monotonic()), 3) if max_evals is None else None
+        marks = sorted(float(m) for m in curve)
+        prev = [c_mono, None, pool.kept(), 0]
+
+        def tick(get_best, evals):
+            now = time.monotonic()
+            while len(points) < len(marks) and c_mono + marks[len(points)] < now:
+                points.append(CurvePoint(marks[len(points)], prev[1], prev[2], prev[3]))
+            prev[:] = [now, get_best(), pool.kept(), evals]
+        tk = tick if marks else None
         c0 = time.perf_counter()
         if algo == "sa":
             best, _, st = anneal(problem, None, dl, starts=starts + [(Sol.of(PRESET_J), None)], seed=seed,
-                                 max_evals=max_evals, plan_pool=pool)
+                                 max_evals=max_evals, plan_pool=pool, tick=tk)
         else:
             from .lumo_ultimate import LumoUltimate
             kho = os.environ.get("LMAI_R3_KHO")   # đường dẫn kho lời giải: chỉ để đo có kho / không kho (bước 4.7)
             lu = LumoUltimate.load(kho, {"r3_kho": True}) if kho else LumoUltimate([], [])
-            best, st = lu.search(problem, None, dl, starts, seed=seed, max_evals=max_evals, plan_pool=pool)
+            best, st = lu.search(problem, None, dl, starts, seed=seed, max_evals=max_evals, plan_pool=pool, tick=tk)
+        search_end = time.perf_counter()
+        if marks:
+            stopped_early = max_evals is not None or time.monotonic() < dl - 1e-3
+            if best is not None and (prev[1] is None or prev[1] is not best):
+                prev[1] = best
+            while len(points) < len(marks) and (stopped_early or c_mono + marks[len(points)] <= time.monotonic()):
+                points.append(CurvePoint(marks[len(points)], prev[1], prev[2], prev[3]))
         if best is not None:
             labels.setdefault(id(best), label)
-            built.append((label, best, time.perf_counter() - c0))
-        stats.update(search_sec=round(time.perf_counter() - c0, 3), evaluations=st.evaluations)
+            built.append((label, best, search_end - c0))
+            if tim_don and (c_on or f_on):
+                dl_c = time.monotonic() + TIM_DON_SEC
+                t_c = time.perf_counter()
+                b2, _ = improve_result(best, c_on, f_on, dl_c)
+                stats["chain_improve_sec"] = round(time.perf_counter() - t_c, 3)
+                if b2 is not best:
+                    labels.setdefault(id(b2), label + "+4.4")
+                    built.append((label + "+4.4", b2, time.perf_counter() - c0))
+                    pool_add_result(pool, b2)
+        stats.update(search_sec=round(search_end - c0, 3), evaluations=st.evaluations)
     stats.update(pool_added=pool.added, pool_complete=pool.complete_added)
     chosen = pool.select()
     best_view = pool.best()
@@ -654,4 +766,4 @@ def solve(problem, algo: str, deadline: Optional[float] = None, max_evals: Optio
     best = best_view.data if best_view is not None else None
     unfit = [] if (best_view is not None and best_view.complete) else unfit_reasons(problem)
     stats["seconds"] = round(time.perf_counter() - t0, 3)
-    return Solution(plans, best, unfit, built, stats)
+    return Solution(plans, best, unfit, built, stats, points)
