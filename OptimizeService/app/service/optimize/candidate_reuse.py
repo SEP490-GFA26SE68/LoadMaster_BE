@@ -39,7 +39,7 @@ def constraints():
     from app.service.optimize.constraint_engine import ConstraintEngine as CE
     from app.service.optimize.unload_feasibility_validator import UnloadFeasibilityValidator as UV
     from app.ml.lmai import validate
-    return (CE.physics_v2(), CE.EPSILON, CE.DEFAULT_SUPPORT_RATIO,
+    return (CE.physics_v2(), CE.review3(), CE.EPSILON, CE.DEFAULT_SUPPORT_RATIO,
             UV.EPSILON, UV.MAX_SEARCH_STATES, validate.EPS)
 
 
@@ -445,7 +445,7 @@ def service_valid(problem, placements, deadline, ctx=None):
             invalid = validate_plan(placements, problem.vehicle, packages, deadline)
         finally:
             _canonical_snapshot.reset(token)
-        if not invalid and ConstraintEngine.physics_v2() and must_load_missing(problem, placements):
+        if not invalid and ConstraintEngine.v2_rules() and must_load_missing(problem, placements):
             invalid = ['MUST_LOAD_UNPLACED']
         return not invalid
     with use_context(ctx):

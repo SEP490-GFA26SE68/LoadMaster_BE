@@ -189,8 +189,19 @@ class Problem:
     # Luật ràng buộc dùng để dựng / chấm bài này (= cờ PHYSICS_RULES_V2 của backend). Không gửi cho service: backend dùng
     # cờ của nó — khi so với backend phải đặt cờ backend cùng giá trị (tests/test_parity_v2.py).
     physics_v2: bool = False
+    # Luật cứng Review 3 (= cờ PACKING_REVIEW3 của backend; KE-HOACH-CODE-LAI-REVIEW3 mục 7). Bật thì thắng physics_v2 ở
+    # những luật nó định nghĩa lại: trọng tâm / tải trục chỉ là số tham khảo (không vào `valid`, xe không khai trục vẫn
+    # xếp được), tải chồng so kg, đỡ đáy 0,70, bỏ áp lực kg/m², tải sàn, số tầng, kiện bắt buộc. Mã LIFO vẫn theo
+    # physics_v2. Không gửi cho service — khi so với backend phải bật cờ backend cùng giá trị (tests/test_parity_r3.py).
+    review3: bool = False
     # Kiện ghim (U7, Lumo-U): vị trí cố định, có mặt từ đầu, bộ dựng xếp phần còn lại quanh chúng. Rỗng = như cũ.
     pinned: List["Placement"] = field(default_factory=list)
+
+    @property
+    def v2_rules(self) -> bool:
+        """Các luật V2 mà Review 3 định nghĩa lại (H7 áp lực, H10 tải sàn, H8 ρ theo kiện, H13 kiện bắt buộc, bỏ HC-08):
+        chỉ khi physics_v2 bật và review3 tắt — như `ConstraintEngine.v2_rules()` của backend."""
+        return bool(self.physics_v2) and not bool(self.review3)
 
     @property
     def cargo_volume(self) -> float:
@@ -203,7 +214,7 @@ class Problem:
 
     # ---- chuyển đổi với JSON của OptimizeService ----
     @staticmethod
-    def from_request(d: dict, physics_v2: bool = False) -> "Problem":
+    def from_request(d: dict, physics_v2: bool = False, review3: bool = False) -> "Problem":
         v = d["vehicle"]
         veh = Vehicle(**{k: v.get(k) for k in Vehicle.__dataclass_fields__
                          if k in v and k not in ("door_declared", "obstacles")})
@@ -233,7 +244,7 @@ class Problem:
                 for p in d["packages"]]
         stops = [Stop(id=str(s["id"]), sequence=int(s["sequence"])) for s in d.get("stops", [])]
         return Problem(veh, pkgs, stops, d.get("objective", "MAX_VOLUME_UTIL"), int(d.get("time_limit_sec", 60)), d.get("seed"),
-                       physics_v2=bool(physics_v2), pinned=_pinned(d.get("pinned") or [], pkgs))
+                       physics_v2=bool(physics_v2), review3=bool(review3), pinned=_pinned(d.get("pinned") or [], pkgs))
 
     def to_request(self) -> dict:
         v = asdict(self.vehicle)

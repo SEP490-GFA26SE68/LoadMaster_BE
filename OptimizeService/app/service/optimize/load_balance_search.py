@@ -53,7 +53,8 @@ def validate_plan(placements, vehicle, packages_map, deadline, *, balance=True, 
         })
         if violations:
             return list(dict.fromkeys(v.violation_code for v in violations))
-    if balance and placements:
+    # Review 3 (PACKING_REVIEW3): trọng tâm / tải trục chỉ là số tham khảo, không chặn phương án.
+    if balance and placements and ConstraintEngine.balance_rules():
         for check in (ConstraintEngine.check_cog, ConstraintEngine.check_axle_load):
             if time.monotonic() >= deadline:
                 return ["OPTIMIZATION_TIME_LIMIT_REACHED"]
@@ -126,6 +127,22 @@ class LoadBalanceSearch:
             return False
         self.last_violations = []
         cog = center_of_mass(placements, self.packages)
+        if not ConstraintEngine.balance_rules():
+            # Review 3: không xếp hạng theo độ lệch trọng tâm (target_interval cần đủ thông số trục — xe không khai trục
+            # vẫn chạy được). Hạng: số kiện, thể tích (hoặc khoá J khi bật PLAN_SCORE_J).
+            rank = (len(placements), sum(p.packed_l * p.packed_w * p.packed_h for p in placements))
+            from app.service.optimize import review3_plans
+            if review3_plans.active():
+                # Review 3 (mục 9): cùng khoá so sánh với bốn thuật toán (r3_plan.compare_key).
+                rank = review3_plans.search_key(self.problem, placements)
+            elif plan_score.enabled():
+                if self.profile is None:
+                    self.profile = plan_score.resolve_profile(self.problem.plan_profile)
+                rank = tuple(plan_score.selection_key(self.problem, placements, self.profile))
+            if self.best_rank is None or rank > self.best_rank:
+                self.best_plan = [p.model_copy(deep=True) for p in placements]
+                self.best_rank, self.best_cog = rank, cog
+            return True
         lo, hi = self.target_interval(placements)
         target = min(max(self.vehicle.inner_l / 2, lo), hi)
         error = ((cog[0] - target) / self.vehicle.inner_l) ** 2
@@ -137,7 +154,7 @@ class LoadBalanceSearch:
             if self.profile is None:
                 self.profile = plan_score.resolve_profile(self.problem.plan_profile)
             rank = (*plan_score.selection_key(self.problem, placements, self.profile), -error)
-        if ConstraintEngine.physics_v2():
+        if ConstraintEngine.v2_rules():
             # H13: không đổi kiện bắt buộc lấy kiện khác — số kiện must_load được xếp đứng đầu hạng.
             rank = (sum(1 for p in placements if self.packages[str(p.package_id)].must_load), *rank)
         if self.best_rank is None or rank > self.best_rank:
@@ -154,10 +171,13 @@ class LoadBalanceSearch:
             return ["DOOR_CONFIG_MISSING"]
         if any(not math.isfinite(float(value)) or value <= 0 for value in (v.door_w, v.door_h)):
             return ["DOOR_CONFIG_INVALID"]
-        axle = ConstraintEngine.check_axle_load([], v, self.packages)
-        # Cargo on an overhang can unload one axle. Only configuration errors are decidable before placing cargo.
-        if not axle.passed and axle.violation_code in {"AXLE_CONFIG_MISSING", "AXLE_CONFIG_INVALID"}:
-            return [axle.violation_code]
+        # Review 3: tải trục không còn là luật cứng → xe không khai (hoặc khai sai) trục vẫn tối ưu được, chỉ không có
+        # số tải trục. Lọt cửa vẫn là luật cứng (DOOR_CONFIG_* ở trên giữ nguyên).
+        if ConstraintEngine.balance_rules():
+            axle = ConstraintEngine.check_axle_load([], v, self.packages)
+            # Cargo on an overhang can unload one axle. Only configuration errors are decidable before placing cargo.
+            if not axle.passed and axle.violation_code in {"AXLE_CONFIG_MISSING", "AXLE_CONFIG_INVALID"}:
+                return [axle.violation_code]
         for package in self.problem.packages:
             if any(not math.isfinite(float(value)) or value <= 0
                    for value in (package.l, package.w, package.h, package.weight)):
@@ -192,6 +212,11 @@ class LoadBalanceSearch:
         if initial_valid and len(initial) == len(self.packages):
             self._log("initial plan already satisfies all hard constraints", [])
             return initial
+        if not ConstraintEngine.balance_rules():
+            # Review 3: bước "sửa cân bằng" (dời cả khối về trọng tâm đích, xếp lại theo trọng tâm) không còn mục đích —
+            # chỉ trả phương án ban đầu nếu nó hợp lệ (kể cả thiếu kiện), không thì rỗng.
+            self._log("balance repair disabled (PACKING_REVIEW3)", [] if self.best_plan else initial_codes)
+            return self.best_plan_copy()
         if bounded:
             # Own share of the job for the search itself (starts after the initial check); pass deadline still applies.
             budget = max(float(self.problem.time_limit_sec or 60), 1) * float(settings.LOAD_BALANCE_BUDGET_RATIO)

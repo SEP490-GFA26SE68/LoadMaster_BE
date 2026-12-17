@@ -136,6 +136,9 @@ def _best(indexes: list[int], key, deadline=None) -> int:
 
 def _must_load_ids(problem, result: EngineOptimizationResponse) -> set[str]:
     """Mã các kiện bắt buộc (must_load) mà cách xếp này đã đặt — phương án thay thế không được bỏ kiện nào trong số đó."""
+    from app.service.optimize.constraint_engine import ConstraintEngine
+    if ConstraintEngine.review3():   # Review 3 (PACKING_REVIEW3) bỏ luật kiện bắt buộc
+        return set()
     must = {str(p.id) for p in getattr(problem, "packages", None) or [] if getattr(p, "must_load", False)}
     return must & {str(p.package_id) for p in result.placements or []}
 
@@ -363,7 +366,13 @@ def pick_candidates(layouts, vehicle, problem=None, deadline=None, incumbent=Non
 
     Return either a complete refined A/B/C result or a complete incumbent. A
     timed-out scoring/matching stage never publishes partially updated metadata.
+
+    Review 3 (cờ PACKING_REVIEW3): không A/B/C theo thể tích / trục / dỡ-xếp lại / J — mọi lần gọi đi qua
+    `review3_plans.candidates` (tối đa ba phương án theo `r3_plan.select_plans`).
     """
+    from app.service.optimize import review3_plans
+    if review3_plans.active() and problem is not None and layouts:
+        return review3_plans.candidates(problem, layouts)
     deadline = selection_deadline(problem, deadline)
     fallback = incumbent if incumbent is not None else _incumbent(layouts, problem)
     try:
