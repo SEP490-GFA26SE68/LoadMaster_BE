@@ -458,4 +458,68 @@ class LoadPlanReadRepositoryTest {
     private static List<String> fieldNames(JsonNode node) {
         return List.copyOf(node.propertyNames());
     }
+    // ---- Review 3 giai đoạn 5, lớp 3: xe nhỏ hơn cũng chở hết hàng ------------------------------------------------------
+
+    private static final String SMALLER = "{\"code\": \"SMALLER_VEHICLE_FITS\", \"package_ids\": [], \"vehicle_id\": \"12\","
+            + " \"placed\": 30, \"total\": 30}";
+
+    /** Dòng job cho truy vấn trạng thái, dòng xe (hoặc không có) cho truy vấn tên xe nhỏ hơn. */
+    @SuppressWarnings("unchecked")
+    private void jobAndVehicle(ResultSet job, ResultSet vehicle) {
+        when(jdbc.query(anyString(), anyMap(), any(RowMapper.class))).thenAnswer(invocation -> {
+            String sql = invocation.getArgument(0);
+            RowMapper<Object> mapper = invocation.getArgument(2);
+            if (sql.contains("FROM vehicles v")) {
+                Map<String, Object> params = invocation.getArgument(1);
+                assertThat(params).containsEntry("jobId", 42L).containsEntry("vehicleId", 12L);
+                return vehicle == null ? List.of() : List.of(mapper.mapRow(vehicle, 0));
+            }
+            return List.of(mapper.mapRow(job, 0));
+        });
+    }
+
+    @Test
+    void smallerVehicleEntryIsItsOwnFieldAndNeverADataWarning() throws SQLException {
+        ResultSet job = mock(ResultSet.class);
+        when(job.getLong("id")).thenReturn(42L);
+        when(job.getString("data_warnings")).thenReturn(
+                "[{\"code\": \"PACKAGE_TYPE_MISSING\", \"package_ids\": [\"4\"]}, " + SMALLER + "]");
+        ResultSet vehicle = mock(ResultSet.class);
+        when(vehicle.getString("name")).thenReturn("Xe 2 tấn");
+        when(vehicle.getString("license_plate")).thenReturn("51C-012.34");
+        jobAndVehicle(job, vehicle);
+
+        assertThat(repository.findJobStatus(42L)).hasValueSatisfying(status -> {
+            assertThat(status.getDataWarnings())
+                    .containsExactly(new DataWarningResponse("PACKAGE_TYPE_MISSING", List.of("4")));
+            assertThat(status.getSmallerVehicle()).isEqualTo(new fu.se184491.loadmaster_be.dto.response.optimization
+                    .SmallerVehicleResponse("12", "Xe 2 tấn", "51C-012.34", 30, 30));
+        });
+    }
+
+    @Test
+    void smallerVehicleOfAnotherCompanyOrDeletedIsDropped() throws SQLException {
+        ResultSet job = mock(ResultSet.class);
+        when(job.getLong("id")).thenReturn(42L);
+        when(job.getString("data_warnings")).thenReturn("[" + SMALLER + "]");
+        jobAndVehicle(job, null);
+
+        assertThat(repository.findJobStatus(42L)).hasValueSatisfying(status -> {
+            assertThat(status.getSmallerVehicle()).isNull();
+            assertThat(status.getDataWarnings()).isEmpty();
+        });
+    }
+
+    @Test
+    void smallerVehicleEntryParsing() {
+        assertThat(LoadPlanReadRepository.smallerVehicle(
+                "[{\"code\": \"SMALLER_VEHICLE_FITS\", \"vehicleId\": 7, \"placed\": 5, \"total\": 5}]"))
+                .isEqualTo(new fu.se184491.loadmaster_be.dto.response.optimization
+                        .SmallerVehicleResponse("7", null, null, 5, 5));
+        assertThat(LoadPlanReadRepository.smallerVehicle(
+                "[{\"code\": \"SMALLER_VEHICLE_FITS\", \"vehicle_id\": \"x1\"}]")).isNull();
+        assertThat(LoadPlanReadRepository.smallerVehicle("[{\"code\": \"PACKAGE_TYPE_MISSING\"}]")).isNull();
+        assertThat(LoadPlanReadRepository.smallerVehicle("{not json")).isNull();
+        assertThat(LoadPlanReadRepository.smallerVehicle(null)).isNull();
+    }
 }
