@@ -104,7 +104,9 @@ class VehicleSuggestionServiceTest {
         assertThat(shortOne.selectable()).isFalse();
         assertThat(shortOne.reasons()).containsExactly(new Reason("PACKING_SHORT", Map.of("placed", 4, "total", 6)));
         Item cannot = response.vehicles().stream().filter(i -> i.vehicle().vehicleId() == 1L).findFirst().orElseThrow();
-        assertThat(cannot.reasons()).containsExactly(new Reason("PACKING_SHORT", Map.of("placed", 0, "total", 6)));
+        // "Chắc chắn không vừa" có mã riêng: chưa xếp thử nên không có "xếp được 0/6".
+        assertThat(cannot.reasons()).containsExactly(new Reason("PACKING_CANNOT_FIT", Map.of()));
+        assertThat(cannot.placed()).isNull();
         Item busyOne = response.vehicles().get(4);
         assertThat(busyOne.reasons()).extracting(Reason::code).containsExactly("VEHICLE_BUSY");
         assertThat(busyOne.placed()).isNull();
@@ -262,6 +264,28 @@ class VehicleSuggestionServiceTest {
                 .containsEntry("vehicle_ids", List.of(1L)).doesNotContainKey("trip_id");
         assertThat(response.verdict()).isEqualTo("RECOMMENDED");
         assertThat(response.recommendedVehicleId()).isEqualTo("1");
+    }
+
+    @Test
+    void packingCheckIsSkippedWhileTwoOthersAreRunning() {
+        // Mỗi lời gọi xếp thử giữ một kết nối DB (open-in-view) tới 20 s, pool chỉ 5: lời gọi thứ ba không chờ mà rơi về lớp 1.
+        ReflectionTestUtils.setField(service, "packingReview3", true);
+        java.util.concurrent.Semaphore slots =
+                (java.util.concurrent.Semaphore) ReflectionTestUtils.getField(service, "packingSlots");
+        assertThat(slots.tryAcquire(2)).isTrue();
+        try {
+            VehicleSuggestionsResponse response = service.forRequirements(101L, List.of(20L));
+
+            verify(suggestClient, never()).suggest(any());
+            assertThat(response.packingChecked()).isFalse();
+            assertThat(response.verdict()).isEqualTo("UNCHECKED");
+            assertThat(item(response, 1).selectable()).isTrue();
+        } finally {
+            slots.release(2);
+        }
+        when(suggestClient.suggest(any())).thenReturn(Optional.of(List.of(new Row(1, "FULL", 2, 2))));
+        assertThat(service.forRequirements(101L, List.of(20L)).packingChecked()).isTrue();
+        assertThat(slots.availablePermits()).isEqualTo(2);
     }
 
     @Test

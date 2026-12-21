@@ -43,6 +43,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.Semaphore;
 
 /**
  * Gợi ý xe (Review 3 giai đoạn 5, _fix/r3/gd5/thiet-ke.md G1–G6, G12, mục 4.1) — thay {@code TripVehicleSuggestionService}
@@ -63,6 +64,12 @@ public class VehicleSuggestionService {
 
     private static final List<TripStatus> BUSY = List.of(TripStatus.LOADING, TripStatus.IN_TRANSIT);
 
+    /**
+     * Số lời gọi xếp thử chạy cùng lúc. Với open-in-view, mỗi lời gọi giữ một kết nối DB của request tới khi OptimizeService
+     * trả lời (tối đa 20 s), mà pool chỉ có 5: lời gọi thứ ba không chờ, rơi về lớp 1 ({@code packingChecked = false}).
+     */
+    static final int MAX_CONCURRENT_PACKING_CHECKS = 2;
+
     private final TripRepository tripRepository;
     private final VehicleRepository vehicleRepository;
     private final DeliveryRequirementRepository deliveryRequirementRepository;
@@ -76,6 +83,8 @@ public class VehicleSuggestionService {
 
     @Value(PackingReview3.FLAG)
     private boolean packingReview3;
+
+    private final Semaphore packingSlots = new Semaphore(MAX_CONCURRENT_PACKING_CHECKS);
 
     /** Một xe sau phần đọc DB: lý do không rảnh ({@code availability}) và lý do lớp 1 ({@code layer1}). */
     public record Candidate(long vehicleId, TripVehicleConfigResponse config, String status, boolean current,
@@ -211,14 +220,21 @@ public class VehicleSuggestionService {
                 request.put("requirement_ids", prepared.requirementIds());
             }
             request.put("vehicle_ids", ids);
-            rows = suggestClient.suggest(request);
+            if (packingSlots.tryAcquire()) {
+                try {
+                    rows = suggestClient.suggest(request);
+                } finally {
+                    packingSlots.release();
+                }
+            }
         }
         return compose(prepared.cargo(), prepared.candidates(), rows);
     }
 
     /**
      * Ghép lớp 1 với kết quả lớp 2 (thuần). {@code rows} rỗng = chưa xếp thử (cờ tắt, OptimizeService lỗi): chỉ lớp 1.
-     * Python "chắc chắn không vừa" (CANNOT_FIT — ví dụ vật cản làm thể tích dùng được nhỏ hơn) tính như trượt lớp 1.
+     * Python "chắc chắn không vừa" (CANNOT_FIT — ví dụ vật cản làm thể tích dùng được nhỏ hơn) tính như trượt lớp 1, với mã
+     * riêng {@code PACKING_CANNOT_FIT} (chưa xếp thử nên không có số kiện xếp được).
      */
     public static VehicleSuggestionsResponse compose(Cargo cargo, List<Candidate> candidates, Optional<List<Row>> rows) {
         boolean checked = rows.isPresent();
@@ -256,8 +272,8 @@ public class VehicleSuggestionService {
                         items.add(new Item(c.config(), c.status(), c.current(), "SHORT", true, placed, total, List.of()));
                     }
                 }
-                case "CANNOT_FIT" -> items.add(new Item(c.config(), c.status(), c.current(), "EXCLUDED", false, 0,
-                        total, List.of(packingShort(0, total))));
+                case "CANNOT_FIT" -> items.add(new Item(c.config(), c.status(), c.current(), "EXCLUDED", false, null,
+                        total, List.of(new Reason("PACKING_CANNOT_FIT", Map.of()))));
                 default -> {
                     anyPassing = true;
                     items.add(new Item(c.config(), c.status(), c.current(), "NOT_TRIED", true, null, total, List.of()));
