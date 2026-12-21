@@ -46,6 +46,26 @@ public final class VehicleCargoFit {
     }
 
     /**
+     * Ném {@code VEHICLE_CANNOT_CARRY_CARGO} khi xe trượt lớp 1: thông điệp là câu của lỗi đầu tiên, trường {@code errors}
+     * của phong bì là {@code {"issues": [{code, params}]}} (cùng dạng {@code reasons} của gợi ý xe — Review 3 giai đoạn 5).
+     */
+    public static void requireCarries(VehicleType type, List<CargoPackage> packages, boolean axleBlocking) {
+        List<Issue> found = issues(type, packages, axleBlocking);
+        if (!found.isEmpty()) {
+            throw cannotCarry(found);
+        }
+    }
+
+    public static fu.se184491.loadmaster_be.exception.AppException cannotCarry(List<Issue> found) {
+        var ex = new fu.se184491.loadmaster_be.exception.AppException(
+                fu.se184491.loadmaster_be.exception.ErrorCode.VEHICLE_CANNOT_CARRY_CARGO, found.get(0).message());
+        ex.setDetails(Map.of("issues", found.stream()
+                .map(issue -> Map.<String, Object>of("code", issue.code(), "params", issue.params()))
+                .toList()));
+        return ex;
+    }
+
+    /**
      * Như {@link #issues(VehicleType, List)}; {@code axleBlocking = false} (cờ Review 3: tải trục chỉ còn là số tham khảo)
      * thì không có {@code AXLE_CAPACITY_EXCEEDED}, xe không bị loại vì tải trục.
      */

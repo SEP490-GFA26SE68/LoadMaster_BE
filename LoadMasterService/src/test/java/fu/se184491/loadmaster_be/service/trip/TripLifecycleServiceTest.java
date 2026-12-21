@@ -46,6 +46,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.time.LocalDateTime;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -353,6 +354,23 @@ class TripLifecycleServiceTest {
                 () -> service.updateTrip(10L, new TripUpdateRequest(null, null, 4L, null, null, null)));
 
         assertEquals(ErrorCode.VEHICLE_CANNOT_CARRY_CARGO, error.getErrorCode());
+        verify(loadPlanRepository, never()).markStaleByTripId(any());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void vehicleChangeRejectionCarriesTheIssuesInErrors() {
+        // Review 3 giai đoạn 5 (mục 4.3): cùng mã lỗi, thêm errors.issues để màn nói đúng lý do.
+        ReflectionTestUtils.setField(service, "packingReview3", true);
+        when(vehicleRepository.findById(4L)).thenReturn(Optional.of(vehicle(4L, 500, 600, 240, 240)));
+        when(tripPackageResolver.packagesOfTrip(10L)).thenReturn(List.of(box("PK-1", 120, 80, 60, 300), box("PK-2", 120, 80, 60, 300)));
+
+        AppException error = assertThrows(AppException.class,
+                () -> service.updateTrip(10L, new TripUpdateRequest(null, null, 4L, null, null, null)));
+
+        assertEquals(ErrorCode.VEHICLE_CANNOT_CARRY_CARGO, error.getErrorCode());
+        List<Map<String, Object>> issues = (List<Map<String, Object>>) ((Map<String, Object>) error.getDetails()).get("issues");
+        assertEquals("CARGO_WEIGHT_EXCEEDED", issues.get(0).get("code"));
         verify(loadPlanRepository, never()).markStaleByTripId(any());
     }
 

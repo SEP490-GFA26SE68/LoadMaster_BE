@@ -13,11 +13,12 @@ import fu.se184491.loadmaster_be.dto.response.trip.TripResponse;
 import fu.se184491.loadmaster_be.dto.response.trip.TripStopResponse;
 import fu.se184491.loadmaster_be.dto.response.trip.TripVehicleConfigResponse;
 import fu.se184491.loadmaster_be.dto.response.trip.TripVehicleChoicesResponse;
-import fu.se184491.loadmaster_be.dto.response.trip.TripVehicleSuggestionResponse;
+import fu.se184491.loadmaster_be.dto.request.trip.VehicleSuggestionRequest;
+import fu.se184491.loadmaster_be.dto.response.trip.VehicleSuggestionsResponse;
 import fu.se184491.loadmaster_be.service.trip.TripLifecycleService;
 import fu.se184491.loadmaster_be.service.trip.TripService;
 import fu.se184491.loadmaster_be.service.trip.TripVehicleChoiceService;
-import fu.se184491.loadmaster_be.service.trip.TripVehicleSuggestionService;
+import fu.se184491.loadmaster_be.service.trip.VehicleSuggestionService;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -45,7 +46,7 @@ public class TripController {
     private final TripService tripService;
     private final TripLifecycleService tripLifecycleService;
     private final TripVehicleChoiceService tripVehicleChoiceService;
-    private final TripVehicleSuggestionService tripVehicleSuggestionService;
+    private final VehicleSuggestionService vehicleSuggestionService;
 
     /**
      * Tạo chuyến mới.
@@ -227,11 +228,24 @@ public class TripController {
                 "Lấy danh sách xe cho chuyến hàng thành công", tripVehicleChoiceService.choices(id)));
     }
 
+    /**
+     * Gợi ý xe cho chuyến Nháp / Đã lập kế hoạch (Review 3 giai đoạn 5): xe rảnh ở kho xuất phát, lớp 1 (chở được tổng
+     * hàng) và — khi cờ PACKING_REVIEW3 bật — lớp 2 (xếp thử ở OptimizeService). Xe hiện tại có {@code current = true}.
+     */
     @GetMapping("/{id}/vehicle-suggestions")
     @PreAuthorize("hasRole('DISPATCHER')")
-    public ResponseEntity<ApiResponse<TripVehicleSuggestionResponse>> getVehicleSuggestions(@PathVariable Long id) {
+    public ResponseEntity<ApiResponse<VehicleSuggestionsResponse>> getVehicleSuggestions(@PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.success(
-                "Gợi ý loại xe cho chuyến hàng thành công", tripVehicleSuggestionService.suggest(id)));
+                "Gợi ý xe cho chuyến hàng thành công", vehicleSuggestionService.forTrip(id)));
+    }
+
+    /** Gợi ý xe trước khi có chuyến (Review 3 giai đoạn 5): kho xuất phát + các yêu cầu giao theo thứ tự giao. */
+    @PostMapping("/vehicle-suggestions")
+    @PreAuthorize("hasRole('DISPATCHER')")
+    public ResponseEntity<ApiResponse<VehicleSuggestionsResponse>> suggestVehicles(
+            @RequestBody VehicleSuggestionRequest request) {
+        return ResponseEntity.ok(ApiResponse.success("Gợi ý xe thành công",
+                vehicleSuggestionService.forRequirements(request.originWarehouseId(), request.requirementIds())));
     }
 
     /**
