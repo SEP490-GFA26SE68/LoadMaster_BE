@@ -77,7 +77,7 @@ def pinned_set_issues(problem: ProblemRequest) -> list[PinnedIssue]:
         key = str(placement.package_id)
         others = placements[:index] + placements[index + 1:]
         below = placements[:index]
-        v2 = ConstraintEngine.physics_v2()  # luật mới: ρ theo kiện (H8), bỏ HC-08, có tải sàn (H10)
+        v2 = ConstraintEngine.v2_rules()  # luật mới: ρ theo kiện (H8), bỏ HC-08, có tải sàn (H10); Review 3 thắng V2
         checks = [
             ConstraintEngine.check_boundary(placement, vehicle),
             ConstraintEngine.check_non_overlap(placement, others),
@@ -93,7 +93,7 @@ def pinned_set_issues(problem: ProblemRequest) -> list[PinnedIssue]:
         for result in checks:
             if not result.passed:
                 issues.append(PinnedIssue(key, result.violation_code or "PINNED_INVALID"))
-    if placements:
+    if placements and ConstraintEngine.balance_rules():   # Review 3: tải trục chỉ là số tham khảo
         axle = ConstraintEngine.check_axle_load(placements, vehicle, packages)
         # Xe chưa khai trục thì không kiểm tải trục (như lúc xếp)
         if not axle.passed and axle.violation_code == "AXLE_LOAD_EXCEEDED":

@@ -93,14 +93,15 @@ def test_tc_f11_02_lifo_rehandling_has_the_heaviest_weight_in_every_profile():
 
 
 def test_tc_f11_03_weights_are_configurable_per_run():
-    """TC-F11-03: a run can override weights (PlanProfileRequest). With w_S1 = 2.0 on the swapped layout:
+    """TC-F11-03: a run can override weights (PlanProfileRequest). With w_S4 = 2.0 on the swapped layout (S1 is 0
+    since stop zones were removed — Review 3, 16/12/2026):
 
-    J = 100·(0.625 − 2.0·1 − 0.05·0.25) = 100·(−1.3875) = −138.75. Unknown component codes are refused.
+    J = 100·(0.625 − 2.0·0.25) = 12.5. Unknown component codes are refused.
     """
-    problem, a, b = two_stop_problem(PlanProfileRequest(code="default", weights={"S1": 2.0}))
+    problem, a, b = two_stop_problem(PlanProfileRequest(code="default", weights={"S4": 2.0}))
     profile = PS.resolve_profile(problem.plan_profile)
-    assert dict(zip(PS.COMPONENTS, profile.weights))["S1"] == 2.0
-    assert PS.score(problem, [at(a, 0), at(b, 300)]).j == pytest.approx(-138.75)
+    assert dict(zip(PS.COMPONENTS, profile.weights))["S4"] == 2.0
+    assert PS.score(problem, [at(a, 0), at(b, 300)]).j == pytest.approx(12.5)
     with pytest.raises(ValueError):
         PS.resolve_profile(PlanProfileRequest(code="default", weights={"S9": 1.0}))
 

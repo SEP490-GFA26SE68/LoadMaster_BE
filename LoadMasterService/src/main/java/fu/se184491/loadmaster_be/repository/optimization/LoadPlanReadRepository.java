@@ -7,6 +7,7 @@ import fu.se184491.loadmaster_be.dto.response.optimization.DataWarningResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobProgressResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobStatusResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.PlacementDetailResponse;
+import fu.se184491.loadmaster_be.dto.response.optimization.SmallerVehicleResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.UnplacedPackageResponse;
 import fu.se184491.loadmaster_be.service.optimization.manual.ManualLayoutValidator;
 import lombok.RequiredArgsConstructor;
@@ -155,13 +156,34 @@ public class LoadPlanReadRepository {
                             .pinnedCount(rs.getInt("pinned_count"))
                             .failureCode(rs.getString("failure_code"))
                             .creditStatus(rs.getString("credit_status"))
-                            .dataWarnings(dataWarnings(rs))
+                            .dataWarnings(dataWarnings(rs.getString("data_warnings")))
+                            .smallerVehicle(smallerVehicle(rs.getString("data_warnings")))
                             .elapsedMs(nullableLong(rs, "elapsed_ms"))
                             .progress(progress(rs))
                             .rerun(rs.getBoolean("rerun"))
                             .build();
                 });
-        return rows.stream().findFirst();
+        Optional<OptimizationJobStatusResponse> status = rows.stream().findFirst();
+        status.ifPresent(found -> found.setSmallerVehicle(named(jobId, found.getSmallerVehicle())));
+        return status;
+    }
+
+    /** Thêm tên, biển số của xe nhỏ hơn; xe không còn hay không cùng công ty với chuyến của job → bỏ gợi ý. */
+    private SmallerVehicleResponse named(Long jobId, SmallerVehicleResponse smaller) {
+        if (smaller == null) {
+            return null;
+        }
+        List<SmallerVehicleResponse> rows = jdbc.query("""
+                        SELECT v.name, v.license_plate
+                        FROM vehicles v
+                        JOIN optimization_jobs j ON j.id = :jobId
+                        JOIN trips t ON t.id = j.trip_id
+                        WHERE v.id = :vehicleId AND v.company_id = t.company_id
+                        """,
+                Map.of("jobId", jobId, "vehicleId", Long.valueOf(smaller.vehicleId())),
+                (rs, i) -> new SmallerVehicleResponse(smaller.vehicleId(), rs.getString("name"),
+                        rs.getString("license_plate"), smaller.placed(), smaller.total()));
+        return rows.stream().findFirst().orElse(null);
     }
 
     public List<LoadPlanDetailResponse> findPlansByJob(Long jobId) {
@@ -307,9 +329,11 @@ public class LoadPlanReadRepository {
         return rs.wasNull() ? null : value;
     }
 
+    /** Mã của mục lớp 3 trong data_warnings: gợi ý xe, không phải cảnh báo dữ liệu nên không vào dataWarnings. */
+    static final String SMALLER_VEHICLE_FITS = "SMALLER_VEHICLE_FITS";
+
     /** Cảnh báo dữ liệu do OptimizeService ghi: [{"code": "...", "package_ids": ["..."]}]. Trống / hỏng → []. */
-    private static List<DataWarningResponse> dataWarnings(ResultSet rs) throws SQLException {
-        String raw = rs.getString("data_warnings");
+    static List<DataWarningResponse> dataWarnings(String raw) {
         if (raw == null || raw.isBlank()) {
             return List.of();
         }
@@ -320,7 +344,8 @@ public class LoadPlanReadRepository {
             }
             List<DataWarningResponse> warnings = new ArrayList<>();
             for (JsonNode item : node) {
-                if (item == null || !item.hasNonNull("code") || !item.get("code").isTextual()) {
+                if (item == null || !item.hasNonNull("code") || !item.get("code").isTextual()
+                        || SMALLER_VEHICLE_FITS.equals(item.get("code").asText())) {
                     continue;
                 }
                 List<String> ids = new ArrayList<>();
@@ -334,6 +359,40 @@ public class LoadPlanReadRepository {
         } catch (Exception ignored) {
             return List.of();
         }
+    }
+
+    /**
+     * Mục lớp 3 do OptimizeService ghi vào data_warnings: {"code": "SMALLER_VEHICLE_FITS", "vehicle_id": "12", "placed": 30,
+     * "total": 30} (nhận cả vehicleId). Không có, hỏng hay mã xe không phải số → null; tên xe điền sau.
+     */
+    static SmallerVehicleResponse smallerVehicle(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            JsonNode node = JSON.readTree(raw);
+            if (node == null || !node.isArray()) {
+                return null;
+            }
+            for (JsonNode item : node) {
+                if (item == null || !item.hasNonNull("code") || !SMALLER_VEHICLE_FITS.equals(item.get("code").asText())) {
+                    continue;
+                }
+                JsonNode id = item.hasNonNull("vehicle_id") ? item.get("vehicle_id") : item.get("vehicleId");
+                if (id == null || !id.asText().matches("[1-9][0-9]{0,17}")) {
+                    return null;
+                }
+                return new SmallerVehicleResponse(id.asText(), null, null, count(item, "placed"), count(item, "total"));
+            }
+            return null;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static Integer count(JsonNode item, String key) {
+        JsonNode value = item.get(key);
+        return value != null && value.canConvertToInt() && value.isIntegralNumber() ? value.asInt() : null;
     }
 
     private static final Set<String> PROGRESS_STAGES = Set.of("BUILDING", "IMPROVING", "SELECTING", "SAVING");

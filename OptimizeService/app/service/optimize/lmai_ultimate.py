@@ -70,9 +70,10 @@ def get_model():
 def _starts(built):
     """Cách xếp M9 đã dựng dưới dạng (lời giải sa.Sol, PlanResult) — như lmai_sa."""
     from app.ml.lmai.sa import PRESET_DBLF, Sol
-    from app.ml.lmai.teacher import PRESETS
+    from app.ml.lmai.teacher import presets
 
-    out = [(Sol.of(PRESETS[int(name[-1])]), res) for name, res in built.lm_results.items() if name.startswith("H4-")]
+    ws = presets(built.lm_problem)   # đúng bộ trọng số đã dựng các cách H4 này (Review 3: PRESETS_R3, bước 4.2)
+    out = [(Sol.of(ws[int(name[-1])]), res) for name, res in built.lm_results.items() if name.startswith("H4-")]
     dblf = built.lm_results.get("EP-DBLF")
     if dblf is not None:
         out.append((Sol.of(PRESET_DBLF, buf=1, rot=21), dblf))
@@ -143,16 +144,29 @@ def _search_parallel(model, lm_problem, codes, starts, chains_end: float, per_ca
     return chains, len(sent) - len(got) - len(failed), len(got)
 
 
+def run_review3_chain(problem, client, built, deadline: float, max_evals: Optional[int] = None):
+    """Review 3 (cờ PACKING_REVIEW3, KE-HOACH-CODE-LAI-REVIEW3 mục 4, 9): MỘT chuỗi Lumo Ultimate mỗi job theo khoá so
+    sánh của `r3_plan`, KHÔNG nạp kho lời giải (`LumoUltimate([], [])`, bộ xuất phát mặc định), tối đa
+    R3_ULTIMATE_SEARCH_SEC và không quá `deadline` (trừ phần giữ cho bước kiểm và bước dồn nén sau chuỗi). Xem
+    `review3_plans.run_chain`."""
+    from app.service.optimize.review3_plans import run_chain
+
+    return run_chain(problem, client, built, deadline, "lumo-u", max_evals=max_evals)
+
+
 def run_lumo_ultimate(problem, client, built, deadline: float, max_evals: Optional[int] = None):
     """`built`: LmaiBuild của M9. Trả MetaResult (layouts mã LUMO_ULTIMATE, tried, evaluations).
 
     Cờ OPTIMIZATION_PARALLEL_WORKERS > 0: các chuỗi chạy cùng lúc ở tiến trình phụ (`_search_parallel`), kết quả như
     chạy lần lượt; 0: lần lượt như trước. `max_evals` (chỉ cho test): mỗi chuỗi dừng sau từng ấy lượt thay vì theo giờ →
-    kết quả tất định, so được hai cách chạy."""
+    kết quả tất định, so được hai cách chạy. Cờ PACKING_REVIEW3 bật: `run_review3_chain`."""
     from app.ml.lmai.sa import key_of
+    from app.service.optimize.constraint_engine import ConstraintEngine
     from app.service.optimize.lmai_builder import _to_placements, signature
     from app.service.optimize.metaheuristic import MetaResult
 
+    if ConstraintEngine.review3():
+        return run_review3_chain(problem, client, built, deadline, max_evals=max_evals)
     out = MetaResult()
     if built is None or built.lm_problem is None or not plan_score.enabled():
         return out

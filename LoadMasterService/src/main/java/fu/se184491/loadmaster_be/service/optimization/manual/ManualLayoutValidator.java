@@ -148,6 +148,15 @@ public final class ManualLayoutValidator {
      */
     public static ErrorCode firstViolation(Space space, List<Box> before, List<Box> after, Set<Long> edited,
                                            AxleConfig axles) {
+        return firstViolation(space, before, after, edited, axles, true);
+    }
+
+    /**
+     * Như {@link #firstViolation(Space, List, List, Set, AxleConfig)}; {@code axleBlocking = false} (cờ Review 3) thì tải
+     * trục không chặn bản chỉnh — nơi gọi vẫn tính và lưu tải trục bằng {@link #axleLoads}.
+     */
+    public static ErrorCode firstViolation(Space space, List<Box> before, List<Box> after, Set<Long> edited,
+                                           AxleConfig axles, boolean axleBlocking) {
         List<Box> moved = after.stream().filter(box -> edited.contains(box.id())).toList();
         for (Box box : moved) {
             if (outOfBounds(box, space)) {
@@ -173,6 +182,9 @@ public final class ManualLayoutValidator {
             if (affected.contains(box.id()) && supportRatio(box, after, space.obstacles()) < MIN_SUPPORT_RATIO - 1e-6) {
                 return ErrorCode.MANUAL_EDIT_UNSUPPORTED;
             }
+        }
+        if (!axleBlocking) {
+            return null;
         }
         AxleLoads loads = axleLoads(after, axles);
         if (loads != null && (loads.frontKg() > axles.frontLimitKg() + EPSILON

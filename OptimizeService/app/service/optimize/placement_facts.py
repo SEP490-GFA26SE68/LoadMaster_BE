@@ -68,7 +68,13 @@ def annotate_placements(problem, placements: list[PlacementData]) -> list[Placem
 
     vt = problem.vehicle
     pk = {str(p.id): p for p in problem.packages}
-    _, zone_res, package_stop = OptimizationClient._stop_groups(problem)
+    # Review 3 (cờ PACKING_REVIEW3, mục 9): không vùng điểm giao → không mã ZONE_STOP_n / OUT_OF_ZONE_NO_SPACE; bỏ luật
+    # kiện bắt buộc → không MUST_LOAD; bỏ áp lực kg/m² → không pⱼ, σⱼ (tải đè theo kg nằm ở chỉ số của phương án).
+    review3 = ConstraintEngine.review3()
+    zones, package_stop = [], {}
+    if not review3:
+        _, zone_res, package_stop = OptimizationClient._stop_groups(problem)
+        zones = zone_res.zones
     weights = [float(pk[str(p.package_id)].weight) for p in placements]
     received, loaded_area, supported_area = _transfer(placements, weights, vt.obstacles)
     heavy = sorted(weights)[int(0.75 * (len(weights) - 1))] if weights else 0.0
@@ -78,9 +84,9 @@ def annotate_placements(problem, placements: list[PlacementData]) -> list[Placem
         codes = []
         if p.pinned:
             codes.append("PINNED")
-        if pkg.must_load:
+        if pkg.must_load and not review3:
             codes.append("MUST_LOAD")
-        zone = StopZoneCalculator.zone_at(zone_res.zones, float(p.x) + float(p.packed_l) / 2.0)
+        zone = StopZoneCalculator.zone_at(zones, float(p.x) + float(p.packed_l) / 2.0) if zones else None
         own = package_stop.get(str(p.package_id))
         if zone is not None:
             codes.append(f"ZONE_STOP_{pkg.stop_index}" if str(zone.stop_id) == str(own) else "OUT_OF_ZONE_NO_SPACE")
@@ -92,8 +98,8 @@ def annotate_placements(problem, placements: list[PlacementData]) -> list[Placem
         pressure = received[i] / (loaded_area[i] / 1e4) if received[i] > EPS and loaded_area[i] > 0 else 0.0
         out.append(p.model_copy(update={
             "reason_codes": codes,
-            "stack_pressure_kg_m2": round(pressure, 3),
-            "top_load_capacity_kg_m2": ConstraintEngine.top_load_capacity(pkg),
+            "stack_pressure_kg_m2": None if review3 else round(pressure, 3),
+            "top_load_capacity_kg_m2": None if review3 else ConstraintEngine.top_load_capacity(pkg),
             "support_ratio": 1.0 if float(p.z) <= EPS else round(min(supported_area[i] / base, 1.0), 4),
             "distance_to_door_cm": round(float(vt.inner_l) - (float(p.x) + float(p.packed_l)), 3),
         }))

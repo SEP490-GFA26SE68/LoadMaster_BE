@@ -57,13 +57,14 @@ def build(lm_problem, name: str):
 
     from app.ml.lmai.env import EnvConfig
     from app.ml.lmai.heuristics import ep_center, ep_dblf
-    from app.ml.lmai.teacher import PRESETS, _rollout
+    from app.ml.lmai.teacher import _rollout, presets
 
     if name == "EP-DBLF":
         return ep_dblf(lm_problem)
     if name == "EP-trong-tam":
         return ep_center(lm_problem)
-    return _rollout(lm_problem, EnvConfig(), PRESETS[int(name[-1])], 0.0, np.random.default_rng(0)).result
+    # presets(bài): đường cũ PRESETS; Review 3 là PRESETS_R3 (bước 4.2).
+    return _rollout(lm_problem, EnvConfig(), presets(lm_problem)[int(name[-1])], 0.0, np.random.default_rng(0)).result
 
 
 def build_timed(lm_problem, name: str, seconds: Optional[float] = None, submitted_wall: Optional[float] = None):

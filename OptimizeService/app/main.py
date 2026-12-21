@@ -93,6 +93,9 @@ app.include_router(lifecycle_router)
 app.include_router(optimization_router)
 app.include_router(load_plan_router)
 app.include_router(rerun_router)
+# Review 3 giai đoạn 5: gợi ý xe, lớp 2 (POST /api/v2/optimization/vehicle-suggestions).
+from app.controller.optimization.vehicle_suggestion_router import router as vehicle_suggestion_router
+app.include_router(vehicle_suggestion_router)
 
 
 @app.get("/health")

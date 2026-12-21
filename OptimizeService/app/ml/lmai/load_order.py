@@ -6,19 +6,24 @@ Bộ dựng biết H13 (hai lượt) đặt kiện bắt buộc của mọi vùn
 đánh lại số bước, không đổi vị trí hay hướng:
   - kiện đỡ luôn đứng trước kiện nằm trên nó (mặt trên chạm mặt dưới, diện tích giao > 0);
   - trong các kiện đã đủ chỗ tựa: sâu trước (x nhỏ), rồi thấp trước (z), rồi trái trước (y), hoà thì giữ thứ tự cũ.
+
+Review 3 (cấp 1 của thứ tự ba cấp: điểm giao sau vào trước): truyền `stop_of` (mã kiện → chỉ số điểm giao) thì trong các
+kiện đã đủ chỗ tựa, kiện của điểm giao sau (chỉ số lớn hơn) đi trước, rồi mới sâu → thấp → trái. Luật dỡ của Review 3
+không cho kiện giao sau nằm trên kiện giao trước, nên kiện đỡ luôn cùng hoặc sau điểm giao → thứ tự bốc có chỉ số điểm
+giao không tăng. Không truyền thì đúng bản backend.
 """
 from __future__ import annotations
 
 import dataclasses
 import heapq
-from typing import List, Sequence
+from typing import Dict, List, Optional, Sequence
 
 from .problem import Placement
 
 EPS = 1e-4
 
 
-def loading_order(placements: Sequence[Placement]) -> List[Placement]:
+def loading_order(placements: Sequence[Placement], stop_of: Optional[Dict[str, int]] = None) -> List[Placement]:
     items = list(placements)
     n = len(items)
     above: List[List[int]] = [[] for _ in range(n)]
@@ -37,7 +42,8 @@ def loading_order(placements: Sequence[Placement]) -> List[Placement]:
 
     def key(i: int) -> tuple:
         p = items[i]
-        return round(float(p.x), 4), round(float(p.z), 4), round(float(p.y), 4), i
+        k = (round(float(p.x), 4), round(float(p.z), 4), round(float(p.y), 4), i)
+        return k if stop_of is None else (-int(stop_of[p.package_id]),) + k
 
     ready = [key(i) for i in range(n) if waiting[i] == 0]
     heapq.heapify(ready)

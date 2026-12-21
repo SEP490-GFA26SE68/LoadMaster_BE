@@ -156,6 +156,11 @@ class _Search:
         return result, True
 
     def score(self, result: EngineOptimizationResponse) -> float:
+        from app.service.optimize import review3_plans
+        if review3_plans.active():
+            # Review 3 (mục 9): khoá so sánh của r3_plan (R3Key: so sánh = compare_key, hiệu = chênh năng lượng cho
+            # chấp nhận Metropolis); phương án rỗng = NO_KEY.
+            return review3_plans.search_key(self.problem, result.placements)
         if plan_score.enabled():
             # M6: J theo hồ sơ của lần chạy; phương án rỗng (vi phạm ràng buộc cứng) không có J → dưới mọi J.
             rehandling = result.metrics.rehandling_count if result.metrics else None
@@ -241,10 +246,14 @@ def _order_crossover(a: list[str], b: list[str], rng: random.Random) -> list[str
     return rest[:i] + middle + rest[i:]
 
 
-def _unique_picks(results: list[EngineOptimizationResponse], vehicle, code: str) -> list[EngineOptimizationResponse]:
+def _unique_picks(results: list[EngineOptimizationResponse], vehicle, code: str,
+                  problem: Optional[ProblemRequest] = None) -> list[EngineOptimizationResponse]:
     """Cách xếp tốt nhất theo từng mục tiêu A · B · C trong số đã tìm, mỗi cách một lần, gắn mã thuật toán."""
     if not results:
         return []
+    from app.service.optimize import review3_plans
+    if review3_plans.active() and problem is not None:
+        return [r.model_copy(update={"algorithm_name": code}) for r in review3_plans.unique_layouts(problem, results)]
     picked: list[EngineOptimizationResponse] = []
     for candidate in pick_candidates(results, vehicle):
         if not any(candidate.result is p for p in picked):
@@ -326,7 +335,7 @@ def run_ga_sa(
     out.evaluations[PlanAlgorithm.GA.value] = used
     if used:
         out.tried.append(PlanAlgorithm.GA.value)
-        out.layouts += _unique_picks(offspring, problem.vehicle, PlanAlgorithm.GA.value)
+        out.layouts += _unique_picks(offspring, problem.vehicle, PlanAlgorithm.GA.value, problem)
 
     # ---------------------------------------------------------------- SA
     if run_sa and population:
@@ -353,7 +362,7 @@ def run_ga_sa(
         out.evaluations[PlanAlgorithm.SA.value] = sa_used
         if sa_used:
             out.tried.append(PlanAlgorithm.SA.value)
-            out.layouts += _unique_picks(sa_results, problem.vehicle, PlanAlgorithm.SA.value)
+            out.layouts += _unique_picks(sa_results, problem.vehicle, PlanAlgorithm.SA.value, problem)
 
     logger.info(
         "GA/SA: %d generation(s), evaluations=%s, %.2fs, decode≈%.2fs",

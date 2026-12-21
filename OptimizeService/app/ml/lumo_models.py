@@ -243,7 +243,8 @@ def run_lumo_models(
         end = min(end, stop)
     samples = int(settings.LUMO_SAMPLES) if samples is None else samples
     # Luật ràng buộc của lmai theo cờ PHYSICS_RULES_V2 của service (tắt: luật cũ, như trước khi đồng bộ).
-    lm_problem = Problem.from_request(problem.model_dump(mode="json"), physics_v2=ConstraintEngine.physics_v2())
+    lm_problem = Problem.from_request(problem.model_dump(mode="json"), physics_v2=ConstraintEngine.physics_v2(),
+                                    review3=ConstraintEngine.review3())
 
     # Lượt 1: greedy cho từng mô hình (mỗi mô hình có ít nhất một lượt trước khi lượt nào lấy mẫu).
     best: dict[str, object] = {}

@@ -37,6 +37,27 @@ public class RestClientConfig {
 
 
 
+    /**
+     * Gợi ý xe, lớp 2 (Review 3 giai đoạn 5): cùng dịch vụ tối ưu nhưng chờ tối đa 20 s — quá thì gợi ý chỉ còn lớp 1,
+     * không bao giờ làm hỏng màn lập chuyến.
+     */
+    @Bean
+    public RestClient optimizationSuggestRestClient(
+            @Value("${optimization.service.base-url:http://localhost:8000}") String baseUrl,
+            @Value("${optimization.suggest.timeout-seconds:20}") long timeoutSeconds
+    ) {
+        HttpClient httpClient = HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
+                .connectTimeout(Duration.ofSeconds(Math.min(10, timeoutSeconds)))
+                .build();
+        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
+        requestFactory.setReadTimeout(Duration.ofSeconds(timeoutSeconds));
+        return RestClient.builder()
+                .baseUrl(baseUrl)
+                .requestFactory(requestFactory)
+                .build();
+    }
+
     @Bean
     public RestClient keycloakAdminRestClient(
             @Value("${KEYCLOAK_AUTH_URL:http://localhost:8180}") String keycloakUrl
