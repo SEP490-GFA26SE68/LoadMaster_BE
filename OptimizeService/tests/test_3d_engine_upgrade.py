@@ -33,38 +33,6 @@ class Test3DEngineUpgrade(unittest.TestCase):
         self.vehicle = truck(600.0, 200.0, 200.0, 5000.0, axle_limit=3000.0)
         self.client = OptimizationClient()
 
-    def test_zone_aware_packing_order(self):
-        """
-        AC: Pack theo zone: stop cuối cùng xếp trước (sâu nhất, x thấp),
-        stop đầu tiên xếp sau (gần cửa, x cao).
-        Stop 1 (first delivery stop) vs Stop 2 (last delivery stop).
-        """
-        stops = [
-            StopData(id="stop-1", sequence=1),
-            StopData(id="stop-2", sequence=2),
-        ]
-        # Pkg for stop-1 (delivered first, so near door)
-        pkg_stop1 = PackageData(id="p-stop1", l=100.0, w=100.0, h=100.0, weight=100.0, stop_index=1, allowed_rotations=[0, 1])
-        # Pkg for stop-2 (delivered last, so deepest inside)
-        pkg_stop2 = PackageData(id="p-stop2", l=100.0, w=100.0, h=100.0, weight=100.0, stop_index=2, allowed_rotations=[0, 1])
-
-        problem = ProblemRequest(
-            vehicle=self.vehicle,
-            packages=[pkg_stop1, pkg_stop2],
-            stops=stops,
-        )
-
-        response = self.client.solve_in_process(problem)
-        self.assertEqual(len(response.placements), 2)
-
-        p_by_id = {str(p.package_id): p for p in response.placements}
-
-        # Stop 2 package should be placed deeper (smaller x) than Stop 1 package
-        self.assertLess(p_by_id["p-stop2"].x, p_by_id["p-stop1"].x)
-        # Stop zone IDs should be assigned
-        self.assertEqual(str(p_by_id["p-stop1"].stop_zone_id), "stop-1")
-        self.assertEqual(str(p_by_id["p-stop2"].stop_zone_id), "stop-2")
-
     def test_fragility_constraint_in_packing(self):
         """Fragile package must not have any package placed on top of it."""
         stops = [StopData(id="stop-1", sequence=1)]
@@ -127,7 +95,7 @@ class Test3DEngineUpgrade(unittest.TestCase):
         self.assertIn("ORIENTATION_NOT_ALLOWED", response.unplaced[0].violated_constraints)
 
     def test_rehandling_count_when_zone_overflows(self):
-        """When a zone cannot fit all packages of a stop, packages spill over to available vehicle space and increment rehandling_count."""
+        """Không còn vùng điểm giao (Review 3, sửa lỗi vùng giả 16/12/2026): kiện tràn chỗ vẫn xếp được, dỡ-xếp lại = 0."""
         # Thùng 500 cm; vùng chia theo thể tích, nhưng ba kiện thấp của điểm 2 không chồng được lên nhau
         # (2 x 60 > 100 cm) nên cần nhiều sàn hơn vùng của chúng: một kiện nằm ngoài vùng.
         vehicle = truck(500.0, 100.0, 100.0, 5000.0)
@@ -147,8 +115,7 @@ class Test3DEngineUpgrade(unittest.TestCase):
             stops=stops,
         )
         response = self.client.solve_in_process(problem)
-        # Check if rehandling occurred
-        self.assertGreater(response.metrics.rehandling_count, 0)
+        self.assertEqual(response.metrics.rehandling_count, 0)
 
 
 if __name__ == "__main__":

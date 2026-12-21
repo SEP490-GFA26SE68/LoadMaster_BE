@@ -129,7 +129,7 @@ def test_hc09_full_cross_section_blocker_cannot_be_bypassed():
     wall=make_placement('B',x=250,y=0,w=200,h=200)
     result=validate([early,wall],{'A':1,'B':2})
     assert result.passed is False
-    assert result.violation_code=='MULTI_DROP_LIFO_VIOLATION'
+    assert result.violation_code=="LIFO_BLOCKED"
 
 
 def test_hc09_different_lanes():
@@ -179,7 +179,7 @@ def test_hc09_narrow_door():
     assert result.passed is False
     assert (
             result.violation_code
-            == "MULTI_DROP_LIFO_VIOLATION"
+            == "LIFO_BLOCKED"
     )
 
 
@@ -224,7 +224,7 @@ def test_hc09_unloading_breaks_support():
     assert result.passed is False
     assert (
             result.violation_code
-            == "MULTI_DROP_LIFO_VIOLATION"
+            == "LIFO_BLOCKED"
     )
 
 

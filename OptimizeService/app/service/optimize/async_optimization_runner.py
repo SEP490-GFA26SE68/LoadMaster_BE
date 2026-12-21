@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from types import SimpleNamespace
 from typing import Optional, Union, Any, Callable
 from uuid import UUID
@@ -91,12 +92,15 @@ class AsyncOptimizationRunner:
         for profile in profiles:
             parse_profile_orientation(profile.orientation)
 
-    def build_problem_request(self, job_uuid: Union[str, UUID], db: Session) -> ProblemRequest:
+    def build_problem_request(self, job_uuid: Union[str, UUID], db: Session,
+                              smaller_vehicle_id: Optional[int] = None) -> ProblemRequest:
         """
         Xây dựng ProblemRequest từ Trip, Vehicle, Package lưu trong DB (S5b-04).
+        `smaller_vehicle_id` (Review 3 giai đoạn 5, lớp 3): kèm xe nhỏ hơn vào bài (`smaller_vehicle.attach`) để bản chụp
+        V2 mang theo; xe không đọc được thì bỏ, job vẫn chạy như không có.
         """
         job = self.job_service.get_job(str(job_uuid), db)
-        return self.build_problem_request_for_trip(
+        problem = self.build_problem_request_for_trip(
             job.trip_id,
             job.objective,
             job.time_limit_sec,
@@ -105,6 +109,28 @@ class AsyncOptimizationRunner:
             # Java chỉ đặt seed cho "chạy lại tối ưu" (job thường: None) — các chuỗi tìm kiếm đi theo đường khác lần trước.
             seed=getattr(job, "seed", None),
         )
+        if smaller_vehicle_id is None:
+            return problem
+        from app.service.optimize import smaller_vehicle
+        return smaller_vehicle.attach(problem, self.load_smaller_vehicle(job.trip_id, smaller_vehicle_id, db))
+
+    def load_smaller_vehicle(self, trip_id, vehicle_id, db: Session):
+        """Xe nhỏ hơn của lớp 3: cùng công ty với chuyến, có loại xe, khác xe của chuyến. Không thoả / lỗi → None."""
+        from app.entity.trip_model import Trip, Vehicle
+        from app.service.optimize.smaller_vehicle import SmallerVehicleData
+        try:
+            trip = db.query(Trip).filter(Trip.id == trip_id).first()
+            vehicle = db.query(Vehicle).filter(Vehicle.id == int(vehicle_id)).first()
+            if (trip is None or vehicle is None or vehicle.vehicle_type is None or trip.company_id is None
+                    or vehicle.company_id is None or int(vehicle.company_id) != int(trip.company_id)
+                    or vehicle.id == trip.vehicle_id):
+                logger.info("Lớp 3: bỏ xe nhỏ hơn %s của chuyến %s (không thuộc công ty / không hợp lệ)",
+                            vehicle_id, trip_id)
+                return None
+            return SmallerVehicleData(vehicle_id=str(vehicle.id), vehicle=self.vehicle_data_of(vehicle.vehicle_type))
+        except Exception as exc:  # noqa: BLE001 — lớp 3 không bao giờ làm hỏng job
+            logger.warning("Lớp 3: không đọc được xe nhỏ hơn %s: %s", vehicle_id, type(exc).__name__)
+            return None
 
     def build_problem_request_for_trip(
         self,
@@ -119,13 +145,7 @@ class AsyncOptimizationRunner:
         Xây dựng ProblemRequest từ chuyến, không cần job trong DB.
         Lần chạy lại giữ kiện đã ghim dùng lối này: job của Java chưa được commit khi gọi sang.
         """
-        from app.entity.trip_model import (
-            Trip,
-            CargoPackage,
-            DeliveryStop,
-            DeliveryRequirement,
-            DeliveryRequirementPackage,
-        )
+        from app.entity.trip_model import Trip
 
         job = SimpleNamespace(
             trip_id=trip_id,
@@ -141,7 +161,22 @@ class AsyncOptimizationRunner:
         if not trip.vehicle or not trip.vehicle.vehicle_type:
             raise AppException(ErrorCode.VEHICLE_NOT_FOUND)
 
-        vt = trip.vehicle.vehicle_type
+        vehicle_data = self.vehicle_data_of(trip.vehicle.vehicle_type)
+        stops_items, package_items, data_warnings = self.trip_cargo(job.trip_id, db)
+        return ProblemRequest(
+            vehicle=vehicle_data,
+            packages=package_items,
+            stops=stops_items,
+            objective=job.objective or "MAX_VOLUME_UTIL",
+            time_limit_sec=job.time_limit_sec or 60,
+            algorithm_name=job.algorithm_name,
+            seed=seed,
+            data_warnings=data_warnings,
+        )
+
+    @classmethod
+    def vehicle_data_of(cls, vt) -> VehicleData:
+        """VehicleData của một loại xe (cm, kg) — dùng chung cho job và gợi ý xe (Review 3 giai đoạn 5)."""
         # Database dimensions and fixed obstacles use cm; do not guess unit conversions.
         inner_l = float(vt.inner_length or 0)
         inner_w = float(vt.inner_width or 0)
@@ -151,7 +186,7 @@ class AsyncOptimizationRunner:
 
 
         vehicle_data = VehicleData(
-            obstacles=self.load_vehicle_obstacles(vt),
+            obstacles=cls.load_vehicle_obstacles(vt),
             inner_l=inner_l,
             inner_w=inner_w,
             inner_h=inner_h,
@@ -215,8 +250,18 @@ class AsyncOptimizationRunner:
             max_cog_offset_ratio_y=_opt_float(getattr(vt, "max_cog_offset_ratio_y", None)),
             floor_load_capacity_kg_m2=_opt_float(getattr(vt, "floor_load_capacity_kg_m2", None)),
         )
+        return vehicle_data
 
+    def trip_cargo(self, trip_id, db: Session):
+        """Điểm giao, kiện và cảnh báo dữ liệu của chuyến trong DB (phần của bài không phụ thuộc xe)."""
+        from app.entity.trip_model import (
+            CargoPackage,
+            DeliveryStop,
+            DeliveryRequirement,
+            DeliveryRequirementPackage,
+        )
 
+        job = SimpleNamespace(trip_id=trip_id)
         stops_query = (
             db.query(DeliveryStop)
             .filter(DeliveryStop.trip_id == job.trip_id)
@@ -301,13 +346,73 @@ class AsyncOptimizationRunner:
                 f"packages/DeliveryStops: {sorted(missing_requirements)}"
             )
 
+        package_items, data_warnings = self.package_items_of(
+            (pkg, stop.stop_sequence) for pkg, _requirement, stop in packages_query)
+        return stops_items, package_items, data_warnings
 
+    def requirement_cargo(self, requirement_ids, company_id, db: Session):
+        """Điểm giao, kiện và cảnh báo dữ liệu của các yêu cầu giao CHƯA vào chuyến, như khi Java đưa lần lượt từng yêu
+        cầu vào một chuyến rỗng theo đúng thứ tự (`TripServiceImpl.assignRequirementToTrip`): mỗi địa chỉ của yêu cầu
+        (`sequence_no` tăng dần, trống xếp sau) một điểm giao, không có địa chỉ thì một điểm cho cả yêu cầu; số thứ tự
+        nối tiếp từ 1. Kiện ghép điểm giao theo đúng điều kiện của `trip_cargo`. Chỉ khác bài của chuyến ở mã điểm giao
+        (chưa có trong DB): "R<yêu cầu>" hoặc "R<yêu cầu>-D<địa chỉ>". Yêu cầu không có / khác công ty → 404."""
+        from app.entity.trip_model import (
+            CargoPackage,
+            DeliveryRequirement,
+            DeliveryRequirementDestination,
+            DeliveryRequirementPackage,
+        )
 
+        ids = [int(r) for r in requirement_ids]
+        found = {r.id: r for r in db.query(DeliveryRequirement).filter(DeliveryRequirement.id.in_(ids)).all()}
+        for rid in ids:
+            req = found.get(rid)
+            if req is None or company_id is None or req.company_id is None or int(req.company_id) != int(company_id):
+                raise AppException(ErrorCode.DELIVERY_REQUIREMENT_NOT_FOUND)
+        destinations: dict[int, list] = {rid: [] for rid in ids}
+        for d in (db.query(DeliveryRequirementDestination)
+                  .filter(DeliveryRequirementDestination.delivery_requirement_id.in_(ids))
+                  .order_by(DeliveryRequirementDestination.id).all()):
+            destinations[d.delivery_requirement_id].append(d)
+        stops = []      # (mã điểm, số thứ tự, yêu cầu, địa chỉ hoặc None)
+        sequence = 0
+        for rid in ids:
+            rows = sorted(destinations[rid], key=lambda d: (d.sequence_no is None, d.sequence_no or 0))
+            if not rows:
+                sequence += 1
+                stops.append((f"R{rid}", sequence, rid, None))
+            for d in rows:
+                sequence += 1
+                stops.append((f"R{rid}-D{d.id}", sequence, rid, d.id))
+        packages = (db.query(CargoPackage, DeliveryRequirementPackage.delivery_requirement_id)
+                    .options(joinedload(CargoPackage.package_type), selectinload(CargoPackage.packing_profile))
+                    .join(DeliveryRequirementPackage, DeliveryRequirementPackage.package_id == CargoPackage.id)
+                    .filter(DeliveryRequirementPackage.delivery_requirement_id.in_(ids))
+                    .all())
+        by_requirement: dict[int, list] = {rid: [] for rid in ids}
+        for pkg, rid in packages:
+            by_requirement[rid].append(pkg)
+        rows = []
+        for _stop_id, seq, rid, dest_id in stops:
+            for pkg in by_requirement[rid]:
+                if pkg.requirement_destination_id is None or dest_id is None or pkg.requirement_destination_id == dest_id:
+                    rows.append((seq, pkg.id, pkg, rid))
+        rows.sort(key=lambda r: (r[0], r[1]))
+        mapped = {r[3] for r in rows}
+        missing = [rid for rid in ids if rid not in mapped]
+        if missing:
+            raise ValueError(f"DeliveryRequirements without mapped packages: {missing}")
+        package_items, data_warnings = self.package_items_of((pkg, seq) for seq, _pid, pkg, _rid in rows)
+        stops_items = [StopData(id=stop_id, sequence=seq) for stop_id, seq, _rid, _dest in stops]
+        return stops_items, package_items, data_warnings
 
+    @staticmethod
+    def package_items_of(rows):
+        """PackageData + cảnh báo dữ liệu từ các dòng (kiện, số thứ tự điểm giao) theo thứ tự giao — dùng chung cho
+        job (chuyến trong DB) và gợi ý xe từ danh sách yêu cầu (Review 3 giai đoạn 5)."""
         package_items: list[PackageData] = []
-        missing_sigma: list[str] = []
         missing_type: list[str] = []
-        for pkg, requirement, stop in packages_query:
+        for pkg, stop_sequence in rows:
             w = float(pkg.actual_weight_kg or 0)
             pt = pkg.package_type
 
@@ -435,13 +540,10 @@ class AsyncOptimizationRunner:
                 allowed_rotations, rot_allowed = profile_rules.rotations_without_type(profile)
             fragile = profile_rules.resolve_fragile(fragile, profile)
             max_stack = profile_rules.resolve_max_stack(max_stack, profile, w)
-            # Spec ràng buộc vật lý 8.1: không mặc định ngầm (Q-D2).
-            sigma = profile_rules.resolve_sigma(getattr(pt, "top_load_capacity_kg_m2", None) if pt else None,
-                                                profile, l, width, w)
-            support = _first_float(getattr(profile, "min_support_ratio", None),
-                                   getattr(pt, "min_support_ratio", None) if pt else None)
-            if sigma is None:
-                missing_sigma.append(str(pkg.id))
+            # Review 3 (spec SPEC-XEP-HANG-REVIEW3 mục 1): giữ hướng xoay (loại kiện, hồ sơ thu hẹp), stackable và tải trên
+            # tối đa [kg] (max_top_load_kg của hồ sơ > max_stack_weight_kg của loại — resolve_max_stack); không đọc số tầng,
+            # σ, ρ, bắt buộc xếp, độ ưu tiên, nhóm, mức dễ vỡ 0–5.
+            stackable = getattr(profile, "stackable", None)
             # Cảnh báo "chưa gắn loại kiện nên không xoay": kiện có hướng đặt riêng trong hồ sơ vẫn xoay được.
             if pt is None and not profile_rules.profile_gives_rotations(profile):
                 missing_type.append(str(pkg.id))
@@ -453,7 +555,7 @@ class AsyncOptimizationRunner:
                     w=width,
                     h=h,
                     weight=w,
-                    stop_index=stop.stop_sequence,
+                    stop_index=stop_sequence,
 
                     fragile=bool(fragile),
 
@@ -468,39 +570,31 @@ class AsyncOptimizationRunner:
                     ),
 
                     max_layers=None,
-                    fragility_level=getattr(profile, "fragility_level", None),
-                    stackable=None,
+                    fragility_level=None,
+                    stackable=stackable,
                     max_top_load_kg=None,
                     top_load_capacity_kg_m2=None,
                     min_support_ratio=None,
                     must_load=False,
                     priority=None,
                     packing_group=None,
+                    # Review 3: chỉ số theo loại kiện (mục 9) cần mã loại.
+                    package_type_id=(str(pkg.package_type_id)
+                                     if getattr(pkg, "package_type_id", None) is not None else None),
                 )
             )
 
         data_warnings = []
-        if missing_sigma:
-            data_warnings.append(DataWarningData(code="TOP_LOAD_CAPACITY_MISSING", package_ids=missing_sigma))
         if missing_type:
             data_warnings.append(DataWarningData(code="PACKAGE_TYPE_MISSING", package_ids=missing_type))
-
-        return ProblemRequest(
-            vehicle=vehicle_data,
-            packages=package_items,
-            stops=stops_items,
-            objective=job.objective or "MAX_VOLUME_UTIL",
-            time_limit_sec=job.time_limit_sec or 60,
-            algorithm_name=job.algorithm_name,
-            seed=seed,
-            data_warnings=data_warnings,
-        )
+        return package_items, data_warnings
 
     async def run(
         self,
         job_uuid: Union[str, UUID],
         problem: Optional[ProblemRequest] = None,
         db: Optional[Session] = None,
+        smaller_vehicle_id: Optional[int] = None,
     ) -> None:
         """
         Thực thi thuật toán tối ưu bất đồng bộ trong BackgroundTasks.
@@ -537,7 +631,13 @@ class AsyncOptimizationRunner:
             is_credit_deducted = True
 
             if problem is None:
-                problem = self.build_problem_request(job_uuid_str, session)
+                if smaller_vehicle_id is None:
+                    problem = self.build_problem_request(job_uuid_str, session)
+                else:
+                    problem = self.build_problem_request(job_uuid_str, session, smaller_vehicle_id=smaller_vehicle_id)
+            # Lớp 3 (Review 3 giai đoạn 5): phần chính giải đúng bài thuần như khi không có xe nhỏ hơn.
+            from app.service.optimize import smaller_vehicle
+            problem, smaller = smaller_vehicle.split(problem)
             company_id = job.company_id
 
             # Do not hold a pooled connection for the engine call (60s+). Java's Hikari pool is
@@ -546,16 +646,19 @@ class AsyncOptimizationRunner:
                 session.close()
                 session = None
 
+            solve_started = time.monotonic()
             result = await self.optimization_client.solve(problem)
             from app.dto.optimization.engine.rotation_contract import validate_result_rotations
             validate_result_rotations(problem, result)
+            smaller_entry = smaller_vehicle.check(problem, smaller, self.optimization_client, solve_started,
+                                                  job_uuid_str)
 
             if owns_session:
                 session = self.session_factory()
 
             if self.persistence_service is not None and hasattr(self.persistence_service, "save"):
                 self.persistence_service.save(job_uuid_str, result, session)
-            save_data_warnings(job_uuid_str, problem, session)
+            save_data_warnings(job_uuid_str, problem, session, extra=[smaller_entry] if smaller_entry else None)
 
             status = self.engine_exception_handler.handle_result(result, job_uuid_str, session)
             if _status_value(status) == OptimizationJobStatus.NO_SOLUTION.value and is_credit_deducted:
@@ -640,8 +743,14 @@ class AsyncOptimizationRunner:
         writer = progress_thread = progress_token = None
         try:
             problem = ProblemRequest.model_validate_json(problem_json)
+            # Lớp 3 (Review 3 giai đoạn 5): xe nhỏ hơn nằm cạnh bài trong bản chụp; phần chính không thấy nó.
+            from app.service.optimize import smaller_vehicle
+            smaller = smaller_vehicle.from_json(problem_json)
             writer, progress_thread, progress_token = _start_progress(protocol, uuid, generation, problem, stop)
+            solve_started = time.monotonic()
             result = asyncio.run(self.optimization_client.solve(problem))
+            smaller_entry = (smaller_vehicle.check(problem, smaller, self.optimization_client, solve_started, uuid)
+                             if not lost.is_set() else None)
             # Engine từ xa không báo gì: giữ progress trống, không dựng một SAVING rỗng.
             if writer is not None and writer.reporter.snapshot() is not None and not lost.is_set():
                 job_progress.stage(job_progress.SAVING)
@@ -655,7 +764,7 @@ class AsyncOptimizationRunner:
             ms = result.metrics.computation_ms if result.metrics else None
             def write_result(db):
                 self.persistence_service.save(uuid, result, db)
-                save_data_warnings(uuid, problem, db)
+                save_data_warnings(uuid, problem, db, extra=[smaller_entry] if smaller_entry else None)
             protocol.finalize(uuid, generation, status, write_result=write_result, computation_ms=ms)
         except OwnershipLost:
             logger.warning("optimization_execution job_uuid=%s stage=ownership_lost", uuid)
@@ -713,20 +822,17 @@ def _opt_float(value) -> Optional[float]:
     return float(value) if value is not None else None
 
 
-def _first_float(*values) -> Optional[float]:
-    for value in values:
-        if value is not None:
-            return float(value)
-    return None
-
-
-def save_data_warnings(job_uuid: str, problem: ProblemRequest, db) -> None:
-    """Ghi cảnh báo dữ liệu của bài vào job (cùng giao dịch với kết quả). Không có job / không có cảnh báo: bỏ qua."""
-    warnings = getattr(problem, "data_warnings", None)
+def save_data_warnings(job_uuid: str, problem: ProblemRequest, db, extra=None) -> None:
+    """Ghi cảnh báo dữ liệu của bài vào job (cùng giao dịch với kết quả). Không có job / không có cảnh báo: bỏ qua.
+    `extra`: các mục thêm đã ở dạng dict, ghi sau cảnh báo của bài — Review 3 giai đoạn 5: mục SMALLER_VEHICLE_FITS
+    của lớp 3 (smaller_vehicle.check)."""
+    warnings = [w.model_dump() if hasattr(w, "model_dump") else dict(w)
+                for w in (getattr(problem, "data_warnings", None) or [])]
+    warnings += [dict(e) for e in (extra or [])]
     if db is None or not warnings:
         return
     from app.entity.optimization.optimization_job import OptimizationJob
     db.query(OptimizationJob).filter(OptimizationJob.job_uuid == str(job_uuid)).update(
-        {OptimizationJob.data_warnings: [w.model_dump() if hasattr(w, "model_dump") else dict(w) for w in warnings]},
+        {OptimizationJob.data_warnings: warnings},
         synchronize_session=False,
     )

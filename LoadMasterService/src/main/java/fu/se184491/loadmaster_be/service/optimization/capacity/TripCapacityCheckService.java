@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.service.optimization.capacity;
 
+import fu.se184491.loadmaster_be.constant.optimization.PackingReview3;
 import fu.se184491.loadmaster_be.dto.response.optimization.TripCapacityCheckResponse;
 import fu.se184491.loadmaster_be.entity.cargo.CargoPackage;
 import fu.se184491.loadmaster_be.entity.cargo.CargoPackagePackingProfile;
@@ -11,6 +12,7 @@ import fu.se184491.loadmaster_be.repository.cargo.CargoPackagePackingProfileRepo
 import fu.se184491.loadmaster_be.repository.cargo.CargoPackageRepository;
 import fu.se184491.loadmaster_be.repository.trip.TripRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,6 +33,10 @@ public class TripCapacityCheckService {
     private final CargoPackageRepository packages;
     private final CargoPackagePackingProfileRepository profiles;
     private final CurrentUserService currentUser;
+
+    /** Cờ Review 3: luật "bắt buộc xếp" bị bỏ, kiểm sức chở chỉ còn trả số, không chặn lần chạy. */
+    @Value(PackingReview3.FLAG)
+    private boolean packingReview3;
 
     /** {@code GET /api/trips/{tripId}/capacity-check}: chuyến phải thuộc công ty của phiên. */
     @Transactional(readOnly = true)
@@ -61,9 +67,13 @@ public class TripCapacityCheckService {
 
     /**
      * Trước khi giữ job hay trừ credit: hàng bắt buộc xếp vượt xe thì ném {@link ErrorCode#MUST_LOAD_EXCEEDS_VEHICLE},
-     * {@code errors} là toàn bộ kết quả kiểm. Cảnh báo không chặn.
+     * {@code errors} là toàn bộ kết quả kiểm. Cảnh báo không chặn. Cờ Review 3 bật thì không chặn gì: số vẫn đọc được ở
+     * {@link #check(Trip)} và {@code GET /api/trips/{tripId}/capacity-check}.
      */
     public void requireNoBlocking(Trip trip) {
+        if (packingReview3) {
+            return;
+        }
         TripCapacityCheckResponse result = check(trip);
         if (result.hasBlockingIssue()) {
             throw new AppException(ErrorCode.MUST_LOAD_EXCEEDS_VEHICLE, result);

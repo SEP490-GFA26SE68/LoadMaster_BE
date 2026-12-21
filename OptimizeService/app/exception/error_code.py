@@ -22,6 +22,7 @@ class ErrorCode(str, Enum):
     TRIP_NOT_FOUND = ("TRIP_NOT_FOUND", "Không tìm thấy chuyến đi", 404)
     VEHICLE_NOT_FOUND = ("VEHICLE_NOT_FOUND", "Không tìm thấy phương tiện vận tải", 404)
     VEHICLE_TYPE_NOT_FOUND = ("VEHICLE_TYPE_NOT_FOUND", "Không tìm thấy loại phương tiện", 404)
+    DELIVERY_REQUIREMENT_NOT_FOUND = ("DELIVERY_REQUIREMENT_NOT_FOUND", "Không tìm thấy yêu cầu giao", 404)
     PACKAGE_NOT_FOUND = ("PACKAGE_NOT_FOUND", "Không tìm thấy kiện hàng", 404)
 
     # Optimization & Engine errors

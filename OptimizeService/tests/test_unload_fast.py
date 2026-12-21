@@ -12,7 +12,6 @@ from collections import Counter
 
 import pytest
 
-from app.config.settings import settings
 from app.dto.optimization.engine.problem_request import ObstacleData
 from app.service.optimize.unload_feasibility_validator import UnloadFeasibilityValidator as V
 from tests.test_load_balance_search import package, placement, vehicle
@@ -96,7 +95,6 @@ def test_same_verdict_as_before_on_random_plans(monkeypatch):
     rng = random.Random(20261204)
     stats = Counter()
     for k in range(N_PLANS):
-        monkeypatch.setattr(settings, "PHYSICS_RULES_V2", k % 2 == 0)
         pls, pkmap, veh, kind = random_plan(rng)
         # Bài lớn: giới hạn trạng thái nhỏ (cùng cho hai bản) để bản cũ không chạy hàng chục giây và có ca hết giới hạn.
         limit = 20000 if len(pls) <= 12 else 300
@@ -120,11 +118,10 @@ def _blocked_by_door_step():
     return pls, {str(p.id): p for p in [tall, *small]}, vehicle(obstacles=[step])
 
 
-@pytest.mark.parametrize("v2,code", [(True, "LIFO_BLOCKED"), (False, "MULTI_DROP_LIFO_VIOLATION")])
+@pytest.mark.parametrize("v2,code", [(True, "LIFO_BLOCKED")])
 def test_package_blocked_forever_fails_before_search(monkeypatch, v2, code):
     """Bước loại sớm chạy trước khi tìm trình tự: kể cả khi không cho tìm trạng thái nào, kết luận vẫn là không dỡ được
     (bản cũ chỉ báo hết giới hạn tìm kiếm)."""
-    monkeypatch.setattr(settings, "PHYSICS_RULES_V2", v2)
     monkeypatch.setattr(V, "MAX_SEARCH_STATES", 0)
     monkeypatch.setattr(V0, "MAX_SEARCH_STATES", 0)
     pls, pkmap, veh = _blocked_by_door_step()

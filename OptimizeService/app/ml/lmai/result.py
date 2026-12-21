@@ -53,7 +53,8 @@ class PlanResult:
         v = self.problem.vehicle
         tw = sum(pk[p.package_id].weight for p in pls)
         cog = (None, None, None)
-        if pls and tw > 0:
+        # Review 3: trọng tâm / tải trục chỉ trả khi xe khai đủ trục (như _plan_metrics của backend)
+        if pls and tw > 0 and not (self.problem.review3 and self.verdict.front_axle is None):
             cog = tuple(round(sum(pk[p.package_id].weight * c for p, c in zip(pls, cs)) / tw, 3) for cs in (
                 [p.x + p.packed_l / 2 for p in pls], [p.y + p.packed_w / 2 for p in pls], [p.z + p.packed_h / 2 for p in pls]))
         return {
@@ -81,7 +82,7 @@ def finish(problem: Problem, packer, name: str, seconds: float, deadline=None) -
     pls = st.placements()
     if getattr(packer, "two_pass", False) and pls:
         from .load_order import loading_order
-        pls = loading_order(pls)
+        pls = loading_order(pls, {p.id: p.stop_index for p in problem.packages} if problem.review3 else None)
     unplaced = [problem.packages[i].id for i in packer.unplaced] + [problem.packages[i].id for i in packer.buffer] + \
         [problem.packages[i].id for i in packer.queue]
     placed_ids = {p.package_id for p in pls}
