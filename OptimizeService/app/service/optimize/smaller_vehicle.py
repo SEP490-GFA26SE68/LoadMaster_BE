@@ -2,7 +2,7 @@
 Review 3 giai đoạn 5 — lớp 3: thử xe nhỏ hơn liền trước trong job Ultimate (E:/SEP490/_fix/r3/gd5/thiet-ke.md G9, G10).
 
 Java chọn xe (xe lớn nhất trong các xe nhỏ hơn xe của chuyến, rảnh ở kho xuất phát, qua lớp 1) và gửi `smaller_vehicle_id`
-khi tạo job (chỉ khi cờ bật, gói ULTIMATE, không ghim kiện). Bài với xe đó được dựng cùng lúc với bài của job (V2: nằm
+khi tạo job (chỉ gói ULTIMATE, không ghim kiện). Bài với xe đó được dựng cùng lúc với bài của job (V2: nằm
 trong bản chụp `problem_json`, khoá "smaller_vehicle"; `ProblemRequest.model_validate_json` bỏ qua khoá lạ nên phần
 chính đọc đúng bài như trước).
 
@@ -71,10 +71,8 @@ def from_json(problem_json: Optional[str]) -> Optional[SmallerVehicleData]:
 
 
 def applies(problem: ProblemRequest, smaller: Optional[SmallerVehicleData], client) -> bool:
-    """Cờ bật, gói Ultimate, không ghim kiện, bộ giải nội bộ (engine ngoài không chạy lmai ở đây)."""
-    from app.service.optimize import review3_plans
-
-    return (smaller is not None and review3_plans.active() and problem.algorithm_name == ULTIMATE_ALGORITHM
+    """Gói Ultimate, không ghim kiện, bộ giải nội bộ (engine ngoài không chạy lmai ở đây)."""
+    return (smaller is not None and problem.algorithm_name == ULTIMATE_ALGORITHM
             and not problem.pinned and getattr(client, "http_client", None) is None
             and not getattr(client, "engine_url", None))
 

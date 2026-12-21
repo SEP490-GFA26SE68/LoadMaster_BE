@@ -205,15 +205,6 @@ def api(db, service_token):
         yield lambda body: client.post("/api/v2/optimization/vehicle-suggestions", json=body, headers=headers)
 
 
-def test_flag_off_answers_409_and_reads_nothing(api, monkeypatch):
-    monkeypatch.setattr(settings, "PACKING_REVIEW3", False)
-    with patch.object(vehicle_suggestions, "suggest") as suggest:
-        response = api({"company_id": 1, "trip_id": 101, "vehicle_ids": [11]})
-    assert response.status_code == 409
-    assert response.json()["code"] == "PACKING_REVIEW3_DISABLED"
-    suggest.assert_not_called()
-
-
 def test_endpoint_answers_one_row_per_vehicle_in_request_order(api, review3):
     response = api({"company_id": 1, "trip_id": 101, "vehicle_ids": [15, 13, 11, 14, 12], "time_budget_sec": 60})
 
@@ -284,8 +275,6 @@ def test_check_writes_the_entry_only_for_ultimate_with_enough_time(review3, monk
         pro = _l3_problem(time_limit=300).model_copy(update={"algorithm_name": "EP_DBLF_GA"})
         assert smaller_vehicle.check(pro, smaller, client, time.monotonic(), "job-1") is None
         tried.assert_not_called()
-    monkeypatch.setattr(settings, "PACKING_REVIEW3", False)
-    assert smaller_vehicle.check(_l3_problem(time_limit=300), smaller, client, time.monotonic(), "job-1") is None
 
 
 def test_snapshot_round_trip_keeps_the_main_problem_plain():

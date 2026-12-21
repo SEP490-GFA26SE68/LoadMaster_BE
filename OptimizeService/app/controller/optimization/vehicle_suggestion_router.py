@@ -10,7 +10,7 @@ from app.dto.request.vehicle_suggestion_request import VehicleSuggestionRequest
 from app.exception.app_exception import AppException
 from app.exception.error_code import ErrorCode
 from app.service.auth.auth_dependency import require_optimization_service
-from app.service.optimize import review3_plans, vehicle_suggestions
+from app.service.optimize import vehicle_suggestions
 
 router = APIRouter(prefix="/api/v2/optimization", tags=["Optimization V2"])
 
@@ -23,8 +23,6 @@ def _ids_ok(ids) -> bool:
 def suggest_vehicles(request: VehicleSuggestionRequest, claims=Depends(require_optimization_service),
                      db: Session = Depends(get_db), runner=Depends(get_async_runner)) -> ApiResponse[Any]:
     """Gợi ý xe, lớp 2 (Review 3 giai đoạn 5): xếp thử từng loại xe, không tạo job, không ghi DB, không trừ credit."""
-    if not review3_plans.active():
-        raise AppException(ErrorCode.PACKING_REVIEW3_DISABLED)
     if (request.trip_id is None) == (request.requirement_ids is None):
         raise AppException(ErrorCode.INVALID_INPUT, "Cần đúng một trong trip_id và requirement_ids")
     if request.requirement_ids is not None and not _ids_ok(request.requirement_ids):

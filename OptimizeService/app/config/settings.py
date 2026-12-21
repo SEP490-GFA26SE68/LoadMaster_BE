@@ -95,7 +95,7 @@ class Settings(BaseSettings):
     # chốt bằng số đo trên rb-r3-dev (LoadMaster_AI PROGRESS.md, mục "Review 3 giai đoạn 4 (bước 4.5, 4.7)").
     R3_PRO_SEARCH_SEC: float = 8.0
     R3_ULTIMATE_SEARCH_SEC: float = 16.0
-    # Review 3 giai đoạn 5 (gợi ý xe, _fix/r3/gd5/thiet-ke.md G3, G9). Chỉ đọc khi PACKING_REVIEW3 bật.
+    # Review 3 giai đoạn 5 (gợi ý xe, _fix/r3/gd5/thiet-ke.md G3, G9).
     # Lớp 2: tổng ngân sách xếp thử các loại xe của một lần gợi ý (POST /api/v2/optimization/vehicle-suggestions).
     R3_SUGGEST_BUDGET_SEC: float = 8.0
     # Lớp 3: phần thêm sau phần chính của job Ultimate để thử xe nhỏ hơn liền trước (M9 + một chuỗi Lumo Ultimate

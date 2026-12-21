@@ -1,6 +1,6 @@
 """
-Review 3 giai đoạn 5 — gợi ý xe, lớp 2 (E:/SEP490/_fix/r3/gd5/thiet-ke.md G3–G5, mục 3.1). Chỉ chạy khi cờ PACKING_REVIEW3
-bật; không tạo job, không ghi DB, không trừ credit.
+Review 3 giai đoạn 5 — gợi ý xe, lớp 2 (E:/SEP490/_fix/r3/gd5/thiet-ke.md G3–G5, mục 3.1). Không tạo job, không ghi
+DB, không trừ credit.
 
 Java đã lọc lớp 1 (kích thước, thể tích, khối lượng, xe rảnh ở kho) và gửi các xe còn lại. Ở đây mỗi LOẠI xe (xe cùng loại
 cho cùng kết quả) được xếp thử một lần, theo thể tích lòng thùng tăng dần (G12), trong tổng ngân sách
