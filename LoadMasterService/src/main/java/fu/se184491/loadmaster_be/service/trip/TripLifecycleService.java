@@ -436,11 +436,9 @@ public class TripLifecycleService {
      * cờ Review 3 bật thì bỏ tải trục.
      */
     private void requireCarriesCargo(Vehicle vehicle, Long tripId) {
-        List<VehicleCargoFit.Issue> issues = VehicleCargoFit.issues(vehicle.getVehicleType(),
-                tripPackageResolver.packagesOfTrip(tripId), !packingReview3);
-        if (!issues.isEmpty()) {
-            throw new AppException(ErrorCode.VEHICLE_CANNOT_CARRY_CARGO, issues.get(0).message());
-        }
+        // Review 3 giai đoạn 5: kèm errors.issues (mã + tham số lớp 1) như tạo chuyến kèm yêu cầu giao.
+        VehicleCargoFit.requireCarries(vehicle.getVehicleType(), tripPackageResolver.packagesOfTrip(tripId),
+                !packingReview3);
     }
 
     private Vehicle requireUsableVehicle(Long vehicleId, Long companyId) {

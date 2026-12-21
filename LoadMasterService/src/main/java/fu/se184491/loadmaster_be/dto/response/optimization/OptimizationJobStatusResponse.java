@@ -38,4 +38,6 @@ public class OptimizationJobStatusResponse {
     private OptimizationJobProgressResponse progress;
     /** Job do "Chạy lại tối ưu" tạo (máy chủ sinh seed cho job); lần chạy đầu là false. */
     private boolean rerun;
+    /** Gợi ý xe nhỏ hơn cũng chở hết hàng (lớp 3, chỉ job Ultimate khi bật PACKING_REVIEW3); null khi không có. */
+    private SmallerVehicleResponse smallerVehicle;
 }

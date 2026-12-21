@@ -22,6 +22,9 @@ class ErrorCode(str, Enum):
     TRIP_NOT_FOUND = ("TRIP_NOT_FOUND", "Không tìm thấy chuyến đi", 404)
     VEHICLE_NOT_FOUND = ("VEHICLE_NOT_FOUND", "Không tìm thấy phương tiện vận tải", 404)
     VEHICLE_TYPE_NOT_FOUND = ("VEHICLE_TYPE_NOT_FOUND", "Không tìm thấy loại phương tiện", 404)
+    DELIVERY_REQUIREMENT_NOT_FOUND = ("DELIVERY_REQUIREMENT_NOT_FOUND", "Không tìm thấy yêu cầu giao", 404)
+    # Review 3 giai đoạn 5: gợi ý xe (lớp 2) chỉ chạy khi cờ PACKING_REVIEW3 bật.
+    PACKING_REVIEW3_DISABLED = ("PACKING_REVIEW3_DISABLED", "Gợi ý xe xếp thử chưa bật (PACKING_REVIEW3)", 409)
     PACKAGE_NOT_FOUND = ("PACKAGE_NOT_FOUND", "Không tìm thấy kiện hàng", 404)
 
     # Optimization & Engine errors

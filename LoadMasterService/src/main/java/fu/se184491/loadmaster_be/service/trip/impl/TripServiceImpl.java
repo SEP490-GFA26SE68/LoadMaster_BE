@@ -37,12 +37,17 @@ import fu.se184491.loadmaster_be.repository.trip.TripRepository;
 import fu.se184491.loadmaster_be.repository.vehicle.VehicleRepository;
 import fu.se184491.loadmaster_be.service.company.RegionalRules;
 import fu.se184491.loadmaster_be.service.planning.RequirementCargoPriority;
+import fu.se184491.loadmaster_be.constant.optimization.PackingReview3;
 import fu.se184491.loadmaster_be.service.trip.DriverAssignment;
+import fu.se184491.loadmaster_be.service.trip.RequirementPackageRules;
+import fu.se184491.loadmaster_be.service.trip.TripPackageResolver;
+import fu.se184491.loadmaster_be.service.trip.VehicleCargoFit;
 import fu.se184491.loadmaster_be.service.trip.TripService;
 import fu.se184491.loadmaster_be.service.trip.TripStatusService;
 import fu.se184491.loadmaster_be.service.vehicle.VehicleDepartureEligibility;
 import jakarta.persistence.criteria.JoinType;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -70,6 +75,11 @@ public class TripServiceImpl implements TripService {
     private final TripStatusService tripStatusService;
     private final LoadPlanRepository loadPlanRepository;
     private final RequirementCargoPriority requirementCargoPriority;
+    private final TripPackageResolver tripPackageResolver;
+
+    /** Cờ Review 3: thêm yêu cầu vào chuyến làm xe trượt lớp 1 thì từ chối (giai đoạn 5, G8). */
+    @Value(PackingReview3.FLAG)
+    private boolean packingReview3;
 
     @Transactional
     public TripResponse createTrip(TripCreateRequest request) {
@@ -117,6 +127,24 @@ public class TripServiceImpl implements TripService {
 
         Region.requireSame(creator.getRegion(), vehicle.getRegion());
 
+        // 2b. Review 3 giai đoạn 5 (G7): tạo chuyến kèm yêu cầu giao trong cùng giao dịch — xe phải chở được hàng của
+        //     các yêu cầu (lớp 1, errors.issues); lỗi ở bất kỳ bước nào thì không tạo gì.
+        List<Long> requirementIds = request.requirementIds();
+        if (requirementIds != null) {
+            if (requirementIds.isEmpty() || requirementIds.stream().anyMatch(Objects::isNull)
+                    || new HashSet<>(requirementIds).size() != requirementIds.size()) {
+                throw new AppException(ErrorCode.INVALID_INPUT, "Danh sách yêu cầu giao không hợp lệ");
+            }
+            List<CargoPackage> cargo = new ArrayList<>();
+            for (Long requirementId : requirementIds) {
+                deliveryRequirementRepository.findByIdAndCompanyId(requirementId, companyId)
+                        .orElseThrow(() -> new AppException(ErrorCode.DELIVERY_REQUIREMENT_NOT_FOUND));
+                List<Long> ids = cargoPackageRepository.findIdsByRequirementId(requirementId);
+                if (!ids.isEmpty()) cargo.addAll(cargoPackageRepository.findAllById(ids));
+            }
+            VehicleCargoFit.requireCarries(vehicle.getVehicleType(), cargo, !packingReview3);
+        }
+
         // 3. Kiểm tra tài xế (không bắt buộc).
         User driver = request.driverId() == null ? null : DriverAssignment
                 .lockForDirectAssignment(userRepository, tripRepository, companyId, request.driverId(), creator.getRegion());
@@ -151,6 +179,12 @@ public class TripServiceImpl implements TripService {
                 .build();
 
         Trip savedTrip = tripRepository.save(trip);
+        if (requirementIds != null) {
+            // Gán từng yêu cầu theo đúng thứ tự giao bằng chính hàm gán hiện có (cùng luật, cùng mã lỗi).
+            for (Long requirementId : requirementIds) {
+                assignRequirementToTrip(savedTrip.getId(), requirementId);
+            }
+        }
         return toResponse(savedTrip);
     }
 
@@ -406,37 +440,13 @@ public class TripServiceImpl implements TripService {
             );
         }
 
-        // 5. Kiểm tra yêu cầu đã tiếp nhận đủ kiện.
-        Integer expected = requirement.getExpectedPackageCount();
-        if (expected == null || expected < 1) {
-            throw new AppException(ErrorCode.REQUIREMENT_PACKAGE_COUNT_INVALID);
-        }
+        // 5. Kiểm tra yêu cầu đã tiếp nhận đủ kiện (luật dùng chung với gợi ý xe: RequirementPackageRules).
+        int expected = RequirementPackageRules.requireExpected(requirement.getExpectedPackageCount());
         List<Long> packageIds = cargoPackageRepository.findIdsByRequirementId(requirementId);
         List<CargoPackage> packages = packageIds.isEmpty() ? List.of()
                 : cargoPackageRepository.findAllByIdForUpdate(packageIds);
-        for (CargoPackage cargo : packages) {
-            if (cargo.getCompany() == null || !companyId.equals(cargo.getCompany().getId())) {
-                throw new AppException(ErrorCode.REQUIREMENT_PACKAGE_COMPANY_MISMATCH);
-            }
-            if (cargo.getFlag() != null) throw new AppException(ErrorCode.PACKAGE_FLAGGED);
-            if (cargo.getOrder() != null && cargo.getOrder().getDeliveryStop() != null
-                    && cargo.getOrder().getDeliveryStop().getTrip() != null
-                    && cargo.getOrder().getDeliveryStop().getTrip().getStatus() != TripStatus.CANCELLED) {
-                throw new AppException(ErrorCode.REQUIREMENT_PACKAGE_ALREADY_ASSIGNED);
-            }
-        }
-        if (!packageIds.isEmpty() && deliveryRequirementRepository.countOtherAssignedPackageLinks(packageIds, requirementId) > 0) {
-            throw new AppException(ErrorCode.REQUIREMENT_PACKAGE_ALREADY_ASSIGNED);
-        }
-        // PENDING is the persisted initial state used by import/manual intake; there is no RECEIVED enum.
-        long received = packages.stream().filter(p -> p.getStatus() == PackageStatus.PENDING).count();
-        // Invalid linked state is a different failure from genuinely missing received packages.
-        if (packages.size() != packageIds.size() || received != packages.size()) {
-            throw new AppException(ErrorCode.REQUIREMENT_PACKAGES_INELIGIBLE);
-        }
-        if (received < expected) {
-            throw new RequirementPackagesIncompleteException(expected, (int) received);
-        }
+        RequirementPackageRules.requireComplete(companyId, expected, packageIds, packages,
+                () -> deliveryRequirementRepository.countOtherAssignedPackageLinks(packageIds, requirementId));
 
         // 6. Đề phòng yêu cầu đã có điểm giao (bỏ qua điểm của chuyến đã huỷ).
         if (deliveryStopRepository
@@ -516,6 +526,13 @@ public class TripServiceImpl implements TripService {
                     trip,
                     currentUserService.getCurrentUser().getId()
             );
+        }
+
+        // 11. Review 3 giai đoạn 5 (G8): xe của chuyến phải còn chở được cả hàng sau khi thêm (lớp 1); không thì từ
+        //     chối và giao dịch quay lại — không lưu gì. Bớt yêu cầu thì luôn được.
+        if (packingReview3 && trip.getVehicle() != null) {
+            VehicleCargoFit.requireCarries(trip.getVehicle().getVehicleType(),
+                    tripPackageResolver.packagesOfTrip(tripId), false);
         }
 
         return TripStopResponse.fromEntity(savedStop);

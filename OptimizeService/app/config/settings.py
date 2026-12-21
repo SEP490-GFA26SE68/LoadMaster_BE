@@ -95,6 +95,12 @@ class Settings(BaseSettings):
     # chốt bằng số đo trên rb-r3-dev (LoadMaster_AI PROGRESS.md, mục "Review 3 giai đoạn 4 (bước 4.5, 4.7)").
     R3_PRO_SEARCH_SEC: float = 8.0
     R3_ULTIMATE_SEARCH_SEC: float = 16.0
+    # Review 3 giai đoạn 5 (gợi ý xe, _fix/r3/gd5/thiet-ke.md G3, G9). Chỉ đọc khi PACKING_REVIEW3 bật.
+    # Lớp 2: tổng ngân sách xếp thử các loại xe của một lần gợi ý (POST /api/v2/optimization/vehicle-suggestions).
+    R3_SUGGEST_BUDGET_SEC: float = 8.0
+    # Lớp 3: phần thêm sau phần chính của job Ultimate để thử xe nhỏ hơn liền trước (M9 + một chuỗi Lumo Ultimate
+    # không kho); giờ còn lại của job ít hơn mốc này thì bỏ qua.
+    R3_ULTIMATE_SMALLER_SEC: float = 12.0
     # Mục tiêu thời gian của cả job cho bước tìm kiếm (chuỗi SA / Lumo Ultimate): bước này dừng
     # trước job_start + LMAI_JOB_TARGET_SEC (vẫn trong hạn của request) để còn dư khi máy chủ yếu hơn máy đo
     # (chủ dự án 27/11: 45 s; giả định máy chủ 2–4 nhân tới khi có Q-D6). Không đổi các bước cũ.
