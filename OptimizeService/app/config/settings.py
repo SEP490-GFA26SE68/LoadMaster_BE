@@ -137,6 +137,12 @@ class Settings(BaseSettings):
     # (bước 4.5, 4.7)"); cờ tắt thì không đọc tới (đường cũ dùng LMAI_SA_BUDGET_SEC, LUMO_ULTIMATE_SEC_PER_PROFILE).
     R3_PRO_SEARCH_SEC: float = 8.0
     R3_ULTIMATE_SEARCH_SEC: float = 16.0
+    # Review 3 giai đoạn 5 (gợi ý xe, _fix/r3/gd5/thiet-ke.md G3, G9). Chỉ đọc khi PACKING_REVIEW3 bật.
+    # Lớp 2: tổng ngân sách xếp thử các loại xe của một lần gợi ý (POST /api/v2/optimization/vehicle-suggestions).
+    R3_SUGGEST_BUDGET_SEC: float = 8.0
+    # Lớp 3: phần thêm sau phần chính của job Ultimate để thử xe nhỏ hơn liền trước (M9 + một chuỗi Lumo Ultimate
+    # không kho); giờ còn lại của job ít hơn mốc này thì bỏ qua.
+    R3_ULTIMATE_SMALLER_SEC: float = 12.0
     # Mục tiêu thời gian của cả job cho các bước tối ưu thêm mới (SA lmai M10, biết tính trước M11): các bước này dừng
     # trước job_start + LMAI_JOB_TARGET_SEC (vẫn trong hạn của request) để còn dư khi máy chủ yếu hơn máy đo
     # (chủ dự án 27/11: 45 s; giả định máy chủ 2–4 nhân tới khi có Q-D6). Không đổi các bước cũ.
