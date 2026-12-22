@@ -400,8 +400,8 @@ def plan_metrics(problem, placements: Sequence, order: Optional[List[str]] = Non
       BRAKING, CORNERING — `r3_restraint`)} — phía gọi gom theo loại kiện bằng `group_packages`;
     - loose_count, tip_count, slide_count: số kiện có ít nhất một tình huống dễ đổ hoặc trượt / dễ đổ / dễ trượt (chỉ cảnh
       báo); restraint: gia tốc, hệ số ma sát giả định và khe hở đã dùng;
-    - reference: {cog_x_cm, cog_y_cm, cog_z_cm, front_axle_kg, rear_axle_kg} — chỉ khi xe khai đủ trục, không thì mọi
-      giá trị None (không điền 0)."""
+    - reference: {cog_x_cm, cog_y_cm, cog_z_cm, front_axle_kg, rear_axle_kg} — trọng tâm của hàng có khi có kiện;
+      tải trục chỉ khi xe khai đủ trục, không thì None (không điền 0)."""
     from .packer import bearing_kg
     from .r3_restraint import assumptions, loose_when
     from .state import EPS, LoadState
@@ -435,14 +435,14 @@ def plan_metrics(problem, placements: Sequence, order: Optional[List[str]] = Non
                  "tips_when": loose[i][0], "slides_when": loose[i][1]}
                 for i, (p, b) in enumerate(zip(pls, view.boxes))]
     ref = {"cog_x_cm": None, "cog_y_cm": None, "cog_z_cm": None, "front_axle_kg": None, "rear_axle_kg": None}
-    if v.axles_usable and pls and mass > 0:
+    if pls and mass > 0:
         st = LoadState(problem)
         st.total_weight = mass
         st.mx = sum(b.weight * (b.x + b.l / 2) for b in view.boxes)
         st.my = sum(b.weight * (b.y + b.w / 2) for b in view.boxes)
         st.mz = sum(b.weight * (b.z + b.h / 2) for b in view.boxes)
         cx, cy, cz = st.cog()
-        front, rear = st.axle_loads()
+        front, rear = st.axle_loads() if v.axles_usable else (None, None)
         ref = {"cog_x_cm": cx, "cog_y_cm": cy, "cog_z_cm": cz, "front_axle_kg": front, "rear_axle_kg": rear}
     return {
         "used_length_cm": used, "used_length_ratio": used / float(v.inner_l),
