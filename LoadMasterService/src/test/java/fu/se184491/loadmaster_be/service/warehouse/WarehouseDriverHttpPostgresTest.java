@@ -17,7 +17,6 @@ import fu.se184491.loadmaster_be.service.trip.*;
 import fu.se184491.loadmaster_be.service.monitoring.*;
 import fu.se184491.loadmaster_be.service.optimization.*;
 import fu.se184491.loadmaster_be.service.optimization.Impl.LoadPlanQueryServiceImpl;
-import fu.se184491.loadmaster_be.service.optimization.manual.StopZoneResolver;
 import fu.se184491.loadmaster_be.security.TestJwtSupport;
 import jakarta.persistence.EntityManagerFactory;
 import org.apache.catalina.startup.Tomcat;
@@ -78,7 +77,7 @@ class WarehouseDriverHttpPostgresTest {
       WarehouseStagingServiceImpl.class, WarehouseIncidentServiceImpl.class, StagingRecorder.class,
       DriverServiceImpl.class, DriverDeliveryServiceImpl.class, TripDepartureReadiness.class, TripStatusService.class,
       TripLookupHelper.class, TripPackageResolver.class, LoadPlanQueryServiceImpl.class, LoadPlanReadRepository.class,
-      StopZoneResolver.class,fu.se184491.loadmaster_be.service.vehicle.VehiclePresenceStore.class,
+      fu.se184491.loadmaster_be.service.vehicle.VehiclePresenceStore.class,
       fu.se184491.loadmaster_be.service.vehicle.VehiclePresenceService.class,
       fu.se184491.loadmaster_be.service.vehicle.VehicleDepartureEligibility.class})
     static class Config {

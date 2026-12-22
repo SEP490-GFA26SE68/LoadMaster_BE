@@ -41,7 +41,6 @@ class LoadPlanSecurityTest {
     @MockitoBean fu.se184491.loadmaster_be.repository.trip.DeliveryStopRepository stops;
     @MockitoBean fu.se184491.loadmaster_be.repository.billing.CompanySubscriptionRepository subscriptions;
     @MockitoBean org.springframework.transaction.PlatformTransactionManager transactions;
-    @MockitoBean fu.se184491.loadmaster_be.service.optimization.manual.StopZoneResolver zones;
     @MockitoBean fu.se184491.loadmaster_be.service.optimization.Impl.InterruptedOptimizationJobService interrupted;
     @MockitoBean fu.se184491.loadmaster_be.client.OptimizationClient client;
     @MockitoBean LoadPlanRepository plans;

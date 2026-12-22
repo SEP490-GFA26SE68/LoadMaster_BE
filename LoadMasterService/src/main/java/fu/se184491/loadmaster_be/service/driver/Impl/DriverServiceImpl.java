@@ -656,7 +656,7 @@ public class DriverServiceImpl implements DriverService {
             return false;
         }
         // Điểm giao thật của kiện (qua yêu cầu giao) là nguồn chuẩn: dỡ và hoàn tất điểm đều xét theo nó.
-        // Vùng của phương án (stop_zone) chỉ dùng khi placement không gắn kiện.
+        // Điểm giao lưu ở chỗ xếp (cột stop_zone_id) chỉ dùng khi placement không gắn kiện.
         CargoPackage pkg = placement.getCargoPackage();
         if (pkg != null) {
             return stopPackageIds.contains(pkg.getId());

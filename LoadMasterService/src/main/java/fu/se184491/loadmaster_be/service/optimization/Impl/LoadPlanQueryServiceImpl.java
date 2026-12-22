@@ -8,8 +8,6 @@ import fu.se184491.loadmaster_be.dto.response.optimization.PlacementDetailRespon
 import fu.se184491.loadmaster_be.dto.response.optimization.TripLoadPlansResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.UnplacedPackageResponse;
 import fu.se184491.loadmaster_be.entity.account.User;
-import fu.se184491.loadmaster_be.entity.trip.Trip;
-import fu.se184491.loadmaster_be.entity.vehicle.VehicleType;
 import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
@@ -18,7 +16,7 @@ import fu.se184491.loadmaster_be.repository.optimization.LoadPlanReadRepository.
 import fu.se184491.loadmaster_be.repository.optimization.LoadPlanReadRepository.PlanWithCompany;
 import fu.se184491.loadmaster_be.repository.trip.TripRepository;
 import fu.se184491.loadmaster_be.service.optimization.LoadPlanQueryService;
-import fu.se184491.loadmaster_be.service.optimization.manual.StopZoneResolver;
+import fu.se184491.loadmaster_be.service.optimization.PlanMetricsNames;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -29,11 +27,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -44,7 +43,6 @@ public class LoadPlanQueryServiceImpl implements LoadPlanQueryService {
     private final TripRepository tripRepository;
     private final CurrentUserService currentUserService;
     private final OptimizationClient optimizationClient;
-    private final StopZoneResolver stopZoneResolver;
     private final InterruptedOptimizationJobService interruptedJobs;
     private final PlatformTransactionManager transactionManager;
 
@@ -116,6 +114,10 @@ public class LoadPlanQueryServiceImpl implements LoadPlanQueryService {
         if (Boolean.TRUE.equals(plan.getStale())) {
             throw new AppException(ErrorCode.PLAN_STALE);
         }
+        // Phương án cũ không có cờ đủ kiện: còn kiện chưa xếp thì cũng không duyệt được.
+        if (Boolean.FALSE.equals(plan.getComplete()) || !readRepository.findUnplaced(List.of(planId)).isEmpty()) {
+            throw new AppException(ErrorCode.PLAN_INCOMPLETE);
+        }
         // Python rechecks and locks Trip -> Plan in its committing transaction.
         // Do not hold a Java Trip lock across HTTP: the Python writer needs that same row.
         tripRepository.findById(plan.getTripId())
@@ -139,8 +141,8 @@ public class LoadPlanQueryServiceImpl implements LoadPlanQueryService {
     }
 
     /**
-     * Gắn kiện đã xếp và kiện không xếp được vào từng phương án (hai câu truy vấn cho cả danh sách), rồi vùng theo điểm giao
-     * khi dựng lại được ({@link StopZoneResolver#attach}).
+     * Gắn kiện đã xếp, kiện không xếp được và tên trong bảng chỉ số vào từng phương án — mỗi thứ một câu truy vấn cho cả
+     * danh sách.
      */
     private List<LoadPlanDetailResponse> withItems(List<LoadPlanDetailResponse> plans) {
         Map<Long, LoadPlanDetailResponse> byId = new LinkedHashMap<>();
@@ -166,20 +168,11 @@ public class LoadPlanQueryServiceImpl implements LoadPlanQueryService {
                 unplaced.add(row.unplaced());
             }
         }
-        Map<Long, Integer> innerLengthByTrip = new HashMap<>();
+        Set<Long> typeIds = new HashSet<>();
+        plans.forEach(plan -> typeIds.addAll(PlanMetricsNames.packageTypeIds(plan.getPlanMetrics())));
+        Map<Long, String> typeNames = readRepository.findPackageTypeNames(typeIds);
         for (LoadPlanDetailResponse plan : plans) {
-            if (plan.getTripId() == null) {
-                continue;
-            }
-            if (!innerLengthByTrip.containsKey(plan.getTripId())) {
-                innerLengthByTrip.put(plan.getTripId(), tripRepository.findById(plan.getTripId())
-                        .map(Trip::getVehicle)
-                        .map(vehicle -> vehicle.getVehicleType())
-                        .map(VehicleType::getInnerLength)
-                        .orElse(null));
-            }
-            Integer innerLength = innerLengthByTrip.get(plan.getTripId());
-            stopZoneResolver.attach(plan, innerLength);
+            plan.setPlanMetrics(PlanMetricsNames.named(plan.getPlanMetrics(), plan.getPlacements(), typeNames));
         }
         return plans;
     }

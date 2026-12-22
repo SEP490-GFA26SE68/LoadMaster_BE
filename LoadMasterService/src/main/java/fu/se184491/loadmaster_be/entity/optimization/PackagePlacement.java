@@ -26,6 +26,7 @@ public class PackagePlacement {
     @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "package_id")
     private CargoPackage cargoPackage;
 
+    /** Điểm giao của kiện. Tên cột có từ trước, giữ nguyên vì chưa có migration đổi tên. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "stop_zone_id")
     private DeliveryStop stopZone;
@@ -68,8 +69,4 @@ public class PackagePlacement {
     /** Khoảng cách từ mặt sau kiện tới cửa [cm]. */
     @Column(name = "distance_to_door_cm", precision = 10, scale = 3, insertable = false, updatable = false)
     private BigDecimal distanceToDoorCm;
-
-    public Long getStopZoneId() {
-        return stopZone != null ? stopZone.getId() : null;
-    }
 }

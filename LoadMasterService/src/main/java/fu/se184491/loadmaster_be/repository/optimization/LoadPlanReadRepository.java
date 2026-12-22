@@ -22,6 +22,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -60,11 +61,11 @@ public class LoadPlanReadRepository {
                    lp.packed_items_count, lp.volume_utilization, lp.weight_utilization,
                    lp.is_approved, lp.approved_by, u.full_name AS approved_by_name,
                    lp.cog_x, lp.cog_y, lp.cog_z, lp.front_axle_load, lp.rear_axle_load,
-                   lp.rehandling_count, lp.objective AS plan_objective, lp.candidate_label,
+                   lp.objective AS plan_objective, lp.candidate_label,
                    lp.algorithm_name AS plan_algorithm,
                    COALESCE(lp.manually_edited, FALSE) AS manually_edited,
                    COALESCE(lp.is_stale, FALSE) AS is_stale,
-                   lp.plan_score, lp.candidate_profile, lp.duplicate_of,
+                   lp.plan_score,
                    j.job_uuid, j.trip_id, j.status AS job_status, j.objective,
                    j.algorithm_name, j.computation_ms, j.vehicle_id, t.company_id
             FROM load_plans lp
@@ -234,8 +235,8 @@ public class LoadPlanReadRepository {
                         .stopName(rs.getString("stop_name"))
                         .stopSequence(nullableInt(rs, "stop_sequence"))
                         .allowedRotations(allowedRotations(rs))
-                        // Lý do đặt và số đo của chỗ đặt (V57): dịch vụ tối ưu ghi khi cờ PLAN_SCORE_J bật, không thì trống.
-                        .reasonCodes(PlanScoreJson.reasonCodes(rs.getString("reason_codes")))
+                        // Lý do đặt và số đo của chỗ đặt (V57): dịch vụ tối ưu không ghi thì trống.
+                        .reasonCodes(PlanIndicatorsJson.reasonCodes(rs.getString("reason_codes")))
                         .stackPressureKgM2(rs.getBigDecimal("stack_pressure_kg_m2"))
                         .topLoadCapacityKgM2(rs.getBigDecimal("top_load_capacity_kg_m2"))
                         .supportRatio(rs.getBigDecimal("support_ratio"))
@@ -284,7 +285,20 @@ public class LoadPlanReadRepository {
                         .build()));
     }
 
+    /** Tên các loại kiện theo mã; loại đã xoá thì không có trong kết quả. */
+    public Map<Long, String> findPackageTypeNames(Collection<Long> typeIds) {
+        if (typeIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, String> names = new HashMap<>();
+        jdbc.query("SELECT pt.id, pt.name FROM package_types pt WHERE pt.id IN (:ids)", Map.of("ids", typeIds),
+                (rs, i) -> names.put(rs.getLong("id"), rs.getString("name")));
+        return names;
+    }
+
     private static LoadPlanDetailResponse mapPlan(ResultSet rs) throws SQLException {
+        // Cột plan_score (tên của V57) nay chứa tên phương án và bảng chỉ số; phương án cũ thì mọi trường đọc từ đây là null.
+        PlanIndicatorsJson.Indicators indicators = PlanIndicatorsJson.indicators(rs.getString("plan_score"));
         return LoadPlanDetailResponse.builder()
                 .id(rs.getLong("id"))
                 .tripId(nullableLong(rs, "trip_id"))
@@ -314,13 +328,12 @@ public class LoadPlanReadRepository {
                 .cogZ(rs.getBigDecimal("cog_z"))
                 .frontAxleLoad(rs.getBigDecimal("front_axle_load"))
                 .rearAxleLoad(rs.getBigDecimal("rear_axle_load"))
-                .rehandlingCount(nullableInt(rs, "rehandling_count"))
                 .manuallyEdited(rs.getBoolean("manually_edited"))
                 .stale(rs.getBoolean("is_stale"))
-                // Điểm J và hồ sơ (V57): trống khi cờ PLAN_SCORE_J tắt lúc chạy, phương án cũ, bản chỉnh tay, bản chạy lại.
-                .candidateProfile(rs.getString("candidate_profile"))
-                .duplicateOf(rs.getString("duplicate_of"))
-                .planScore(PlanScoreJson.planScore(rs.getString("plan_score")))
+                .planType(indicators.planType())
+                .complete(indicators.complete())
+                .planMetrics(indicators.planMetrics())
+                .unfit(indicators.unfit())
                 .build();
     }
 
