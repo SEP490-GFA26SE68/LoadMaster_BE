@@ -227,3 +227,38 @@ def test_luu_va_doc_lai_job_co_1_2_3_phuong_an(db_session, sample_job, count):  
     assert all(r.plan_score is None for r in rows)
     read = LoadPlanService().get_plans_for_job(sample_job.job_uuid, db_session)
     assert len(read) == count and all(len(p.placements) == 2 for p in read)
+
+
+# --------------------------------------------------------------------------- kiện dễ đổ, dễ trượt (cảnh báo, 22/12)
+def _hai_kien():
+    """Hai kiện đứng giữa thùng, tựa vách trước: K1 cao và hẹp, K2 thấp và rộng."""
+    packages = [PackageData(id="K1", l=60.0, w=30.0, h=100.0, weight=20.0, stop_index=1, allowed_rotations=[0]),
+                PackageData(id="K2", l=60.0, w=80.0, h=40.0, weight=20.0, stop_index=1, allowed_rotations=[0])]
+    problem = ProblemRequest(vehicle=xe(False), packages=packages, stops=[StopData(id="S1", sequence=1)])
+    layout = EngineOptimizationResponse(placements=[
+        PlacementData(package_id="K1", x=0, y=40, z=0, packed_l=60, packed_w=30, packed_h=100, rotation_type=0,
+                      step_sequence=1),
+        PlacementData(package_id="K2", x=100, y=60, z=0, packed_l=60, packed_w=80, packed_h=40, rotation_type=0,
+                      step_sequence=2)])
+    return problem, layout
+
+
+def test_chi_so_keu_ten_kien_de_do_de_truot():
+    """K1 tựa vách trước nên phanh không sao; vào cua thì đổ (30/100 < 0,5) và trượt (0,5 > ma sát 0,3).
+    K2 cách K1 40 cm: phanh và vào cua đều trượt, không đổ (60/40 và 80/40 đều lớn hơn gia tốc)."""
+    r = review3_plans.metrics_of(*_hai_kien()).restraint
+    assert (r.loose_count, r.tip_count, r.slide_count) == (2, 1, 2)
+    assert [(p.package_id, p.tips_when, p.slides_when) for p in r.packages] == [
+        ("K1", ["CORNERING"], ["CORNERING"]), ("K2", [], ["BRAKING", "CORNERING"])]
+    assert (r.braking_g, r.cornering_g, r.friction, r.max_gap_cm, r.friction_assumed) == (0.8, 0.5, 0.3, 15.0, True)
+
+
+def test_kien_vung_khong_nam_trong_danh_sach_canh_bao():
+    problem = ProblemRequest(
+        vehicle=xe(False), stops=[StopData(id="S1", sequence=1)],
+        packages=[PackageData(id="K1", l=60.0, w=200.0, h=50.0, weight=20.0, stop_index=1, allowed_rotations=[0])])
+    layout = EngineOptimizationResponse(placements=[
+        PlacementData(package_id="K1", x=0, y=0, z=0, packed_l=60, packed_w=200, packed_h=50, rotation_type=0,
+                      step_sequence=1)])
+    r = review3_plans.metrics_of(problem, layout).restraint
+    assert (r.loose_count, r.packages) == (0, [])

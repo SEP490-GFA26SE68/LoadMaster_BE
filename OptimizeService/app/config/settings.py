@@ -92,12 +92,14 @@ class Settings(BaseSettings):
     OPTIMIZATION_LMAI_SA_ENABLED: bool = True
     # Review 3 (KE-HOACH-CODE-LAI-REVIEW3 mục 10 bước 4.5): ba gói chung bộ dựng, khác thời gian tìm kiếm. Trần của MỘT
     # chuỗi mỗi job: PRO một chuỗi SA, ULTIMATE một chuỗi Lumo Ultimate (app/service/optimize/review3_plans.py). Hai mốc
-    # chốt bằng số đo trên rb-r3-dev (LoadMaster_AI PROGRESS.md, mục "Review 3 giai đoạn 4 (bước 4.5, 4.7)").
+    # chủ dự án chốt 22/12/2026 (Basic 0 / Pro 8 / Ultimate 30 giây; trước đó Ultimate 16 giây). Hạn nhỏ nhất
+    # LoadMasterService gửi là 90 giây, nên bộ dựng + 30 giây + lớp 3 (R3_ULTIMATE_SMALLER_SEC) vẫn nằm trong hạn.
     R3_PRO_SEARCH_SEC: float = 8.0
-    R3_ULTIMATE_SEARCH_SEC: float = 16.0
+    R3_ULTIMATE_SEARCH_SEC: float = 30.0
     # Review 3 giai đoạn 5 (gợi ý xe, _fix/r3/gd5/thiet-ke.md G3, G9).
     # Lớp 2: tổng ngân sách xếp thử các loại xe của một lần gợi ý (POST /api/v2/optimization/vehicle-suggestions).
-    R3_SUGGEST_BUDGET_SEC: float = 8.0
+    # Chủ dự án chốt 15 giây (22/12/2026). LoadMasterService chờ `optimization.suggest.timeout-seconds` (30 giây).
+    R3_SUGGEST_BUDGET_SEC: float = 15.0
     # Lớp 3: phần thêm sau phần chính của job Ultimate để thử xe nhỏ hơn liền trước (M9 + một chuỗi Lumo Ultimate
     # không kho); giờ còn lại của job ít hơn mốc này thì bỏ qua.
     R3_ULTIMATE_SMALLER_SEC: float = 12.0

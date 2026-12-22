@@ -16,6 +16,7 @@ Luật ràng buộc theo từng bài (`Problem.physics_v2`), như cờ PHYSICS_R
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field, asdict
 from typing import List, Optional, Tuple
 
@@ -31,6 +32,7 @@ ROTATIONS = {
 ROTATION_NAMES = {0: "LWH", 1: "WLH", 2: "LHW", 3: "WHL", 4: "HLW", 5: "HWL"}
 UPRIGHT = (0, 1)
 DEFAULT_SUPPORT_RATIO = 0.70   # H8: ρ khi kiện không khai (= hằng HC-05 cũ)
+FRAGILE_FROM_LEVEL = 3         # Review 3: mức dễ vỡ cũ (0–5) từ đây trở lên đọc là hàng dễ vỡ
 
 
 @dataclass
@@ -98,6 +100,17 @@ class Vehicle:
         return None not in (self.front_axle_limit_kg, self.rear_axle_limit_kg, self.front_axle_x,
                             self.rear_axle_x, self.empty_front_axle_load_kg, self.empty_rear_axle_load_kg)
 
+    @property
+    def axles_usable(self) -> bool:
+        """Đủ sáu số trục và số nào cũng có nghĩa. Review 3: khai vô lý xử lý như không khai — không có số tải trục."""
+        return (self.has_axles
+                and all(math.isfinite(float(x)) for x in (
+                    self.front_axle_limit_kg, self.rear_axle_limit_kg, self.front_axle_x, self.rear_axle_x,
+                    self.empty_front_axle_load_kg, self.empty_rear_axle_load_kg))
+                and self.rear_axle_x > self.front_axle_x
+                and self.front_axle_limit_kg > 0 and self.rear_axle_limit_kg > 0
+                and self.empty_front_axle_load_kg >= 0 and self.empty_rear_axle_load_kg >= 0)
+
 
 @dataclass
 class Package:
@@ -108,7 +121,7 @@ class Package:
     weight: float
     stop_index: int = 1
     allowed_rotations: List[int] = field(default_factory=lambda: [0])
-    max_stack_weight_kg: Optional[float] = None  # None = không được đặt gì lên (HC-07 phương án A)
+    max_stack_weight_kg: Optional[float] = None  # None: Review 3 = không giới hạn (`r3_stack_limit`); đường cũ = 0
     fragile: bool = False
     rotation_allowed: bool = True
     # luật mới (M3 / M4 backend). Trống / False = như dữ liệu cũ.
@@ -151,6 +164,19 @@ class Package:
         if self.fragile or self.max_stack_weight_kg is None:
             return 0.0
         return max(0.0, float(self.max_stack_weight_kg))
+
+    @property
+    def r3_fragile(self) -> bool:
+        """Dễ vỡ theo Review 3 (chốt 22/12/2026): chỉ còn có / không — cờ `fragile`, hoặc mức cũ 0–5 từ
+        FRAGILE_FROM_LEVEL trở lên."""
+        return bool(self.fragile) or (self.fragility_level or 0) >= FRAGILE_FROM_LEVEL
+
+    @property
+    def r3_stack_limit(self) -> float:
+        """Tải (kg) được đặt lên kiện theo Review 3 (chốt 22/12/2026): dễ vỡ → 0; không khai → không giới hạn (inf)."""
+        if self.r3_fragile:
+            return 0.0
+        return math.inf if self.max_stack_weight_kg is None else max(0.0, float(self.max_stack_weight_kg))
 
     @property
     def sigma(self) -> Optional[float]:

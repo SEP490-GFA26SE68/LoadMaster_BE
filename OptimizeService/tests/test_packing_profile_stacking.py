@@ -122,15 +122,24 @@ def test_false_blocks_even_partial_contact(physics_mode):
 
 
 @pytest.mark.parametrize('stackable,limit', [(None, None), (True, 1000)])
-def test_profile_never_relaxes_existing_capacity_or_unknown_fallback(physics_mode, stackable, limit):
-    for legacy_limit in (None, 0, 10):
-        bottom = package('bottom', stackable=stackable, max_top_load_kg=limit,
-                         max_stack_weight_kg=legacy_limit,
-                         top_load_capacity_kg_m2=None if legacy_limit is None else 0)
+def test_profile_never_relaxes_the_stacking_limit_of_the_package_type(physics_mode, stackable, limit):
+    for type_limit in (0, 10):
+        bottom = package('bottom', stackable=stackable, max_top_load_kg=limit, max_stack_weight_kg=type_limit,
+                         top_load_capacity_kg_m2=0)
         result = ConstraintEngine.check_stacking(placement('top', z=50), [placement('bottom')],
                                                  {'bottom': bottom, 'top': package('top')})
         assert not result.passed
         assert result.violation_code in {'STACKING_WEIGHT_EXCEEDED', 'STACK_PRESSURE_EXCEEDED'}
+
+
+@pytest.mark.parametrize('stackable,limit', [(None, None), (True, 1000)])
+def test_a_package_without_a_stacking_limit_carries_any_load(physics_mode, stackable, limit):
+    """Trống = không giới hạn (chốt 22/12/2026); 0 mới là không cho gì đè lên."""
+    bottom = package('bottom', stackable=stackable, max_top_load_kg=limit, max_stack_weight_kg=None,
+                     top_load_capacity_kg_m2=None)
+    result = ConstraintEngine.check_stacking(placement('top', z=50), [placement('bottom')],
+                                             {'bottom': bottom, 'top': package('top')})
+    assert result.passed
 
 
 @pytest.mark.parametrize('rule,code', [({'stackable': False}, 'PACKAGE_NOT_STACKABLE'),

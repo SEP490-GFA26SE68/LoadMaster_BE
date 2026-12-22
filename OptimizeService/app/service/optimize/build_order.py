@@ -17,9 +17,11 @@ NO_TOP_LOAD = -1.0
 
 def top_load_rank(pkg: PackageData) -> float:
     """Tải trên tối đa [kg] theo đúng nghĩa của luật tải chồng Review 3 (ConstraintEngine.check_stacking):
-    `max_stack_weight_kg` trống = không nhận tải; kiện dễ vỡ hay không cho xếp chồng cũng không nhận tải."""
-    if pkg.fragile or pkg.stackable is False or pkg.max_stack_weight_kg is None:
+    kiện dễ vỡ hay không cho xếp chồng không nhận tải; `max_stack_weight_kg` trống = không giới hạn (chốt 22/12)."""
+    if pkg.fragile or pkg.stackable is False:
         return NO_TOP_LOAD
+    if pkg.max_stack_weight_kg is None:
+        return float("inf")
     return float(pkg.max_stack_weight_kg)
 
 

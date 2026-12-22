@@ -26,6 +26,7 @@ hai giá trị cùng ô lưới là hoà.
 """
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
@@ -394,11 +395,15 @@ def plan_metrics(problem, placements: Sequence, order: Optional[List[str]] = Non
     - stops: mỗi điểm giao có kiện trên xe (theo thứ tự giao) {stop, count, volume_cm3, weight_kg, x_start_cm, x_end_cm,
       farthest_from_door_cm (L − x_start), unload_order (mã kiện theo thứ tự dỡ; None khi phương án không dỡ được)};
     - packages: mỗi kiện (thứ tự của phương án) {package_id, stop, on_floor, top_load_kg (tải đè lên nó: truyền theo tỉ lệ
-      diện tích tiếp xúc qua mọi tầng, `validate._transfer`), top_load_limit_kg (luật kg Review 3: `packer.bearing_kg`),
-      support_ratio} — phía gọi gom theo loại kiện bằng `group_packages`;
+      diện tích tiếp xúc qua mọi tầng, `validate._transfer`), top_load_limit_kg (luật kg Review 3: `packer.bearing_kg`;
+      None = không khai, không giới hạn), support_ratio, tips_when / slides_when (tình huống kiện dễ đổ / dễ trượt:
+      BRAKING, CORNERING — `r3_restraint`)} — phía gọi gom theo loại kiện bằng `group_packages`;
+    - loose_count, tip_count, slide_count: số kiện có ít nhất một tình huống dễ đổ hoặc trượt / dễ đổ / dễ trượt (chỉ cảnh
+      báo); restraint: gia tốc, hệ số ma sát giả định và khe hở đã dùng;
     - reference: {cog_x_cm, cog_y_cm, cog_z_cm, front_axle_kg, rear_axle_kg} — chỉ khi xe khai đủ trục, không thì mọi
       giá trị None (không điền 0)."""
     from .packer import bearing_kg
+    from .r3_restraint import assumptions, loose_when
     from .state import EPS, LoadState
     from .validate import _transfer
     v = problem.vehicle
@@ -423,11 +428,14 @@ def plan_metrics(problem, placements: Sequence, order: Optional[List[str]] = Non
             "farthest_from_door_cm": float(v.inner_l) - seg[s][0],
             "unload_order": None if order is None else sorted((b.id for b in bs), key=lambda i: pos[i]),
         })
+    limit = [bearing_kg(pk[p.package_id]) for p in pls]
+    loose = loose_when(v, view.boxes)
     packages = [{"package_id": p.package_id, "stop": b.stop, "on_floor": p.z <= EPS, "top_load_kg": float(recv[i]),
-                 "top_load_limit_kg": bearing_kg(pk[p.package_id]), "support_ratio": sup[i]}
+                 "top_load_limit_kg": limit[i] if math.isfinite(limit[i]) else None, "support_ratio": sup[i],
+                 "tips_when": loose[i][0], "slides_when": loose[i][1]}
                 for i, (p, b) in enumerate(zip(pls, view.boxes))]
     ref = {"cog_x_cm": None, "cog_y_cm": None, "cog_z_cm": None, "front_axle_kg": None, "rear_axle_kg": None}
-    if v.has_axles and pls and mass > 0:
+    if v.axles_usable and pls and mass > 0:
         st = LoadState(problem)
         st.total_weight = mass
         st.mx = sum(b.weight * (b.x + b.l / 2) for b in view.boxes)
@@ -442,6 +450,8 @@ def plan_metrics(problem, placements: Sequence, order: Optional[List[str]] = Non
         "packed_count": len(pls), "total_count": len(problem.packages),
         "stop_overlap_cm": stop_overlap(view), "weight_height_kgcm": weight_height(view),
         "min_support_ratio": min(sup, default=1.0),
+        "loose_count": sum(1 for t, sl in loose if t or sl), "tip_count": sum(1 for t, _ in loose if t),
+        "slide_count": sum(1 for _, sl in loose if sl), "restraint": assumptions(),
         "stops": stops, "packages": packages, "reference": ref,
     }
 
@@ -449,7 +459,9 @@ def plan_metrics(problem, placements: Sequence, order: Optional[List[str]] = Non
 def group_packages(metrics: Dict[str, Any], key_of_package) -> Dict[Any, Dict[str, Any]]:
     """Gom chỉ số từng kiện theo khoá do phía gọi đưa (`key_of_package(package_id)`, vd. loại kiện): {khoá: {count,
     on_floor, upper, max_load_ratio (tải đè / giới hạn lớn nhất trong nhóm; giới hạn 0 mà có tải → inf; không tải → 0),
-    max_top_load_kg và top_load_limit_kg (của kiện đạt max_load_ratio, kiện đầu tiên khi hoà), min_support_ratio}}."""
+    max_top_load_kg và top_load_limit_kg (của kiện đạt max_load_ratio, kiện đầu tiên khi hoà), min_support_ratio}}. Kiện
+    không khai giới hạn (None) không tính vào tỉ lệ; cả nhóm không khai thì top_load_limit_kg None và max_top_load_kg là
+    tải lớn nhất."""
     out: Dict[Any, Dict[str, Any]] = {}
     for p in metrics["packages"]:
         g = out.setdefault(key_of_package(p["package_id"]), {
@@ -458,9 +470,13 @@ def group_packages(metrics: Dict[str, Any], key_of_package) -> Dict[Any, Dict[st
         g["count"] += 1
         g["on_floor" if p["on_floor"] else "upper"] += 1
         load, lim = p["top_load_kg"], p["top_load_limit_kg"]
-        ratio = (load / lim) if lim > 0 else (float("inf") if load > 1e-9 else 0.0)
-        if g["top_load_limit_kg"] is None or ratio > g["max_load_ratio"]:
-            g["max_load_ratio"], g["max_top_load_kg"], g["top_load_limit_kg"] = ratio, load, lim
+        if lim is None:
+            if g["top_load_limit_kg"] is None:
+                g["max_top_load_kg"] = max(g["max_top_load_kg"], load)
+        else:
+            ratio = (load / lim) if lim > 0 else (float("inf") if load > 1e-9 else 0.0)
+            if g["top_load_limit_kg"] is None or ratio > g["max_load_ratio"]:
+                g["max_load_ratio"], g["max_top_load_kg"], g["top_load_limit_kg"] = ratio, load, lim
         g["min_support_ratio"] = min(g["min_support_ratio"], p["support_ratio"])
     return out
 
@@ -471,6 +487,15 @@ UNFIT_VOLUME = "TOTAL_VOLUME_EXCEEDS_CARGO_SPACE"
 UNFIT_BOX = "PACKAGE_EXCEEDS_CARGO_SPACE"        # không hướng xoay cho phép nào nằm trong lòng thùng
 UNFIT_DOOR = "PACKAGE_CANNOT_PASS_DOOR"          # nằm được trong thùng nhưng không hướng nào lọt cửa
 UNFIT_CODES = (UNFIT_WEIGHT, UNFIT_VOLUME, UNFIT_BOX, UNFIT_DOOR)
+
+
+def undeclared_top_load(problem) -> List[str]:
+    """Kiện cho xếp chồng, không dễ vỡ mà chưa khai tải trên tối đa lẫn tải của một kiện đặt lên, theo thứ tự đầu vào.
+
+    Luật 22/12/2026 coi ô để trống là không giới hạn, nên màn hình cần biết những kiện nào đang được xếp theo giả định đó.
+    Chỉ để cảnh báo, không chặn."""
+    return [p.id for p in problem.packages
+            if p.stackable is not False and not p.r3_fragile and p.max_stack_weight_kg is None and p.max_top_load_kg is None]
 
 
 def unfit_reasons(problem) -> List[Dict[str, Any]]:

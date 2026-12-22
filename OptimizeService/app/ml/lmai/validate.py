@@ -185,7 +185,7 @@ def final_checks(problem: Problem, pls: List[Placement], deadline=None) -> Verdi
         ver.cog_ok = ver.cog_y <= v.cog_limit_y + EPS
     else:
         ver.cog_ok = ver.cog_x <= v.max_cog_offset_ratio + EPS and ver.cog_y <= v.max_cog_offset_ratio + EPS
-    if v.has_axles:
+    if v.axles_usable:
         wb = v.rear_axle_x - v.front_axle_x
         rear = (mx - tw * v.front_axle_x) / wb
         front = tw - rear
@@ -526,7 +526,7 @@ def placement_violations(problem: Problem, pls: List[Placement]) -> List[str]:
         q = v.floor_load_capacity_kg_m2
         out.extend("PLAN:" + c for c in _pressure_and_floor(placed, pk, None if q is None else float(q), obstacles))
     else:
-        out.extend("PLAN:" + c for c in _stack_and_fragile(placed, pk, obstacles))
+        out.extend("PLAN:" + c for c in _stack_and_fragile(placed, pk, obstacles, problem.review3))
     return out
 
 
@@ -600,7 +600,9 @@ def _pressure_and_floor(placed: List[Placement], pk: Dict, q: Optional[float], o
     return []
 
 
-def _stack_and_fragile(placed: List[Placement], pk: Dict, obstacles: Sequence = ()) -> List[str]:
+def _stack_and_fragile(placed: List[Placement], pk: Dict, obstacles: Sequence = (), review3: bool = False) -> List[str]:
+    """Luật kg: không truyền tải xuống kiện dễ vỡ, tải nhận được không quá tải khai. Review 3: `r3_fragile`,
+    `r3_stack_limit` (không khai = không giới hạn); đường cũ: không khai = 0."""
     n = len(placed)
     sups: List[List[tuple]] = []
     for i, p in enumerate(placed):
@@ -615,7 +617,8 @@ def _stack_and_fragile(placed: List[Placement], pk: Dict, obstacles: Sequence = 
             if j in seen:
                 continue
             seen.add(j)
-            if pk[placed[j].package_id].fragile:
+            under = pk[placed[j].package_id]
+            if under.r3_fragile if review3 else under.fragile:
                 errs.append("FRAGILITY_VIOLATION")
                 st = []
                 break
@@ -635,8 +638,8 @@ def _stack_and_fragile(placed: List[Placement], pk: Dict, obstacles: Sequence = 
         for j, a in sups[i]:
             recv[j] += load * a / tot
     for i in range(n):
-        lim = pk[placed[i].package_id].max_stack_weight_kg
-        lim = 0.0 if lim is None else float(lim)
+        pkg = pk[placed[i].package_id]
+        lim = pkg.r3_stack_limit if review3 else float(pkg.max_stack_weight_kg or 0.0)
         if recv[i] > lim + EPS:
             errs.append("STACKING_WEIGHT_EXCEEDED")
             break

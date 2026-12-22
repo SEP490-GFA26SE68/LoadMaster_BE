@@ -91,7 +91,7 @@ class PackageData(BaseModel):
     # Missing: original orientation only. Null is invalid; [] explicitly permits none.
     allowed_rotations: List[RotationCode] = Field(default_factory=lambda: [0])
     stop_index: int = Field(default=1, ge=1)
-    max_stack_weight_kg: Optional[float] = None
+    max_stack_weight_kg: Optional[float] = None  # tải trên tối đa [kg]; trống = không giới hạn
     # Per-package restrictions; None preserves existing type/physics fallback.
     # True permits top contact only within the existing load/pressure constraints.
     max_layers: Optional[int] = Field(default=None, strict=True, ge=1)

@@ -114,8 +114,9 @@ def test_tai_chong_so_kg():
     assert not over.passed and over.violation_code == "STACKING_WEIGHT_EXCEEDED"
 
 
-def test_khong_khai_tai_chong_thi_khong_nhan_gi_va_de_vo_khong_nhan_tai():
-    assert _stack(_one("B"), _one("T", weight=5.0)).violation_code == "STACKING_WEIGHT_EXCEEDED"
+def test_khong_khai_tai_chong_thi_khong_gioi_han_va_de_vo_khong_nhan_tai():
+    assert _stack(_one("B"), _one("T", weight=900.0)).passed          # ô trống = không giới hạn (chốt 22/12)
+    assert _stack(_one("B", stackable=False), _one("T", weight=5.0)).violation_code == "PACKAGE_NOT_STACKABLE"
     bottom = _one("B", max_stack_weight_kg=500.0, fragile=True)
     top = _one("T", weight=5.0)
     b, t = _place(bottom, 0.0, 0.0, 0.0), _place(top, 0.0, 0.0, 50.0)
@@ -124,8 +125,8 @@ def test_khong_khai_tai_chong_thi_khong_nhan_gi_va_de_vo_khong_nhan_tai():
     assert "FRAGILITY_VIOLATION" in codes
 
 
-def test_so_tang_va_muc_de_vo_khong_con_chan():
-    bottom = _one("B", max_stack_weight_kg=500.0, max_layers=1, fragility_level=5, top_load_capacity_kg_m2=1e6)
+def test_so_tang_khong_con_chan():
+    bottom = _one("B", max_stack_weight_kg=500.0, max_layers=1, top_load_capacity_kg_m2=1e6)
     mid = _one("M", weight=5.0, max_stack_weight_kg=500.0, top_load_capacity_kg_m2=1e6)
     top = _one("T", weight=5.0, max_stack_weight_kg=500.0, top_load_capacity_kg_m2=1e6)
     pmap = {"B": bottom, "M": mid, "T": top}

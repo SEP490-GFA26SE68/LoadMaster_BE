@@ -87,11 +87,11 @@ def resolve_order(problem: Problem, order: str) -> str:
 
 def bearing_kg(p) -> float:
     """Tải (kg) kiện nhận được trên mặt trên dưới luật kg của Review 3, đúng như `LoadState` đang hiểu: không xếp chồng
-    được (`stackable` False) → 0; `stack_limit` (tải chồng của loại kiện; trống hay dễ vỡ → 0); `max_top_load_kg` trống
-    → không giới hạn. Lấy giá trị nhỏ hơn."""
+    được (`stackable` False) → 0; `r3_stack_limit` (tải chồng của loại kiện; dễ vỡ → 0); `max_top_load_kg`. Số nào
+    không khai thì không giới hạn (inf). Lấy giá trị nhỏ hơn."""
     if p.stackable is False:
         return 0.0
-    cap = p.stack_limit
+    cap = p.r3_stack_limit
     if p.max_top_load_kg is not None:
         cap = min(cap, max(0.0, float(p.max_top_load_kg)))
     return float(cap)
@@ -166,6 +166,10 @@ def _tier_only(problem: Problem, groups: Dict[tuple, List[int]]):
         def pct(d):
             vals = np.array([d[g] for g in gs], float)
             r = vals.argsort().argsort().astype(float)
+            # không khai tải đè (inf) là trường hợp hay gặp: các khối đó cùng hạng (trung bình), không theo thứ tự nhập
+            open_ = np.isinf(vals)
+            if open_.any():
+                r[open_] = r[open_].mean()
             return {g: (r[k] / max(1, len(gs) - 1)) for k, g in enumerate(gs)}
         pk_, pc, pa = pct(kg), pct(cap), pct(area)
         score = {g: (pk_[g] + pc[g] + pa[g]) / 3.0 for g in gs}

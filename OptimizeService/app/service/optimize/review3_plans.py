@@ -32,9 +32,11 @@ from app.constant.optimization.plan_algorithm import PlanAlgorithm
 from app.dto.optimization.engine.engine_response import (
     CandidatePlanData,
     EngineOptimizationResponse,
+    R3LoosePackageData,
     R3PackageTypeMetricsData,
     R3PlanMetricsData,
     R3ReferenceData,
+    R3RestraintData,
     R3StopMetricsData,
     R3UnfitData,
     R3UnfitReasonData,
@@ -180,12 +182,19 @@ def metrics_of(problem, layout: EngineOptimizationResponse, lm=None) -> R3PlanMe
                           unload_order=s["unload_order"])
         for s in m["stops"]
     ]
+    restraint = R3RestraintData(
+        loose_count=int(m["loose_count"]), tip_count=int(m["tip_count"]), slide_count=int(m["slide_count"]),
+        packages=[R3LoosePackageData(package_id=str(p["package_id"]), tips_when=p["tips_when"],
+                                     slides_when=p["slides_when"])
+                  for p in m["packages"] if p["tips_when"] or p["slides_when"]],
+        **m["restraint"])
     return R3PlanMetricsData(
         used_length_cm=float(m["used_length_cm"]), used_length_ratio=float(m["used_length_ratio"]),
         volume_fill=float(m["volume_fill"]), weight_fill=_finite(m["weight_fill"]),
         packed_count=int(m["packed_count"]), total_count=int(m["total_count"]),
         stop_overlap_cm=float(m["stop_overlap_cm"]), weight_height_kgcm=float(m["weight_height_kgcm"]),
         min_support_ratio=float(m["min_support_ratio"]), stops=stops, package_types=package_types,
+        restraint=restraint,
         reference=R3ReferenceData(**{k: _finite(v) for k, v in m["reference"].items()}),
     )
 
@@ -246,7 +255,7 @@ def improved_layouts(client, problem, built, deadline: float) -> list[EngineOpti
 
 # ------------------------------------------------------------------------------------------------ một chuỗi tìm kiếm
 def chain_seconds(algo: str, n_packages: int) -> float:
-    """Trần thời gian của chuỗi (bước 4.5): hai mốc chốt bằng số đo — SA của gói PRO `R3_PRO_SEARCH_SEC`, Lumo Ultimate
+    """Trần thời gian của chuỗi (bước 4.5): hai mốc chủ dự án đã chốt — SA của gói PRO `R3_PRO_SEARCH_SEC`, Lumo Ultimate
     của gói ULTIMATE `R3_ULTIMATE_SEARCH_SEC`. Không theo cỡ chuyến (`n_packages` giữ cho nơi gọi): mốc được đo với cùng
     một thời gian cho mọi bài."""
     if algo == "sa":

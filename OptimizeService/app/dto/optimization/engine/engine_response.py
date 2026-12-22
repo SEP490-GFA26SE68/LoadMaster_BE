@@ -119,6 +119,27 @@ class R3ReferenceData(BaseModel):
     rear_axle_kg: Optional[float] = None
 
 
+class R3LoosePackageData(BaseModel):
+    """Kiện dễ đổ hoặc dễ trượt. Tình huống: BRAKING (xe phanh) | CORNERING (vào cua)."""
+    package_id: str
+    tips_when: List[str] = Field(default_factory=list)
+    slides_when: List[str] = Field(default_factory=list)
+
+
+class R3RestraintData(BaseModel):
+    """Cảnh báo kiện dễ đổ / dễ trượt (`r3_restraint`, chốt 22/12/2026): không chặn phương án. Kèm các số đã dùng để màn
+    hình ghi rõ hệ số ma sát là giả định."""
+    loose_count: int                     # số kiện có ít nhất một tình huống dễ đổ hoặc dễ trượt
+    tip_count: int
+    slide_count: int
+    packages: List[R3LoosePackageData] = Field(default_factory=list)   # chỉ các kiện có cảnh báo
+    braking_g: float
+    cornering_g: float
+    friction: float
+    max_gap_cm: float
+    friction_assumed: bool = True
+
+
 class R3PlanMetricsData(BaseModel):
     """Chỉ số trả ra cùng mỗi phương án dưới Review 3 (KE-HOACH-CODE-LAI-REVIEW3 mục 9), từ `r3_plan.plan_metrics`."""
     used_length_cm: float                # chiều dài thùng đã dùng (mép phía cửa của kiện xa vách trước nhất)
@@ -132,6 +153,7 @@ class R3PlanMetricsData(BaseModel):
     min_support_ratio: float
     stops: List[R3StopMetricsData] = Field(default_factory=list)
     package_types: List[R3PackageTypeMetricsData] = Field(default_factory=list)
+    restraint: Optional[R3RestraintData] = None   # trống ở phương án lưu trước 22/12/2026
     reference: R3ReferenceData = Field(default_factory=R3ReferenceData)
 
 

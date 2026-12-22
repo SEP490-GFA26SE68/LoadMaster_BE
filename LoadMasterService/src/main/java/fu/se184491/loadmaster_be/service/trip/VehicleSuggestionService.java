@@ -66,7 +66,7 @@ public class VehicleSuggestionService {
 
     /**
      * Số lời gọi xếp thử chạy cùng lúc. Với open-in-view, mỗi lời gọi giữ một kết nối DB của request tới khi OptimizeService
-     * trả lời (tối đa 20 s), mà pool chỉ có 5: lời gọi thứ ba không chờ, rơi về lớp 1 ({@code packingChecked = false}).
+     * trả lời (tối đa 30 s), mà pool chỉ có 5: lời gọi thứ ba không chờ, rơi về lớp 1 ({@code packingChecked = false}).
      */
     static final int MAX_CONCURRENT_PACKING_CHECKS = 2;
 

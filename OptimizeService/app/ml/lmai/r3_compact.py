@@ -301,7 +301,7 @@ def _signature(pkg, rho: float) -> tuple:
     """Hai kiện cùng chữ ký có cùng tập chỗ đặt hợp lệ trên cùng trạng thái (kích thước theo hướng, điểm giao, khối lượng,
     luật tải / đỡ của chính nó)."""
     return (tuple(pkg.dims(r) for r in pkg.rotations()), pkg.stop_index, pkg.weight, rho, pkg.stackable,
-            pkg.max_top_load_kg, pkg.stack_limit)
+            pkg.max_top_load_kg, pkg.r3_stack_limit, pkg.r3_fragile)
 
 
 def _try_fill(problem: Problem, base: List[Placement], todo: Sequence[int], deadline) -> Tuple[List[Placement], List[int]]:

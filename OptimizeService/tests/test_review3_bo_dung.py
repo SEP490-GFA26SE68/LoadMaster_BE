@@ -112,7 +112,8 @@ def _pk(pid, stop, l=50.0, w=50.0, h=50.0, weight=10.0, **kw):
 def test_khoa_ba_cap():
     pkgs = [
         _pk("nho-s1", 1, 30, 30, 30, 5, max_stack_weight_kg=500),
-        _pk("yeu-nang-s2", 2, 60, 60, 60, 90),                         # không khai tải trên: đứng sau kiện chịu tải
+        _pk("khong-khai-s2", 2, 60, 60, 60, 90),                       # không khai tải trên = không giới hạn: làm nền trước
+        _pk("khong-chong-s2", 2, 60, 60, 60, 95, stackable=False),
         _pk("vo-s2", 2, 60, 60, 60, 90, max_stack_weight_kg=900, fragile=True),
         _pk("nen-s2", 2, 40, 40, 40, 20, max_stack_weight_kg=300),
         _pk("nen-nang-s2", 2, 40, 40, 40, 30, max_stack_weight_kg=300),
@@ -123,9 +124,10 @@ def test_khoa_ba_cap():
     ]
     order = [p.id for p in sorted(pkgs, key=review3_build_key)]
     assert order == ["khac-co", "cung-co-a", "cung-co-b",   # đáy 45×45 > 50×40
-                     "rong-s2", "nen-nang-s2", "nen-s2", "vo-s2", "yeu-nang-s2",
+                     "khong-khai-s2", "rong-s2", "nen-nang-s2", "nen-s2", "khong-chong-s2", "vo-s2",
                      "nho-s1"]
-    assert top_load_rank(pkgs[1]) == top_load_rank(pkgs[2]) == NO_TOP_LOAD
+    assert top_load_rank(pkgs[1]) == float("inf")
+    assert top_load_rank(pkgs[2]) == top_load_rank(pkgs[3]) == NO_TOP_LOAD
 
 
 def _trial_order(monkeypatch, problem):

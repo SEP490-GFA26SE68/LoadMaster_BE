@@ -541,8 +541,9 @@ class AsyncOptimizationRunner:
             fragile = profile_rules.resolve_fragile(fragile, profile)
             max_stack = profile_rules.resolve_max_stack(max_stack, profile, w)
             # Review 3 (spec SPEC-XEP-HANG-REVIEW3 mục 1): giữ hướng xoay (loại kiện, hồ sơ thu hẹp), stackable và tải trên
-            # tối đa [kg] (max_top_load_kg của hồ sơ > max_stack_weight_kg của loại — resolve_max_stack); không đọc số tầng,
-            # σ, ρ, bắt buộc xếp, độ ưu tiên, nhóm, mức dễ vỡ 0–5.
+            # tối đa [kg] (max_top_load_kg của hồ sơ > max_stack_weight_kg của loại — resolve_max_stack; trống = không giới
+            # hạn); mức dễ vỡ cũ 0–5 chỉ còn đọc thành có / không (resolve_fragile); không đọc số tầng, σ, ρ, bắt buộc xếp,
+            # độ ưu tiên, nhóm.
             stackable = getattr(profile, "stackable", None)
             # Cảnh báo "chưa gắn loại kiện nên không xoay": kiện có hướng đặt riêng trong hồ sơ vẫn xoay được.
             if pt is None and not profile_rules.profile_gives_rotations(profile):

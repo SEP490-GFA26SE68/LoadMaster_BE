@@ -27,7 +27,9 @@ PRO = ("pro-thieu", 21, {"algorithm": "EP_DBLF_GA"}, {}, True)   # bài 21: xế
 
 # ------------------------------------------------------------------------------------------------ hai mốc ngân sách
 def test_hai_moc_ngan_sach_mac_dinh():
-    assert 0 < settings.R3_PRO_SEARCH_SEC < settings.R3_ULTIMATE_SEARCH_SEC
+    # Chủ dự án chốt 22/12/2026: Basic không tìm kiếm, Pro 8 giây, Ultimate 30 giây; gợi ý xe 15 giây.
+    assert (settings.R3_PRO_SEARCH_SEC, settings.R3_ULTIMATE_SEARCH_SEC) == (8.0, 30.0)
+    assert settings.R3_SUGGEST_BUDGET_SEC == 15.0
     assert settings.R3_ULTIMATE_SEARCH_SEC < settings.LMAI_JOB_TARGET_SEC
 
 

@@ -95,14 +95,13 @@ def test_tc_f10_05_top_face_limit_is_kg_not_kg_per_m2():
     """TC-F10-05: the top-face rule is the kg limit (Review 3 path; the kg/m² rule was removed in phase 7).
 
     16 kg on half the face passes (16 kg <= max_stack_weight 30 kg),
-    and σ given in kg/m² alone is ignored: a box with no kg limit accepts no load at all.
+    and σ given in kg/m² alone is ignored: a box with no kg limit carries any load, however small its σ (22/12/2026).
     """
     bottom = pkg("A", max_stack_weight_kg=30)
     top = pkg("B", w=50, weight=16)
     assert CE.check_stacking(at(top, z=50), [at(bottom)], {"A": bottom, "B": top}).passed is True
-    only_sigma = pkg("A", top_load_capacity_kg_m2=1000)
-    result = CE.check_stacking(at(top, z=50), [at(only_sigma)], {"A": only_sigma, "B": top})
-    assert result.violation_code == "STACKING_WEIGHT_EXCEEDED"
+    only_sigma = pkg("A", top_load_capacity_kg_m2=1)
+    assert CE.check_stacking(at(top, z=50), [at(only_sigma)], {"A": only_sigma, "B": top}).passed is True
 
 
 # ----------------------------------------------------------------------------------------- TC-F10-06 support

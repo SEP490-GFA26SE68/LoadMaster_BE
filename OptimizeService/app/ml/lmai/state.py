@@ -593,7 +593,8 @@ class LoadState:
         self.layer_supporters.append(tuple(layer_sups))
         self.box[i] = (c.x, c.y, c.z, c.l, c.w, c.h)
         self.weight[i] = pkg.weight
-        self.limit[i] = pkg.stack_limit
+        r3 = self.problem.review3
+        self.limit[i] = pkg.r3_stack_limit if r3 else pkg.stack_limit
         self.stackable[i] = pkg.stackable is not False
         self.max_top_load[i] = np.inf if pkg.max_top_load_kg is None else pkg.max_top_load_kg
         self.stop[i] = pkg.stop_index
@@ -601,7 +602,7 @@ class LoadState:
         self.rot_of[i] = c.rot
         self.supporters.append(list(c.supporters))
         self.obs_area[i] = c.obs_area
-        self.chain_fragile[i] = pkg.fragile or any(self.chain_fragile[j] for j, _ in c.supporters)
+        self.chain_fragile[i] = (pkg.r3_fragile if r3 else pkg.fragile) or any(self.chain_fragile[j] for j, _ in c.supporters)
         sig = pkg.sigma
         self.sigma[i] = np.nan if sig is None else sig
         for j, a in c.supporters:

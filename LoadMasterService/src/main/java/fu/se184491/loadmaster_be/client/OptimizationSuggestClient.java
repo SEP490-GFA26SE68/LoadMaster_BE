@@ -18,7 +18,7 @@ import java.util.Set;
 
 /**
  * Gợi ý xe, lớp 2 (Review 3 giai đoạn 5, {@code POST /api/v2/optimization/vehicle-suggestions} của OptimizeService): xếp
- * thử từng loại xe. Mọi lỗi (mạng, hết 20 s, 5xx, cờ tắt — 409 {@code PACKING_REVIEW3_DISABLED}, phản hồi lạ) đều thành
+ * thử từng loại xe. Mọi lỗi (mạng, hết 30 s, 5xx, cờ tắt — 409 {@code PACKING_REVIEW3_DISABLED}, phản hồi lạ) đều thành
  * {@link Optional#empty()}: nơi gọi rơi về lớp 1, không bao giờ trả 5xx vì lớp 2.
  */
 @Slf4j

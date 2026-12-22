@@ -48,11 +48,11 @@ def test_typed_package_profile_only_narrows():
     (None, True, True),
     (None, False, False),
     (2, True, True),
-    (3, False, False),
-    (5, False, False),
+    (3, False, True),
+    (5, False, True),
     (0, True, True),
 ])
-def test_profile_fragility_preserves_type_hard_constraint(
+def test_de_vo_theo_loai_kien_hoac_muc_cu_tu_3(
     level, type_fragile, expected
 ):
     assert rules.resolve_fragile(

@@ -40,7 +40,7 @@ class ConstraintEngine:
     """
     Engine kiểm tra tất cả ràng buộc vật lý khi xếp package vào vị trí đề xuất:
       1. check_fragility — FRAGILE không bị xếp đè
-      2. check_stacking — Tổng weight đặt lên <= max_stack_weight_kg
+      2. check_stacking — Tổng weight đặt lên <= max_stack_weight_kg (trống = không giới hạn)
       3. check_support_area — Diện tích đáy tiếp xúc >= 70% (không overhang quá 30%)
       4. check_rotation_allowed — Nếu rotation_allowed=False thì chỉ dùng rotation_type=0
       5. check_all — Chạy tất cả constraints, trả về list violations
@@ -382,23 +382,9 @@ class ConstraintEngine:
 
             limit_value = pkg.max_stack_weight_kg
 
-            # HC-07 — Phương án A:
-            # NULL = chưa khai báo khả năng chịu tải.
-            # Không cho phép bất kỳ tải trọng nào
-            # đặt lên kiện này.
+            # HC-07: trống = kiện không khai tải trên tối đa = không giới hạn (chốt 22/12). Kiện dễ vỡ và kiện không cho
+            # xếp chồng đã bị chặn ở luật riêng.
             if limit_value is None:
-                if received_load[idx] > cls.EPSILON:
-                    return fail(
-                        "STACKING_WEIGHT_EXCEEDED",
-                        (
-                            f"Package {p.package_id} has no declared "
-                            "stacking capacity but receives "
-                            f"{received_load[idx]:.3f} kg"
-                        ),
-                    )
-
-                # Không có kiện nào truyền tải xuống
-                # thì không vi phạm HC-07.
                 continue
 
             limit = float(limit_value)

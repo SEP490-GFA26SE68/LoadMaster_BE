@@ -37,7 +37,9 @@ class Test3DEngineUpgrade(unittest.TestCase):
         """Fragile package must not have any package placed on top of it."""
         stops = [StopData(id="stop-1", sequence=1)]
         pkg_fragile = PackageData(id="fragile-1", l=100.0, w=100.0, h=60.0, weight=50.0, fragile=True, stop_index=1, allowed_rotations=[0, 1])
-        pkg_heavy = PackageData(id="heavy-1", l=100.0, w=100.0, h=40.0, weight=20.0, fragile=False, stop_index=1, allowed_rotations=[0, 1])
+        # Kiện này chỉ chịu 10 kg nên kiện dễ vỡ (50 kg) cũng không đặt lên nó được: chỉ còn cách đè lên hàng dễ vỡ.
+        pkg_heavy = PackageData(id="heavy-1", l=100.0, w=100.0, h=40.0, weight=20.0, fragile=False, stop_index=1,
+                                allowed_rotations=[0, 1], max_stack_weight_kg=10.0)
 
         # Restricted small vehicle where height is 1.0, length 1.0, width 1.0
         small_truck = truck(100.0, 100.0, 100.0, 1000.0)
