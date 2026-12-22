@@ -101,7 +101,8 @@ class AssistantPromptBuilderTest {
         String chain = "- Chuỗi nhiều bước (tối ưu tuyến, duyệt tuyến, chạy tối ưu 3D, duyệt phương án): người dùng nhờ cả " +
                 "chuỗi thì soạn thẻ bước đầu, ghi các bước sau vào nextSteps, nói ngắn là các bước sau làm tiếp khi " +
                 "bước này xong. Nhận \"Tiếp tục các bước còn lại\": đọc dòng \"Các bước còn lại của kế hoạch\" và dữ liệu " +
-                "cần rồi soạn đúng bước kế; bước phải chọn A, B, C mà họ chưa chọn thì nêu số của cả ba phương án và " +
+                "cần rồi soạn đúng bước kế; bước phải chọn A, B, C mà họ chưa chọn thì nêu số của mọi phương án " +
+                "đang có (một lần chạy 3D có thể chỉ ra một hay hai phương án) và " +
                 "hỏi chọn cái nào, không tự chọn, không soạn thẻ. Thẻ trước báo lỗi hay bị bỏ qua thì nói lỗi hay " +
                 "việc dừng rồi dừng.";
         String memory = "- Dòng \"Thẻ gần nhất\" (và \"Yêu cầu trên thẻ\") ghi thẻ của hội thoại; tên khách, tên chuyến, lời nhắn " +

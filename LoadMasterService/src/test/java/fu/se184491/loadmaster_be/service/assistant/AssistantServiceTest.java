@@ -1016,7 +1016,7 @@ class AssistantServiceTest {
         when(loadPlans.getTripLoadPlans(CARD_TRIP_ID)).thenReturn(TripLoadPlansResponse.builder().tripId(CARD_TRIP_ID)
                 .plans(List.of(LoadPlanDetailResponse.builder().id(CARD_PLAN_ID).tripId(CARD_TRIP_ID).jobId(11L)
                         .candidateLabel("B").approved(false).stale(false)
-                        .volumeUtilization(new java.math.BigDecimal("0.7849")).rehandlingCount(2)
+                        .volumeUtilization(new java.math.BigDecimal("0.7849")).complete(true)
                         .placements(List.of()).unplaced(List.of()).build())).build());
         return new AssistantTool[]{new ProposeActionTool(new ActionCards(List.of(
                 new ApprovePlanCard(currentUser, trips, loadPlans))))};
