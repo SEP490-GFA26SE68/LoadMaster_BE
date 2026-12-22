@@ -28,7 +28,7 @@ from .problem import Problem
 from .result import PlanResult
 from .plan_score import ACTIVE, argbest, better
 from .search import _forward, _score, clone_env
-from .teacher import PRESETS, _score as heur_score
+from .teacher import _score as heur_score, presets, score_env  # noqa: F401
 
 
 def finish_many(model, envs: List[PackingEnv], obs: List[dict], device="cpu",
@@ -154,8 +154,8 @@ class Lookahead:
             if do_try:
                 cands = [int(x) for x in order[: self.topk]]
                 if self.use_heur:
-                    for w in PRESETS:
-                        h = int(np.argmin(heur_score(obs["cand"][:n], w)))
+                    for w in presets(problem):
+                        h = int(np.argmin(score_env(env, obs, w)))
                         if h not in cands:
                             cands.append(h)
                 others = cands[1:]

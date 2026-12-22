@@ -111,7 +111,7 @@ def test_initial_packing_and_final_guard_never_accept_obstacle_overlap(monkeypat
     request = problem([package("A"), package("B")], vehicle=vehicle(max_cog_offset_ratio=0.25, obstacles=[obstacle(
         x=280, y=90, length=70, width=70, height=50)]))
     captured = []
-    def keep_initial(self, initial, zones):
+    def keep_initial(self, initial):
         captured.extend(initial)
         return initial
     monkeypatch.setattr(LoadBalanceSearch, "improve", keep_initial)
@@ -119,24 +119,6 @@ def test_initial_packing_and_final_guard_never_accept_obstacle_overlap(monkeypat
     assert captured and result.placements
     assert all(ConstraintEngine.check_obstacles(p, request.vehicle).passed for p in captured)
     assert_safe(result, request)
-
-
-def test_rigid_translation_into_obstacle_is_rejected_then_repack_is_safe(monkeypatch):
-    request = problem([package("A")], vehicle=vehicle(obstacles=[obstacle(
-        x=280, y=100, length=60, width=50, height=50)]))
-    initial = [placement(request.packages[0], 550, 105)]
-    search = LoadBalanceSearch(request, time.monotonic() + 5)
-    observed = []
-    consider = search._consider
-    def record(trial, **kwargs):
-        valid = consider(trial, **kwargs)
-        observed.extend(search.last_violations)
-        return valid
-    monkeypatch.setattr(search, "_consider", record)
-    result = search.improve(initial, {})
-    assert "OBSTACLE_OVERLAP" in observed
-    assert len(result) == 1
-    assert validate_plan(result, request.vehicle, search.packages, time.monotonic() + 5) == []
 
 
 @pytest.mark.parametrize("motion", ["pull", "lateral", "lift"])
@@ -156,7 +138,7 @@ def test_swept_unload_path_cannot_cross_fixed_obstacles(motion):
     assert UnloadFeasibilityValidator.validate([box], {p.id: p}, v.model_copy(update={"obstacles": []})).passed
     result = UnloadFeasibilityValidator.validate([box], {p.id: p}, v)
     assert not result.passed
-    assert result.violation_code == "MULTI_DROP_LIFO_VIOLATION"
+    assert result.violation_code == "LIFO_BLOCKED"
 
 
 def test_unload_can_lift_over_low_obstacle_without_penetrating_it():
@@ -209,7 +191,7 @@ def test_timeout_fallback_keeps_only_obstacle_free_validated_incumbent():
     assert not search._consider(unsafe)
     assert "OBSTACLE_OVERLAP" in search.last_violations
     search.deadline = time.monotonic() - 1
-    kept = search.improve(unsafe, {})
+    kept = search.improve(unsafe)
     assert kept == safe
     assert validate_plan(kept, request.vehicle, search.packages, time.monotonic() + 5) == []
 

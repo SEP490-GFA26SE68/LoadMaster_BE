@@ -1,3 +1,5 @@
+import functools
+
 from fastapi import APIRouter, Depends, BackgroundTasks, HTTPException
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
@@ -23,9 +25,12 @@ def submit_owned(request: OptimizationJobRequest, tasks: BackgroundTasks,
     mark("ownership_prepare_started", job_uuid=request.job_uuid, trip_id=request.trip_id)
     protocol = JobExecutionProtocol(runner.session_factory, settings.OPTIMIZATION_LEASE_SECONDS,
         settings.OPTIMIZATION_HEARTBEAT_SECONDS, settings.OPTIMIZATION_EXECUTION_GRACE_SECONDS)
+    builder = runner.build_problem_request
+    if request.smaller_vehicle_id is not None:   # Review 3 giai đoạn 5, lớp 3: xe nhỏ hơn vào bản chụp cùng bài
+        builder = functools.partial(runner.build_problem_request, smaller_vehicle_id=request.smaller_vehicle_id)
     for attempt in range(3):
         try:
-            prepared = protocol.prepare(request.job_uuid, request.trip_id, runner.build_problem_request, db)
+            prepared = protocol.prepare(request.job_uuid, request.trip_id, builder, db)
             break
         except DBAPIError as exc:
             db.rollback()

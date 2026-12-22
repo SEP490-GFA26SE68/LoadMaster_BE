@@ -28,5 +28,4 @@ public class PlanMetricsDto {
     private BigDecimal cogZ;
     private BigDecimal frontAxleLoad;
     private BigDecimal rearAxleLoad;
-    private Integer rehandlingCount;
 }

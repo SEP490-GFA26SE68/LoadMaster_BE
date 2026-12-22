@@ -22,6 +22,7 @@ class ErrorCode(str, Enum):
     TRIP_NOT_FOUND = ("TRIP_NOT_FOUND", "Không tìm thấy chuyến đi", 404)
     VEHICLE_NOT_FOUND = ("VEHICLE_NOT_FOUND", "Không tìm thấy phương tiện vận tải", 404)
     VEHICLE_TYPE_NOT_FOUND = ("VEHICLE_TYPE_NOT_FOUND", "Không tìm thấy loại phương tiện", 404)
+    DELIVERY_REQUIREMENT_NOT_FOUND = ("DELIVERY_REQUIREMENT_NOT_FOUND", "Không tìm thấy yêu cầu giao", 404)
     PACKAGE_NOT_FOUND = ("PACKAGE_NOT_FOUND", "Không tìm thấy kiện hàng", 404)
 
     # Optimization & Engine errors
@@ -34,6 +35,7 @@ class ErrorCode(str, Enum):
     AUTH_FORBIDDEN = ("AUTH_FORBIDDEN", "Không có quyền gọi Engine tối ưu", 403)
     LOAD_PLAN_NOT_FOUND = ("LOAD_PLAN_NOT_FOUND", "Không tìm thấy kế hoạch xếp hàng", 404)
     PLAN_STALE = ("PLAN_STALE", "Load plan is stale", 409)
+    PLAN_INCOMPLETE = ("PLAN_INCOMPLETE", "Phương án còn kiện chưa xếp nên không duyệt được", 409)
     PLAN_TRIP_NOT_PLANNED = ("PLAN_TRIP_NOT_PLANNED", "Trip must be PLANNED to approve a load plan", 409)
     PLAN_ALREADY_APPROVED = ("PLAN_ALREADY_APPROVED", "Kế hoạch xếp hàng này đã được phê duyệt", 400)
     PLAN_HAS_NO_PLACEMENTS = ("PLAN_HAS_NO_PLACEMENTS", "Kế hoạch xếp hàng không có kiện hàng nào", 400)

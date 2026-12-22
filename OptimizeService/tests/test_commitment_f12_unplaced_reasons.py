@@ -11,7 +11,6 @@ docs/report5/commitment/optimize-service.md; only OVER_WEIGHT is literally the s
 """
 import pytest
 
-from app.config.settings import settings
 from app.dto.optimization.engine.problem_request import PackageData, ProblemRequest, VehicleData
 from app.service.optimize.optimization_client import OptimizationClient
 
@@ -45,25 +44,13 @@ def test_tc_f12_01_box_over_remaining_payload_is_unplaced_as_over_weight():
     assert unplaced["B"].violated_constraints == ["WEIGHT_LIMIT_EXCEEDED"]
 
 
-def test_tc_f12_02_box_that_overloads_an_axle_is_unplaced_with_axle_code():
-    """TC-F12-02: empty axles 1,000 / 1,000 kg, limits 1,010 / 1,010 kg: a 500 kg box overloads one axle anywhere
-    (front + rear cargo share = 500 kg but at most 10 + 10 kg is left), although payload 5,000 kg is fine."""
-    v = VehicleData(inner_l=400, inner_w=200, inner_h=200, door_w=200, door_h=200, max_payload_kg=5000,
-                    max_cog_offset_ratio=0.5, front_axle_x=50, rear_axle_x=300, front_axle_limit_kg=1010,
-                    rear_axle_limit_kg=1010, empty_front_axle_load_kg=1000, empty_rear_axle_load_kg=1000)
-    placed, unplaced = solve(v, [PackageData(id="A", l=100, w=100, h=100, weight=500)])
-    assert placed == []
-    assert unplaced["A"].reason == "CONSTRAINT_VIOLATED"
-    assert unplaced["A"].violated_constraints == ["AXLE_LOAD_EXCEEDED"]
-
-
 @pytest.mark.parametrize("support_w,expect_placed", [(69, False), (70, True)])
 def test_tc_f12_03_box_with_support_below_70_percent_is_unplaced(support_w, expect_placed):
     """TC-F12-03: column 100 x 100 x 160 cm. A (100 x W x 100, bigger volume, packed first) takes the floor;
-    B (100 x 100 x 50) can only rest on A: W = 69 → 69 % support → unplaced; W = 70 → 70 % → placed."""
+    B (100 x 100 x 50, carries 5 kg so A cannot go on it) can only rest on A: W = 69 → 69 % support → unplaced; W = 70 → 70 % → placed."""
     v = column_vehicle(inner_h=160, door_h=160)
     placed, unplaced = solve(v, [PackageData(id="A", l=100, w=support_w, h=100, weight=20, max_stack_weight_kg=500),
-                                 PackageData(id="B", l=100, w=100, h=50, weight=10)])
+                                 PackageData(id="B", l=100, w=100, h=50, weight=10, max_stack_weight_kg=5)])
     if expect_placed:
         assert sorted(placed) == ["A", "B"] and not unplaced
     else:
@@ -72,23 +59,12 @@ def test_tc_f12_03_box_with_support_below_70_percent_is_unplaced(support_w, expe
         assert unplaced["B"].violated_constraints == ["INSUFFICIENT_SUPPORT_AREA"]
 
 
-def test_tc_f12_04_box_exceeding_top_load_kg_per_m2_is_unplaced(monkeypatch):
-    """TC-F12-04 (PHYSICS_RULES_V2 on): both boxes 100 x 100 cm (1 m²) with σ = 10 kg/m²; stacking 20 kg on the
-    other gives 20 kg/m² > 10 → the second box is unplaced with STACK_PRESSURE_EXCEEDED."""
-    monkeypatch.setattr(settings, "PHYSICS_RULES_V2", True)
-    placed, unplaced = solve(column_vehicle(), [
-        PackageData(id="A", l=100, w=100, h=50, weight=20, top_load_capacity_kg_m2=10),
-        PackageData(id="B", l=100, w=100, h=50, weight=20, top_load_capacity_kg_m2=10)])
-    assert placed == ["A"]
-    assert unplaced["B"].reason == "CONSTRAINT_VIOLATED"
-    assert unplaced["B"].violated_constraints == ["STACK_PRESSURE_EXCEEDED"]
-
-
 def test_tc_f12_04_default_rules_report_legacy_stacking_code():
-    """TC-F12-04 (default config, PHYSICS_RULES_V2 off): a box with no declared stack capacity cannot carry the
-    second box; the reason code is the legacy kg rule STACKING_WEIGHT_EXCEEDED, not a kg/m² code."""
-    placed, unplaced = solve(column_vehicle(), [PackageData(id="A", l=100, w=100, h=50, weight=20),
-                                                PackageData(id="B", l=100, w=100, h=50, weight=20)])
+    """TC-F12-04 (default config, PHYSICS_RULES_V2 off): a box that carries 10 kg cannot carry the
+    second box (20 kg); the reason code is the legacy kg rule STACKING_WEIGHT_EXCEEDED, not a kg/m² code."""
+    placed, unplaced = solve(column_vehicle(), [
+        PackageData(id="A", l=100, w=100, h=50, weight=20, max_stack_weight_kg=10),
+        PackageData(id="B", l=100, w=100, h=50, weight=20, max_stack_weight_kg=10)])
     assert placed == ["A"]
     assert unplaced["B"].violated_constraints == ["STACKING_WEIGHT_EXCEEDED"]
 

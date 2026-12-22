@@ -89,6 +89,7 @@ public class AssistantPromptBuilder {
             Map.entry("ROUTE_PLAN_ALREADY_APPROVED", "phương án tuyến này đã được duyệt"),
             Map.entry("PLAN_ALREADY_APPROVED", "phương án xếp hàng này đã được duyệt"),
             Map.entry("PLAN_STALE", "phương án xếp hàng đã lỗi thời"),
+            Map.entry("PLAN_INCOMPLETE", "phương án xếp hàng còn kiện chưa xếp"),
             Map.entry("PLAN_TRIP_NOT_PLANNED", "chuyến không còn ở trạng thái Đã lập kế hoạch"),
             Map.entry("TRIP_CLAIM_ALREADY_DECIDED", "đơn nhận chuyến đã được xử lý"),
             Map.entry("TRIP_CLAIM_TRIP_TAKEN", "chuyến đã có tài xế"),

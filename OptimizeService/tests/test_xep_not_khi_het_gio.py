@@ -25,9 +25,7 @@ TIME_CODE = "OPTIMIZATION_TIME_LIMIT_REACHED"
 
 @pytest.fixture(autouse=True)
 def physics_v2(monkeypatch):
-    """Cấu hình của chuyến lỗi: luật vật lý mới + điểm J."""
-    monkeypatch.setattr(settings, "PHYSICS_RULES_V2", True)
-    monkeypatch.setattr(settings, "PLAN_SCORE_J", True)
+    """Cấu hình của chuyến lỗi."""
 
 
 def vehicle(**update) -> VehicleData:
@@ -141,15 +139,11 @@ def test_stacking_index_matches_full_scan(monkeypatch):
             z = rng.choice([0, 20, 40, 60, 20.00005])
             placements.append(PlacementData(package_id=key, x=x, y=y, z=z, packed_l=40, packed_w=30, packed_h=20,
                                             rotation_type=0, step_sequence=i + 1))
-        for v2 in (False, True):
-            monkeypatch.setattr(settings, "PHYSICS_RULES_V2", v2)
-            new = ConstraintEngine.check_stacking(placements[-1], placements[:-1], packages,
-                                                  floor_load_capacity_kg_m2=500 if v2 else None)
-            with monkeypatch.context() as m:
-                m.setattr(CE._TopFaceIndex, "near", lambda self, z, x0, x1, n=len(placements): list(range(n)))
-                old = ConstraintEngine.check_stacking(placements[-1], placements[:-1], packages,
-                                                      floor_load_capacity_kg_m2=500 if v2 else None)
-            assert (new.passed, new.violation_code, new.detail) == (old.passed, old.violation_code, old.detail)
+        new = ConstraintEngine.check_stacking(placements[-1], placements[:-1], packages)
+        with monkeypatch.context() as m:
+            m.setattr(CE._TopFaceIndex, "near", lambda self, z, x0, x1, n=len(placements): list(range(n)))
+            old = ConstraintEngine.check_stacking(placements[-1], placements[:-1], packages)
+        assert (new.passed, new.violation_code, new.detail) == (old.passed, old.violation_code, old.detail)
 
 
 @pytest.mark.parametrize("limit, target", [(60, 45.0), (120, 90.0), (180, 135.0), (30, 30.0)])

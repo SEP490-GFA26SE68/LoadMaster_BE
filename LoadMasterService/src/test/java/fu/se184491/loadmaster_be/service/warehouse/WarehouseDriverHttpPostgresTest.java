@@ -17,7 +17,6 @@ import fu.se184491.loadmaster_be.service.trip.*;
 import fu.se184491.loadmaster_be.service.monitoring.*;
 import fu.se184491.loadmaster_be.service.optimization.*;
 import fu.se184491.loadmaster_be.service.optimization.Impl.LoadPlanQueryServiceImpl;
-import fu.se184491.loadmaster_be.service.optimization.manual.StopZoneResolver;
 import fu.se184491.loadmaster_be.security.TestJwtSupport;
 import jakarta.persistence.EntityManagerFactory;
 import org.apache.catalina.startup.Tomcat;
@@ -78,7 +77,7 @@ class WarehouseDriverHttpPostgresTest {
       WarehouseStagingServiceImpl.class, WarehouseIncidentServiceImpl.class, StagingRecorder.class,
       DriverServiceImpl.class, DriverDeliveryServiceImpl.class, TripDepartureReadiness.class, TripStatusService.class,
       TripLookupHelper.class, TripPackageResolver.class, LoadPlanQueryServiceImpl.class, LoadPlanReadRepository.class,
-      StopZoneResolver.class,fu.se184491.loadmaster_be.service.vehicle.VehiclePresenceStore.class,
+      fu.se184491.loadmaster_be.service.vehicle.VehiclePresenceStore.class,
       fu.se184491.loadmaster_be.service.vehicle.VehiclePresenceService.class,
       fu.se184491.loadmaster_be.service.vehicle.VehicleDepartureEligibility.class})
     static class Config {
@@ -119,6 +118,7 @@ class WarehouseDriverHttpPostgresTest {
         @Bean OptimizationAccess optimizationAccess(){return mock(OptimizationAccess.class);}
         @Bean fu.se184491.loadmaster_be.service.optimization.Impl.InterruptedOptimizationJobService unusedLegacyRecovery(){return mock(fu.se184491.loadmaster_be.service.optimization.Impl.InterruptedOptimizationJobService.class);}
         @Bean LoadPlanService unusedPlanMutations(){return mock(LoadPlanService.class);}
+        @Bean fu.se184491.loadmaster_be.service.optimization.manual.ManualPlanApprovalService unusedManualApproval(){return mock(fu.se184491.loadmaster_be.service.optimization.manual.ManualPlanApprovalService.class);}
         @Bean OptimizationClient optimizationClient() {
             var tokens=mock(fu.se184491.loadmaster_be.service.security.ServiceTokenProvider.class);
             when(tokens.getOptimizationServiceToken()).thenReturn("local-approval-fixture-only");
@@ -211,6 +211,7 @@ class WarehouseDriverHttpPostgresTest {
         sql.update("INSERT INTO optimization_jobs(id,trip_id,job_uuid,status,algorithm_name) VALUES(40,10,'60000000-0000-0000-0000-000000000040','COMPLETED','EP_DBLF'),(42,20,'60000000-0000-0000-0000-000000000042','COMPLETED','EP_DBLF')");
         sql.update("INSERT INTO load_plans(id,job_id,is_approved,is_stale,version,packed_items_count,cog_x,cog_y,cog_z) VALUES(50,40,false,false,1,2,200,100,10),(52,42,true,false,1,1,200,100,10)");
         sql.update("INSERT INTO delivery_requirements(id,company_id,trip_id,destination,deadline,priority,status,created_at) VALUES(70,1,10,'Fixture A',localtimestamp+'1 day'::interval,'NORMAL','ASSIGNED',localtimestamp),(80,2,20,'Fixture B',localtimestamp+'1 day'::interval,'NORMAL','ASSIGNED',localtimestamp)");
+        fu.se184491.loadmaster_be.support.RegionFixture.assignMissing(sql);
         sql.update("INSERT INTO delivery_stops(id,trip_id,delivery_requirement_id,stop_sequence,stop_name,status) VALUES(30,10,70,1,'Fixture A','PENDING'),(40,20,80,1,'Fixture B','PENDING')");
         for(var pkg:data.path("packages")){
             int id=pkg.path("id").asInt();

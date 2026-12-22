@@ -5,7 +5,6 @@ import random
 
 import pytest
 
-from app.config.settings import settings
 from app.service.optimize import lmai_builder as LB
 from app.service.optimize.constraint_engine import ConstraintEngine
 from app.service.optimize.unload_feasibility_validator import UnloadFeasibilityValidator as V
@@ -20,7 +19,7 @@ def _plans(seed, n, stops):
     from app.ml.lmai.problem import Problem
 
     request = _random_problem(seed, n=n, stops=stops)
-    lm = Problem.from_request(request.model_dump(mode="json"), physics_v2=ConstraintEngine.physics_v2())
+    lm = Problem.from_request(request.model_dump(mode="json"), physics_v2=True)
     for name in BUILDS:
         res = LB._build(lm, name)
         if res.placements:
@@ -38,10 +37,9 @@ def _compare(placements, packages_map, vehicle):
     return full
 
 
-@pytest.mark.parametrize("v2", [False, True])
+@pytest.mark.parametrize("v2", [True])
 @pytest.mark.parametrize("seed", range(3))
 def test_same_verdict_on_builder_plans(monkeypatch, v2, seed):
-    monkeypatch.setattr(settings, "PHYSICS_RULES_V2", v2)
     for request, _, placements in _plans(500 + seed, n=40, stops=3):
         _compare(placements, {str(p.id): p for p in request.packages}, request.vehicle)
 

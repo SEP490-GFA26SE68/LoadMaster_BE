@@ -76,13 +76,13 @@ class CommitmentF06ImportAndQrTest {
                 row(3, "PK-B", "0", "-1", 1, "-5", " "),
                 row(4, "PK-A", "60", "10", 1, null, "Quận 7")), null);
 
-        assertEquals(1, result.validCount());
-        assertEquals(List.of(2), result.validRows().stream().map(PackageImportRow::rowIndex).toList());
+        // Mã kiện khách được trùng (mã quét do hệ thống sinh lúc xác nhận): dòng 4 cùng mã PK-A với dòng 2 vẫn hợp lệ.
+        assertEquals(2, result.validCount());
+        assertEquals(List.of(2, 4), result.validRows().stream().map(PackageImportRow::rowIndex).toList());
         assertEquals(Set.of("lengthCm", "weightKg", "maxTopLoadKg", "destination"), fieldsOfRow(result, 3));
         assertTrue(result.errors().stream().anyMatch(e -> e.rowIndex() == 3
                 && e.errorCode() == ErrorCode.IMPORT_INVALID_MAX_TOP_LOAD));
-        assertTrue(result.errors().stream().anyMatch(e -> e.rowIndex() == 4
-                && e.errorCode() == ErrorCode.IMPORT_DUPLICATE_CODE));
+        assertEquals(Set.of(), fieldsOfRow(result, 4));
     }
 
     @Test

@@ -2,8 +2,6 @@ package fu.se184491.loadmaster_be.migration;
 
 import fu.se184491.loadmaster_be.dto.response.optimization.LoadPlanDetailResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.PlacementDetailResponse;
-import fu.se184491.loadmaster_be.dto.response.optimization.PlanScoreComponentResponse;
-import fu.se184491.loadmaster_be.dto.response.optimization.PlanScoreResponse;
 import fu.se184491.loadmaster_be.repository.optimization.LoadPlanReadRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -28,7 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
- * V57 (điểm J và lý do đặt): chỉ thêm cột cho phép trống, đúng kiểu mà entity khai (ddl-auto: validate); dòng cũ để trống;
+ * V57 (cột plan_score và lý do đặt): chỉ thêm cột cho phép trống, đúng kiểu mà entity khai (ddl-auto: validate); dòng cũ để trống;
  * chạy lại không lỗi; giá trị dịch vụ tối ưu ghi (jsonb, numeric) đọc lại được qua LoadPlanReadRepository.
  */
 class PlanScoreMigrationIntegrationTest {
@@ -86,7 +84,7 @@ class PlanScoreMigrationIntegrationTest {
                         .containsEntry("support_ratio", "numeric(5,4)")
                         .containsEntry("distance_to_door_cm", "numeric(10,3)");
 
-                // Như dịch vụ tối ưu ghi khi cờ PLAN_SCORE_J bật.
+                // Phương án 2: điểm của bản tối ưu cũ. Phương án 3: chỉ số của bản tối ưu mới (schema r3).
                 execute(connection, """
                         INSERT INTO load_plans (id, job_id, version, is_approved, candidate_label, plan_score,
                             candidate_profile, duplicate_of)
@@ -94,11 +92,16 @@ class PlanScoreMigrationIntegrationTest {
                             "assumed_weights": true, "j": 61.25, "u_vol": 0.42, "u_n": 1.0, "w_vol": 1.0, "w_n": 0.5,
                             "components": [{"code": "S1", "name": "Lệch trọng tâm", "value": 0.1, "weight": 0.3,
                                             "contribution": -3.0, "computed": true}]}'::jsonb, 'B', 'A');
+                        INSERT INTO load_plans (id, job_id, version, is_approved, candidate_label, objective, plan_score)
+                        VALUES (3, 100, 1, false, 'C', 'VUNG_NHAT', '{"schema": "r3", "plan_name": "VUNG_NHAT",
+                            "complete": true, "plan_metrics": {"used_length_cm": 459.0, "packed_count": 2,
+                            "total_count": 2, "stops": [{"stop_index": 1, "stop_id": "70", "package_count": 2}]},
+                            "unfit": null}'::jsonb);
                         INSERT INTO package_placements (id, load_plan_id, package_id, pos_x, pos_y, pos_z,
                             packed_length, packed_width, packed_height, rotation_type, step_sequence, pinned,
                             stop_zone_id, reason_codes, stack_pressure_kg_m2, top_load_capacity_kg_m2, support_ratio,
                             distance_to_door_cm)
-                        VALUES (21, 2, 2, 0, 0, 0, 50, 40, 30, 0, 1, false, 70, '["ZONE_STOP_1", "HEAVY_LOW"]'::jsonb,
+                        VALUES (21, 2, 2, 0, 0, 0, 50, 40, 30, 0, 1, false, 70, '["PINNED", "HEAVY_LOW"]'::jsonb,
                             0, 5000, 1, 350.5);
                         """);
             }
@@ -107,15 +110,19 @@ class PlanScoreMigrationIntegrationTest {
                     new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())));
             List<LoadPlanDetailResponse> plans = repository.findPlansByJob(100L);
 
-            LoadPlanDetailResponse old = plans.get(0);
-            assertThat(old.getPlanScore()).isNull();
-            assertThat(old.getCandidateProfile()).isNull();
-            assertThat(old.getDuplicateOf()).isNull();
-            LoadPlanDetailResponse scored = plans.get(1);
-            assertThat(scored.getCandidateProfile()).isEqualTo("B");
-            assertThat(scored.getDuplicateOf()).isEqualTo("A");
-            assertThat(scored.getPlanScore()).isEqualTo(new PlanScoreResponse("B", "Cân trục", true, 61.25, 0.42, 1.0,
-                    1.0, 0.5, List.of(new PlanScoreComponentResponse("S1", "Lệch trọng tâm", 0.1, 0.3, -3.0, true))));
+            assertThat(plans).hasSize(3);
+            assertThat(plans.subList(0, 2)).allSatisfy(old -> {
+                assertThat(old.getPlanType()).isNull();
+                assertThat(old.getComplete()).isNull();
+                assertThat(old.getPlanMetrics()).isNull();
+                assertThat(old.getUnfit()).isNull();
+            });
+            LoadPlanDetailResponse r3 = plans.get(2);
+            assertThat(r3.getPlanType()).isEqualTo("VUNG_NHAT");
+            assertThat(r3.getComplete()).isTrue();
+            assertThat(r3.getPlanMetrics().usedLengthCm()).isEqualTo(459.0);
+            assertThat(r3.getPlanMetrics().stops().get(0).stopId()).isEqualTo(70L);
+            assertThat(r3.getUnfit()).isNull();
 
             List<LoadPlanReadRepository.PlacementRow> rows = repository.findPlacements(List.of(1L, 2L));
             PlacementDetailResponse oldPlacement = rows.get(0).placement();
@@ -125,7 +132,9 @@ class PlanScoreMigrationIntegrationTest {
             assertThat(oldPlacement.getSupportRatio()).isNull();
             assertThat(oldPlacement.getDistanceToDoorCm()).isNull();
             PlacementDetailResponse placed = rows.get(1).placement();
-            assertThat(placed.getReasonCodes()).containsExactly("ZONE_STOP_1", "HEAVY_LOW");
+            assertThat(placed.getStopId()).isEqualTo(70L);
+            assertThat(placed.getStopName()).isEqualTo("Kho Biên Hoà");
+            assertThat(placed.getReasonCodes()).containsExactly("PINNED", "HEAVY_LOW");
             assertThat(placed.getStackPressureKgM2()).isEqualByComparingTo("0");
             assertThat(placed.getTopLoadCapacityKgM2()).isEqualByComparingTo("5000");
             assertThat(placed.getSupportRatio()).isEqualByComparingTo("1");
