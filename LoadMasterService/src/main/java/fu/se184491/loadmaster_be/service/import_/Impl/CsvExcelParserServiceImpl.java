@@ -264,7 +264,7 @@ public class CsvExcelParserServiceImpl implements CsvExcelParserService {
                 ? 1
                 : parseExcelInteger(rawQuantity, rowIndex, "quantity");
 
-        String destination = fields.get("destination", "diemden", "diemgiao", "diachiemgiao", "dest", "dich", "address", "stop"
+        String destination = fields.get("destination", "diemden", "diemgiao", "diachidiemgiao", "dest", "dich", "address", "stop"
         );
         if (destination == null || destination.isBlank()) {
             destination = fields.get("tendiemgiao");
