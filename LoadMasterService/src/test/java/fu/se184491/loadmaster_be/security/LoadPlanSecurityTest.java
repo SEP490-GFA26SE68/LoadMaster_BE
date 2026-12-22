@@ -53,6 +53,7 @@ class LoadPlanSecurityTest {
     @MockitoBean OptimizationEngineClient engine;
     @MockitoBean CreditService credits;
     @MockitoBean fu.se184491.loadmaster_be.service.optimization.OptimizationEntitlementService entitlements;
+    @MockitoBean fu.se184491.loadmaster_be.service.optimization.manual.ManualPlanApprovalService manualApproval;
 
     @BeforeEach void setup() {
         when(subscriptions.findByCompanyId(anyLong())).thenReturn(Optional.of(

@@ -118,6 +118,7 @@ class WarehouseDriverHttpPostgresTest {
         @Bean OptimizationAccess optimizationAccess(){return mock(OptimizationAccess.class);}
         @Bean fu.se184491.loadmaster_be.service.optimization.Impl.InterruptedOptimizationJobService unusedLegacyRecovery(){return mock(fu.se184491.loadmaster_be.service.optimization.Impl.InterruptedOptimizationJobService.class);}
         @Bean LoadPlanService unusedPlanMutations(){return mock(LoadPlanService.class);}
+        @Bean fu.se184491.loadmaster_be.service.optimization.manual.ManualPlanApprovalService unusedManualApproval(){return mock(fu.se184491.loadmaster_be.service.optimization.manual.ManualPlanApprovalService.class);}
         @Bean OptimizationClient optimizationClient() {
             var tokens=mock(fu.se184491.loadmaster_be.service.security.ServiceTokenProvider.class);
             when(tokens.getOptimizationServiceToken()).thenReturn("local-approval-fixture-only");
