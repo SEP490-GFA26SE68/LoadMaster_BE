@@ -44,7 +44,7 @@ def dump(result) -> dict:
     """JSON đầy đủ của một kết quả (trường `candidates` bị exclude khỏi JSON nên chụp riêng)."""
     out = _norm(json.loads(result.model_dump_json()))
     out["candidates"] = [
-        {"label": c.label, "objective": c.objective, "profile": c.profile, "duplicate_of": c.duplicate_of,
+        {"label": c.label, "objective": c.objective,
          "json_keys": sorted(json.loads(c.model_dump_json()).keys()),
          "result": _norm(json.loads(c.result.model_dump_json()))}
         for c in result.candidates

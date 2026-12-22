@@ -17,11 +17,11 @@ class PlacementData(BaseModel):
     packed_h: float
     rotation_type: RotationCode = 0
     step_sequence: int = 1
-    stop_zone_id: Optional[Union[UUID, str, int]] = None
+    stop_id: Optional[Union[UUID, str, int]] = None      # điểm giao của kiện
     # Kiện đã ghim: giữ nguyên vị trí và hướng của phương án trước.
     pinned: bool = False
-    # Lý do đặt + số đo của chỗ đặt (spec 7.3; chỉ điền khi PLAN_SCORE_J bật). Suy từ phương án cuối, không phải
-    # nhật ký của bộ giải: mã vùng, nằm sàn / chịu tải, kiện bắt buộc, kiện ghim.
+    # Lý do đặt + số đo của chỗ đặt (spec 7.3). Suy từ phương án cuối, không phải nhật ký của bộ giải: đỡ kiện
+    # khác, kiện nặng nằm sàn, kiện ghim.
     reason_codes: Optional[List[str]] = None
     stack_pressure_kg_m2: Optional[float] = None       # pⱼ: áp lực trên mặt trên (H7); 0 khi không có gì đè
     top_load_capacity_kg_m2: Optional[float] = None    # σⱼ dùng khi kiểm H7 (trống = không nhận tải)
@@ -47,35 +47,6 @@ class MetricsData(BaseModel):
     cog_z: Optional[float] = None
     front_axle_load: Optional[float] = None
     rear_axle_load: Optional[float] = None
-    rehandling_count: int = 0
-
-
-class PlanScoreComponentData(BaseModel):
-    """Một dòng của bảng phân rã J: Vₖ, wₖ và đóng góp −100·wₖ·Vₖ."""
-    code: str
-    name: str
-    value: float
-    weight: float
-    contribution: float
-    computed: bool = True  # False: "không tính" (S3 khi xe thiếu dữ liệu trục; S7, S8 chưa làm)
-
-
-class PlanScoreData(BaseModel):
-    """Điểm J của phương án theo một hồ sơ ưu tiên (spec mục 6), kèm phân rã."""
-    profile: str
-    profile_name: str
-    assumed_weights: bool = True  # True = trọng số còn là số giả định; file hồ sơ ghi `assumed` (chốt 26/11/2026: false)
-    j: float
-    u_vol: float
-    u_n: float
-    w_vol: float
-    w_n: float
-    components: List[PlanScoreComponentData] = Field(default_factory=list)
-    # Phương án thay thế (candidate_plans.pick_candidates_by_j): cách xếp tốt nhất theo hồ sơ này đã thuộc một nhãn đứng
-    # trước, nên nhãn này lấy cách tốt nhất kế tiếp. `best_label` = nhãn đang giữ cách tốt nhất, `best_j` = J của cách đó
-    # theo hồ sơ này (≥ j). Trống khi phương án là cách tốt nhất của chính hồ sơ.
-    best_label: Optional[str] = None
-    best_j: Optional[float] = None
 
 
 def _drop_absent(data: dict, fields: tuple[str, ...]) -> dict:
@@ -89,6 +60,7 @@ def _drop_absent(data: dict, fields: tuple[str, ...]) -> dict:
 class R3StopMetricsData(BaseModel):
     """Chỉ số của một điểm giao trong phương án (Review 3 mục 9). cm, kg."""
     stop_index: int
+    stop_id: Optional[Union[UUID, str, int]] = None   # mã điểm giao lúc chạy; thứ tự điểm của chuyến có thể đổi sau đó
     package_count: int
     volume_cm3: float
     weight_kg: float
@@ -187,8 +159,6 @@ class EngineOptimizationResponse(BaseModel):
     algorithm_name: Optional[str] = None
     # Các thuật toán job đã chạy (kể cả cách không được chọn); chỉ để ghi log, không đưa ra JSON.
     algorithms_tried: List[str] = Field(default_factory=list, exclude=True)
-    # Điểm J + phân rã theo hồ sơ của phương án (M6, cờ PLAN_SCORE_J); tắt cờ thì để trống.
-    plan_score: Optional[PlanScoreData] = None
     # Review 3 (cờ PACKING_REVIEW3, mục 9). Trống thì không có trong JSON (cờ tắt: JSON y hệt trước).
     # Tên phương án: GON_NHAT (Gọn nhất, mặc định) | GOM_DIEM_GIAO (Gom theo điểm giao) | VUNG_NHAT (Vững nhất).
     plan_name: Optional[str] = None
@@ -206,9 +176,6 @@ class CandidatePlanData(BaseModel):
     label: str
     objective: str
     result: EngineOptimizationResponse
-    # Cờ PLAN_SCORE_J: hồ sơ đã chọn phương án này (A | B | C) và nhãn trước đó đã chọn trùng phương án (vd "A").
-    profile: Optional[str] = None
-    duplicate_of: Optional[str] = None
     # Review 3: tên phương án (như result.plan_name) và có đủ kiện hay không. Nhãn A / B / C giữ làm nhãn vị trí.
     plan_name: Optional[str] = None
     complete: Optional[bool] = None

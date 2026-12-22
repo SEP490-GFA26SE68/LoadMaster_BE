@@ -132,13 +132,9 @@ def test_bon_thuat_toan_dung_chung_ham_so_sanh(r3, monkeypatch, name, changes):
         assert _sig(after.candidates[0].result) != _sig(before.candidates[0].result)
 
 
-def test_khong_tinh_J_khong_ma_vung(r3):
-    import importlib.util
-
-    assert importlib.util.find_spec("app.service.optimize.plan_score") is None   # điểm J đã gỡ (giai đoạn 7)
+def test_ly_do_dat_khong_mang_ma_truoc_review3(r3):
     result = _run(r3, "pro-j")
     for c in result.candidates:
-        assert c.result.plan_score is None and c.profile is None and c.duplicate_of is None
         codes = [code for p in c.result.placements for code in (p.reason_codes or [])]
         assert not [code for code in codes if code.startswith("ZONE_STOP_") or code == "OUT_OF_ZONE_NO_SPACE"]
         assert all(p.stack_pressure_kg_m2 is None and p.top_load_capacity_kg_m2 is None for p in c.result.placements)
@@ -211,7 +207,7 @@ def test_luu_va_doc_lai_job_co_1_2_3_phuong_an(db_session, sample_job, count):  
                                       rotation_type=0, step_sequence=1),
                         PlacementData(package_id="2", x=x + 50, y=0, z=0, packed_l=50, packed_w=40, packed_h=30,
                                       rotation_type=0, step_sequence=2)],
-            unplaced=[], plan_score=None,
+            unplaced=[],
             metrics=MetricsData(volume_utilization=0.1, weight_utilization=0.1, packed_count=2, computation_ms=5))
 
     names = list(r3_plan.PLAN_NAMES)[:count]
@@ -224,7 +220,8 @@ def test_luu_va_doc_lai_job_co_1_2_3_phuong_an(db_session, sample_job, count):  
     rows = db_session.query(LoadPlan).filter(LoadPlan.job_id == sample_job.id).order_by(LoadPlan.id).all()
     assert [r.objective for r in rows] == names
     assert [r.candidate_label for r in rows] == list("ABC"[:count])
-    assert all(r.plan_score is None for r in rows)
+    assert [(r.plan_score["schema"], r.plan_score["plan_name"], r.plan_score["complete"]) for r in rows] == [
+        ("r3", n, True) for n in names]
     read = LoadPlanService().get_plans_for_job(sample_job.job_uuid, db_session)
     assert len(read) == count and all(len(p.placements) == 2 for p in read)
 

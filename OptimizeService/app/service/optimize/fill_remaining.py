@@ -196,7 +196,7 @@ def fill_remaining(
                     continue
                 candidate = PlacementData(
                     package_id=pkg.id, x=px, y=py, z=pz, packed_l=ol, packed_w=ow, packed_h=oh,
-                    rotation_type=rot, step_sequence=count + 1, stop_zone_id=package_stop.get(key),
+                    rotation_type=rot, step_sequence=count + 1, stop_id=package_stop.get(key),
                 )
                 violations = ConstraintEngine.check_all(candidate, context)
                 if violations:

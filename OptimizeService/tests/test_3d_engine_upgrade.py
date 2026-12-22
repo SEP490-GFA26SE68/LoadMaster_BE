@@ -58,7 +58,7 @@ class Test3DEngineUpgrade(unittest.TestCase):
         self.assertEqual(response.unplaced[0].reason, "CONSTRAINT_VIOLATED")
 
     def test_metrics_cog_axle_loads(self):
-        """Metrics should include COG (x, y, z), axle loads, and rehandling count."""
+        """Metrics should include COG (x, y, z) and axle loads."""
         stops = [StopData(id="stop-1", sequence=1)]
         pkg = PackageData(id="p1", l=200.0, w=200.0, h=100.0, weight=1000.0, stop_index=1, allowed_rotations=[0, 1])
 
@@ -75,7 +75,6 @@ class Test3DEngineUpgrade(unittest.TestCase):
         self.assertIsNotNone(m.cog_z)
         self.assertIsNotNone(m.front_axle_load)
         self.assertIsNotNone(m.rear_axle_load)
-        self.assertGreaterEqual(m.rehandling_count, 0)
         self.assertAlmostEqual(m.front_axle_load + m.rear_axle_load, 1000.0, places=1)
 
     def test_rotation_forbidden_in_packing(self):
@@ -96,10 +95,10 @@ class Test3DEngineUpgrade(unittest.TestCase):
         self.assertEqual(len(response.unplaced), 1)
         self.assertIn("ORIENTATION_NOT_ALLOWED", response.unplaced[0].violated_constraints)
 
-    def test_rehandling_count_when_zone_overflows(self):
-        """Không còn vùng điểm giao (Review 3, sửa lỗi vùng giả 16/12/2026): kiện tràn chỗ vẫn xếp được, dỡ-xếp lại = 0."""
-        # Thùng 500 cm; vùng chia theo thể tích, nhưng ba kiện thấp của điểm 2 không chồng được lên nhau
-        # (2 x 60 > 100 cm) nên cần nhiều sàn hơn vùng của chúng: một kiện nằm ngoài vùng.
+    def test_stop_takes_more_floor_than_its_volume_share(self):
+        """Điểm giao cần nhiều sàn hơn phần thể tích của nó vẫn xếp đủ, kiện mang mã điểm giao của mình."""
+        # Thùng 500 cm; ba kiện thấp của điểm 2 không chồng được lên nhau (2 x 60 > 100 cm) nên phải nằm sàn cả ba,
+        # cộng kiện của điểm 1 thì cần 550 cm: một kiện không còn chỗ.
         vehicle = truck(500.0, 100.0, 100.0, 5000.0)
         stops = [
             StopData(id="stop-1", sequence=1),
@@ -117,7 +116,9 @@ class Test3DEngineUpgrade(unittest.TestCase):
             stops=stops,
         )
         response = self.client.solve_in_process(problem)
-        self.assertEqual(response.metrics.rehandling_count, 0)
+        self.assertEqual(len(response.placements), 3)
+        for p in response.placements:
+            self.assertEqual(p.stop_id, "stop-1" if p.package_id == "s1-pkg" else "stop-2")
 
 
 if __name__ == "__main__":

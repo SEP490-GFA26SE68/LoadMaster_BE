@@ -1,12 +1,12 @@
 """Review 3, giai đoạn 2 — bộ dựng không vùng (KE-HOACH-CODE-LAI-REVIEW3 mục 8).
 
-(1) Lỗi vùng giả `__bay__` (bước 0.8): phương án không chia vùng theo điểm giao thì số dỡ-xếp lại là 0, không kiện nào
-    mang mã vùng (`ZONE_STOP_n`, `OUT_OF_ZONE_NO_SPACE`), `stop_zone_id` không bao giờ là `"__bay__"`.
+(1) Lỗi vùng giả `__bay__` (bước 0.8): khoá nội bộ của khung xếp không ra kết quả, mỗi kiện mang mã điểm giao của mình
+    (`stop_id`), không kiện nào mang mã lý do theo vùng (`ZONE_STOP_n`, `OUT_OF_ZONE_NO_SPACE`).
 (2) Nhánh EP dự phòng theo thứ tự ba cấp.
 (3) fill_remaining xếp nốt trên cả thùng.
 (5) LIFO phía backend (UnloadFeasibilityValidator) trên phương án dựng tay.
 (6) Một chuyến chạy trọn qua solve_in_process / solve_candidates.
-Từ giai đoạn 7 Review 3 là đường duy nhất: các ca "cờ tắt" / PHYSICS_RULES_V2 / PLAN_SCORE_J đã bỏ cùng hai cờ đó.
+Từ giai đoạn 7 Review 3 là đường duy nhất: các ca "cờ tắt" đã bỏ.
 """
 from __future__ import annotations
 
@@ -45,10 +45,10 @@ def _bai_20():
     return bai(808, n=20, stops=3)
 
 
-def _no_zone_traces(result):
-    assert result.metrics.rehandling_count == 0
+def _own_stop(problem, result):
+    stop_of = {str(p.id): f"S{p.stop_index}" for p in problem.packages}
     for p in result.placements:
-        assert p.stop_zone_id != BAY
+        assert p.stop_id == stop_of[str(p.package_id)]
         for code in p.reason_codes or []:
             assert not code.startswith(ZONE_CODES), code
 
@@ -59,8 +59,7 @@ def test_ep_khong_con_vung_gia(flags):
     problem = _bai_20()
     res = _client().solve_in_process(problem)
     assert res.placements
-    _no_zone_traces(res)
-    assert all(p.stop_zone_id is None for p in res.placements)
+    _own_stop(problem, res)
 
 
 @pytest.mark.parametrize("lmai", [True, False])
@@ -70,18 +69,16 @@ def test_solve_candidates_khong_con_vung_gia(flags, lmai):
     res = _client().solve_candidates(problem)
     assert res.placements
     for r in [res] + [c.result for c in res.candidates]:
-        _no_zone_traces(r)
-        if not lmai:
-            assert all(p.stop_zone_id is None for p in r.placements)
+        _own_stop(problem, r)
 
 
 def test_stop_groups_khong_tra_vung_gia(flags):
     groups, package_stop = OptimizationClient._stop_groups(_bai_20())
-    assert list(groups) == [BAY]          # một nhóm cho cả thùng, không có vùng theo điểm giao
+    assert list(groups) == [BAY]          # một nhóm cho cả thùng
     assert set(package_stop.values()) == {"S1", "S2", "S3"}
 
 
-def test_fill_remaining_khong_dem_do_xep_lai(flags):
+def test_fill_remaining_giu_diem_giao_cua_kien(flags):
     problem = _bai_20()
     client = _client()
     full = client.solve_in_process(problem)
@@ -94,8 +91,7 @@ def test_fill_remaining_khong_dem_do_xep_lai(flags):
     import time
     out = fill_remaining(problem, partial, client, time.monotonic() + 30)
     assert out is not None and len(out.placements) > len(keep)
-    assert out.metrics.rehandling_count == 0
-    assert all(p.stop_zone_id != BAY for p in out.placements)
+    _own_stop(problem, out)
 
 
 # ---------- (2) thứ tự ba cấp ở nhánh EP dự phòng ----------
@@ -234,11 +230,7 @@ def _ngoai_khung_cua(result):
 def _tron_ven(problem, result):
     assert len(result.placements) == len(problem.packages)
     assert not result.unplaced
-    assert result.metrics.rehandling_count == 0
-    assert all(p.stop_zone_id != BAY for p in result.placements)
-    for p in result.placements:
-        for code in p.reason_codes or []:
-            assert not code.startswith(ZONE_CODES)
+    _own_stop(problem, result)
     pkgs = {str(p.id): p for p in problem.packages}
     assert UnloadFeasibilityValidator.validate(list(result.placements), pkgs, problem.vehicle).passed
     # Không vi phạm: kiểm lại cả phương án bằng đúng bước kiểm của service.
@@ -251,7 +243,6 @@ def test_chuyen_tron_ven_nhanh_ep_du_phong(flags):
     problem = _bai_rong()
     res = _client().solve_in_process(problem)
     _tron_ven(problem, res)
-    assert all(p.stop_zone_id is None for p in res.placements)
     assert _ngoai_khung_cua(res)   # dùng cả bề rộng thùng, không chỉ khung cửa
 
 

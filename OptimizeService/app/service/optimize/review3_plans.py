@@ -139,7 +139,7 @@ def candidates(problem, layouts: Sequence[EngineOptimizationResponse], single: b
 
 
 def finish(problem, layout: EngineOptimizationResponse, name: str, complete: bool, lm=None) -> EngineOptimizationResponse:
-    """Phương án trả ra: lý do đặt (không mã vùng), chỉ số mục 9, phân loại khi thiếu kiện; không điểm J."""
+    """Phương án trả ra: lý do đặt, chỉ số mục 9, phân loại khi thiếu kiện."""
     from app.service.optimize.placement_facts import annotate_placements
 
     lm = lm if lm is not None else lm_problem(problem)
@@ -147,7 +147,6 @@ def finish(problem, layout: EngineOptimizationResponse, name: str, complete: boo
     unfit = None if complete else unfit_of(problem, layout, lm)
     return layout.model_copy(update={
         "placements": placements,
-        "plan_score": None,
         "plan_name": name,
         "plan_metrics": metrics_of(problem, layout, lm),
         "unfit": unfit,
@@ -175,8 +174,10 @@ def metrics_of(problem, layout: EngineOptimizationResponse, lm=None) -> R3PlanMe
             max_load_ratio=_finite(g["max_load_ratio"]), min_support_ratio=float(g["min_support_ratio"]))
         for key, g in sorted(groups.items(), key=lambda kv: (kv[0] is None, str(kv[0])))
     ]
+    stop_ids = {int(s.sequence): s.id for s in problem.stops}
     stops = [
-        R3StopMetricsData(stop_index=int(s["stop"]), package_count=int(s["count"]), volume_cm3=float(s["volume_cm3"]),
+        R3StopMetricsData(stop_index=int(s["stop"]), stop_id=stop_ids.get(int(s["stop"])),
+                          package_count=int(s["count"]), volume_cm3=float(s["volume_cm3"]),
                           weight_kg=float(s["weight_kg"]), x_start_cm=float(s["x_start_cm"]),
                           x_end_cm=float(s["x_end_cm"]), farthest_from_door_cm=float(s["farthest_from_door_cm"]),
                           unload_order=s["unload_order"])

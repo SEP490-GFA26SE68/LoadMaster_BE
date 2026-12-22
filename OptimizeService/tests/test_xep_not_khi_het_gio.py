@@ -25,7 +25,7 @@ TIME_CODE = "OPTIMIZATION_TIME_LIMIT_REACHED"
 
 @pytest.fixture(autouse=True)
 def physics_v2(monkeypatch):
-    """Cấu hình của chuyến lỗi: luật vật lý mới + điểm J."""
+    """Cấu hình của chuyến lỗi."""
 
 
 def vehicle(**update) -> VehicleData:

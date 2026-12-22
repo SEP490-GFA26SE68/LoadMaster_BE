@@ -110,7 +110,7 @@ def test_hc09_correct_stop_order():
     assert result.unload_sequence == ["A", "B"]
 
 
-def test_hc09_later_stop_can_be_bypassed_without_rehandling():
+def test_hc09_later_stop_can_be_bypassed_without_moving_it():
     """Lateral/lift motion is allowed; positive-volume swept collisions are forbidden."""
     early=make_placement('A',x=100,y=50)
     late=make_placement('B',x=250,y=50)

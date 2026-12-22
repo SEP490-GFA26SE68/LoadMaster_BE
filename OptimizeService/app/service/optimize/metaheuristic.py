@@ -3,17 +3,17 @@ GA + SA cũ trên bộ dựng EP — Review 3 chỉ còn là đường dự phò
 được (review3_plans.advanced_layouts).
 
 Nhiễm sắc thể (Genome):
-  groups    thứ tự kiện TRONG từng vùng điểm giao (hoán vị riêng mỗi vùng; vùng vẫn xếp sâu trước,
+  groups    thứ tự kiện trong từng nhóm của bộ dựng (Review 3: một nhóm cho cả thùng;
             kiện ghim không nằm trong nhiễm sắc thể và luôn được đặt trước đúng chỗ cũ);
   orient    mỗi kiện một chỉ số hướng ưu tiên trong các hướng được phép (-1: không ưu tiên);
   strategy  cách chấm điểm chỗ đặt của bộ dựng (một LayoutStrategy).
 Giải mã bằng chính OptimizationClient.solve_in_process (EP + DBLF, đủ HC-01 → HC-12 và kiểm dỡ hàng),
 nên mọi cách xếp GA / SA tìm ra hợp lệ như cách xếp của EP.
 
-GA: quần thể nhỏ, chọn lọc giải đấu (k = 3), lai thứ tự OX theo từng vùng + lai đều cho hướng,
-đột biến đổi chỗ / đảo đoạn trong một vùng + đổi hướng ưu tiên, giữ cá thể tốt nhất (elitism).
+GA: quần thể nhỏ, chọn lọc giải đấu (k = 3), lai thứ tự OX theo từng nhóm + lai đều cho hướng,
+đột biến đổi chỗ / đảo đoạn trong một nhóm + đổi hướng ưu tiên, giữ cá thể tốt nhất (elitism).
 Quần thể đầu gồm các cách xếp EP đã chạy (không giải mã lại) và vài cá thể ngẫu nhiên.
-SA: bắt đầu từ cá thể tốt nhất của GA, láng giềng = đổi chỗ / dời một kiện trong vùng / đổi hướng
+SA: bắt đầu từ cá thể tốt nhất của GA, láng giềng = đổi chỗ / dời một kiện trong nhóm / đổi hướng
 ưu tiên, làm nguội theo cấp số nhân.
 
 Độ thích nghi: khoá so sánh của Review 3 (review3_plans.search_key = r3_plan.compare_key). Mọi cá thể con đã giải mã

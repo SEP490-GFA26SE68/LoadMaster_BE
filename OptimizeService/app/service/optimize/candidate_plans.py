@@ -1,8 +1,8 @@
 """
 Cách xếp của bộ dựng EP dự phòng (LayoutStrategy) và trạng thái job theo các phương án.
 
-Review 3: phương án chọn bằng review3_plans (r3_plan.compare_key) — không còn ba mục tiêu A · B · C, điểm J hay chọn
-theo mục tiêu ở đây.
+Review 3: phương án chọn bằng review3_plans (r3_plan.compare_key) — không chọn theo mục tiêu
+ở đây.
 """
 from __future__ import annotations
 

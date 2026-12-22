@@ -19,8 +19,8 @@ class Settings(BaseSettings):
     # Review 3 (KE-HOACH-CODE-LAI-REVIEW3, spec SPEC-XEP-HANG-REVIEW3): luật cứng của bộ tối ưu — trọng tâm / tải trục chỉ
     # là số tham khảo (không chặn phương án, xe không khai trục vẫn tối ưu được); tải chồng so kg (tải trên tối đa của
     # kiện, kiện dễ vỡ không nhận tải); đỡ đáy cố định 0,70; không áp lực kg/m², tải sàn, số tầng, kiện bắt buộc, độ ưu
-    # tiên, mức dễ vỡ 0–5, vùng điểm giao, điểm J. Từ giai đoạn 7 (mục 13 bước 5) là đường chạy duy nhất: đường trước
-    # Review 3 (PHYSICS_RULES_V2, PLAN_SCORE_J) đã gỡ, nên đặt PACKING_REVIEW3=false là lỗi lúc khởi động. Biến giữ lại
+    # tiên, mức dễ vỡ 0–5. Từ giai đoạn 7 (mục 13 bước 5) là đường chạy duy nhất: đường trước
+    # Review 3 đã gỡ, nên đặt PACKING_REVIEW3=false là lỗi lúc khởi động. Biến giữ lại
     # vì LoadMasterService đọc cùng tên (loadmaster.packing.review3).
     PACKING_REVIEW3: bool = True
 

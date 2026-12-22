@@ -7,8 +7,7 @@ Mọi mã và số SUY TỪ PHƯƠNG ÁN CUỐI (không phải nhật ký của 
   HEAVY_LOW              kiện nằm sàn và thuộc 25 % kiện nặng nhất của phương án;
   PINNED                 kiện ghim.
 Số đo: tỉ lệ đỡ = diện tích đáy được đỡ / diện tích đáy (1 khi nằm sàn), khoảng cách tới cửa = L − (x + l).
-Review 3 không vùng điểm giao, không luật kiện bắt buộc, không áp lực kg/m²: không mã ZONE_STOP_n / OUT_OF_ZONE_NO_SPACE /
-MUST_LOAD; `stack_pressure_kg_m2`, `top_load_capacity_kg_m2` luôn None (trường giữ cho hợp đồng với Java).
+Review 3 không luật kiện bắt buộc, không áp lực kg/m²: không mã MUST_LOAD; `stack_pressure_kg_m2`, `top_load_capacity_kg_m2` luôn None (trường giữ cho hợp đồng với Java).
 """
 from __future__ import annotations
 

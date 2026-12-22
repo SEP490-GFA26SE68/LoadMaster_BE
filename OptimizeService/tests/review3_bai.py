@@ -56,7 +56,7 @@ def _plan(result) -> dict:
 
 def chup(result) -> dict:
     out = _plan(result)
-    out["candidates"] = [[c.label, c.duplicate_of, _plan(c.result)] for c in result.candidates]
+    out["candidates"] = [[c.label, c.objective, _plan(c.result)] for c in result.candidates]
     return out
 
 
