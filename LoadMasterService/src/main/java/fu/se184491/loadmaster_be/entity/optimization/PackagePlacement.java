@@ -48,17 +48,17 @@ public class PackagePlacement {
     private Boolean pinned = false;
 
     /**
-     * Lý do đặt (JSON array mã: ZONE_STOP_2, HEAVY_LOW, …) và số đo của chỗ đặt (V57). Dịch vụ tối ưu ghi khi cờ PLAN_SCORE_J
-     * bật; Java chỉ đọc: ghim / bỏ ghim giữ nguyên, chỗ xếp của bản chỉnh tay để trống.
+     * Lý do đặt (JSON array mã: PINNED, BOTTOM_HIGH_CAPACITY, HEAVY_LOW; phương án cũ còn mã khác) và số đo của chỗ
+     * đặt (V57). Dịch vụ tối ưu ghi, Java chỉ đọc: ghim / bỏ ghim giữ nguyên, chỗ xếp của bản chỉnh tay để trống.
      */
     @Column(name = "reason_codes", columnDefinition = "jsonb", insertable = false, updatable = false)
     private String reasonCodes;
 
-    /** Áp lực trên mặt trên của kiện [kg/m²] (H7); 0 khi không có gì đè. */
+    /** Áp lực trên mặt trên của kiện [kg/m²]. Chỉ phương án cũ có số; phương án Review 3 để trống. */
     @Column(name = "stack_pressure_kg_m2", precision = 16, scale = 3, insertable = false, updatable = false)
     private BigDecimal stackPressureKgM2;
 
-    /** σ dùng khi kiểm H7 [kg/m²]; trống = kiện không nhận tải. */
+    /** Sức chịu nén mặt trên đã dùng [kg/m²]. Chỉ phương án cũ có số; phương án Review 3 để trống. */
     @Column(name = "top_load_capacity_kg_m2", precision = 16, scale = 3, insertable = false, updatable = false)
     private BigDecimal topLoadCapacityKgM2;
 
