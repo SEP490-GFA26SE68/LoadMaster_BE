@@ -25,7 +25,8 @@ quá 6 triệu bài):
 | Bộ | Dải seed |
 |---|---|
 | rb-r3-dev | [9.100.000; 9.114.310) — ô o dùng 9.100.000 + 100 o + (0…9) |
-| rb-r3-test | [9.200.000; 9.214.320) — ô o dùng 9.200.000 + 100 o + (0…19) |
+| rb-r3-test | [9.200.000; 9.214.320) — ô o dùng 9.200.000 + 100 o + (0…19). Đã chạy 17–18/12/2026, không chạy lại |
+| rb-r3-test-2 | [9.400.000; 9.414.320) — bộ kiểm cuối mới sau các quyết định 22/12/2026, cùng cách sinh |
 | rb-r3-big | [9.300.000; 9.300.020) |
 
 Cách sinh (`lmai.generator`, cấu hình `cell_config`) — GIẢ ĐỊNH để đo, không phải số hàng thật:
@@ -66,8 +67,10 @@ SETS: Dict[str, dict] = {
     "rb-r3-dev": {"seed": 9_100_000, "per_cell": 10},
     "rb-r3-test": {"seed": 9_200_000, "per_cell": 20},
     "rb-r3-big": {"seed": 9_300_000, "n": 20},
+    "rb-r3-test-2": {"seed": 9_400_000, "per_cell": 20},
 }
-FINAL_TEST = "rb-r3-test"
+FINAL_TESTS = ("rb-r3-test", "rb-r3-test-2")   # mỗi bộ chỉ chạy một lần
+FINAL_TEST = "rb-r3-test-2"                    # bộ kiểm cuối đang dùng; rb-r3-test đã chạy 17–18/12/2026
 FINAL_TEST_ENV = "LMAI_R3_KIEM_CUOI"
 BIG_SIZES = (200,) * 10 + (500,) * 10
 
@@ -162,8 +165,8 @@ def seed_of(name: str, o: Optional[int], k: int) -> int:
 def _guard(name: str, kiem_cuoi: bool) -> None:
     if name not in SETS:
         raise ValueError(f"bộ bài lạ {name!r} — có: {', '.join(SETS)}")
-    if name == FINAL_TEST and not (kiem_cuoi or os.environ.get(FINAL_TEST_ENV) == "1"):
-        raise PermissionError(f"{FINAL_TEST} là bộ kiểm cuối, chỉ chạy một lần ở giai đoạn 7 — truyền kiem_cuoi=True "
+    if name in FINAL_TESTS and not (kiem_cuoi or os.environ.get(FINAL_TEST_ENV) == "1"):
+        raise PermissionError(f"{name} là bộ kiểm cuối, chỉ chạy một lần ở giai đoạn 7 — truyền kiem_cuoi=True "
                               f"(hoặc {FINAL_TEST_ENV}=1) khi đúng là lần chạy đó")
 
 

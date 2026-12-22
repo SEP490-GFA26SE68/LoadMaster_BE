@@ -30,9 +30,9 @@ def reserved_ranges() -> List[Tuple[int, int, str]]:
 
 
 def final_test_owner(seed: int) -> Optional[str]:
-    """Tên bộ kiểm cuối chứa `seed` (hiện chỉ có rb-r3-test), hoặc None."""
-    from .rb_r3 import FINAL_TEST, seed_range
-    return FINAL_TEST if seed in seed_range(FINAL_TEST) else None
+    """Tên bộ kiểm cuối chứa `seed` (rb-r3-test, rb-r3-test-2), hoặc None."""
+    from .rb_r3 import FINAL_TESTS, seed_range
+    return next((name for name in FINAL_TESTS if seed in seed_range(name)), None)
 
 
 def check_not_final_test(seed: int, kiem_cuoi: bool = False) -> None:
