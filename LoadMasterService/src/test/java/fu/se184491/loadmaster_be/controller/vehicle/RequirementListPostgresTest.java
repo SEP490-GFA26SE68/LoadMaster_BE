@@ -102,7 +102,7 @@ class RequirementListPostgresTest {
     if (token.getToken().getSubject().equals("no-company")) return User.builder().status(UserStatus.ACTIVE).build();
     var company=new fu.se184491.loadmaster_be.entity.company.Company();
     company.setId(token.getToken().getSubject().equals("company-b")?2L:1L);
-    return User.builder().id(8L).company(company).status(UserStatus.ACTIVE).build();
+    return User.builder().id(8L).company(company).region(fu.se184491.loadmaster_be.support.RegionFixture.REGION).status(UserStatus.ACTIVE).build();
    });
    when(p.getCurrentCompanyId()).thenAnswer(a->{
     var token=(JwtAuthenticationToken)SecurityContextHolder.getContext().getAuthentication();
@@ -133,6 +133,7 @@ class RequirementListPostgresTest {
   sql.update("INSERT INTO delivery_requirements(id,company_id,customer_id,destination,deadline,priority,status,created_at) VALUES(111,2,2,'Foreign','2026-11-12T08:00:00','HIGH','PENDING',localtimestamp)");
   sql.update("INSERT INTO packages(id,company_id,package_code,qr_token,handling_class,is_pinned,status,dropped_requirement_id) VALUES(1,1,'FIX-1','one','STANDARD',false,'PENDING',109),(2,1,'FIX-2','two','STANDARD',false,'RETURNED',null)");
   sql.update("INSERT INTO delivery_requirement_packages(delivery_requirement_id,package_id) VALUES(110,2)");
+  fu.se184491.loadmaster_be.support.RegionFixture.assignMissing(sql);
  }
  @AfterAll static void stop(){if(ctx!=null)ctx.close();if(pg!=null)pg.stop();}
  static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder req(String params)throws Exception{
@@ -201,7 +202,11 @@ class RequirementListPostgresTest {
     .andExpect(status().isForbidden());
    http.perform(post("/api/delivery-requirements").header("Authorization","Bearer "+TestJwtSupport.userToken("company-a","DISPATCHER")).contentType("application/json").content(body.replace("\"customerId\":1","\"customerId\":2")))
     .andExpect(status().isBadRequest());
-  } finally { sql.update("DELETE FROM delivery_requirements WHERE destination='Fixture create'"); }
+  } finally {
+   // Yêu cầu giao tạo qua API nay có dòng điểm đến riêng (V74). Schema của test do Hibernate dựng nên khoá ngoại không có ON DELETE CASCADE như migration: xoá dòng con trước.
+   sql.update("DELETE FROM delivery_requirement_destinations WHERE delivery_requirement_id IN (SELECT id FROM delivery_requirements WHERE destination='Fixture create')");
+   sql.update("DELETE FROM delivery_requirements WHERE destination='Fixture create'");
+  }
  }
  @ParameterizedTest @ValueSource(strings={"no-such-customer","%","_"})
  void nonexistentOrLiteralWildcardDoesNotReturnUnrelatedRows(String term)throws Exception{
