@@ -571,6 +571,7 @@ class AssistantPromptBuilderTest {
                 "INSUFFICIENT_CREDITS", "không đủ credit",
                 "PAYMENT_REQUIRED", "không đủ credit",
                 "PLAN_STALE", "phương án xếp hàng đã lỗi thời",
+                "PLAN_INCOMPLETE", "phương án xếp hàng còn kiện chưa xếp",
                 "TRIP_CLAIM_TRIP_TAKEN", "chuyến đã có tài xế");
         table.forEach((code, text) -> assertThat(contextWith(card(CardState.PARTIAL, 0,
                 List.of(new CardState.Failure("R1", code)), A, B)))

@@ -299,31 +299,11 @@ public class CsvExcelParserServiceImpl implements CsvExcelParserService {
                 rowIndex, "maxTopLoadKg"
         );
 
-        Integer maxLayers = parseExcelInteger(
-                fields.get("maxlayers", "sotangtoida"),
-                rowIndex, "maxLayers"
-        );
-
         BigDecimal minSupportRatio = parseExcelDecimal(
                 fields.get("minsupportratio", "tyledoday"
                 ),
                 rowIndex,
                 "minSupportRatio"
-        );
-
-        Integer priority = parseExcelInteger(
-                fields.get("priority", "douutien"),
-                rowIndex, "priority"
-        );
-
-        Boolean mustLoad = parseExcelBoolean(
-                fields.get("mustload", "batbuocxep"
-                ),
-                rowIndex,
-                "mustLoad"
-        );
-
-        String packingGroup = fields.get("packinggroup", "group", "nhom"
         );
 
         String note = fields.get("note", "ghichu"
@@ -336,9 +316,8 @@ public class CsvExcelParserServiceImpl implements CsvExcelParserService {
                 "maloaikien", "loaikien"
         );
 
-        BigDecimal topLoadCapacityKgM2 = parseProfileCapacity(
-                fields.get("toploadcapacitykgm2", "sigma", "succhiunenmattren", "succhiunen"));
-
+        // Review 3: số tầng, độ ưu tiên, bắt buộc xếp, nhóm kiện và sức chịu nén mặt trên không còn luật nào dùng.
+        // File cũ còn các cột đó vẫn nhập được — cột bị bỏ qua, kể cả khi giá trị sai.
         return new PackageImportRow(
                 rowIndex,
                 packageCode,
@@ -354,26 +333,16 @@ public class CsvExcelParserServiceImpl implements CsvExcelParserService {
                 fragilityLevel,
                 stackable,
                 maxTopLoadKg,
-                maxLayers,
+                null,
                 minSupportRatio,
-                priority,
-                mustLoad,
-                packingGroup,
+                null,
+                null,
+                null,
                 note,
                 handlingClass,
                 packageTypeCode,
-                topLoadCapacityKgM2
+                null
         );
-    }
-
-    private BigDecimal parseProfileCapacity(String value) {
-        if (value == null || value.isBlank()) return null;
-        try {
-            return new BigDecimal(value.trim());
-        } catch (NumberFormatException invalid) {
-            // Keep a row/field-specific validation error instead of silently dropping the value.
-            return PackageImportRow.INVALID_NUMBER_SENTINEL;
-        }
     }
 
     // -------------------------------------------------------------------------

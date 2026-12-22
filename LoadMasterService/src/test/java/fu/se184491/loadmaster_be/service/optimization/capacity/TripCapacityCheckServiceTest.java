@@ -46,7 +46,7 @@ class TripCapacityCheckServiceTest {
         assertEquals(TripCapacityCheck.evaluate(22L, trip22.vehicle, trip22.items()), result);
         assertEquals(872, result.cargoCount());
         assertEquals(0, result.mustLoadCount());
-        assertEquals(0, result.nonStackableCount());
+        assertEquals(816, result.nonStackableCount());
     }
 
     @Test
@@ -69,7 +69,7 @@ class TripCapacityCheckServiceTest {
     void warningsAloneDoNotRaise() {
         trip22.profiles.forEach(profile -> profile.setMustLoad(false));
         TripCapacityCheckResponse result = service.check(trip22.trip);
-        assertEquals(2, result.issues().size());
+        assertEquals(3, result.issues().size());
         assertFalse(result.hasBlockingIssue());
         assertDoesNotThrow(() -> service.requireNoBlocking(trip22.trip));
     }
@@ -138,7 +138,7 @@ void mustLoadFloorWarningsDoNotRaise() {
     assertEquals(0, result.mustLoadCount());
 
     assertEquals(
-            List.of(),
+            List.of("NON_STACKABLE_FLOOR_EXCEEDS"),
             result.issues().stream()
                     .map(issue -> (String) issue.get("code"))
                     .toList()
