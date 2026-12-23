@@ -8,7 +8,8 @@ Trong lúc chạy, `OptimizeService` ghi một đối tượng JSON vào cột `
 | Bộ báo, nhịp ghi | [`app/service/optimize/job_progress.py`](../app/service/optimize/job_progress.py) |
 | Vệt của lần chạy | [`app/service/optimize/progress_trace.py`](../app/service/optimize/progress_trace.py) |
 | Số đang chạy của chuỗi tìm kiếm | [`app/service/optimize/search_progress.py`](../app/service/optimize/search_progress.py) |
-| Đọc ở máy chủ | `JobProgressJson`, `OptimizationJobProgressResponse` của `LoadMasterService` |
+| Cách xếp thật gửi kèm | [`app/service/optimize/progress_layout.py`](../app/service/optimize/progress_layout.py) |
+| Đọc ở máy chủ | `JobProgressJson`, `JobLayoutJson`, `OptimizationJobProgressResponse`, `OptimizationJobLayoutResponse` của `LoadMasterService` |
 
 Ghi tối đa một lần mỗi giây, và chỉ khi có gì đổi. Báo tiến độ không đổi kết quả của lần chạy: bộ báo lỗi hay ghi hỏng
 thì lần chạy vẫn đi tiếp, chỉ mất tiến độ.
@@ -21,11 +22,12 @@ thì lần chạy vẫn đi tiếp, chỉ mất tiến độ.
   "best_placed_count": 87, "best_volume_percent": 54.5, "updated_at": "2026-12-23T01:15:02Z",
   "layouts_planned": 6, "best_used_length_cm": 512,
   "search": { "evaluations": 5120, "elapsed_sec": 3.2, "budget_sec": 8, "placed": 90, "volume_percent": 56.1, "used_length_cm": 498.5 },
-  "trace": [[1.2, 85, 53.8, 530], [1.6, 87, 54.5, 512], [4.1, 90, 56.1, 498.5]]
+  "trace": [[1.2, 85, 53.8, 530], [1.6, 87, 54.5, 512], [4.1, 90, 56.1, 498.5]],
+  "layout_seq": 1, "best_layout": [[0, 0, 0, 600, 470, 400, 4], [0, 470, 0, 600, 470, 400, 4]]
 }
 ```
 
-Bảy khoá đầu có từ V58 và luôn có mặt (giá trị có thể là `null`). Năm khoá sau là tuỳ chọn: **chưa có giá trị thì vắng**,
+Bảy khoá đầu có từ V58 và luôn có mặt (giá trị có thể là `null`). Các khoá sau là tuỳ chọn: **chưa có giá trị thì vắng**,
 không ghi `null`, không ghi 0. Nơi đọc gặp khoá vắng thì bỏ dòng tương ứng.
 
 | Khoá JSON | Trường của phản hồi | Nghĩa |
@@ -42,6 +44,8 @@ không ghi `null`, không ghi 0. Nơi đọc gặp khoá vắng thì bỏ dòng 
 | `activity` | `activity` | việc làm thêm trong giai đoạn hiện tại; hiện chỉ có `SMALLER_VEHICLE`: đang thử xếp vừa một xe nhỏ hơn, sau khi đã chọn xong phương án |
 | `search` | `search` | số đang chạy của chuỗi tìm kiếm (bảng dưới) |
 | `trace` | `trace` | vệt của lần chạy: tối đa 40 điểm `[giây, số kiện, lấp đầy %, chiều dài đã dùng cm]` theo thời gian |
+| `layout_seq` | `layoutSeq` | số thứ tự, từ 1, của gói cách xếp đang có; chỉ khi bật công tắc (mục "Cách xếp thật trong lúc chạy") |
+| `best_layout` | không có | gói cách xếp; đọc ở đường riêng, phản hồi trạng thái không mang nó |
 
 | Khoá trong `search` | Trường | Nghĩa |
 |---|---|---|
@@ -59,6 +63,32 @@ không ghi `null`, không ghi 0. Nơi đọc gặp khoá vắng thì bỏ dòng 
 - **`layouts_tried` không phải tử số của `layouts_planned`.** Giai đoạn sau vẫn đếm tiếp, còn cách trùng hay bị loại thì
   không đếm.
 - `search` bắt đầu lại từ đầu ở mỗi chuỗi và giữ số cuối sau khi chuỗi dừng.
+
+## Cách xếp thật trong lúc chạy
+
+Công tắc `R3_PROGRESS_LAYOUT_ENABLED` của `OptimizeService`, **mặc định tắt**. Tắt thì cột và phản hồi không có gì thêm.
+
+Phản hồi trạng thái chỉ mang `layoutSeq`. Số đó đổi thì đọc gói ở `GET /api/trips/optimization-jobs/{jobId}/best-layout`
+(cùng vai trò và cùng kiểm công ty với đường trạng thái):
+
+```json
+{ "layoutSeq": 1, "boxes": [[0, 0, 0, 600, 470, 400, 4], [0, 470, 0, 600, 470, 400, 4]] }
+```
+
+- Mỗi kiện là bảy số nguyên `[x, y, z, dài, rộng, cao, điểm giao]`. Sáu số đầu theo 0,1 cm: x từ vách trước, y từ vách
+  phải, z từ sàn; dài, rộng, cao đã theo hướng xoay. Điểm giao là số thứ tự từ 1.
+- **Gửi khi có cách tốt hơn**, ở mọi giai đoạn trước `SAVING`; hai gói cách nhau ít nhất 2 giây. Cách tốt hơn tới sớm thì
+  đợi; trong lúc đợi có cách tốt hơn nữa thì chỉ gửi cách sau cùng.
+- Chỉ gửi cách đã qua kiểm. Trong một chuỗi tìm kiếm thì chưa có cách nào như vậy, nên gói đứng yên tới khi chuỗi dừng, dù
+  `search` và `trace` đã báo số cao hơn.
+- Quá 600 kiện, hay có một kiện không đổi được (thiếu điểm giao, toạ độ âm), thì bỏ cả gói và giữ gói trước.
+- Kiện có ở cả hai gói liền nhau giữ nguyên vị trí trong mảng, để nơi vẽ trượt đúng kiện sang chỗ mới.
+- Lần ghi có gói mới: `best_placed_count`, `best_used_length_cm` và, ngoài `IMPROVING`, điểm cuối của `trace` là số của
+  chính cách xếp trong gói.
+- Bước `SAVING` bỏ hai khoá này. Máy chủ chỉ trả gói khi job đang `RUNNING`; không có gói thì phản hồi 200 không kèm `data`.
+
+Thứ tự triển khai: `LoadMasterService`, rồi `OptimizeService`, rồi web; bật công tắc sau cùng. `LoadMasterService` bản cũ
+bỏ qua hai khoá này.
 
 ## Khi thêm hay đổi khoá
 

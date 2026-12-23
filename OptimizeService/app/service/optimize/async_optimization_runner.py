@@ -26,6 +26,7 @@ from app.service.optimize.engine_exception_handler import EngineExceptionHandler
 from app.service.optimize.optimization_client import OptimizationClient
 from app.service.optimize.optimization_job_service import JobAlreadyFinishedError, OptimizationJobService
 from app.service.optimize import job_progress
+from app.service.optimize.progress_layout import LayoutReporter
 
 logger = logging.getLogger(__name__)
 
@@ -803,8 +804,11 @@ def _start_progress(protocol, uuid, generation, problem, stop):
     """Bật bộ báo tiến độ cho thread worker này và thread ghi tiến độ. Lỗi ở đây không chặn job:
     trả (None, None, None) và job chạy như khi không báo tiến độ."""
     import threading
+    from app.config.settings import settings
     try:
-        reporter = job_progress.ProgressReporter(total_packages=len(problem.packages or []))
+        packages = problem.packages or []
+        reporter = (LayoutReporter(packages) if settings.R3_PROGRESS_LAYOUT_ENABLED
+                    else job_progress.ProgressReporter(total_packages=len(packages)))
         writer = job_progress.ProgressWriter(
             reporter, lambda payload: protocol.write_progress(uuid, generation, payload))
         progress_thread = threading.Thread(target=writer.loop, args=(stop,), name="optimization-progress", daemon=True)

@@ -11,8 +11,8 @@ asyncio sao chép ngữ cảnh đó nên `solve_candidates` (chạy đồng bộ
 JSON ghi xuống DB (Java đổi sang camelCase của OptimizationJobStatusResponse.progress):
   {"stage": "BUILDING", "algorithm": "EP_DBLF", "layouts_tried": 3, "total_packages": 97,
    "best_placed_count": 87, "best_volume_percent": 54.5, "updated_at": "2026-11-27T01:15:02Z"}
-Khoá chỉ có khi đã có giá trị (`layouts_planned`, `best_used_length_cm`, `activity`, `search`, `trace`) và nghĩa của
-từng khoá: OptimizeService/docs/progress.md.
+Khoá chỉ có khi đã có giá trị (`layouts_planned`, `best_used_length_cm`, `activity`, `search`, `trace`; `layout_seq`,
+`best_layout` khi bật R3_PROGRESS_LAYOUT_ENABLED, progress_layout.py) và nghĩa của từng khoá: OptimizeService/docs/progress.md.
 """
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ class ProgressReporter:
     """Snapshot tiến độ, an toàn giữa thread bộ giải (ghi) và thread ghi DB (đọc)."""
 
     def __init__(self, total_packages: Optional[int] = None, clock: Callable[[], float] = time.monotonic):
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()           # lớp con (progress_layout) khoá thêm quanh các hàm dưới
         self._clock = clock
         self._started = clock()
         self._stage: Optional[str] = None

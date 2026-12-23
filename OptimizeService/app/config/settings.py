@@ -103,6 +103,10 @@ class Settings(BaseSettings):
     # Lớp 3: phần thêm sau phần chính của job Ultimate để thử xe nhỏ hơn liền trước (M9 + một chuỗi Lumo Ultimate
     # không kho); giờ còn lại của job ít hơn mốc này thì bỏ qua.
     R3_ULTIMATE_SMALLER_SEC: float = 12.0
+    # Planner 3D đợt 9: gửi cách xếp thật kèm tiến độ trong lúc chạy (docs/progress.md, khoá `layout_seq` + `best_layout`).
+    # Tắt thì JSON tiến độ như trước. Chỉ bật sau khi LoadMasterService đã có đường
+    # GET /api/trips/optimization-jobs/{jobId}/best-layout.
+    R3_PROGRESS_LAYOUT_ENABLED: bool = False
     # Mục tiêu thời gian của cả job cho bước tìm kiếm (chuỗi SA / Lumo Ultimate): bước này dừng
     # trước job_start + LMAI_JOB_TARGET_SEC (vẫn trong hạn của request) để còn dư khi máy chủ yếu hơn máy đo
     # (chủ dự án 27/11: 45 s; giả định máy chủ 2–4 nhân tới khi có Q-D6). Không đổi các bước cũ.

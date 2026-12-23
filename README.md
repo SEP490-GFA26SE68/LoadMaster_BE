@@ -195,6 +195,7 @@ Mẫu đầy đủ: [`LoadMasterService/.env.example`](LoadMasterService/.env.ex
 | `LUMO_MODEL_PATH`, `LUMO_MODELS_DIR`, `LUMO_TIME_BUDGET_SEC` | Mô hình Lumo của gói `ULTIMATE` | `app/ml/models/…`, `8.0` |
 | `METAHEURISTIC_TIME_BUDGET_SEC`, `METAHEURISTIC_MAX_EVALUATIONS` | Ngân sách của bước SA | `6.0`, `60` |
 | `PACKING_REVIEW3` | Luật xếp hàng Review 3; `false` không còn được hỗ trợ (dịch vụ không khởi động) | `true` |
+| `R3_PROGRESS_LAYOUT_ENABLED` | Gửi cách xếp đang có kèm tiến độ ([`progress.md`](OptimizeService/docs/progress.md)); bật sau khi `LoadMasterService` cùng bản đã chạy | `false` |
 | `WEB_CONCURRENCY` | Số worker uvicorn | `1` |
 
 </details>
