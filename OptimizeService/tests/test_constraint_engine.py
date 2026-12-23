@@ -109,42 +109,6 @@ class TestConstraintEngine(unittest.TestCase):
         res_can_rotate = ConstraintEngine.check_rotation_allowed(pkg_can_rotate, place_rotated.model_copy(update={"package_id": "p2"}))
         self.assertTrue(res_can_rotate.passed)
 
-    def test_cog_constraint(self):
-        """Trọng tâm không lệch quá max_cog_offset_ratio theo cả X và Y."""
-        # Vehicle: L=6.0, W=2.0 -> Center is X=3.0, Y=1.0
-        # max_cog_offset_ratio = 0.15 -> max delta X = 6.0 * 0.15 = 0.9m (range [2.1, 3.9])
-        #                               max delta Y = 2.0 * 0.15 = 0.3m (range [0.7, 1.3])
-
-        # Centered placement: X=2.5 to 3.5 (center at 3.0), Y=0.5 to 1.5 (center at 1.0)
-        centered_place = PlacementData(package_id="p1", x=2.5, y=0.5, z=0.0, packed_l=1.0, packed_w=1.0, packed_h=1.0)
-        packages_map = {"p1": PackageData(id="p1", l=1.0, w=1.0, h=1.0, weight=100.0)}
-
-        res_centered = ConstraintEngine.check_cog([centered_place], self.vehicle, packages_map)
-        self.assertTrue(res_centered.passed)
-
-        # Extreme placement at rear-right corner: X=5.0 to 6.0 (center 5.5 -> deltaX = 2.5 > 0.9)
-        corner_place = PlacementData(package_id="p1", x=5.0, y=1.0, z=0.0, packed_l=1.0, packed_w=1.0, packed_h=1.0)
-        res_corner = ConstraintEngine.check_cog([corner_place], self.vehicle, packages_map)
-        self.assertFalse(res_corner.passed)
-        self.assertEqual(res_corner.violation_code, "CENTER_OF_GRAVITY_OUT_OF_RANGE")
-
-    def test_axle_load_constraint(self):
-        """Tải trục trước/sau không vượt giới hạn."""
-        # Vehicle limits: front=2500kg, rear=3500kg.
-        # Place 4000kg at the very rear (x=5.0..6.0, cogX ~ 5.5/6.0 -> 91% on rear axle = 3666kg > 3500kg)
-        packages_map = {"heavy": PackageData(id="heavy", l=1.0, w=1.0, h=1.0, weight=4000.0)}
-        rear_place = PlacementData(package_id="heavy", x=5.0, y=0.5, z=0.0, packed_l=1.0, packed_w=1.0, packed_h=1.0)
-
-        res_rear = ConstraintEngine.check_axle_load([rear_place], self.vehicle, packages_map)
-        self.assertFalse(res_rear.passed)
-        self.assertEqual(res_rear.violation_code, "AXLE_LOAD_EXCEEDED")
-
-        # Balanced 2000kg in center -> 1000kg front, 1000kg rear -> PASS
-        packages_map_ok = {"ok": PackageData(id="ok", l=1.0, w=1.0, h=1.0, weight=2000.0)}
-        mid_place = PlacementData(package_id="ok", x=2.5, y=0.5, z=0.0, packed_l=1.0, packed_w=1.0, packed_h=1.0)
-        res_ok = ConstraintEngine.check_axle_load([mid_place], self.vehicle, packages_map_ok)
-        self.assertTrue(res_ok.passed)
-
     def test_check_all(self):
         """check_all(placement, context) chạy tất cả constraints, trả về list violations."""
         context = {

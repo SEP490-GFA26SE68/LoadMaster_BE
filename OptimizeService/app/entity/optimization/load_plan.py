@@ -22,17 +22,19 @@ class LoadPlan(Base):
     cog_z = Column(Numeric(10, 3), nullable=True)
     front_axle_load = Column(Numeric(10, 2), nullable=True)
     rear_axle_load = Column(Numeric(10, 2), nullable=True)
-    rehandling_count = Column(Integer, nullable=True, default=0)
-    # Phương án ứng viên của job: mục tiêu (MAX_VOLUME | AXLE_BALANCE | MIN_REHANDLING) và nhãn (A | B | C).
-    # Phương án cũ và phương án của lần chạy lại để trống.
+    # Cột của phương án trước Review 3: giữ trong bảng, không ghi không đọc.
+    rehandling_count = Column(Integer, nullable=True)
+    # Phương án ứng viên của job: tên phương án (GON_NHAT | GOM_DIEM_GIAO | VUNG_NHAT; phương án cũ giữ mục tiêu cũ) và
+    # nhãn theo thứ tự (A | B | C). Phương án của lần chạy lại để trống.
     objective = Column(String(30), nullable=True)
     candidate_label = Column(String(1), nullable=True)
     # Thuật toán đã thật sự sinh ra phương án (EP_DBLF | GA | SA | EP_LUMO_R1_1 | LUMO_R1 | LUMO_R1_1 | LUMO_R2).
     # Khác optimization_jobs.algorithm_name (hạng của gói). Phương án cũ / engine ngoài để trống.
     algorithm_name = Column(String(60), nullable=True)
-    # Điểm J + phân rã theo hồ sơ (PlanScoreData, khoá snake_case), hồ sơ đã chọn phương án (A | B | C) và nhãn phương án
-    # trước đã chọn trùng cách xếp (V57). Chỉ có khi cờ PLAN_SCORE_J bật; phương án cũ và bản chỉnh tay để trống.
+    # Chỉ số của phương án Review 3: {schema: "r3", plan_name, complete, plan_metrics, unfit} — tên cột giữ từ V57.
+    # JSON không có schema "r3" là của phương án cũ, không đọc.
     plan_score = Column(JSON().with_variant(JSONB(), "postgresql"), nullable=True)
+    # Hai cột của phương án trước Review 3 (V57): giữ trong bảng, không ghi không đọc.
     candidate_profile = Column(String(20), nullable=True)
     duplicate_of = Column(String(1), nullable=True)
 

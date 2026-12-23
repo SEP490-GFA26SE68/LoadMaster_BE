@@ -101,7 +101,6 @@ class TestLoadPlanApiUpgrade:
             cog_z=0.8,
             front_axle_load=2000.0,
             rear_axle_load=1500.0,
-            rehandling_count=2,
             approved=False,
         )
 
@@ -118,7 +117,6 @@ class TestLoadPlanApiUpgrade:
             cog_z=0.9,
             front_axle_load=2200.0,
             rear_axle_load=1800.0,
-            rehandling_count=0,
             approved=False,
         )
 
@@ -152,7 +150,7 @@ class TestLoadPlanApiUpgrade:
         session.close()
 
     def test_load_plan_response_includes_3d_metrics_and_camel_case(self, test_db):
-        """AC: LoadPlanResponse trả thêm cogX, cogY, cogZ, frontAxleLoad, rearAxleLoad, rehandlingCount."""
+        """AC: LoadPlanResponse trả thêm cogX, cogY, cogZ, frontAxleLoad, rearAxleLoad."""
         service = LoadPlanService()
         plan = service.load_plan_repository.find_by_id(101, test_db)
         resp = service.to_response(plan, test_db)
@@ -163,7 +161,6 @@ class TestLoadPlanApiUpgrade:
         assert resp.cog_z == 0.8
         assert resp.front_axle_load == 2000.0
         assert resp.rear_axle_load == 1500.0
-        assert resp.rehandling_count == 2
 
         # Dump with aliases (camelCase for API consumers)
         dump = resp.model_dump(by_alias=True)
@@ -172,29 +169,28 @@ class TestLoadPlanApiUpgrade:
         assert dump["cogZ"] == 0.8
         assert dump["frontAxleLoad"] == 2000.0
         assert dump["rearAxleLoad"] == 1500.0
-        assert dump["rehandlingCount"] == 2
+        assert "rehandlingCount" not in dump
 
-    def test_package_placement_response_includes_stop_zone_info(self, test_db):
-        """AC: PackagePlacementResponse trả thêm stopZoneId, stopZoneName."""
+    def test_package_placement_response_includes_stop(self, test_db):
+        """AC: PackagePlacementResponse trả thêm stopId, stopName."""
         service = LoadPlanService()
         plan = service.load_plan_repository.find_by_id(101, test_db)
         resp = service.to_response(plan, test_db)
 
         assert len(resp.placements) == 1
         p = resp.placements[0]
-        assert p.stop_zone_id == 1
-        assert p.stop_zone_name == "Kho Hà Nội"
+        assert p.stop_id == 1
+        assert p.stop_name == "Kho Hà Nội"
 
         dump = p.model_dump(by_alias=True)
-        assert dump["stopZoneId"] == 1
-        assert dump["stopZoneName"] == "Kho Hà Nội"
+        assert dump["stopId"] == 1
+        assert dump["stopName"] == "Kho Hà Nội"
 
     def test_compare_plans_returns_metrics_diff_and_deadline_feasibility(self, test_db):
         """
         AC: GET /compare?planId1=&planId2= trả về:
           - COG diff
           - Axle load diff
-          - Rehandling diff
           - Deadline feasibility
         """
         service = LoadPlanService()
@@ -213,7 +209,6 @@ class TestLoadPlanApiUpgrade:
         assert comparison.cog_x.diff == 0.5  # 3.0 - 2.5
         assert comparison.front_axle_load.diff == 200.0  # 2200 - 2000
         assert comparison.rear_axle_load.diff == 300.0  # 1800 - 1500
-        assert comparison.rehandling_count.diff == -2  # 0 - 2 (improved by 2)
 
         # Deadline feasibility: stop 2 planned_arrival > deadline -> is_feasible = False
         df = comparison.deadline_feasibility
@@ -264,7 +259,6 @@ class TestLoadPlanApiUpgrade:
         assert data["cogX"]["diff"] == 0.5
         assert data["frontAxleLoad"]["diff"] == 200.0
         assert data["rearAxleLoad"]["diff"] == 300.0
-        assert data["rehandlingCount"]["diff"] == -2
         assert data["deadlineFeasibility"]["isFeasible"] is False
         assert len(data["deadlineFeasibility"]["stops"]) == 3
 

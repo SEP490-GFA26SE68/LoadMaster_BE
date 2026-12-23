@@ -1,6 +1,7 @@
 package fu.se184491.loadmaster_be.service.trip;
 
 import fu.se184491.loadmaster_be.constant.account.UserRole;
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.entity.account.User;
 import fu.se184491.loadmaster_be.entity.company.Company;
 import fu.se184491.loadmaster_be.exception.AppException;
@@ -17,6 +18,7 @@ import fu.se184491.loadmaster_be.repository.warehouse.LoadingExecutionRepository
 import fu.se184491.loadmaster_be.service.driver.DriverService;
 import fu.se184491.loadmaster_be.service.driver.Impl.DriverServiceImpl;
 import fu.se184491.loadmaster_be.service.monitoring.TripLookupHelper;
+import fu.se184491.loadmaster_be.support.RegionFixture;
 import org.junit.jupiter.api.*;
 import org.springframework.context.annotation.*;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
@@ -129,6 +131,7 @@ class DriverDeparturePostgresTest {
         sql.update("INSERT INTO company_warehouses(id,company_id,warehouse_name,address,is_default,is_active,created_at) VALUES(101,1,'A1','Synthetic',false,true,clock_timestamp()),(102,1,'A2','Synthetic',false,true,clock_timestamp())");
         sql.update("INSERT INTO warehouse_staff_assignments(user_id,company_id,warehouse_id,active) VALUES(7,1,101,true)");
         sql.update("INSERT INTO vehicles(id,company_id,vehicle_type_id,name,license_plate,status) VALUES(2,1,1,'Legacy unknown','TEST-002','AVAILABLE')");
+        RegionFixture.assignMissing(sql);
         reset(principal);asWorker();
         context.getBean(fu.se184491.loadmaster_be.service.vehicle.VehiclePresenceService.class).checkIn(101,1,UUID.randomUUID());
         insertTrip(10,1,8,"LOADING");
@@ -139,13 +142,13 @@ class DriverDeparturePostgresTest {
         sql.update("INSERT INTO loading_executions(id,load_plan_id,status) VALUES(60,50,'COMPLETED')");
         sql.update("INSERT INTO delivery_requirements(id,company_id,trip_id,destination,deadline,priority,status,created_at) VALUES(70,1,10,'Fixture destination',localtimestamp,'NORMAL','ASSIGNED',localtimestamp)");
         reset(principal);
-        when(principal.getCurrentUser()).thenReturn(User.builder().id(8L).userRoleType(UserRole.DRIVER)
+        when(principal.getCurrentUser()).thenReturn(User.builder().id(8L).region(Region.I).userRoleType(UserRole.DRIVER)
                 .company(Company.builder().id(1L).build()).build());
     }
-    static void asWorker(){when(principal.getCurrentUser()).thenReturn(User.builder().id(7L).company(Company.builder().id(1L).build()).status(fu.se184491.loadmaster_be.constant.account.UserStatus.ACTIVE).userRoleType(UserRole.WAREHOUSE_WORKER).build());}
-    static void asDriver(){when(principal.getCurrentUser()).thenReturn(User.builder().id(8L).company(Company.builder().id(1L).build()).userRoleType(UserRole.DRIVER).build());}
+    static void asWorker(){when(principal.getCurrentUser()).thenReturn(User.builder().id(7L).region(Region.I).company(Company.builder().id(1L).build()).status(fu.se184491.loadmaster_be.constant.account.UserStatus.ACTIVE).userRoleType(UserRole.WAREHOUSE_WORKER).build());}
+    static void asDriver(){when(principal.getCurrentUser()).thenReturn(User.builder().id(8L).region(Region.I).company(Company.builder().id(1L).build()).userRoleType(UserRole.DRIVER).build());}
     static void insertTrip(long id,long company,long driver,String status) {
-        sql.update("INSERT INTO trips(id,company_id,driver_user_id,created_by_dispatcher_id,vehicle_id,status) VALUES(?,?,?,8,1,?)",id,company,driver,status);
+        sql.update("INSERT INTO trips(id,company_id,driver_user_id,created_by_dispatcher_id,vehicle_id,status,region) VALUES(?,?,?,8,1,?,'I')",id,company,driver,status);
     }
     static String status() { return sql.queryForObject("SELECT status FROM trips WHERE id=10",String.class); }
     static int transitions() { return sql.queryForObject("SELECT count(*) FROM audit_logs WHERE entity_id='10' AND action_type='TRIP_STATUS_TRANSITION'",Integer.class); }
@@ -260,7 +263,7 @@ class DriverDeparturePostgresTest {
     }
     @Test void wrongRoleAndCompanyStayBlockedBeforePresenceWrite() {
         asWorker();assertThrows(AppException.class,()->service.startTrip(10L));
-        when(principal.getCurrentUser()).thenReturn(User.builder().id(8L).company(Company.builder().id(2L).build()).userRoleType(UserRole.DRIVER).build());
+        when(principal.getCurrentUser()).thenReturn(User.builder().id(8L).region(Region.I).company(Company.builder().id(2L).build()).userRoleType(UserRole.DRIVER).build());
         assertThrows(AppException.class,()->service.startTrip(10L));assertEquals("LOADING",status());assertEquals(0,transitions());
     }
     @Test void failureAfterCheckoutRollsBackTripPresenceLedgerAndRequirementsTogether() {
@@ -275,8 +278,8 @@ class DriverDeparturePostgresTest {
     @Test void concurrentPhysicalVerificationAndStartNeverCheckoutUnknownOrRunTwice() throws Exception {
         sql.update("UPDATE trips SET vehicle_id=2 WHERE id=10");
         var actors=new ThreadLocal<User>();
-        var driver=User.builder().id(8L).company(Company.builder().id(1L).build()).userRoleType(UserRole.DRIVER).build();
-        var worker=User.builder().id(7L).company(Company.builder().id(1L).build()).userRoleType(UserRole.WAREHOUSE_WORKER).status(fu.se184491.loadmaster_be.constant.account.UserStatus.ACTIVE).build();
+        var driver=User.builder().id(8L).region(Region.I).company(Company.builder().id(1L).build()).userRoleType(UserRole.DRIVER).build();
+        var worker=User.builder().id(7L).region(Region.I).company(Company.builder().id(1L).build()).userRoleType(UserRole.WAREHOUSE_WORKER).status(fu.se184491.loadmaster_be.constant.account.UserStatus.ACTIVE).build();
         when(principal.getCurrentUser()).thenAnswer(i->Optional.ofNullable(actors.get()).orElse(driver));
         var pool=Executors.newFixedThreadPool(2);var gate=new CountDownLatch(1);
         try {

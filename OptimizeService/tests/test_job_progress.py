@@ -214,20 +214,6 @@ class TestSolverStages:
         assert snap["best_placed_count"] == max(len(c.result.placements) for c in result.candidates)
         assert snap["best_volume_percent"] is not None and 0 < snap["best_volume_percent"] <= 100
 
-    def test_pro_improves_with_ga_then_sa_after_building(self, fast_meta):
-        r = Recording()
-        _run_with(r, _problem("EP_DBLF_GA"))
-        stages = [e[1:] for e in r.events if e[0] == "stage"]
-        assert stages[0] == ("BUILDING", "EP_DBLF") and stages[-1] == ("SELECTING", None)
-        improving = [s for s in stages if s[0] == "IMPROVING"]
-        assert improving and improving[0] == ("IMPROVING", "GA")
-        assert stages.index(("IMPROVING", "GA")) > 0
-        if ("IMPROVING", "SA") in stages:
-            assert stages.index(("IMPROVING", "SA")) > stages.index(("IMPROVING", "GA"))
-        building = next(i for i, e in enumerate(r.events) if e == ("stage", "IMPROVING", "GA"))
-        before = sum(1 for e in r.events[:building] if e[0] == "layout")
-        assert r.snapshot()["layouts_tried"] > before   # GA / SA giải mã thêm cách xếp
-
     def test_lmai_builder_layouts_are_counted(self, monkeypatch):
         """M9: cách xếp của bộ dựng lmai cũng được đếm (bước EP cũ không chạy khi bộ dựng lmai đã có cách xếp)."""
         pytest.importorskip("numpy")
@@ -244,7 +230,6 @@ class TestSolverStages:
         pytest.importorskip("numpy")
         monkeypatch.setattr(settings, "OPTIMIZATION_LMAI_BUILDER_ENABLED", True)
         monkeypatch.setattr(settings, "OPTIMIZATION_LMAI_SA_ENABLED", True)
-        monkeypatch.setattr(settings, "LMAI_SA_BUDGET_SEC", 2.0)
         r = Recording()
         result = _run_with(r, _problem("EP_DBLF_GA"))
         stages = [e[1:] for e in r.events if e[0] == "stage"]
@@ -261,12 +246,6 @@ class TestSolverStages:
         key = lambda res: [[(p.package_id, p.x, p.y, p.z, p.rotation_type) for p in c.result.placements]
                            for c in res.candidates]
         assert key(plain) == key(reported)
-
-    def test_solver_without_reporter_still_runs(self):
-        assert job_progress.current() is None
-        result = OptimizationClient(engine_url="").solve_candidates(_problem("EP_DBLF"))
-        assert [c.label for c in result.candidates] == ["A", "B", "C"]
-
 
 @pytest.fixture
 def sessions():

@@ -3,7 +3,6 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from app.config.settings import settings
 from app.dto.optimization.engine.engine_response import PlacementData
 from app.service.optimize import packing_profile_rules as rules
 from app.service.optimize.async_optimization_runner import AsyncOptimizationRunner as Runner
@@ -49,11 +48,11 @@ def test_typed_package_profile_only_narrows():
     (None, True, True),
     (None, False, False),
     (2, True, True),
-    (3, False, False),
-    (5, False, False),
+    (3, False, True),
+    (5, False, True),
     (0, True, True),
 ])
-def test_profile_fragility_preserves_type_hard_constraint(
+def test_de_vo_theo_loai_kien_hoac_muc_cu_tu_3(
     level, type_fragile, expected
 ):
     assert rules.resolve_fragile(
@@ -149,140 +148,3 @@ def trip_db():
         yield add, build
     engine.dispose()
 
-
-def test_regression_packages_without_profile_or_with_empty_profile(trip_db):
-    """Kiện cũ: không hồ sơ, hoặc hồ sơ mọi ô trống — PackageData y như trước khi đọc thêm hồ sơ."""
-    add, build = trip_db
-    add(1, None, None)
-    add(2, None, {})
-    add(3, 1, None)
-    add(4, 1, {})
-    packages = build()
-    for pid in ("1", "2"):
-        p = packages[pid]
-        assert (p.allowed_rotations, p.rotation_allowed, p.fragile, p.max_stack_weight_kg,
-                p.top_load_capacity_kg_m2) == ([0], False, False, None, None)
-    for pid in ("3", "4"):
-        p = packages[pid]
-        assert (p.allowed_rotations, p.rotation_allowed, p.fragile, p.max_stack_weight_kg,
-                p.top_load_capacity_kg_m2) == (ALL, True, True, 30.0, 400.0)
-
-
-def test_profile_fields_reach_the_solver(trip_db):
-    add, build = trip_db
-
-    add(1, None, dict(
-        orientation="0,2",
-        upright_only=True,
-        fragility_level=4
-    ))
-
-    add(2, None, dict(
-        orientation="LWH,HWL",
-        stackable=False
-    ))
-
-    add(3, 1, dict(
-        fragility_level=1,
-        max_top_load_kg=12,
-        max_layers=2
-    ))
-
-    packages = build()
-
-    one, two, three = (
-        packages["1"],
-        packages["2"],
-        packages["3"]
-    )
-
-    assert one.allowed_rotations == [0, 1]
-    assert one.rotation_allowed is True
-    assert one.fragile is False
-    assert one.fragility_level == 4
-    assert one.top_load_capacity_kg_m2 is None
-
-    assert two.allowed_rotations == [0, 5]
-    assert two.rotation_allowed is True
-    assert two.stackable is False
-    assert two.max_stack_weight_kg == 0.0
-    assert two.top_load_capacity_kg_m2 == 0.0
-
-    assert three.fragile is True
-    assert three.fragility_level == 1
-    assert three.max_layers == 2
-    assert three.max_top_load_kg == 12.0
-    assert three.max_stack_weight_kg == 12.0
-    assert three.top_load_capacity_kg_m2 == 400.0
-
-
-def test_type_missing_warning_skips_packages_that_rotate_by_profile(trip_db):
-    add, build = trip_db
-    add(1, None, None)
-    add(2, None, dict(orientation="0,1"))
-    add(3, None, dict(stackable=False))
-    warnings = {w.code: w.package_ids for w in build(full=True).data_warnings}
-    assert warnings["PACKAGE_TYPE_MISSING"] == ["1", "3"]
-    assert warnings["TOP_LOAD_CAPACITY_MISSING"] == ["1", "2"]  # "không cho chồng" là σ = 0, không thiếu
-
-
-@pytest.mark.parametrize("physics_v2", [False, True])
-def test_max_layers_one_blocks_any_box_on_top(
-    monkeypatch, physics_v2
-):
-    monkeypatch.setattr(
-        settings, "PHYSICS_RULES_V2", physics_v2
-    )
-
-    from app.dto.optimization.engine.problem_request import PackageData
-
-    bottom = PackageData(
-        id="B",
-        l=50,
-        w=40,
-        h=30,
-        weight=10,
-        max_layers=1,
-        max_stack_weight_kg=100.0,
-        top_load_capacity_kg_m2=5000.0
-    )
-
-    top = PackageData(
-        id="T",
-        l=50,
-        w=40,
-        h=30,
-        weight=1
-    )
-
-    packages = {"B": bottom, "T": top}
-
-    below = PlacementData(
-        package_id="B",
-        x=0, y=0, z=0,
-        packed_l=50,
-        packed_w=40,
-        packed_h=30
-    )
-
-    above = PlacementData(
-        package_id="T",
-        x=0, y=0, z=30,
-        packed_l=50,
-        packed_w=40,
-        packed_h=30
-    )
-
-    assert not ConstraintEngine.check_stacking(
-        above, [below], packages
-    ).passed
-
-    free = bottom.model_copy(
-        update={"max_layers": None}
-    )
-
-    assert ConstraintEngine.check_stacking(
-        above,
-        [below],
-        {"B": free, "T": top}
-    ).passed

@@ -145,16 +145,15 @@ class CardJsonContractTest {
         when(loadPlans.getTripLoadPlans(TRIP_ID)).thenReturn(TripLoadPlansResponse.builder().tripId(TRIP_ID)
                 .plans(List.of(LoadPlanDetailResponse.builder().id(32L).tripId(TRIP_ID).jobId(11L)
                         .candidateLabel("B").approved(false).stale(false).volumeUtilization(new BigDecimal("0.7849"))
-                        .rehandlingCount(2).placements(placed).unplaced(List.of(UnplacedPackageResponse.builder()
-                                .build())).build())).build());
+                        .complete(true).placements(placed).unplaced(List.of()).build())).build());
 
         ActionProposal proposal = new ApprovePlanCard(currentUser, trips, loadPlans)
                 .draft(new CardRequest(null, "B", null), turn()).proposal();
 
         assertThat(stableJson(proposal)).isEqualTo(expected("APPROVE_PLAN",
                 ",\"details\":[{\"code\":\"OPTION\",\"value\":\"B\"},{\"code\":\"VOLUME_PERCENT\",\"value\":\"78.5\"},"
-                        + "{\"code\":\"PLACED\",\"value\":\"12\"},{\"code\":\"UNPLACED\",\"value\":\"1\"},"
-                        + "{\"code\":\"REHANDLING\",\"value\":\"2\"}],\"warning\":\"NO_UNDO\","
+                        + "{\"code\":\"PLACED\",\"value\":\"12\"},{\"code\":\"UNPLACED\",\"value\":\"0\"}],"
+                        + "\"warning\":\"NO_UNDO\","
                         + "\"target\":{\"loadPlanId\":32}"));
     }
 

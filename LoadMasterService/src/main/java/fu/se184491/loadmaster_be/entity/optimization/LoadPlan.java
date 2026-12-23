@@ -61,13 +61,13 @@ public class LoadPlan {
     @Column(name = "rear_axle_load", precision = 10, scale = 2)
     private BigDecimal rearAxleLoad;
 
-    @Builder.Default
-    @Column(name = "rehandling_count")
-    private Integer rehandlingCount = 0;
+    /** Số đếm của cách tối ưu cũ, không còn ghi và không còn đọc; giữ ánh xạ vì chưa có migration bỏ cột. */
+    @Column(name = "rehandling_count", insertable = false, updatable = false)
+    private Integer rehandlingCount;
 
     /**
-     * Mục tiêu của phương án ứng viên (MAX_VOLUME | AXLE_BALANCE | MIN_REHANDLING) và nhãn (A | B | C).
-     * Dịch vụ tối ưu ghi; phương án cũ và phương án của lần chạy lại để trống. Java khai để ddl-auto tạo cột.
+     * Mục tiêu và nhãn (A | B | C) của phương án ứng viên. Dịch vụ tối ưu ghi; phương án cũ và phương án của lần chạy lại
+     * để trống. Tên phương án hiện hành nằm trong {@link #planScore}. Java khai để ddl-auto tạo cột.
      */
     @Column(name = "objective", length = 30)
     private String objective;
@@ -95,13 +95,13 @@ public class LoadPlan {
     private Boolean stale;
 
     /**
-     * Điểm J + phân rã theo hồ sơ (JSON khoá snake_case, V57), hồ sơ đã chọn phương án ứng viên (A | B | C) và nhãn phương án
-     * trước đã chọn trùng cách xếp. Dịch vụ tối ưu ghi khi cờ PLAN_SCORE_J bật; Java chỉ đọc (không ghi): bản duyệt dựng từ
-     * chỉnh tay và bản chạy lại để trống, vì chỉnh tay làm các số này sai.
+     * Tên phương án, chỉ số và lý do thiếu kiện (JSON khoá snake_case, {@code "schema": "r3"}). Cột giữ tên của V57; phương án
+     * trước Review 3 chứa JSON khác và được đọc như không có. Entity không ghi: {@code LoadPlanWriteRepository} ghi cho bản duyệt.
      */
     @Column(name = "plan_score", columnDefinition = "jsonb", insertable = false, updatable = false)
     private String planScore;
 
+    /** Hai cột cũ của V57, không còn ghi và không còn đọc; giữ ánh xạ vì chưa có migration bỏ cột. */
     @Column(name = "candidate_profile", length = 20, insertable = false, updatable = false)
     private String candidateProfile;
 

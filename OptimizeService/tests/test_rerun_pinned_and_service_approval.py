@@ -91,7 +91,7 @@ class TestPinnedSolver:
         assert (pinned.x, pinned.y, pinned.z) == (250, 70, 0)
         assert (pinned.packed_l, pinned.packed_w, pinned.packed_h) == (100, 100, 100)
         assert pinned.pinned is True
-        assert pinned.stop_zone_id == 7
+        assert pinned.stop_id == 7
         for key in ("1", "3", "4"):
             assert by_id[key].pinned is False
             assert not overlaps(by_id[key], pinned)
@@ -101,7 +101,7 @@ class TestPinnedSolver:
             OptimizationClient().solve_in_process(problem())
 
         assert capsys.readouterr().out == ""
-        assert any("BEFORE HC-11 / HC-12" in r.getMessage() and r.levelname == "DEBUG"
+        assert any("BEFORE FINAL VALIDATION" in r.getMessage() and r.levelname == "DEBUG"
                    for r in caplog.records)
 
     def test_pinned_package_outside_trip_is_ignored(self):
@@ -191,7 +191,7 @@ class TestRerunApi:
         pinned = placements[2]
         assert pinned["pinned"] is True
         assert (pinned["posX"], pinned["posY"], pinned["posZ"]) == (250, 70, 0)
-        assert pinned["stopZoneId"] == 7
+        assert pinned["stopId"] == 7
         assert all(isinstance(p["posX"], int) for p in data["placements"])
         assert data["unplaced"] == []
 
