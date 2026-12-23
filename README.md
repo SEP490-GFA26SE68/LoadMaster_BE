@@ -124,7 +124,8 @@ docker-compose.prod.yml     LoadMasterService, OptimizeService, Redis, Kafka cho
 
 Một lần tối ưu xếp hàng: `POST /api/trips/{tripId}/optimize-loading` → `LoadMasterService` giữ credit, ghi job và gửi sang
 `OptimizeService` → `OptimizeService` trả 202, chạy nền, ghi các phương án vào PostgreSQL → web và app đọc tiến độ qua
-`GET /api/trips/optimization-jobs/{jobId}`. Job còn chờ mà chưa được lên lịch chạy thì `OptimizeService` tự nhặt lại.
+`GET /api/trips/optimization-jobs/{jobId}` (các khoá: [`progress.md`](OptimizeService/docs/progress.md)). Job còn chờ mà
+chưa được lên lịch chạy thì `OptimizeService` tự nhặt lại.
 
 Tối ưu tuyến đi qua outbox trong PostgreSQL: `KAFKA_ENABLED=true` thì đẩy lên topic `route.optimize.requested`, `false` thì
 worker nội bộ đọc thẳng outbox (CI và test chạy cách này).

@@ -8,10 +8,10 @@ from __future__ import annotations
 from typing import Optional
 
 
-def run_review3_chain(problem, client, built, deadline: float, max_evals: Optional[int] = None):
+def run_review3_chain(problem, client, built, deadline: float, max_evals: Optional[int] = None, on_search=None):
     """MỘT chuỗi SA mỗi job theo khoá so sánh của `r3_plan`, tối đa R3_PRO_SEARCH_SEC và không quá `deadline` (trừ phần
     giữ cho bước kiểm và bước dồn nén sau chuỗi); mọi phương án gặp trên đường vào bộ giữ phương án. Xem
     `review3_plans.run_chain`."""
     from app.service.optimize.review3_plans import run_chain
 
-    return run_chain(problem, client, built, deadline, "sa", max_evals=max_evals)
+    return run_chain(problem, client, built, deadline, "sa", max_evals=max_evals, on_search=on_search)

@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import fu.se184491.loadmaster_be.dto.response.optimization.LoadPlanDetailResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.DataWarningResponse;
-import fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobProgressResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobStatusResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.PlacementDetailResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.SmallerVehicleResponse;
@@ -19,7 +18,6 @@ import org.springframework.stereotype.Repository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collection;
@@ -161,7 +159,7 @@ public class LoadPlanReadRepository {
                             .dataWarnings(dataWarnings(rs.getString("data_warnings")))
                             .smallerVehicle(smallerVehicle(rs.getString("data_warnings")))
                             .elapsedMs(nullableLong(rs, "elapsed_ms"))
-                            .progress(progress(rs))
+                            .progress(JobProgressJson.read(rs.getString("progress")))
                             .rerun(rs.getBoolean("rerun"))
                             .build();
                 });
@@ -418,53 +416,6 @@ public class LoadPlanReadRepository {
     private static Integer count(JsonNode item, String key) {
         JsonNode value = item.get(key);
         return value != null && value.canConvertToInt() && value.isIntegralNumber() ? value.asInt() : null;
-    }
-
-    private static final Set<String> PROGRESS_STAGES = Set.of("BUILDING", "IMPROVING", "SELECTING", "SAVING");
-
-    /**
-     * Tiến độ sống do OptimizeService ghi (V58, khoá snake_case). Cột trống, JSON hỏng hay giai đoạn lạ → null;
-     * khoá nào thiếu hoặc sai kiểu thì riêng trường đó null — không bịa số.
-     */
-    private static OptimizationJobProgressResponse progress(ResultSet rs) throws SQLException {
-        String raw = rs.getString("progress");
-        if (raw == null || raw.isBlank()) {
-            return null;
-        }
-        try {
-            JsonNode node = JSON.readTree(raw);
-            if (node == null || !node.isObject() || !node.path("stage").isTextual()
-                    || !PROGRESS_STAGES.contains(node.get("stage").asText())) {
-                return null;
-            }
-            return new OptimizationJobProgressResponse(
-                    node.get("stage").asText(),
-                    node.path("algorithm").isTextual() ? node.get("algorithm").asText() : null,
-                    jsonInt(node, "layouts_tried"),
-                    jsonInt(node, "total_packages"),
-                    jsonInt(node, "best_placed_count"),
-                    node.path("best_volume_percent").isNumber() ? node.get("best_volume_percent").asDouble() : null,
-                    jsonInstant(node, "updated_at"));
-        } catch (Exception ignored) {
-            return null;
-        }
-    }
-
-    private static Integer jsonInt(JsonNode node, String key) {
-        JsonNode value = node.path(key);
-        return value.isIntegralNumber() && value.canConvertToInt() ? value.asInt() : null;
-    }
-
-    private static Instant jsonInstant(JsonNode node, String key) {
-        JsonNode value = node.path(key);
-        if (!value.isTextual()) {
-            return null;
-        }
-        try {
-            return Instant.parse(value.asText());
-        } catch (Exception ignored) {
-            return null;
-        }
     }
 
     /** JSON array do OptimizeService ghi; cột trống hoặc JSON hỏng thì không bịa mã. */

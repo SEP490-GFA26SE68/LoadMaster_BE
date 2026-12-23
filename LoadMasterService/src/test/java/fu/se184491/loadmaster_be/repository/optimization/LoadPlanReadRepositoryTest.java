@@ -240,7 +240,7 @@ class LoadPlanReadRepositoryTest {
         assertThat(repository.findJobStatus(42L)).hasValueSatisfying(job -> {
             assertThat(job.getElapsedMs()).isEqualTo(23150L);
             assertThat(job.getProgress()).isEqualTo(new OptimizationJobProgressResponse("BUILDING", "EP_DBLF", 3, 97, 87,
-                    54.5, Instant.parse("2026-11-27T01:15:02Z")));
+                    54.5, Instant.parse("2026-11-27T01:15:02Z"), null, null, null, null, null));
         });
         ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
         verify(jdbc).query(sql.capture(), eq(Map.of("id", 42L)), any(RowMapper.class));
@@ -257,7 +257,8 @@ class LoadPlanReadRepositoryTest {
                  "best_placed_count": null, "best_volume_percent": null, "updated_at": "not a time"}""");
         rows(rs);
         assertThat(repository.findJobStatus(1L)).hasValueSatisfying(job -> assertThat(job.getProgress())
-                .isEqualTo(new OptimizationJobProgressResponse("SELECTING", null, 0, 4, null, null, null)));
+                .isEqualTo(new OptimizationJobProgressResponse("SELECTING", null, 0, 4, null, null, null, null, null, null,
+                        null, null)));
     }
 
     @Test

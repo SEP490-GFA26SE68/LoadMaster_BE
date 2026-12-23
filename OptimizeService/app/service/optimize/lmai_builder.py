@@ -36,7 +36,7 @@ from typing import Optional
 from app.constant.optimization.plan_algorithm import PlanAlgorithm
 from app.dto.optimization.engine.engine_response import EngineOptimizationResponse, PlacementData
 from app.dto.optimization.engine.problem_request import ProblemRequest
-from app.service.optimize import parallel_pool
+from app.service.optimize import job_progress, parallel_pool
 
 logger = logging.getLogger(__name__)
 
@@ -178,8 +178,8 @@ def _plans_parallel(lm_problem, deadline: float, stats: dict):
         yield name, strategy, res, sec
 
 
-def build_layouts(problem: ProblemRequest, client, deadline: float) -> LmaiBuild:
-    """Dựng + kiểm các cách xếp lmai cho bước EP của job. `deadline`: lúc phải dừng (đã trừ phần giữ cho bước sau)."""
+def build_layouts(problem: ProblemRequest, client, deadline: float, on_layout=None) -> LmaiBuild:
+    """Dựng + kiểm các cách xếp lmai cho bước EP. `deadline`: lúc phải dừng; `on_layout`: nhận từng cách vừa qua kiểm."""
     out = LmaiBuild()
     if time.monotonic() >= deadline:
         out.rejected["BUDGET"] = "TIME_LIMIT"
@@ -241,6 +241,7 @@ def build_layouts(problem: ProblemRequest, client, deadline: float) -> LmaiBuild
                 continue
             out.layouts.append(layout)
             out.ep_runs.append((strategy, layout))
+            job_progress.notify(on_layout, layout)
             logger.info("lmai %s: %d/%d kiện, dựng %.2fs", name, len(layout.placements), len(problem.packages), sec)
     except BudgetExpired:
         out.rejected["BUDGET"] = "TIME_LIMIT"

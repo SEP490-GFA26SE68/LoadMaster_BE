@@ -42,6 +42,7 @@ from app.dto.optimization.engine.engine_response import (
     R3UnfitReasonData,
 )
 from app.ml.lmai import r3_plan
+from app.service.optimize.search_progress import SearchProgress
 
 logger = logging.getLogger(__name__)
 
@@ -287,12 +288,13 @@ def _starts(m9: dict, algo: str, lm=None) -> list:
     return starts
 
 
-def run_chain(problem, client, built, deadline: float, algo: str, max_evals: Optional[int] = None):
+def run_chain(problem, client, built, deadline: float, algo: str, max_evals: Optional[int] = None, on_search=None):
     """Một chuỗi tìm kiếm Review 3 (`algo` "sa" | "lumo-u") trên bộ dựng lmai, như `r3_plan.solve`.
 
     `built`: LmaiBuild của M9. `deadline`: mốc của các bước tối ưu thêm (`optimization_client.lmai_target` trừ lề).
     Chuỗi dừng ở min(bây giờ + `chain_seconds`, `deadline` − phần giữ cho bước kiểm − `chain_improve_sec`) hoặc sau
-    `max_evals` lượt (test: tất định); sau đó phương án tốt nhất của chuỗi qua bước dồn nén / xếp nốt. Trả MetaResult: các phương án bộ giữ còn giữ (chưa từng kiểm ở M9) đã qua luật của service."""
+    `max_evals` lượt (test: tất định); sau đó phương án tốt nhất của chuỗi qua bước dồn nén / xếp nốt. Trả MetaResult: các phương án bộ giữ còn giữ (chưa từng kiểm ở M9) đã qua luật của service.
+    `on_search`: nhận số đang chạy của chuỗi mỗi giây một lần (`search_progress`); không đổi kết quả."""
     from app.service.optimize.lmai_builder import _to_placements, signature
     from app.service.optimize.metaheuristic import MetaResult
     from app.service.optimize.run_seed import chain_seed
@@ -313,22 +315,28 @@ def run_chain(problem, client, built, deadline: float, algo: str, max_evals: Opt
     if max_evals is None and chain_end - now < MIN_CHAIN_SEC:
         logger.info("Review 3 %s skipped: %.1fs left", algo, chain_end - now)
         return out
+    budget_sec = chain_end - now
     if max_evals is not None:   # chỉ cho test: dừng theo số lượt, không theo giờ
         chain_end = now + 1e9
     pool = r3_plan.PlanPool()
     for res in built.lm_results.values():
         r3_plan.pool_add_result(pool, res)
     seed = chain_seed(lm.seed, 0)
+    progress = SearchProgress(on_search, budget_sec) if on_search is not None else None
+    tick = progress.tick if progress is not None else None
     t0 = time.monotonic()
     if algo == "sa":
         from app.ml.lmai.sa import anneal
 
-        best, _, st = anneal(lm, None, chain_end, starts=starts, seed=seed, max_evals=max_evals, plan_pool=pool)
+        best, _, st = anneal(lm, None, chain_end, starts=starts, seed=seed, max_evals=max_evals, plan_pool=pool,
+                             tick=tick)
     else:
         from app.ml.lmai.lumo_ultimate import LumoUltimate
 
         best, st = LumoUltimate([], []).search(lm, None, chain_end, starts, seed=seed, max_evals=max_evals,
-                                               plan_pool=pool)
+                                               plan_pool=pool, tick=tick)
+    if progress is not None:
+        progress.finish(best, st.evaluations)
     if best is not None and improve_sec > 0:
         # Bước 4.5: phương án tốt nhất của chuỗi qua bước 4.4 sau khi chuỗi dừng, như `r3_plan.solve`; bản đổi vào bộ
         # giữ rồi qua luật của service ở vòng kiểm bên dưới.
@@ -380,7 +388,7 @@ def advanced_layouts(client, problem, allowed: list[str], start: float, deadline
 
             job_progress.stage(job_progress.IMPROVING, P.LUMO_ULTIMATE.value)
             try:
-                meta = lmai_ultimate.run_review3_chain(problem, client, lmai, target)
+                meta = lmai_ultimate.run_review3_chain(problem, client, lmai, target, on_search=job_progress.search)
                 if meta.tried:
                     tried.extend(meta.tried)
                     for layout in meta.layouts:
@@ -393,7 +401,7 @@ def advanced_layouts(client, problem, allowed: list[str], start: float, deadline
 
             job_progress.stage(job_progress.IMPROVING, P.SA.value)
             try:
-                meta = lmai_sa.run_review3_chain(problem, client, lmai, target)
+                meta = lmai_sa.run_review3_chain(problem, client, lmai, target, on_search=job_progress.search)
                 tried.extend(meta.tried)
                 for layout in meta.layouts:
                     job_progress.layout_done(layout)
