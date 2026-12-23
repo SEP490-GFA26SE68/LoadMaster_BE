@@ -246,6 +246,31 @@ class JobLifecycleIntegrationPostgresTest {
         assertEquals("REFUNDED",read.findJobStatus(id).orElseThrow().getCreditStatus());refundedOnce();
     }
 
+    @Test void bestLayoutLeavesTheStatusReadAndIsServedOnlyWhileRunning() {
+        String uuid=runningFixture("best-layout");var sql=OptimizationCreditPostgresTest.sql;
+        var read=new fu.se184491.loadmaster_be.repository.optimization.LoadPlanReadRepository(
+            new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(OptimizationCreditPostgresTest.context.getBean(javax.sql.DataSource.class)));
+        Long id=sql.queryForObject("SELECT id FROM optimization_jobs WHERE job_uuid=?",Long.class,uuid);
+        assertNull(read.findJobStatus(id).orElseThrow().getProgress(),"cột NULL vẫn đọc được");
+        assertTrue(read.findBestLayout(id).isEmpty());
+
+        String base="\"stage\":\"SELECTING\",\"layouts_tried\":7";
+        sql.update("UPDATE optimization_jobs SET progress=CAST(? AS jsonb) WHERE id=?","{"+base+"}",id);
+        assertNull(read.findJobStatus(id).orElseThrow().getProgress().layoutSeq());
+        assertTrue(read.findBestLayout(id).isEmpty(),"công tắc tắt: không có gói");
+
+        sql.update("UPDATE optimization_jobs SET progress=CAST(? AS jsonb) WHERE id=?",
+            "{"+base+",\"layout_seq\":2,\"best_layout\":[[0,0,0,600,470,400,4],[0,470,0,600,470,400,3]]}",id);
+        var progress=read.findJobStatus(id).orElseThrow().getProgress();
+        assertEquals(2,progress.layoutSeq());assertEquals(7,progress.layoutsTried());
+        assertEquals(new fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobLayoutResponse(2,
+            List.of(List.of(0,0,0,600,470,400,4),List.of(0,470,0,600,470,400,3))),read.findBestLayout(id).orElseThrow());
+
+        // Lượt dọn của bước lưu có thể trượt (hàng đang khoá): gói cũ nằm lại trong cột nhưng không được trả nữa.
+        sql.update("UPDATE optimization_jobs SET status='COMPLETED' WHERE id=?",id);
+        assertTrue(read.findBestLayout(id).isEmpty());
+    }
+
     @Test void twoActualHttpDispatchesSameUuidScheduleOnlyOneWorker() throws Exception {
         OrientationIntegrationPostgresTest.control("POST","seed?mode=valid");String uuid=reserveOnly("direct-duplicate");
         OrientationIntegrationPostgresTest.control("POST","gate?phase=worker&hold=true");

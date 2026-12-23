@@ -1,6 +1,7 @@
 package fu.se184491.loadmaster_be.service.optimization;
 
 import fu.se184491.loadmaster_be.dto.response.optimization.LoadPlanDetailResponse;
+import fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobLayoutResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobStatusResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.TripLoadPlansResponse;
 import fu.se184491.loadmaster_be.repository.optimization.LoadPlanReadRepository.JobOwner;
@@ -21,6 +22,12 @@ public interface LoadPlanQueryService {
 
     /** Trạng thái job thuộc công ty của phiên, không thì {@code OPTIMIZATION_JOB_NOT_FOUND}. */
     OptimizationJobStatusResponse getJobStatus(String jobUuid);
+
+    /**
+     * Cách xếp tốt nhất tới lúc này của job đang chạy; null khi chưa có, job đã kết thúc, hay công tắc của dịch vụ tối ưu
+     * tắt. Job thuộc công ty của phiên, không thì {@code OPTIMIZATION_JOB_NOT_FOUND}.
+     */
+    OptimizationJobLayoutResponse getJobBestLayout(String jobUuid);
 
     /** Job thuộc công ty của phiên, không thì {@code OPTIMIZATION_JOB_NOT_FOUND}. */
     JobOwner requireOwnedJob(String jobUuid);

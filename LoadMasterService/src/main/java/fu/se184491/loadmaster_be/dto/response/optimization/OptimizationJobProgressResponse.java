@@ -7,7 +7,7 @@ import java.util.List;
 
 /**
  * Tiến độ sống của một lần chạy tối ưu đang RUNNING (optimization_jobs.progress, V58; OptimizeService ghi).
- * Năm trường cuối chỉ có trong phản hồi khi đã có giá trị; dịch vụ tối ưu bản cũ không ghi chúng.
+ * Sáu trường cuối chỉ có trong phản hồi khi đã có giá trị; dịch vụ tối ưu bản cũ không ghi chúng.
  *
  * @param stage             BUILDING (các lượt EP + DBLF đầu) | IMPROVING (Lumo / EP_LUMO / GA / SA) | SELECTING (chọn ba
  *                          phương án A · B · C) | SAVING (kiểm lại và lưu kết quả)
@@ -23,6 +23,8 @@ import java.util.List;
  * @param search            số đang chạy của chuỗi tìm kiếm (IMPROVING); giữ số cuối sau khi chuỗi dừng
  * @param trace             tối đa 40 điểm {@code [giây, số kiện, lấp đầy %, chiều dài đã dùng cm]} theo thời gian; bốn số
  *                          của một điểm thuộc cùng một cách xếp
+ * @param layoutSeq         số thứ tự (từ 1) của cách xếp đang có ở {@code GET …/optimization-jobs/{jobId}/best-layout};
+ *                          đổi số là có gói mới. Vắng khi chưa có gói, hay công tắc của dịch vụ tối ưu tắt
  */
 public record OptimizationJobProgressResponse(String stage, String algorithm, Integer layoutsTried,
                                               Integer totalPackages, Integer bestPlacedCount,
@@ -31,7 +33,8 @@ public record OptimizationJobProgressResponse(String stage, String algorithm, In
                                               @JsonInclude(JsonInclude.Include.NON_NULL) Double bestUsedLengthCm,
                                               @JsonInclude(JsonInclude.Include.NON_NULL) String activity,
                                               @JsonInclude(JsonInclude.Include.NON_NULL) Search search,
-                                              @JsonInclude(JsonInclude.Include.NON_NULL) List<List<Number>> trace) {
+                                              @JsonInclude(JsonInclude.Include.NON_NULL) List<List<Number>> trace,
+                                              @JsonInclude(JsonInclude.Include.NON_NULL) Integer layoutSeq) {
 
     /**
      * @param evaluations   số cách xếp chuỗi đã thử

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import fu.se184491.loadmaster_be.dto.response.optimization.LoadPlanDetailResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.DataWarningResponse;
+import fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobLayoutResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobStatusResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.PlacementDetailResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.SmallerVehicleResponse;
@@ -24,6 +25,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
@@ -115,7 +117,7 @@ public class LoadPlanReadRepository {
         List<OptimizationJobStatusResponse> rows = jdbc.query("""
                         SELECT j.id, j.job_uuid, j.trip_id, j.objective, j.time_limit_sec, j.status,
                                j.computation_ms, j.created_at, j.algorithm_name, j.failure_code, j.data_warnings,
-                               j.progress, (j.seed IS NOT NULL) AS rerun,
+                               j.progress - 'best_layout' AS progress, (j.seed IS NOT NULL) AS rerun,
                                CASE WHEN j.status = 'RUNNING' AND j.execution_started_at IS NOT NULL
                                     THEN CAST(EXTRACT(EPOCH FROM (clock_timestamp() - j.execution_started_at)) * 1000 AS BIGINT)
                                END AS elapsed_ms,
@@ -166,6 +168,21 @@ public class LoadPlanReadRepository {
         Optional<OptimizationJobStatusResponse> status = rows.stream().findFirst();
         status.ifPresent(found -> found.setSmallerVehicle(named(jobId, found.getSmallerVehicle())));
         return status;
+    }
+
+    /**
+     * Gói cách xếp dịch vụ tối ưu gửi kèm tiến độ. Chỉ trả khi lần chạy còn RUNNING: job dừng giữa chừng có thể còn gói cũ
+     * nằm lại trong cột.
+     */
+    public Optional<OptimizationJobLayoutResponse> findBestLayout(Long jobId) {
+        return jdbc.query("""
+                        SELECT j.progress->'layout_seq' AS layout_seq, j.progress->'best_layout' AS best_layout
+                        FROM optimization_jobs j
+                        WHERE j.id = :id AND j.status = 'RUNNING'
+                        """,
+                Map.of("id", jobId),
+                (rs, i) -> JobLayoutJson.read(rs.getString("layout_seq"), rs.getString("best_layout")))
+                .stream().filter(Objects::nonNull).findFirst();
     }
 
     /** Thêm tên, biển số của xe nhỏ hơn; xe không còn hay không cùng công ty với chuyến của job → bỏ gợi ý. */

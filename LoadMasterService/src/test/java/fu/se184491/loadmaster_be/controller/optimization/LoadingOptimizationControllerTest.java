@@ -4,6 +4,7 @@ import fu.se184491.loadmaster_be.config.security.RestAccessDeniedHandler;
 import fu.se184491.loadmaster_be.config.security.RestAuthenticationEntryPoint;
 import fu.se184491.loadmaster_be.config.security.RolePermissionMapping;
 import fu.se184491.loadmaster_be.config.security.WebSecurityConfig;
+import fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobLayoutResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobStatusResponse;
 import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
@@ -21,7 +22,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.Instant;
+import java.util.List;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -30,6 +33,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -123,6 +127,31 @@ class LoadingOptimizationControllerTest {
                 .jobId(JOB).status("RUNNING").build());
         mockMvc.perform(get("/api/trips/optimization-jobs/" + JOB))
                 .andExpect(jsonPath("$.data.rerun").value(false));
+    }
+
+    @Test
+    @DisplayName("GET job/best-layout: số thứ tự và bảy số nguyên mỗi kiện, giữ đúng thứ tự kiện")
+    @WithMockUser(roles = "DISPATCHER")
+    void bestLayoutIsSevenIntegersPerBox() throws Exception {
+        when(loadPlanQueryService.getJobBestLayout(JOB)).thenReturn(new OptimizationJobLayoutResponse(1,
+                List.of(List.of(0, 0, 0, 600, 470, 400, 4), List.of(0, 470, 0, 600, 470, 400, 3))));
+
+        mockMvc.perform(get("/api/trips/optimization-jobs/" + JOB + "/best-layout"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString(
+                        "\"data\":{\"layoutSeq\":1,\"boxes\":[[0,0,0,600,470,400,4],[0,470,0,600,470,400,3]]}")));
+    }
+
+    @Test
+    @DisplayName("GET job/best-layout: chưa có gói (hay công tắc tắt) là 200 không kèm data, không phải lỗi")
+    @WithMockUser(roles = "DISPATCHER")
+    void withoutALayoutTheAnswerHasNoData() throws Exception {
+        when(loadPlanQueryService.getJobBestLayout(JOB)).thenReturn(null);
+
+        mockMvc.perform(get("/api/trips/optimization-jobs/" + JOB + "/best-layout"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data").doesNotExist());
     }
 
     private static fu.se184491.loadmaster_be.dto.ApiResponse<java.util.Map<String, String>> reserved(String jobId) {

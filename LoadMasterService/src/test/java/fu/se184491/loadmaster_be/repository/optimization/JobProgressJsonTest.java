@@ -27,14 +27,14 @@ class JobProgressJsonTest {
             {"evaluations": 5120, "elapsed_sec": 3.2, "budget_sec": 8, "placed": 90, "volume_percent": 56.1,
              "used_length_cm": 498.5}""";
     private static final List<String> NEW_FIELDS =
-            List.of("layoutsPlanned", "bestUsedLengthCm", "activity", "search", "trace");
+            List.of("layoutsPlanned", "bestUsedLengthCm", "activity", "search", "trace", "layoutSeq");
 
     @Test
     void progressOfAnOlderServiceIsReadWithoutTheNewFields() {
         OptimizationJobProgressResponse progress = JobProgressJson.read("{" + OLD + "}");
 
         assertThat(progress).isEqualTo(new OptimizationJobProgressResponse("IMPROVING", "SA", 6, 97, 87, 54.5,
-                Instant.parse("2026-11-27T01:15:02Z"), null, null, null, null, null));
+                Instant.parse("2026-11-27T01:15:02Z"), null, null, null, null, null, null));
         assertThat(names(progress)).containsExactlyInAnyOrder("stage", "algorithm", "layoutsTried", "totalPackages",
                 "bestPlacedCount", "bestVolumePercent", "updatedAt");
     }
@@ -51,6 +51,18 @@ class JobProgressJsonTest {
         assertThat(progress.search()).isEqualTo(new Search(5120, 3.2, 8.0, 90, 56.1, 498.5));
         assertThat(progress.trace()).containsExactly(List.of(1.2, 87, 54.5, 512), List.of(9, 90, 56.1, 498.5));
         assertThat(JSON.writeValueAsString(progress)).contains("\"trace\":[[1.2,87,54.5,512],[9,90,56.1,498.5]]");
+    }
+
+    /** Gói cách xếp nặng tới 25 KB nên chỉ có ở đường best-layout; phản hồi trạng thái chỉ mang số thứ tự của nó. */
+    @Test
+    void theStatusCarriesTheNumberOfTheLayoutButNeverTheLayoutItself() {
+        OptimizationJobProgressResponse progress = JobProgressJson.read("{" + OLD + """
+                , "layout_seq": 2, "best_layout": [[0, 0, 0, 600, 470, 400, 4]]}""");
+
+        assertThat(progress.layoutSeq()).isEqualTo(2);
+        assertThat(JSON.writeValueAsString(progress)).contains("\"layoutSeq\":2").doesNotContain("600", "470");
+        assertThat(names(progress)).containsExactlyInAnyOrder("stage", "algorithm", "layoutsTried", "totalPackages",
+                "bestPlacedCount", "bestVolumePercent", "updatedAt", "layoutSeq");
     }
 
     @Test
@@ -78,6 +90,8 @@ class JobProgressJsonTest {
             "\"trace\": [[1, 2, 3]]",
             "\"trace\": [[1, 87, 54.5, 512], [2, null, 54.5, 512]]",
             "\"trace\": [[1, 87, 54.5, 512], \"x\"]",
+            "\"layout_seq\": \"2\"",
+            "\"layout_seq\": 1.5",
     })
     void aBrokenKeyIsDroppedAloneAndNeverTakesTheRestDown(String broken) {
         OptimizationJobProgressResponse progress = JobProgressJson.read("{" + OLD + ", " + broken + "}");

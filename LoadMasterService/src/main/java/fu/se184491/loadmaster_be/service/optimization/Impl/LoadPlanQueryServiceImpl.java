@@ -3,6 +3,7 @@ package fu.se184491.loadmaster_be.service.optimization.Impl;
 import fu.se184491.loadmaster_be.client.OptimizationClient;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.dto.response.optimization.LoadPlanDetailResponse;
+import fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobLayoutResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobStatusResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.PlacementDetailResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.TripLoadPlansResponse;
@@ -89,6 +90,13 @@ public class LoadPlanQueryServiceImpl implements LoadPlanQueryService {
         // One Spring transaction so JPA (user/company) and JdbcTemplate share the Hikari connection.
         // Polling this endpoint with open-in-view plus a second checkout exhausted DB_MAX_POOL_SIZE=3.
         return status;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public OptimizationJobLayoutResponse getJobBestLayout(String jobUuid) {
+        JobOwner owner = requireOwnedJob(jobUuid);
+        return readRepository.findBestLayout(owner.jobId()).orElse(null);
     }
 
     @Override
