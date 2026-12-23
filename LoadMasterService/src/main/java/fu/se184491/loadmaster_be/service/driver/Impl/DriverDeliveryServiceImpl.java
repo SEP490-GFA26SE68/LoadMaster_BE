@@ -237,6 +237,7 @@ public class DriverDeliveryServiceImpl implements DriverDeliveryService {
                 .handlingClass(marks.handlingClass())
                 .fragile(marks.fragile())
                 .keepUpright(marks.keepUpright())
+                .packagingKind(marks.packagingKind())
                 .build();
     }
 

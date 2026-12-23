@@ -4,6 +4,7 @@ import fu.se184491.loadmaster_be.constant.warehouse.ExecutionAbortReason;
 import fu.se184491.loadmaster_be.dto.response.warehouse.WarehouseTaskResponse;
 import fu.se184491.loadmaster_be.repository.warehouse.LoadingDamageRepository;
 import fu.se184491.loadmaster_be.constant.cargo.HandlingClass;
+import fu.se184491.loadmaster_be.constant.cargo.PackagingKind;
 import fu.se184491.loadmaster_be.constant.cargo.LabelMethod;
 import fu.se184491.loadmaster_be.constant.cargo.PackageStatus;
 import fu.se184491.loadmaster_be.constant.optimization.LoadingExecutionStatus;
@@ -580,7 +581,7 @@ class WarehouseServiceImplTest {
                 when(loadingExecutionRepository.findByLoadPlanId(50L)).thenReturn(Optional.of(execution));
                 when(packagePlacementRepository.findWithMarksByLoadPlanId(50L)).thenReturn(List.of(
                                 new PlacementMarksFixture(p1, HandlingClass.STANDARD, false, null, null),
-                                new PlacementMarksFixture(p2, HandlingClass.HAZARDOUS, false, 3, true),
+                                new PlacementMarksFixture(p2, HandlingClass.HAZARDOUS, false, 3, true, PackagingKind.PALLET),
                                 new PlacementMarksFixture(p3, HandlingClass.STANDARD, null, null, null)));
                 when(placementConfirmationRepository.findByPlacementLoadPlanId(50L))
                                 .thenReturn(List.of(PlacementConfirmation.builder().placement(p1).build()));
@@ -632,9 +633,11 @@ class WarehouseServiceImplTest {
                 assertEquals("STANDARD", steps.get(0).getHandlingClass());
                 assertNull(steps.get(0).getFragile());
                 assertNull(steps.get(0).getKeepUpright());
+                assertNull(steps.get(0).getPackagingKind());
                 assertEquals("HAZARDOUS", steps.get(1).getHandlingClass());
                 assertEquals(true, steps.get(1).getFragile());
                 assertEquals(true, steps.get(1).getKeepUpright());
+                assertEquals("PALLET", steps.get(1).getPackagingKind());
                 assertEquals(null, steps.get(2).getWeightKg());
         }
 

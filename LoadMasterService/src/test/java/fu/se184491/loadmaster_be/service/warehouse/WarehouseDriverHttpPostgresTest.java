@@ -328,7 +328,7 @@ class WarehouseDriverHttpPostgresTest {
     }
     /** Kiện 1 khai đủ: hàng nguy hiểm, mức dễ vỡ 3, giữ thẳng đứng. Kiện 2 không khai gì. */
     static void declareCargoMarks(){
-        sql.update("UPDATE packages SET handling_class='HAZARDOUS' WHERE id=1");
+        sql.update("UPDATE packages SET handling_class='HAZARDOUS',packaging_kind='WOOD_CRATE' WHERE id=1");
         sql.update("INSERT INTO cargo_package_packing_profiles(package_id,upright_only,fragility_level) VALUES(1,true,3)");
     }
     static void assertCargoMarks(JsonNode placements){
@@ -336,9 +336,10 @@ class WarehouseDriverHttpPostgresTest {
         assertEquals(1,declared.path("packageId").asInt());assertEquals(2,plain.path("packageId").asInt());
         assertEquals("HAZARDOUS",declared.path("handlingClass").asText());
         assertTrue(declared.path("fragile").asBoolean());assertTrue(declared.path("keepUpright").asBoolean());
+        assertEquals("WOOD_CRATE",declared.path("packagingKind").asText());
         assertEquals("STANDARD",plain.path("handlingClass").asText());
         // Không có dấu thì vắng khoá, không gửi false: phản hồi nhân theo số kiện.
-        assertFalse(plain.has("fragile"));assertFalse(plain.has("keepUpright"));
+        assertFalse(plain.has("fragile"));assertFalse(plain.has("keepUpright"));assertFalse(plain.has("packagingKind"));
     }
     @Test void plannerWarehouseAndDriverPlacementsCarryCargoMarks()throws Exception{
         declareCargoMarks();

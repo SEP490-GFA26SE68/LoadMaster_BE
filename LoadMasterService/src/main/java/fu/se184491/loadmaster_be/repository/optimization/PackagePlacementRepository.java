@@ -1,6 +1,7 @@
 package fu.se184491.loadmaster_be.repository.optimization;
 
 import fu.se184491.loadmaster_be.constant.cargo.HandlingClass;
+import fu.se184491.loadmaster_be.constant.cargo.PackagingKind;
 import fu.se184491.loadmaster_be.entity.optimization.PackagePlacement;
 import fu.se184491.loadmaster_be.service.cargo.CargoMarks;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -34,9 +35,12 @@ public interface PackagePlacementRepository extends JpaRepository<PackagePlaceme
 
         Boolean getUprightOnly();
 
+        PackagingKind getPackagingKind();
+
         default CargoMarks marks() {
             return CargoMarks.of(getHandlingClass() == null ? null : getHandlingClass().name(), getTypeFragile(),
-                    getFragilityLevel(), getUprightOnly());
+                    getFragilityLevel(), getUprightOnly(),
+                    getPackagingKind() == null ? null : getPackagingKind().name());
         }
     }
 
@@ -46,7 +50,8 @@ public interface PackagePlacementRepository extends JpaRepository<PackagePlaceme
      */
     @Query("""
             select p as placement, c.handlingClass as handlingClass, t.isFragile as typeFragile,
-                   profile.fragilityLevel as fragilityLevel, profile.uprightOnly as uprightOnly
+                   profile.fragilityLevel as fragilityLevel, profile.uprightOnly as uprightOnly,
+                   c.packagingKind as packagingKind
             from PackagePlacement p
             left join p.cargoPackage c
             left join c.packageType t

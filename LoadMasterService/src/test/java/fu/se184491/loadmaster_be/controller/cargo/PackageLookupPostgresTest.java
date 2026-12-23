@@ -53,7 +53,8 @@ class PackageLookupPostgresTest {
  @EnableJpaRepositories(basePackageClasses=CargoPackageRepository.class,
   includeFilters=@ComponentScan.Filter(type=FilterType.ASSIGNABLE_TYPE,classes=CargoPackageRepository.class),
   excludeFilters=@ComponentScan.Filter(type=FilterType.REGEX,pattern="^(?!.*\\.CargoPackageRepository$).*$"))
- @Import({PackageController.class,PackageServiceImpl.class,TestJwtSupport.class,FlaggedUserEnforcementFilter.class})
+ @Import({PackageController.class,PackageServiceImpl.class,TestJwtSupport.class,FlaggedUserEnforcementFilter.class,
+  fu.se184491.loadmaster_be.exception.GlobalExceptionHandler.class})
  static class Config {
   @Bean com.fasterxml.jackson.databind.ObjectMapper legacyObjectMapper(){ return new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules(); }
   @Bean tools.jackson.databind.json.JsonMapper jsonMapper(){return tools.jackson.databind.json.JsonMapper.builder().findAndAddModules().build();}
@@ -149,4 +150,34 @@ class PackageLookupPostgresTest {
   assertEquals(before,sql.queryForList("SELECT id,company_id,package_code,tracking_barcode,status FROM packages ORDER BY id"));
   verifyNoInteractions(ctx.getBean(AuditLogRepository.class));
  }
+ /** Luồng của form kiện trên cột thật: lưu, đọc lại, sửa mà không nêu thì giữ, xoá qua clearFields; tên lạ là 400. */
+ @Test void packagingIsSavedReadBackKeptAndCleared()throws Exception{
+  when(ctx.getBean(CompanyRepository.class).findById(1L)).thenAnswer(a->Optional.ofNullable(ctx.getBean("entityManager",EntityManager.class)
+   .find(fu.se184491.loadmaster_be.entity.company.Company.class,1L)));
+  sql.execute("ALTER TABLE packages ALTER COLUMN id RESTART WITH 1000");
+  try{
+   http.perform(form(post("/api/packages"),",\"packagingKind\":\"WOOD_CRATE\"")).andExpect(status().isCreated())
+    .andExpect(jsonPath("$.data.id").value(1000)).andExpect(jsonPath("$.data.packagingKind").value("WOOD_CRATE"));
+   assertEquals("WOOD_CRATE",storedPackaging());
+   http.perform(get("/api/packages/1000").header("Authorization",auth("company-a","WAREHOUSE_WORKER")))
+    .andExpect(status().isOk()).andExpect(jsonPath("$.data.packagingKind").value("WOOD_CRATE"));
+   http.perform(form(put("/api/packages/1000"),"")).andExpect(status().isOk()).andExpect(jsonPath("$.data.packagingKind").value("WOOD_CRATE"));
+   http.perform(form(put("/api/packages/1000"),",\"clearFields\":[\"packagingKind\"]")).andExpect(status().isOk())
+    .andExpect(jsonPath("$.data.packagingKind").isEmpty());
+   assertNull(storedPackaging());
+   http.perform(form(put("/api/packages/1000"),",\"packagingKind\":\"BOX\"")).andExpect(status().isBadRequest())
+    .andExpect(jsonPath("$.code").value("PACKAGE_PACKAGING_KIND_INVALID"));
+   assertNull(storedPackaging());
+  }finally{
+   sql.update("DELETE FROM cargo_package_packing_profiles WHERE package_id>=1000");
+   sql.update("DELETE FROM packages WHERE id>=1000");
+  }
+ }
+ private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder form(
+   org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request,String more)throws Exception{
+  return request.header("Authorization",auth("company-a","WAREHOUSE_WORKER")).contentType("application/json")
+   .content("{\"packageCode\":\"PK-GO\",\"quantity\":1,\"actualLength\":60,\"actualWidth\":40,\"actualHeight\":40,\"actualWeightKg\":20,"
+    +"\"handlingClass\":\"STANDARD\",\"destination\":\"Kho An Phu\""+more+"}");
+ }
+ private static String storedPackaging(){return sql.queryForObject("SELECT packaging_kind FROM packages WHERE id=1000",String.class);}
 }

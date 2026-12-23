@@ -404,6 +404,7 @@ class LoadPlanReadRepositoryTest {
         when(byLevel.getString("handling_class")).thenReturn("HAZARDOUS");
         when(byLevel.getInt("fragility_level")).thenReturn(3);
         when(byLevel.getBoolean("upright_only")).thenReturn(true);
+        when(byLevel.getString("packaging_kind")).thenReturn("WOOD_CRATE");
         ResultSet byType = placementRow(3L, true, false, false, true, 0);
         when(byType.getString("handling_class")).thenReturn("STANDARD");
         when(byType.getBoolean("is_fragile")).thenReturn(true);
@@ -419,9 +420,11 @@ class LoadPlanReadRepositoryTest {
         assertThat(placements).extracting(row -> row.placement().getFragile()).containsExactly(true, true, null, null);
         assertThat(placements).extracting(row -> row.placement().getKeepUpright())
                 .containsExactly(true, null, null, null);
+        assertThat(placements).extracting(row -> row.placement().getPackagingKind())
+                .containsExactly("WOOD_CRATE", null, null, null);
         ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
         verify(jdbc).query(sql.capture(), anyMap(), any(RowMapper.class));
-        assertThat(sql.getValue()).contains("p.handling_class", "pt.is_fragile", "cpp.fragility_level");
+        assertThat(sql.getValue()).contains("p.handling_class", "p.packaging_kind", "pt.is_fragile", "cpp.fragility_level");
         assertThat(sql.getValue().split("LEFT JOIN", -1)).hasSize(5);
     }
 
@@ -431,7 +434,7 @@ class LoadPlanReadRepositoryTest {
         JsonMapper mapper = JsonMapper.builder().build();
 
         JsonNode marked = mapper.readTree(mapper.writeValueAsString(PlacementDetailResponse.builder()
-                .handlingClass("FRAGILE").fragile(true).keepUpright(true).build()));
+                .handlingClass("FRAGILE").fragile(true).keepUpright(true).packagingKind("PALLET").build()));
         JsonNode plain = mapper.readTree(mapper.writeValueAsString(PlacementDetailResponse.builder()
                 .handlingClass("STANDARD").build()));
         JsonNode undeclared = mapper.readTree(mapper.writeValueAsString(PlacementDetailResponse.builder().build()));
@@ -439,9 +442,10 @@ class LoadPlanReadRepositoryTest {
         assertThat(marked.get("handlingClass").asString()).isEqualTo("FRAGILE");
         assertThat(marked.get("fragile").asBoolean()).isTrue();
         assertThat(marked.get("keepUpright").asBoolean()).isTrue();
+        assertThat(marked.get("packagingKind").asString()).isEqualTo("PALLET");
         assertThat(plain.get("handlingClass").asString()).isEqualTo("STANDARD");
-        assertThat(fieldNames(plain)).doesNotContain("fragile", "keepUpright");
-        assertThat(fieldNames(undeclared)).doesNotContain("handlingClass", "fragile", "keepUpright");
+        assertThat(fieldNames(plain)).doesNotContain("fragile", "keepUpright", "packagingKind");
+        assertThat(fieldNames(undeclared)).doesNotContain("handlingClass", "fragile", "keepUpright", "packagingKind");
     }
 
     /** Web đọc đúng các tên này: đổi tên là vỡ hợp đồng. */

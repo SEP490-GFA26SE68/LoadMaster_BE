@@ -74,4 +74,7 @@ public class PlacementStepResponse {
     private Boolean fragile;
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private Boolean keepUpright;
+    /** Bao bì đã khai của kiện (tên {@code PackagingKind}); chưa khai thì vắng khoá. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String packagingKind;
 }

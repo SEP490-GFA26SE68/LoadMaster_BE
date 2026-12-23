@@ -1,6 +1,7 @@
 package fu.se184491.loadmaster_be.service.driver;
 
 import fu.se184491.loadmaster_be.constant.cargo.HandlingClass;
+import fu.se184491.loadmaster_be.constant.cargo.PackagingKind;
 import fu.se184491.loadmaster_be.constant.cargo.PackageStatus;
 import fu.se184491.loadmaster_be.constant.driver.DeliveryIssueKind;
 import fu.se184491.loadmaster_be.constant.driver.ManualConfirmReason;
@@ -170,9 +171,9 @@ class DriverDeliveryServiceImplTest {
         when(tripPackageResolver.packagesOfStop(30L)).thenReturn(List.of(a, b));
         when(tripPackageResolver.packagesOfStop(31L)).thenReturn(List.of(c, leftBehind));
         when(packagePlacementRepository.findWithMarksByLoadPlanId(70L)).thenReturn(List.of(
-                new PlacementMarksFixture(pa, HandlingClass.FRAGILE, false, null, true),
+                new PlacementMarksFixture(pa, HandlingClass.FRAGILE, false, null, true, PackagingKind.CARTON_5PLY),
                 new PlacementMarksFixture(pb, HandlingClass.STANDARD, false, null, null),
-                new PlacementMarksFixture(pc, HandlingClass.REFRIGERATED, true, null, false),
+                new PlacementMarksFixture(pc, HandlingClass.REFRIGERATED, true, null, false, PackagingKind.FOAM_BOX),
                 new PlacementMarksFixture(pd, HandlingClass.STANDARD, null, null, null)));
 
         DriverLoadPlanResponse response = service.getLoadPlan("10");
@@ -200,13 +201,16 @@ class DriverDeliveryServiceImplTest {
         assertEquals("FRAGILE", first.getHandlingClass());
         assertEquals(true, first.getFragile());
         assertEquals(true, first.getKeepUpright());
+        assertEquals("CARTON_5PLY", first.getPackagingKind());
         DriverLoadPlanResponse.Placement plain = response.getPlacements().get(1);
         assertEquals("STANDARD", plain.getHandlingClass());
         assertNull(plain.getFragile());
         assertNull(plain.getKeepUpright());
+        assertNull(plain.getPackagingKind());
         assertEquals("REFRIGERATED", moved.getHandlingClass());
         assertEquals(true, moved.getFragile());
         assertNull(moved.getKeepUpright());
+        assertEquals("FOAM_BOX", moved.getPackagingKind());
     }
 
     @Test

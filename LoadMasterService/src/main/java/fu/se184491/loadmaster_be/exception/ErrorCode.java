@@ -287,6 +287,7 @@ public enum ErrorCode {
     OPTIMIZATION_SERVICE_UNAVAILABLE("Dịch vụ tối ưu xếp hàng không khả dụng", HttpStatus.SERVICE_UNAVAILABLE),
     INSUFFICIENT_CREDITS("Công ty không đủ credit để chạy tối ưu xếp hàng", HttpStatus.PAYMENT_REQUIRED),
     PACKING_PROFILE_ORIENTATION_INVALID("Packing profile orientation is invalid", HttpStatus.BAD_REQUEST),
+    PACKAGE_PACKAGING_KIND_INVALID("Bao bì của kiện không hợp lệ (CARTON_3PLY, CARTON_5PLY, WOOD_CRATE, PALLET, FOAM_BOX, SOFT_BAG)", HttpStatus.BAD_REQUEST),
     PACKAGE_ORIENTATION_INVALID("Hướng đặt kiện không hợp lệ: để trống, hoặc danh sách mã 0–5 hay tên LWH, WLH, LHW, WHL, HLW, HWL ngăn bằng dấu phẩy", HttpStatus.BAD_REQUEST),
     MUST_LOAD_EXCEEDS_VEHICLE("Hàng bắt buộc xếp của chuyến vượt sức chứa của xe; chưa chạy tối ưu và không trừ credit", HttpStatus.BAD_REQUEST),
     PINNED_SET_INVALID("Bộ kiện đã ghim không đứng vững; chưa chạy tối ưu và không trừ credit", HttpStatus.BAD_REQUEST),

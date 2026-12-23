@@ -510,6 +510,7 @@ public class WarehouseServiceImpl implements WarehouseService {
         step.setHandlingClass(marks.handlingClass());
         step.setFragile(marks.fragile());
         step.setKeepUpright(marks.keepUpright());
+        step.setPackagingKind(marks.packagingKind());
     }
 
     /** Điểm giao thật của từng kiện trong chuyến, đọc qua yêu cầu giao của từng điểm. */

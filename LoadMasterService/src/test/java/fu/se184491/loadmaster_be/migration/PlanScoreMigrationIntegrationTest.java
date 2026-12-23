@@ -58,7 +58,7 @@ class PlanScoreMigrationIntegrationTest {
                             allow_rotate_x BOOLEAN, allow_rotate_y BOOLEAN, allow_rotate_z BOOLEAN, is_fragile BOOLEAN);
                         CREATE TABLE packages (id BIGINT PRIMARY KEY, package_code VARCHAR(50),
                             tracking_barcode VARCHAR(100), actual_weight_kg NUMERIC(10, 2), package_type_id BIGINT,
-                            handling_class VARCHAR(20));
+                            handling_class VARCHAR(20), packaging_kind VARCHAR(20));
                         CREATE TABLE cargo_package_packing_profiles (package_id BIGINT PRIMARY KEY, upright_only BOOLEAN,
                             fragility_level INT);
                         CREATE TABLE delivery_stops (id BIGINT PRIMARY KEY, stop_name VARCHAR(150), stop_sequence INT);

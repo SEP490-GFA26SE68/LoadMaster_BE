@@ -198,7 +198,7 @@ public class LoadPlanReadRepository {
         }
         return jdbc.query("""
                         SELECT pp.id, pp.load_plan_id, pp.package_id, p.package_code, p.tracking_barcode,
-                               p.actual_weight_kg, p.handling_class, pp.pos_x, pp.pos_y, pp.pos_z,
+                               p.actual_weight_kg, p.handling_class, p.packaging_kind, pp.pos_x, pp.pos_y, pp.pos_z,
                                pp.packed_length, pp.packed_width, pp.packed_height,
                                pp.rotation_type, pp.step_sequence, pp.pinned,
                                pp.stop_zone_id, ds.stop_name, ds.stop_sequence,
@@ -247,11 +247,12 @@ public class LoadPlanReadRepository {
     /** Chỗ xếp đã có dấu hàng của kiện. */
     private static PlacementDetailResponse.PlacementDetailResponseBuilder withMarks(ResultSet rs) throws SQLException {
         CargoMarks marks = CargoMarks.of(rs.getString("handling_class"), rs.getBoolean("is_fragile"),
-                nullableInt(rs, "fragility_level"), rs.getBoolean("upright_only"));
+                nullableInt(rs, "fragility_level"), rs.getBoolean("upright_only"), rs.getString("packaging_kind"));
         return PlacementDetailResponse.builder()
                 .handlingClass(marks.handlingClass())
                 .fragile(marks.fragile())
-                .keepUpright(marks.keepUpright());
+                .keepUpright(marks.keepUpright())
+                .packagingKind(marks.packagingKind());
     }
 
     /**
