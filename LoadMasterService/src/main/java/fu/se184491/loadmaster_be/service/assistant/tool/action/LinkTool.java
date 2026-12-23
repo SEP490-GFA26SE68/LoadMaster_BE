@@ -45,7 +45,7 @@ public class LinkTool implements AssistantTool {
     static final String TARGET_PARAM = """
             Màn cần mở: PRICING bảng giá; TRIAL_SIGNUP đăng ký dùng thử (khách chưa có tài khoản); TRIPS \
             danh sách chuyến; TRIP_DETAIL chi tiết một chuyến; OPTIMIZATION_SETUP thiết lập tối ưu xếp hàng \
-            của một chuyến; PLANNER phương án xếp hàng 3D của một chuyến; COMPARE so sánh ba phương án của \
+            của một chuyến; PLANNER phương án xếp hàng 3D của một chuyến; COMPARE so sánh các phương án của \
             một chuyến; MONITORING giám sát xe đang chạy; REQUIREMENTS yêu cầu giao; PACKAGES kho kiện; \
             BILLING gói và credit của công ty; PAYROLL bảng lương của công ty (quản lý tính và chốt); \
             PAYSLIP phiếu lương của chính người hỏi (điều phối viên, nhân viên kho); PROFILE hồ sơ cá nhân; \

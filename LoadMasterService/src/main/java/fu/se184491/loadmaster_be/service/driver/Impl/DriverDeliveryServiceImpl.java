@@ -49,6 +49,7 @@ import fu.se184491.loadmaster_be.repository.warehouse.StagingConfirmationReposit
 import fu.se184491.loadmaster_be.repository.driver.UnloadConfirmationRepository;
 import fu.se184491.loadmaster_be.repository.monitoring.GpsTrackingRepository;
 import fu.se184491.loadmaster_be.repository.optimization.PackagePlacementRepository;
+import fu.se184491.loadmaster_be.repository.optimization.PackagePlacementRepository.PlacementMarksRow;
 import fu.se184491.loadmaster_be.entity.route.RoutePlan;
 import fu.se184491.loadmaster_be.repository.route.RoutePlanRepository;
 import fu.se184491.loadmaster_be.repository.trip.DeliveryStopRepository;
@@ -56,6 +57,7 @@ import fu.se184491.loadmaster_be.repository.warehouse.DeviationRepository;
 import fu.se184491.loadmaster_be.repository.warehouse.LoadingExecutionRepository;
 import fu.se184491.loadmaster_be.repository.warehouse.PlacementConfirmationRepository;
 import fu.se184491.loadmaster_be.service.audit.AuditCompany;
+import fu.se184491.loadmaster_be.service.cargo.CargoMarks;
 import fu.se184491.loadmaster_be.service.driver.DriverDeliveryService;
 import fu.se184491.loadmaster_be.service.driver.DriverService;
 import fu.se184491.loadmaster_be.service.monitoring.DeadlineStatusRule;
@@ -161,13 +163,14 @@ public class DriverDeliveryServiceImpl implements DriverDeliveryService {
         }
 
         List<DriverLoadPlanResponse.Placement> placements = new ArrayList<>();
-        for (PackagePlacement placement : packagePlacementRepository.findByLoadPlanIdOrderByStepSequenceAsc(plan.getId())) {
+        for (PlacementMarksRow row : packagePlacementRepository.findWithMarksByLoadPlanId(plan.getId())) {
+            PackagePlacement placement = row.getPlacement();
             Deviation deviation = deviations.get(placement.getId());
             // Kiện kho chưa xác nhận xếp cũng chưa ghi sai lệch: không nằm trên xe
             if (!confirmed.contains(placement.getId()) && deviation == null) {
                 continue;
             }
-            placements.add(toPlacement(placement, deviation, stopByPackage, unloadedPackages));
+            placements.add(toPlacement(placement, row.marks(), deviation, stopByPackage, unloadedPackages));
         }
         // Thứ tự dỡ của cả chuyến: điểm giao trước dỡ trước; trong một điểm, kiện xếp sau dỡ trước (LIFO, như current-stop)
         List<DriverLoadPlanResponse.Placement> unloadOrder = new ArrayList<>(placements);
@@ -202,7 +205,7 @@ public class DriverDeliveryServiceImpl implements DriverDeliveryService {
                 .build();
     }
 
-    private static DriverLoadPlanResponse.Placement toPlacement(PackagePlacement placement, Deviation deviation,
+    private static DriverLoadPlanResponse.Placement toPlacement(PackagePlacement placement, CargoMarks marks, Deviation deviation,
                                                                 Map<Long, DeliveryStop> stopByPackage, Set<Long> unloadedPackages) {
         CargoPackage pkg = placement.getCargoPackage();
         DeliveryStop stop = pkg != null ? stopByPackage.get(pkg.getId()) : null;
@@ -231,6 +234,9 @@ public class DriverDeliveryServiceImpl implements DriverDeliveryService {
                 .stopSequence(stop != null ? stop.getStopSequence() : null)
                 .deviated(deviation != null)
                 .unloaded(unloaded)
+                .handlingClass(marks.handlingClass())
+                .fragile(marks.fragile())
+                .keepUpright(marks.keepUpright())
                 .build();
     }
 

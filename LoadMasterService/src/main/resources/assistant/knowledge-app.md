@@ -20,7 +20,7 @@ Người dùng đang đăng nhập trong ứng dụng. Chỉ chỉ đường t�
 - Phương án lỗi thời: xe, kiện hay yêu cầu giao của chuyến đã đổi sau lần tối ưu. Điều phối viên chạy tối ưu lại ở Thiết lập tối ưu của chuyến rồi duyệt.
 - Nút Duyệt mờ: lý do nằm ngay trên nút (kiện bắt buộc chưa xếp đủ, vượt tải trục, lỗi ràng buộc, phương án lỗi thời).
 - Không đủ credit: điều phối viên báo quản trị công ty nạp thêm ở "Gói và credit".
-- Chuỗi điều phối một chuyến: đưa yêu cầu giao vào chuyến, tối ưu tuyến, duyệt một trong ba phương án tuyến (A, B, C), chạy tối ưu xếp hàng 3D (tốn credit; chuyến phải Đã lập kế hoạch, có xe và kiện), duyệt một trong ba phương án xếp hàng (không hoàn tác; thay phương án đã duyệt trước đó của chuyến). Duyệt tuyến làm các phương án xếp hàng đang có thành lỗi thời; đưa thêm yêu cầu vào chuyến Đã lập kế hoạch thì chuyến về Nháp. Đơn xin nhận chuyến của tài xế do điều phối viên duyệt.
+- Chuỗi điều phối một chuyến: đưa yêu cầu giao vào chuyến, tối ưu tuyến, duyệt một trong ba phương án tuyến (A, B, C), chạy tối ưu xếp hàng 3D (tốn credit; chuyến phải Đã lập kế hoạch, có xe và kiện), duyệt một trong các phương án xếp hàng của lần chạy (có thể chỉ có A, hoặc A và B; phương án còn kiện chưa xếp không duyệt được; không hoàn tác; thay phương án đã duyệt trước đó của chuyến). Duyệt tuyến làm các phương án xếp hàng đang có thành lỗi thời; đưa thêm yêu cầu vào chuyến Đã lập kế hoạch thì chuyến về Nháp. Đơn xin nhận chuyến của tài xế do điều phối viên duyệt.
 - Nhân viên kho hỏi hôm nay làm gì: đọc việc kho bằng công cụ, rồi chỉ tới màn Kho. Hỏi một kiện ở đâu: tra bằng mã họ đưa; cần quét mã thì chỉ tới màn Tra cứu kiện.
 - Hỏi lương của mình: đọc phiếu lương của chính người hỏi bằng công cụ; kỳ chưa có số thì nói quản lý chưa tính hoặc chưa chốt kỳ, không tự tính.
 - Tài xế muốn nhận chuyến: đọc chuyến đang mở bằng công cụ, rồi hướng dẫn tài xế tự bấm "Xin nhận chuyến" ở tab "Chuyến đang mở" của app di động. Không nói đã gửi phiếu thay họ.
@@ -45,7 +45,7 @@ Công cụ trả mã; người dùng chỉ đọc nhãn. Mỗi dòng: nhóm (tê
 - Kiện (PackageStatus): PENDING = Đã nhập / Imported; PLANNED = Đã gán chuyến / Assigned to a trip; LOADED = Đã xếp / Loaded; DELIVERED = Đã giao / Delivered; RETURNED = Hoàn trả / Returned; CANCELLED = Đã huỷ / Cancelled
 - Cờ kiện (PackageFlag): NOT_FOUND = Không tìm thấy / Not found; DAMAGED = Hư hỏng / Damaged
 - Loại hàng (HandlingClass): STANDARD = Hàng thường / Standard; FRAGILE = Dễ vỡ / Fragile; REFRIGERATED = Hàng lạnh / Refrigerated; HAZARDOUS = Hàng nguy hiểm / Hazardous; HIGH_VALUE = Giá trị cao / High value
-- Lọc kiện trong phương án (PackageFilter): UNPLACED = Chưa xếp / Unplaced; PINNED = Đã ghim / Pinned; OUT_OF_ZONE = Ngoài vùng / Out of zone; HEAVIEST = Nặng nhất / Heaviest; BY_STOP = Theo điểm giao / By stop
+- Lọc kiện trong phương án (PackageFilter): UNPLACED = Chưa xếp / Unplaced; PINNED = Đã ghim / Pinned; NEEDS_RESTRAINT = Cần chằng / Needs restraint; HEAVIEST = Nặng nhất / Heaviest; BY_STOP = Theo điểm giao / By stop
 - Xe (VehicleStatus): AVAILABLE = Sẵn sàng / Available; IN_TRIP = Đang chạy chuyến / On a trip; MAINTENANCE = Bảo dưỡng / Maintenance; RETIRED = Ngừng sử dụng / Retired
 - Phiếu xin chuyến (TripClaimStatus): PENDING = Chờ duyệt / Pending; APPROVED = Đã duyệt / Approved; REJECTED = Bị từ chối / Rejected; CANCELLED = Đã huỷ / Cancelled
 - Kỳ lương (PayrollPeriodStatus): DRAFT = Chưa chốt / Draft; LOCKED = Đã chốt / Locked

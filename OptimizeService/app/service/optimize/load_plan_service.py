@@ -11,6 +11,7 @@ from app.exception.error_code import ErrorCode
 from app.repository.optimization.load_plan_repository import LoadPlanRepository
 from app.repository.optimization.optimization_job_repository import OptimizationJobRepository
 from app.repository.optimization.package_placement_repository import PackagePlacementRepository
+from app.repository.optimization.unplaced_package_repository import UnplacedPackageRepository
 
 
 class LoadPlanService:
@@ -19,10 +20,12 @@ class LoadPlanService:
         job_repository: Optional[OptimizationJobRepository] = None,
         load_plan_repository: Optional[LoadPlanRepository] = None,
         package_placement_repository: Optional[PackagePlacementRepository] = None,
+        unplaced_package_repository: Optional[UnplacedPackageRepository] = None,
     ):
         self.job_repository = job_repository or OptimizationJobRepository()
         self.load_plan_repository = load_plan_repository or LoadPlanRepository()
         self.package_placement_repository = package_placement_repository or PackagePlacementRepository()
+        self.unplaced_package_repository = unplaced_package_repository or UnplacedPackageRepository()
 
     def get_plans_for_job(self, job_uuid: str, db: Session) -> List[LoadPlanResponse]:
         """
@@ -59,9 +62,10 @@ class LoadPlanService:
           1. Kế hoạch tồn tại trong DB (LOAD_PLAN_NOT_FOUND)
           2. Kế hoạch chưa được duyệt (PLAN_ALREADY_APPROVED)
           3. Kế hoạch có ít nhất 1 kiện hàng đã xếp (PLAN_HAS_NO_PLACEMENTS)
-          4. Tuân thủ nguyên tắc LIFO (PLAN_LIFO_INVALID)
-          5. Đánh dấu approved=True, approved_by_id=user_id
-          6. Ghi AuditLog action_type="PLAN_APPROVED"
+          4. Kế hoạch xếp đủ mọi kiện của chuyến (PLAN_INCOMPLETE)
+          5. Tuân thủ nguyên tắc LIFO (PLAN_LIFO_INVALID)
+          6. Đánh dấu approved=True, approved_by_id=user_id
+          7. Ghi AuditLog action_type="PLAN_APPROVED"
         """
         if db is None:
             raise AppException(ErrorCode.LOAD_PLAN_NOT_FOUND)
@@ -110,6 +114,9 @@ class LoadPlanService:
         if not placements or len(placements) == 0:
             raise AppException(ErrorCode.PLAN_HAS_NO_PLACEMENTS)
 
+        if self._is_incomplete(plan, db):
+            raise AppException(ErrorCode.PLAN_INCOMPLETE)
+
         if not self._validate_lifo(placements):
             raise AppException(ErrorCode.PLAN_LIFO_INVALID)
 
@@ -139,6 +146,14 @@ class LoadPlanService:
         db.refresh(plan)
 
         return plan
+
+    def _is_incomplete(self, plan: LoadPlan, db: Session) -> bool:
+        """Còn kiện chưa xếp, hoặc lần chạy đã ghi phương án thiếu kiện. JSON trước Review 3 không nói đủ hay thiếu."""
+        if self.unplaced_package_repository.find_by_plan_id(plan.id, db):
+            return True
+        indicators = plan.plan_score
+        return (isinstance(indicators, dict) and indicators.get("schema") == "r3"
+                and indicators.get("complete") is False)
 
     @staticmethod
     def _company_of_plan(plan: LoadPlan, db: Session) -> Optional[int]:
@@ -244,7 +259,7 @@ class LoadPlanService:
         """
         placements = self.package_placement_repository.find_by_plan_id(plan.id, db)
 
-        # Lookup stop names if stop_zone_id is present
+        # Tên điểm giao của kiện (cột stop_zone_id giữ mã điểm giao)
         stops_map = {}
         if db is not None:
             stop_ids = {item.stop_zone_id for item in placements if getattr(item, "stop_zone_id", None) is not None}
@@ -265,8 +280,8 @@ class LoadPlanService:
                 dim_y=float(item.packed_width or 0),
                 dim_z=float(item.packed_height or 0),
                 rotation_type=item.rotation_type or 0,
-                stop_zone_id=getattr(item, "stop_zone_id", None),
-                stop_zone_name=stops_map.get(getattr(item, "stop_zone_id", None)),
+                stop_id=getattr(item, "stop_zone_id", None),
+                stop_name=stops_map.get(getattr(item, "stop_zone_id", None)),
             )
             for item in placements
         ]
@@ -284,7 +299,6 @@ class LoadPlanService:
             cog_z=float(plan.cog_z) if getattr(plan, "cog_z", None) is not None else None,
             front_axle_load=float(plan.front_axle_load) if getattr(plan, "front_axle_load", None) is not None else None,
             rear_axle_load=float(plan.rear_axle_load) if getattr(plan, "rear_axle_load", None) is not None else None,
-            rehandling_count=int(plan.rehandling_count or 0) if getattr(plan, "rehandling_count", None) is not None else 0,
             algorithm_name=getattr(plan, "algorithm_name", None),
             placements=placement_dtos,
         )
@@ -292,7 +306,7 @@ class LoadPlanService:
     def compare_plans(self, plan_id_1: int, plan_id_2: int, db: Session):
         """
         So sánh hai LoadPlan (S5b-07):
-          - COG diff, axle load diff, rehandling diff
+          - COG diff, axle load diff
           - Volume utilization diff, weight utilization diff
           - Deadline feasibility của các stop trong trip
         """
@@ -328,7 +342,6 @@ class LoadPlanService:
         cog_z_diff = make_diff(plan1.cog_z, plan2.cog_z, 3)
         front_axle_diff = make_diff(plan1.front_axle_load, plan2.front_axle_load, 2)
         rear_axle_diff = make_diff(plan1.rear_axle_load, plan2.rear_axle_load, 2)
-        rehandling_diff = make_diff(plan1.rehandling_count, plan2.rehandling_count, 0)
 
         # Deadline feasibility check for stops
         stops: List[DeliveryStop] = []
@@ -387,6 +400,5 @@ class LoadPlanService:
             cog_z=cog_z_diff,
             front_axle_load=front_axle_diff,
             rear_axle_load=rear_axle_diff,
-            rehandling_count=rehandling_diff,
             deadline_feasibility=df_response,
         )

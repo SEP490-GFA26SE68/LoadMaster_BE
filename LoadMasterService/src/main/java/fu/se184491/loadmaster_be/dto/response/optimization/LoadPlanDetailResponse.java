@@ -26,9 +26,13 @@ public class LoadPlanDetailResponse {
     private Long jobId;
     private String jobUuid;
     private String jobStatus;
-    /** Mục tiêu của phương án (MAX_VOLUME | AXLE_BALANCE | MIN_REHANDLING); phương án cũ: mục tiêu của job. */
+    /**
+     * Loại phương án: GON_NHAT (gọn nhất) | GOM_DIEM_GIAO (gom theo điểm giao) | VUNG_NHAT (vững nhất). Phương án cũ: null.
+     */
+    private String planType;
+    /** Mục tiêu đã lưu của phương án; phương án cũ: mục tiêu của job. Loại phương án đọc ở {@code planType}. */
     private String objective;
-    /** Nhãn phương án ứng viên của lần chạy ("A" | "B" | "C"); phương án cũ và bản chạy lại: null. */
+    /** Thứ tự phương án trong lần chạy ("A" | "B" | "C", một lần chạy ra 1–3 phương án); phương án cũ và bản chạy lại: null. */
     private String candidateLabel;
     /** Thuật toán đã tạo ra phương án (EP_DBLF | GA | SA | EP_LUMO_R1_1 | LUMO_R1…); phương án cũ: thuật toán của job. */
     private String algorithmName;
@@ -39,6 +43,8 @@ public class LoadPlanDetailResponse {
     private Integer version;
     private Long parentPlanId;
     private Integer packedItemsCount;
+    /** Đã xếp đủ kiện của chuyến; false thì không duyệt được. Phương án cũ: null (xem {@code unplaced}). */
+    private Boolean complete;
     private BigDecimal volumeUtilization;
     private BigDecimal weightUtilization;
     private Boolean approved;
@@ -49,25 +55,14 @@ public class LoadPlanDetailResponse {
     private BigDecimal cogZ;
     private BigDecimal frontAxleLoad;
     private BigDecimal rearAxleLoad;
-    private Integer rehandlingCount;
     /** Bản duyệt dựng từ phương án đã chỉnh tay (dời / xoay kiện). */
     private Boolean manuallyEdited;
     /** Phương án lỗi thời: hàng, xe hoặc điểm giao của chuyến đã đổi sau khi tối ưu; không duyệt được. */
     private Boolean stale;
-    /**
-     * Hồ sơ đã chọn phương án ứng viên này ("A" | "B" | "C"). Null khi cờ PLAN_SCORE_J tắt lúc chạy, phương án cũ, bản
-     * dựng từ chỉnh tay hay bản chạy lại.
-     */
-    private String candidateProfile;
-    /** Nhãn phương án trước đã chọn trùng cách xếp ("A" | "B"); null khi không trùng hoặc không có điểm J. */
-    private String duplicateOf;
-    /** Điểm J + phân rã theo hồ sơ; null như {@code candidateProfile}. */
-    private PlanScoreResponse planScore;
+    /** Bảng chỉ số của phương án; null ở phương án cũ, bản dựng từ chỉnh tay và bản chạy lại. */
+    private PlanMetricsResponse planMetrics;
+    /** Vì sao còn kiện chưa xếp; null khi đủ kiện hoặc dịch vụ tối ưu không phân loại. */
+    private PlanUnfitResponse unfit;
     private List<PlacementDetailResponse> placements;
     private List<UnplacedPackageResponse> unplaced;
-    /**
-     * Vùng theo điểm giao, theo thứ tự điểm giao. Chỉ có khi vùng dựng lại từ chuyến cho ra đúng {@code rehandlingCount} đã
-     * lưu; không thì null (phương án lỗi thời, chưa có số, hay đếm theo luật cũ).
-     */
-    private List<StopZoneResponse> stopZones;
 }

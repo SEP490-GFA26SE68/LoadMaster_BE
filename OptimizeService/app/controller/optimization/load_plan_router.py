@@ -50,7 +50,7 @@ def compare_plans(
 ) -> ApiResponse[LoadPlanComparisonResponse]:
     """
     So sánh hai kế hoạch xếp hàng (S5b-07).
-    Trả về COG diff, axle load diff, rehandling diff, và deadline feasibility.
+    Trả về COG diff, axle load diff và deadline feasibility.
     """
     target_p1 = planId1 if planId1 is not None else plan_id_1
     target_p2 = planId2 if planId2 is not None else plan_id_2

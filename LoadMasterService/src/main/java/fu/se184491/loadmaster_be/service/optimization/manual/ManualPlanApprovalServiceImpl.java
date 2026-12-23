@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.service.optimization.manual;
 
+import fu.se184491.loadmaster_be.constant.optimization.PackingReview3;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.dto.request.optimization.ApproveEditsRequest;
 import fu.se184491.loadmaster_be.dto.request.optimization.ApproveEditsRequest.EditedPlacement;
@@ -10,7 +11,6 @@ import fu.se184491.loadmaster_be.entity.cargo.CargoPackage;
 import fu.se184491.loadmaster_be.entity.cargo.PackageType;
 import fu.se184491.loadmaster_be.entity.common.AuditLog;
 import fu.se184491.loadmaster_be.entity.optimization.LoadPlan;
-import fu.se184491.loadmaster_be.dto.response.optimization.UnplacedPackageResponse;
 import fu.se184491.loadmaster_be.entity.trip.Trip;
 import fu.se184491.loadmaster_be.entity.vehicle.VehicleType;
 import fu.se184491.loadmaster_be.exception.AppException;
@@ -32,6 +32,7 @@ import fu.se184491.loadmaster_be.service.optimization.manual.ManualLayoutValidat
 import fu.se184491.loadmaster_be.service.optimization.manual.ManualLayoutValidator.Obstacle;
 import fu.se184491.loadmaster_be.service.optimization.manual.ManualLayoutValidator.Space;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,7 +40,6 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -49,7 +49,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 @Service
 @RequiredArgsConstructor
@@ -62,8 +61,11 @@ public class ManualPlanApprovalServiceImpl implements ManualPlanApprovalService 
     private final CargoPackageRepository cargoPackageRepository;
     private final AuditLogRepository auditLogRepository;
     private final CurrentUserService currentUserService;
-    private final StopZoneResolver stopZoneResolver;
     private final CargoPackagePackingProfileRepository packingProfileRepository;
+
+    /** Cờ Review 3: tải trục chỉ còn là số tham khảo, không chặn bản chỉnh tay. */
+    @Value(PackingReview3.FLAG)
+    private boolean packingReview3;
 
     @Override
     @Transactional
@@ -72,6 +74,11 @@ public class ManualPlanApprovalServiceImpl implements ManualPlanApprovalService 
         LoadPlanDetailResponse source = loadPlanQueryService.getPlan(planId);
         if (Boolean.TRUE.equals(source.getStale())) {
             throw new AppException(ErrorCode.PLAN_STALE);
+        }
+        // Chỉnh tay chỉ dời, xoay, ghim kiện đã xếp nên không làm phương án thiếu kiện thành đủ.
+        boolean complete = source.getUnplaced() == null || source.getUnplaced().isEmpty();
+        if (!complete || Boolean.FALSE.equals(source.getComplete())) {
+            throw new AppException(ErrorCode.PLAN_INCOMPLETE);
         }
         // Khoá chuyến: không duyệt chồng với bắt đầu xếp hay huỷ chuyến
         Trip trip = tripRepository.findByIdForUpdate(source.getTripId())
@@ -88,7 +95,7 @@ public class ManualPlanApprovalServiceImpl implements ManualPlanApprovalService 
                         (a, b) -> a, LinkedHashMap::new));
         Map<Long, EditedPlacement> edits = editsOf(request, byId);
         Set<Long> pins = pinsOf(request, byId);
-        Map<Long, CargoPackage> packages = packagesOf(source.getPlacements(), source.getUnplaced());
+        Map<Long, CargoPackage> packages = packagesOf(source.getPlacements());
 
         List<Box> before = new ArrayList<>();
         List<Box> after = new ArrayList<>();
@@ -129,7 +136,8 @@ public class ManualPlanApprovalServiceImpl implements ManualPlanApprovalService 
         }
 
         AxleConfig axles = axleConfigOf(type);
-        ErrorCode violation = ManualLayoutValidator.firstViolation(spaceOf(type), before, after, edited, axles);
+        ErrorCode violation = ManualLayoutValidator.firstViolation(spaceOf(type), before, after, edited, axles,
+                !packingReview3);
         if (violation != null) {
             throw new AppException(violation);
         }
@@ -140,11 +148,8 @@ public class ManualPlanApprovalServiceImpl implements ManualPlanApprovalService 
         loadPlanRepository.unapproveAllByTripId(trip.getId());
         AxleLoads loads = ManualLayoutValidator.axleLoads(after, axles);
         CenterOfGravity cog = ManualLayoutValidator.centerOfGravity(after);
-        // Chỉ đổi ghim thì cách xếp giữ nguyên: giữ số của bộ tối ưu.
-        Integer rehandling = edited.isEmpty() ? sourcePlan.getRehandlingCount()
-                : rehandlingOf(trip, type, byId.values(), after, source.getUnplaced());
-        // Điểm J, hồ sơ, nhãn trùng (load_plans) và lý do đặt + số đo (package_placements) của V57 không chép sang bản này:
-        // chỉnh tay làm chúng sai. Entity và insertPlacements không ghi các cột đó, nên bản duyệt để trống (null).
+        // Lý do đặt và số đo của từng chỗ xếp không chép sang bản này: chỉnh tay làm chúng sai. insertPlacements không ghi
+        // các cột đó nên bản duyệt để trống (null).
         LoadPlan approved = loadPlanRepository.saveAndFlush(LoadPlan.builder()
                 .job(sourcePlan.getJob())
                 .planName(sourcePlan.getPlanName())
@@ -160,7 +165,6 @@ public class ManualPlanApprovalServiceImpl implements ManualPlanApprovalService 
                 .cogZ(cog == null ? null : decimal(cog.z(), 3))
                 .frontAxleLoad(loads == null ? null : decimal(loads.frontKg(), 2))
                 .rearAxleLoad(loads == null ? null : decimal(loads.rearKg(), 2))
-                .rehandlingCount(rehandling)
                 .objective(sourcePlan.getObjective())
                 .algorithmName(sourcePlan.getAlgorithmName())
                 .manuallyEdited(edited.isEmpty() ? sourcePlan.getManuallyEdited() : Boolean.TRUE)
@@ -186,7 +190,12 @@ public class ManualPlanApprovalServiceImpl implements ManualPlanApprovalService 
                     placement.getStopId()));
         }
         writeRepository.insertPlacements(approved.getId(), rows);
-        writeRepository.copyUnplaced(planId, approved.getId());
+        if (edited.isEmpty()) {
+            // Chỉ đổi ghim: cách xếp giữ nguyên nên chỉ số của lần tối ưu vẫn đúng.
+            writeRepository.copyIndicators(planId, approved.getId());
+        } else {
+            writeRepository.saveIndicatorsOfEditedPlan(approved.getId(), source.getPlanType(), complete);
+        }
 
         Map<String, Object> newValues = new LinkedHashMap<>();
         newValues.put("approved", true);
@@ -246,10 +255,8 @@ public class ManualPlanApprovalServiceImpl implements ManualPlanApprovalService 
                 .collect(Collectors.toSet());
     }
 
-    private Map<Long, CargoPackage> packagesOf(List<PlacementDetailResponse> placements,
-                                               List<UnplacedPackageResponse> unplaced) {
-        List<Long> ids = Stream.concat(placements.stream().map(PlacementDetailResponse::getPackageId),
-                        unplaced == null ? Stream.empty() : unplaced.stream().map(UnplacedPackageResponse::getPackageId))
+    private Map<Long, CargoPackage> packagesOf(List<PlacementDetailResponse> placements) {
+        List<Long> ids = placements.stream().map(PlacementDetailResponse::getPackageId)
                 .filter(Objects::nonNull).distinct().toList();
         Map<Long, CargoPackage> result = new HashMap<>();
         for (CargoPackage cargo : cargoPackageRepository.findAllById(ids)) {
@@ -259,22 +266,12 @@ public class ManualPlanApprovalServiceImpl implements ManualPlanApprovalService 
     }
 
     /**
-     * Số kiện nằm ngoài vùng điểm giao của mình trong cách xếp mới, trên vùng dựng như dịch vụ tối ưu ({@link StopZoneResolver};
-     * phương án chưa lỗi thời nên điểm giao và hàng chưa đổi). Thiếu dữ liệu để dựng vùng thì không đoán: {@code null}.
-     */
-    private Integer rehandlingOf(Trip trip, VehicleType type, Collection<PlacementDetailResponse> placements, List<Box> after,
-                                 List<UnplacedPackageResponse> unplaced) {
-        StopZoneResolver.ResolvedZones zones = stopZoneResolver.resolve(trip.getId(), type.getInnerLength(), placements, unplaced);
-        return zones == null ? null : StopZoneLayout.rehandlingCount(zones.zones(), after, zones.stopByPlacement());
-    }
-
-    /**
      * Kích thước gốc (dài, rộng, cao) của kiện, như dịch vụ tối ưu đọc: kích thước thật của kiện, thiếu thì của loại kiện. Không khớp
      * kích thước đã xếp ở hướng hiện tại (dữ liệu kiện đã đổi) thì suy ngược từ kích thước đã xếp.
      */
     private static double[] baseSizeOf(PlacementDetailResponse placement, CargoPackage cargo, int rotation) {
         double[] packed = sizeOf(placement);
-        double[] real = StopZoneResolver.realSizeOf(cargo);
+        double[] real = realSizeOf(cargo);
         if (real != null) {
             double[] oriented = ManualLayoutValidator.orientedSize(real, rotation);
             boolean matches = true;
@@ -286,6 +283,25 @@ public class ManualPlanApprovalServiceImpl implements ManualPlanApprovalService 
             }
         }
         return ManualLayoutValidator.baseSize(packed, rotation);
+    }
+
+    /** Kích thước thật của kiện, thiếu số nào thì lấy của loại kiện; vẫn thiếu thì {@code null}. */
+    private static double[] realSizeOf(CargoPackage cargo) {
+        if (cargo == null) {
+            return null;
+        }
+        PackageType type = cargo.getPackageType();
+        Double length = dimension(cargo.getActualLength(), type == null ? null : type.getLength());
+        Double width = dimension(cargo.getActualWidth(), type == null ? null : type.getWidth());
+        Double height = dimension(cargo.getActualHeight(), type == null ? null : type.getHeight());
+        return length == null || width == null || height == null ? null : new double[]{length, width, height};
+    }
+
+    private static Double dimension(BigDecimal actual, Integer fallback) {
+        if (actual != null && actual.signum() > 0) {
+            return actual.doubleValue();
+        }
+        return fallback != null && fallback > 0 ? fallback.doubleValue() : null;
     }
 
     /**

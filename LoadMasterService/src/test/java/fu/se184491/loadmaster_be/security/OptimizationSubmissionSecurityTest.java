@@ -2,6 +2,7 @@ package fu.se184491.loadmaster_be.security;
 
 import fu.se184491.loadmaster_be.controller.optimization.LoadingOptimizationController;
 import fu.se184491.loadmaster_be.service.optimization.*;
+import fu.se184491.loadmaster_be.service.optimization.capacity.TripCapacityCheck;
 import fu.se184491.loadmaster_be.client.OptimizationClient;
 import fu.se184491.loadmaster_be.entity.optimization.OptimizationJob;
 import fu.se184491.loadmaster_be.constant.optimization.*;
@@ -104,17 +105,20 @@ class OptimizationSubmissionSecurityTest {
         verifyNoInteractions(client);
     }
     @Test void mustLoadExceedingVehicleReturnsWholeCapacityCheckWithoutCallingPython() throws Exception {
-        // Dữ liệu chuyến 22 giả, kiểm bằng chính lớp của máy chủ.
+        // Kiểm sức chở nay không đọc cờ của hồ sơ (itemOf luôn trả false), nên dựng thẳng kiện có cờ từ chuyến 22 để
+        // giữ hợp đồng 400: errors là toàn bộ kết quả kiểm.
         var trip22=new fu.se184491.loadmaster_be.service.optimization.capacity.Trip22Fixture();
-        var packages=mock(fu.se184491.loadmaster_be.repository.cargo.CargoPackageRepository.class);
-        var profiles=mock(fu.se184491.loadmaster_be.repository.cargo.CargoPackagePackingProfileRepository.class);
-        when(packages.findByRequirementTripId(22L)).thenReturn(trip22.packages);
-        when(profiles.findByCargoPackageIdIn(anyCollection())).thenReturn(trip22.profiles);
-        var capacity=new fu.se184491.loadmaster_be.service.optimization.capacity.TripCapacityCheckService(
-            mock(fu.se184491.loadmaster_be.repository.trip.TripRepository.class),packages,profiles,
-            mock(fu.se184491.loadmaster_be.helpers.CurrentUserService.class));
+        var items=trip22.items();
+        var flagged=new java.util.ArrayList<TripCapacityCheck.Item>();
+        for(int i=0;i<items.size();i++) {
+            var read=items.get(i);
+            var profile=i<trip22.profiles.size()?trip22.profiles.get(i):null; // hồ sơ thứ i là của kiện thứ i
+            flagged.add(new TripCapacityCheck.Item(read.volumeCm3(),read.weightKg(),
+                profile!=null&&profile.getMustLoad(),profile!=null&&!profile.getStackable(),read.minFootprintCm2()));
+        }
+        var result=TripCapacityCheck.evaluate(22L,trip22.vehicle,flagged);
         when(admission.reserve(22L,null,OptimizationObjective.MAX_VOLUME,60,null,"too-much"))
-            .thenAnswer(call->{capacity.requireNoBlocking(trip22.trip);return null;});
+            .thenThrow(new AppException(ErrorCode.MUST_LOAD_EXCEEDS_VEHICLE,result));
         mvc.perform(post("/api/trips/22/optimize-loading").header("Idempotency-Key","too-much")
             .header("Authorization","Bearer "+TestJwtSupport.userToken("u","DISPATCHER")))
             .andExpect(status().isBadRequest())
@@ -136,5 +140,25 @@ class OptimizationSubmissionSecurityTest {
             .andExpect(jsonPath("$.errors.length()").value(16))
             .andExpect(jsonPath("$.errors.issues.length()").value(5));
         verifyNoInteractions(client);
+    }
+    @Test void cargoExceedingVehicleIsOnlyAWarningSoTheRunIsAccepted() throws Exception {
+        // Chuyến 22 qua chính lớp kiểm của máy chủ: hồ sơ còn cờ bắt buộc xếp nhưng không còn chặn lần chạy.
+        var trip22=new fu.se184491.loadmaster_be.service.optimization.capacity.Trip22Fixture();
+        var packages=mock(fu.se184491.loadmaster_be.repository.cargo.CargoPackageRepository.class);
+        var profiles=mock(fu.se184491.loadmaster_be.repository.cargo.CargoPackagePackingProfileRepository.class);
+        when(packages.findByRequirementTripId(22L)).thenReturn(trip22.packages);
+        when(profiles.findByCargoPackageIdIn(anyCollection())).thenReturn(trip22.profiles);
+        var capacity=new fu.se184491.loadmaster_be.service.optimization.capacity.TripCapacityCheckService(
+            mock(fu.se184491.loadmaster_be.repository.trip.TripRepository.class),packages,profiles,
+            mock(fu.se184491.loadmaster_be.helpers.CurrentUserService.class));
+        when(admission.reserve(22L,null,OptimizationObjective.MAX_VOLUME,60,null,"over-capacity"))
+            .thenAnswer(call->{
+                capacity.requireNoBlocking(trip22.trip);
+                return OptimizationJob.builder().jobUuid("trip-22-job").status(OptimizationJobStatus.PENDING).build();
+            });
+        mvc.perform(post("/api/trips/22/optimize-loading").header("Idempotency-Key","over-capacity")
+            .header("Authorization","Bearer "+TestJwtSupport.userToken("u","DISPATCHER")))
+            .andExpect(status().isAccepted())
+            .andExpect(jsonPath("$.data.job_id").value("trip-22-job"));
     }
 }

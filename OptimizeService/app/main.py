@@ -56,8 +56,6 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type"],
 )
 
-# Gói ULTIMATE cần torch (requirements-ai.txt): báo ngay lúc khởi động, không để job âm thầm chạy heuristic.
-from app.ml.lumo_models import torch_available
 from jwt.algorithms import has_crypto
 
 if not has_crypto:
@@ -76,12 +74,6 @@ if _settings.OPTIMIZATION_LMAI_BUILDER_ENABLED and importlib.util.find_spec("num
         "Cài bằng: pip install -r requirements.txt"
     )
 
-if not torch_available():
-    logger.warning(
-        "Chưa cài torch / numpy: gói ULTIMATE (EP_DBLF_GA_AI) sẽ chạy heuristic, không có mô hình Lumo. "
-        "Cài bằng: pip install -r requirements-ai.txt"
-    )
-
 app.add_middleware(DiagnosticMiddleware)
 
 # Exception handlers
@@ -93,6 +85,9 @@ app.include_router(lifecycle_router)
 app.include_router(optimization_router)
 app.include_router(load_plan_router)
 app.include_router(rerun_router)
+# Review 3 giai đoạn 5: gợi ý xe, lớp 2 (POST /api/v2/optimization/vehicle-suggestions).
+from app.controller.optimization.vehicle_suggestion_router import router as vehicle_suggestion_router
+app.include_router(vehicle_suggestion_router)
 
 
 @app.get("/health")

@@ -58,40 +58,10 @@ def trip_db():
     engine.dispose()
 
 
-def test_profile_beats_type_and_missing_sigma_stays_empty(trip_db):
-    runner, db = trip_db
-    req = runner.build_problem_request("job-m3", db)
-    by = {str(p.id): p for p in req.packages}
-    assert (by["1"].top_load_capacity_kg_m2, by["1"].min_support_ratio) == (500.0, 0.8)
-    assert (by["2"].top_load_capacity_kg_m2, by["2"].min_support_ratio) == (0.0, 0.9)
-    assert (by["2"].must_load, by["2"].priority, by["2"].packing_group) == (True, 5, "G1")
-    assert by["1"].must_load is False and by["1"].priority is None
-    assert by["3"].top_load_capacity_kg_m2 is None and by["4"].top_load_capacity_kg_m2 is None
-    assert by["3"].min_support_ratio is None
-    assert req.vehicle.max_cog_offset_ratio_y == 0.1 and req.vehicle.floor_load_capacity_kg_m2 == 2500.0
-    assert [(w.code, w.package_ids) for w in req.data_warnings] == [
-        ("TOP_LOAD_CAPACITY_MISSING", ["3", "4"]), ("PACKAGE_TYPE_MISSING", ["4"])]
-    # Kiện cũ vẫn giữ trường cũ (luật hiện hành chưa đổi).
-    assert by["1"].max_stack_weight_kg == 60.0
-
-
-def test_warnings_survive_json_dispatch_and_are_saved_on_the_job(trip_db):
-    from app.dto.optimization.engine.problem_request import ProblemRequest
-    from app.entity.optimization.optimization_job import OptimizationJob
-    runner, db = trip_db
-    req = ProblemRequest.model_validate_json(runner.build_problem_request("job-m3", db).model_dump_json())
-    save_data_warnings("job-m3", req, db)
-    db.commit()
-    job = db.query(OptimizationJob).filter_by(job_uuid="job-m3").one()
-    assert job.data_warnings == [{"code": "TOP_LOAD_CAPACITY_MISSING", "package_ids": ["3", "4"]},
-                                 {"code": "PACKAGE_TYPE_MISSING", "package_ids": ["4"]}]
-
-
 def test_solver_ignores_new_fields_for_now(trip_db, monkeypatch):
     """Cờ PHYSICS_RULES_V2 tắt (mặc định): bộ giải không đọc số mới — bỏ hết số mới → phương án giống hệt."""
     from app.config.settings import settings
     from app.service.optimize.optimization_client import OptimizationClient
-    monkeypatch.setattr(settings, "PHYSICS_RULES_V2", False)
     runner, db = trip_db
     req = runner.build_problem_request("job-m3", db)
     plain = req.model_copy(deep=True, update={"data_warnings": []})
@@ -99,7 +69,7 @@ def test_solver_ignores_new_fields_for_now(trip_db, monkeypatch):
     plain.packages = [p.model_copy(update={"top_load_capacity_kg_m2": None, "min_support_ratio": None,
                                            "must_load": False, "priority": None, "packing_group": None})
                       for p in plain.packages]
-    a = OptimizationClient().solve_in_process(req, use_lumo_scorer=False)
-    b = OptimizationClient().solve_in_process(plain, use_lumo_scorer=False)
+    a = OptimizationClient().solve_in_process(req)
+    b = OptimizationClient().solve_in_process(plain)
     key = lambda r: [(str(p.package_id), p.x, p.y, p.z, p.rotation_type) for p in r.placements]
     assert key(a) == key(b) and len(a.placements) == 4

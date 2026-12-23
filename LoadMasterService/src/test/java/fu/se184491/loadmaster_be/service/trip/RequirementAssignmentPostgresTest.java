@@ -38,7 +38,7 @@ class RequirementAssignmentPostgresTest {
     @EnableJpaRepositories(basePackages="fu.se184491.loadmaster_be.repository",
       excludeFilters=@ComponentScan.Filter(type=FilterType.REGEX,
         pattern="^(?!.*(?:TripRepository|CargoPackageRepository|DeliveryRequirementRepository|DeliveryStopRepository|CompanyWarehouseRepository|VehicleRepository|UserRepository|RoutePlanRepository|LoadPlanRepository)$).*$"))
-    @Import({TripServiceImpl.class, fu.se184491.loadmaster_be.service.vehicle.VehicleDepartureEligibility.class,
+    @Import({TripServiceImpl.class, TripPackageResolver.class, fu.se184491.loadmaster_be.service.vehicle.VehicleDepartureEligibility.class,
         fu.se184491.loadmaster_be.service.vehicle.VehiclePresenceStore.class})
     static class Config {
         @Bean JdbcTemplate presenceJdbc(DataSource ds) { return new JdbcTemplate(ds); }
