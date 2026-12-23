@@ -36,6 +36,7 @@ import fu.se184491.loadmaster_be.repository.account.UserRepository;
 import fu.se184491.loadmaster_be.repository.common.AuditLogRepository;
 import fu.se184491.loadmaster_be.repository.optimization.LoadPlanRepository;
 import fu.se184491.loadmaster_be.repository.optimization.PackagePlacementRepository;
+import fu.se184491.loadmaster_be.repository.optimization.PackagePlacementRepository.PlacementMarksRow;
 import fu.se184491.loadmaster_be.repository.trip.DeliveryStopRepository;
 import fu.se184491.loadmaster_be.repository.trip.TripRepository;
 import fu.se184491.loadmaster_be.repository.warehouse.DeviationRepository;
@@ -43,6 +44,7 @@ import fu.se184491.loadmaster_be.repository.warehouse.LoadingDamageRepository;
 import fu.se184491.loadmaster_be.repository.warehouse.LoadingExecutionRepository;
 import fu.se184491.loadmaster_be.repository.warehouse.PlacementConfirmationRepository;
 import fu.se184491.loadmaster_be.service.audit.AuditCompany;
+import fu.se184491.loadmaster_be.service.cargo.CargoMarks;
 import fu.se184491.loadmaster_be.service.trip.TripPackageResolver;
 import fu.se184491.loadmaster_be.service.trip.TripStatusService;
 import fu.se184491.loadmaster_be.service.vehicle.VehicleDepartureEligibility;
@@ -398,8 +400,8 @@ public class WarehouseServiceImpl implements WarehouseService {
     }
 
     private StartLoadingResponse toSession(Trip trip, LoadPlan plan, LoadingExecution execution) {
-        List<PackagePlacement> placements = packagePlacementRepository
-                .findByLoadPlanIdOrderByStepSequenceAsc(plan.getId());
+        List<PlacementMarksRow> rows = packagePlacementRepository.findWithMarksByLoadPlanId(plan.getId());
+        List<PackagePlacement> placements = rows.stream().map(PlacementMarksRow::getPlacement).toList();
         Set<Long> confirmed = placementConfirmationRepository.findByPlacementLoadPlanId(plan.getId()).stream()
                 .map(confirmation -> confirmation.getPlacement() != null ? confirmation.getPlacement().getId() : null)
                 .filter(Objects::nonNull)
@@ -415,7 +417,8 @@ public class WarehouseServiceImpl implements WarehouseService {
         int confirmedCount = 0;
         int deviationCount = 0;
         int damagedCount = 0;
-        for (PackagePlacement placement : placements) {
+        for (PlacementMarksRow row : rows) {
+            PackagePlacement placement = row.getPlacement();
             String status;
             if (state.leftOut().contains(placement.getId())) {
                 status = PlacementStepResponse.STATUS_DAMAGED;
@@ -434,6 +437,7 @@ public class WarehouseServiceImpl implements WarehouseService {
                     : null;
             PlacementStepResponse step = mapToStepResponse(placement, stop != null ? stop : placement.getStopZone(), status);
             withProgress(step, placement, state);
+            withMarks(step, row.marks());
             steps.add(step);
         }
         boolean stagingRequired = execution != null && Boolean.TRUE.equals(execution.getStagingRequired());
@@ -499,6 +503,13 @@ public class WarehouseServiceImpl implements WarehouseService {
             step.setManualStep(manual.effectiveStep().name());
             step.setManualRejectReason(manual.getDecisionNote());
         }
+    }
+
+    /** Dấu hàng của kiện ở vị trí này, cho khung 3D của phiên kho. */
+    private static void withMarks(PlacementStepResponse step, CargoMarks marks) {
+        step.setHandlingClass(marks.handlingClass());
+        step.setFragile(marks.fragile());
+        step.setKeepUpright(marks.keepUpright());
     }
 
     /** Điểm giao thật của từng kiện trong chuyến, đọc qua yêu cầu giao của từng điểm. */

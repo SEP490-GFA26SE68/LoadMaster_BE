@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.dto.response.driver;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -79,5 +80,12 @@ public class DriverLoadPlanResponse {
         private Boolean deviated;
         /** Đã dỡ khỏi xe. */
         private Boolean unloaded;
+        /** Dấu hàng của kiện, luật ở {@code CargoMarks}: loại hàng, dễ vỡ, giữ thẳng đứng. Không có dấu thì vắng khoá. */
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        private String handlingClass;
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        private Boolean fragile;
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        private Boolean keepUpright;
     }
 }

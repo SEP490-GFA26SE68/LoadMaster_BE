@@ -55,10 +55,12 @@ class PlanScoreMigrationIntegrationTest {
                             objective VARCHAR(30), candidate_label VARCHAR(1), algorithm_name VARCHAR(60),
                             manually_edited BOOLEAN, is_stale BOOLEAN);
                         CREATE TABLE package_types (id BIGINT PRIMARY KEY, rotation_allowed BOOLEAN,
-                            allow_rotate_x BOOLEAN, allow_rotate_y BOOLEAN, allow_rotate_z BOOLEAN);
+                            allow_rotate_x BOOLEAN, allow_rotate_y BOOLEAN, allow_rotate_z BOOLEAN, is_fragile BOOLEAN);
                         CREATE TABLE packages (id BIGINT PRIMARY KEY, package_code VARCHAR(50),
-                            tracking_barcode VARCHAR(100), actual_weight_kg NUMERIC(10, 2), package_type_id BIGINT);
-                        CREATE TABLE cargo_package_packing_profiles (package_id BIGINT PRIMARY KEY, upright_only BOOLEAN);
+                            tracking_barcode VARCHAR(100), actual_weight_kg NUMERIC(10, 2), package_type_id BIGINT,
+                            handling_class VARCHAR(20));
+                        CREATE TABLE cargo_package_packing_profiles (package_id BIGINT PRIMARY KEY, upright_only BOOLEAN,
+                            fragility_level INT);
                         CREATE TABLE delivery_stops (id BIGINT PRIMARY KEY, stop_name VARCHAR(150), stop_sequence INT);
                         CREATE TABLE package_placements (id BIGINT PRIMARY KEY, load_plan_id BIGINT, package_id BIGINT,
                             pos_x NUMERIC(10, 2), pos_y NUMERIC(10, 2), pos_z NUMERIC(10, 2),
@@ -66,7 +68,8 @@ class PlanScoreMigrationIntegrationTest {
                             rotation_type INT, step_sequence INT, pinned BOOLEAN, stop_zone_id BIGINT);
                         INSERT INTO trips VALUES (10, 1);
                         INSERT INTO optimization_jobs VALUES (100, 'job-100', 10, 'COMPLETED', 'MAX_VOLUME', 'EP_DBLF', 900, 3);
-                        INSERT INTO packages VALUES (1, 'PK-1', 'BC-1', 15, NULL), (2, 'PK-2', 'BC-2', 20, NULL);
+                        INSERT INTO packages (id, package_code, tracking_barcode, actual_weight_kg)
+                            VALUES (1, 'PK-1', 'BC-1', 15), (2, 'PK-2', 'BC-2', 20);
                         INSERT INTO delivery_stops VALUES (70, 'Kho Biên Hoà', 1);
                         INSERT INTO load_plans (id, job_id, version, is_approved) VALUES (1, 100, 1, false);
                         INSERT INTO package_placements VALUES (11, 1, 1, 0, 0, 0, 50, 40, 30, 0, 1, false, 70);

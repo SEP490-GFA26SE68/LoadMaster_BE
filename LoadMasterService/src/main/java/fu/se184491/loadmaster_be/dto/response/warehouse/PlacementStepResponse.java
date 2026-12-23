@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.dto.response.warehouse;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -62,4 +63,15 @@ public class PlacementStepResponse {
     private String manualStep;
     /** Lý do từ chối của điều phối viên, khi {@code manualStatus} là {@code REJECTED}. */
     private String manualRejectReason;
+
+    /**
+     * Dấu hàng của kiện, luật ở {@code CargoMarks}: loại hàng, dễ vỡ, giữ thẳng đứng. Không có dấu thì vắng khoá; bước kế
+     * tiếp trả riêng sau một lần xác nhận không mang dấu (màn đọc dấu từ phiên).
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String handlingClass;
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Boolean fragile;
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Boolean keepUpright;
 }
