@@ -21,6 +21,7 @@ import fu.se184491.loadmaster_be.repository.trip.TripRepository;
 import fu.se184491.loadmaster_be.service.planning.RequirementCargoPriority;
 import fu.se184491.loadmaster_be.service.route.RouteOptimizationService;
 import fu.se184491.loadmaster_be.service.route.RoutePlanWriter;
+import fu.se184491.loadmaster_be.service.route.StopOrderWriter;
 import fu.se184491.loadmaster_be.service.route.StopSequenceOptimizer;
 import fu.se184491.loadmaster_be.service.route.StopSequenceOptimizer.SequencePolicy;
 import fu.se184491.loadmaster_be.service.trip.TripPackageResolver;
@@ -72,8 +73,8 @@ class CommitmentF08RouteOptimizationTest {
 
     private RouteOptimizationService routeService() {
         return new RouteOptimizationService(tripRepository, deliveryStopRepository, auditLogRepository, goongMapsClient,
-                routePlanWriter, routePlanRepository, tripPackageResolver, tripStatusService, requirementCargoPriority,
-                loadPlanRepository);
+                routePlanWriter, routePlanRepository, tripPackageResolver, tripStatusService,
+                new StopOrderWriter(deliveryStopRepository, requirementCargoPriority, loadPlanRepository, tripStatusService));
     }
 
     private static StopSequenceRequest.Stop stop(long id, LocalDateTime deadline) {
