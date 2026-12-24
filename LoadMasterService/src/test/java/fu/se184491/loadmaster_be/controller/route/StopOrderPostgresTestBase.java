@@ -1,25 +1,31 @@
 package fu.se184491.loadmaster_be.controller.route;
 
 import fu.se184491.loadmaster_be.client.GoongMapsClient;
+import fu.se184491.loadmaster_be.client.OptimizationClient;
 import fu.se184491.loadmaster_be.constant.account.UserRole;
 import fu.se184491.loadmaster_be.constant.account.UserStatus;
+import fu.se184491.loadmaster_be.constant.cargo.PackageStatus;
 import fu.se184491.loadmaster_be.constant.company.CompanyStatus;
 import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.constant.optimization.OptimizationJobStatus;
+import fu.se184491.loadmaster_be.constant.order.OrderStatus;
 import fu.se184491.loadmaster_be.constant.trip.DeliveryStopStatus;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.dto.goong.DirectionsResponse;
 import fu.se184491.loadmaster_be.dto.goong.DistanceMatrixResponse;
 import fu.se184491.loadmaster_be.dto.route.RouteOptimizationRunResponse;
 import fu.se184491.loadmaster_be.entity.account.User;
+import fu.se184491.loadmaster_be.entity.cargo.CargoPackage;
 import fu.se184491.loadmaster_be.entity.company.Company;
 import fu.se184491.loadmaster_be.entity.optimization.LoadPlan;
 import fu.se184491.loadmaster_be.entity.optimization.OptimizationJob;
+import fu.se184491.loadmaster_be.entity.order.TransportOrder;
 import fu.se184491.loadmaster_be.entity.trip.DeliveryStop;
 import fu.se184491.loadmaster_be.entity.trip.Trip;
 import fu.se184491.loadmaster_be.entity.vehicle.Vehicle;
 import fu.se184491.loadmaster_be.entity.vehicle.VehicleType;
 import fu.se184491.loadmaster_be.helpers.TestSubscriptions;
+import fu.se184491.loadmaster_be.service.credit.CreditService;
 import fu.se184491.loadmaster_be.service.route.RouteOptimizationService;
 import fu.se184491.loadmaster_be.service.vehicle.VehiclePresenceStore;
 import jakarta.persistence.EntityManager;
@@ -46,12 +52,23 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import javax.sql.DataSource;
 import java.math.BigDecimal;
 import java.net.URI;
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
@@ -64,7 +81,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
- * Nền chung cho test chốt thứ tự điểm giao: gọi qua HTTP, PostgreSQL thật trong Testcontainers, bản đồ Goong giả.
+ * Nền chung cho test chốt thứ tự điểm giao: gọi qua HTTP, PostgreSQL thật trong Testcontainers, bản đồ Goong và
+ * OptimizeService giả.
  *
  * <p>Test <b>không</b> chạy trong một giao dịch bao ngoài: lệnh chốt tự mở và đóng giao dịch của nó, còn hai người bấm cùng
  * lúc thì cần hai giao dịch thật. Mỗi test tự dựng chuyến riêng (mã sinh theo bộ đếm) nên không dọn bảng giữa các test. Mọi
@@ -93,6 +111,7 @@ abstract class StopOrderPostgresTestBase {
     static final LocalDateTime DEPARTURE = LocalDateTime.of(2099, 10, 3, 8, 0);
 
     private static final AtomicInteger SEQUENCE = new AtomicInteger();
+    private static final ExecutorService OTHER_PEOPLE = Executors.newVirtualThreadPerTaskExecutor();
 
     @TestConfiguration(proxyBeanMethods = false)
     static class DatabaseConfig {
@@ -133,7 +152,11 @@ abstract class StopOrderPostgresTestBase {
     @Autowired
     JdbcTemplate jdbc;
     @Autowired
+    DataSource dataSource;
+    @Autowired
     RouteOptimizationService routeOptimizationService;
+    @Autowired
+    CreditService creditService;
     @MockitoBean
     LettuceConnectionFactory redisConnectionFactory;
     @MockitoBean
@@ -141,12 +164,17 @@ abstract class StopOrderPostgresTestBase {
     @MockitoBean
     GoongMapsClient goongMapsClient;
     @MockitoBean
+    OptimizationClient optimizationClient;
+    @MockitoBean
     VehiclePresenceStore presenceStore;
 
     @BeforeEach
-    void mapAnswers() {
+    void outsideServicesAnswer() {
         when(goongMapsClient.getDirections(any(), any(), anyBoolean()))
                 .thenReturn(directions(route(LEG_METERS, LEG_SECONDS, "polyline")));
+        // OptimizeService nhận việc và trả lại đúng mã lần chạy.
+        when(optimizationClient.createJob(any())).thenAnswer(call -> "{\"success\":true,\"data\":{\"job_id\":\""
+                + ((Map<?, ?>) call.getArgument(0)).get("job_uuid") + "\"}}");
     }
 
     // ---------- dữ liệu ----------
@@ -218,6 +246,28 @@ abstract class StopOrderPostgresTestBase {
         });
     }
 
+    /** Mỗi điểm giao một kiện 1 × 1 × 1 m nặng 100 kg; trả mã kiện theo thứ tự điểm đã nhập. */
+    List<Long> addPackages(Fixture fixture) {
+        return inTransaction(() -> {
+            Company company = entityManager.find(Company.class, fixture.companyId());
+            List<Long> packages = new ArrayList<>();
+            for (Long stopId : fixture.stops()) {
+                String code = "PKG-" + SEQUENCE.incrementAndGet();
+                TransportOrder order = TransportOrder.builder().company(company)
+                        .deliveryStop(entityManager.find(DeliveryStop.class, stopId)).orderCode("ORDER-" + code)
+                        .status(OrderStatus.ASSIGNED).build();
+                entityManager.persist(order);
+                CargoPackage cargo = CargoPackage.builder().company(company).order(order).trackingBarcode(code)
+                        .actualLength(new BigDecimal("1000")).actualWidth(new BigDecimal("1000"))
+                        .actualHeight(new BigDecimal("1000")).actualWeightKg(new BigDecimal("100"))
+                        .status(PackageStatus.PLANNED).build();
+                entityManager.persist(cargo);
+                packages.add(cargo.getId());
+            }
+            return packages;
+        });
+    }
+
     /** Ba đề xuất tuyến A · B · C của tối ưu tuyến; chưa đề xuất nào được duyệt. */
     RouteOptimizationRunResponse optimizeRoute(Fixture fixture) {
         int points = fixture.stops().size() + 1;
@@ -264,6 +314,53 @@ abstract class StopOrderPostgresTestBase {
     ResultActions approveRoute(Fixture fixture, Long planId) throws Exception {
         return mockMvc.perform(post("/api/route-plans/{id}/approve", planId)
                 .with(as(fixture.dispatcher(), "DISPATCHER")));
+    }
+
+    /** Chạy tối ưu xếp hàng; {@code key} là mã chống gửi trùng của lần bấm. */
+    ResultActions optimizeLoading(Fixture fixture, String key) throws Exception {
+        return mockMvc.perform(post("/api/trips/{id}/optimize-loading", fixture.tripId())
+                .with(as(fixture.dispatcher(), "DISPATCHER")).header("Idempotency-Key", key));
+    }
+
+    // ---------- nhiều người cùng lúc ----------
+
+    /** Chạy ở một luồng khác, như một người khác đang bấm cùng lúc. */
+    static <T> CompletableFuture<T> elsewhere(Callable<T> call) {
+        return CompletableFuture.supplyAsync(() -> {
+            try {
+                return call.call();
+            } catch (Exception ex) {
+                throw new CompletionException(ex);
+            }
+        }, OTHER_PEOPLE);
+    }
+
+    /**
+     * Chờ tới khi đúng {@code sessions} phiên của cơ sở dữ liệu đang đợi khoá. Đọc bằng kết nối riêng: trong một giao dịch
+     * PostgreSQL chỉ chụp số liệu này một lần.
+     */
+    void waitUntilBlocked(int sessions) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+        int blocked = -1;
+        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
+            while (System.nanoTime() < deadline) {
+                try (ResultSet rows = statement.executeQuery("select count(*) from pg_stat_activity "
+                        + "where datname = current_database() and wait_event_type = 'Lock'")) {
+                    rows.next();
+                    blocked = rows.getInt(1);
+                }
+                if (blocked == sessions) {
+                    return;
+                }
+                Thread.sleep(50);
+            }
+        } catch (SQLException ex) {
+            throw new IllegalStateException(ex);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(ex);
+        }
+        throw new AssertionError("Chờ " + sessions + " phiên đợi khoá nhưng đang có " + blocked);
     }
 
     // ---------- đọc thẳng cơ sở dữ liệu ----------
