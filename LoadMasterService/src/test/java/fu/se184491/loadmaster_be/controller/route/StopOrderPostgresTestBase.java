@@ -236,11 +236,16 @@ abstract class StopOrderPostgresTestBase {
 
     /** Một phương án xếp hàng đã duyệt, còn hiệu lực, thuộc lần chạy đã xong. */
     Long freshApprovedLoadPlan(Fixture fixture) {
+        return freshLoadPlan(fixture, true);
+    }
+
+    /** Một phương án xếp hàng còn hiệu lực của một lần chạy đã xong riêng. */
+    Long freshLoadPlan(Fixture fixture, boolean approved) {
         return inTransaction(() -> {
             OptimizationJob job = OptimizationJob.builder().trip(entityManager.find(Trip.class, fixture.tripId()))
                     .jobUuid(UUID.randomUUID().toString()).status(OptimizationJobStatus.COMPLETED).build();
             entityManager.persist(job);
-            LoadPlan plan = LoadPlan.builder().job(job).planName("Phương án A").approved(true).version(1).build();
+            LoadPlan plan = LoadPlan.builder().job(job).planName("Phương án A").approved(approved).version(1).build();
             entityManager.persist(plan);
             return plan.getId();
         });

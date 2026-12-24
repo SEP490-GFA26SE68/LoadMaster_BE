@@ -23,9 +23,11 @@ import static org.hamcrest.Matchers.hasKey;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -140,16 +142,20 @@ class ConfirmStopOrderPostgresTest extends StopOrderPostgresTestBase {
     }
 
     @Test
-    @DisplayName("Đổi thứ tự: phương án xếp hàng đã duyệt thành lỗi thời; đổi tiếp khi đã lỗi thời thì cờ là false")
+    @DisplayName("Đổi thứ tự: mọi phương án xếp hàng của chuyến thành lỗi thời, chuyến khác giữ nguyên; đổi tiếp thì cờ là false")
     void changedOrderMarksLoadPlansStaleOnce() throws Exception {
         Fixture trip = trip(TripStatus.PLANNED, 3);
-        Long loadPlan = freshApprovedLoadPlan(trip);
+        Long approvedPlan = freshApprovedLoadPlan(trip);
+        Long otherPlan = freshLoadPlan(trip, false);
+        Long planOfAnotherTrip = freshApprovedLoadPlan(trip(TripStatus.PLANNED, 2));
 
         confirm(trip, trip.order(2, 1, 3)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.orderChanged").value(true))
                 .andExpect(jsonPath("$.data.loadPlansMarkedStale").value(true));
-        assertThat(loadPlanStale(loadPlan)).isTrue();
-        assertThat(count("select count(*) from load_plans where id = ? and is_approved", loadPlan)).isZero();
+        assertThat(loadPlanStale(approvedPlan)).isTrue();
+        assertThat(loadPlanStale(otherPlan)).isTrue();
+        assertThat(loadPlanStale(planOfAnotherTrip)).isFalse();
+        assertThat(count("select count(*) from load_plans where id = ? and is_approved", approvedPlan)).isZero();
 
         confirm(trip, trip.order(1, 2, 3)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.orderChanged").value(true))
@@ -277,6 +283,28 @@ class ConfirmStopOrderPostgresTest extends StopOrderPostgresTestBase {
         assertThat(activeRoutes(trip)).isEqualTo(1);
         assertThat(activeRouteStops(trip)).isEqualTo(manual);
         assertThat(count("select count(*) from route_plans where trip_id = ? and is_approved", trip.tripId())).isZero();
+    }
+
+    @Test
+    @DisplayName("Duyệt tuyến xong rồi chốt đúng thứ tự đó: giữ tuyến đã duyệt và phương án xếp hàng, không hỏi lại bản đồ")
+    void confirmingTheApprovedRouteKeepsIt() throws Exception {
+        Fixture trip = draftTrip(3);
+        Long route = optimizeRoute(trip).getPlans().get(0).getId();
+        approveRoute(trip, route).andExpect(status().isOk());
+        Long loadPlan = freshApprovedLoadPlan(trip);
+        clearInvocations(goongMapsClient);
+
+        confirm(trip, savedOrder(trip)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.orderChanged").value(false))
+                .andExpect(jsonPath("$.data.loadPlansMarkedStale").value(false))
+                .andExpect(jsonPath("$.data.routeAvailable").value(true))
+                .andExpect(jsonPath("$.data.stops[*].plannedArrival",
+                        contains("2099-10-03T08:10:00", "2099-10-03T08:35:00", "2099-10-03T09:00:00")))
+                .andExpect(jsonPath("$.data.warnings", empty()));
+
+        verifyNoInteractions(goongMapsClient);
+        assertThat(loadPlanStale(loadPlan)).isFalse();
+        assertThat(count("select count(*) from route_plans where id = ? and is_active and is_approved", route)).isEqualTo(1);
     }
 
     @Test
