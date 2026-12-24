@@ -24,7 +24,8 @@ public class OptimizationLifecycleScheduler {
                   (j.failure_code='PACKING_PROFILE_ORIENTATION_INVALID' AND j.execution_generation=0 AND j.execution_started_at IS NULL)
                   OR (j.failure_code='ENGINE_EXECUTION_FAILED' AND j.execution_generation>0 AND j.execution_started_at IS NOT NULL)
                   OR (j.failure_code='DISPATCH_EXPIRED' AND j.execution_generation=1 AND j.execution_started_at IS NULL)
-                  OR (j.failure_code='LEASE_EXPIRED' AND j.execution_generation>=2)))) AND EXISTS (
+                  OR (j.failure_code='LEASE_EXPIRED' AND j.execution_generation>=2)
+                  OR (j.failure_code='STOP_ORDER_CHANGED' AND j.execution_generation>=1)))) AND EXISTS (
                 SELECT 1 FROM credit_transactions t WHERE t.reference=j.job_uuid AND t.type='USAGE' AND t.refunded=false)))
             ORDER BY j.id LIMIT 100
             """, String.class);

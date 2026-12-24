@@ -188,7 +188,7 @@ public class RouteOptimizationService {
         Map<Long, DeliveryStop> stopsById = stops.stream()
                 .collect(Collectors.toMap(DeliveryStop::getId, Function.identity()));
         RouteOptimizationResult result = resultFromProposal(plan.getProposalJson());
-        stopOrderWriter.reorder(stops, result.getOrderedStops());
+        stopOrderWriter.reorder(trip, stops, result.getOrderedStops());
         for (RouteOptimizationResult.StopSchedule schedule : result.getStopSchedules()) {
             DeliveryStop stop = stopsById.get(schedule.stopId());
             if (stop != null) {

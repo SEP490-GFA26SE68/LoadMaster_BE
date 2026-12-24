@@ -8,6 +8,7 @@ import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.repository.optimization.LoadPlanRepository;
 import fu.se184491.loadmaster_be.repository.trip.DeliveryStopRepository;
+import fu.se184491.loadmaster_be.service.optimization.SupersededLoadJobs;
 import fu.se184491.loadmaster_be.service.planning.RequirementCargoPriority;
 import fu.se184491.loadmaster_be.service.trip.TripStatusService;
 import lombok.RequiredArgsConstructor;
@@ -34,14 +35,16 @@ public class StopOrderWriter {
     private final RequirementCargoPriority requirementCargoPriority;
     private final LoadPlanRepository loadPlanRepository;
     private final TripStatusService tripStatusService;
+    private final SupersededLoadJobs supersededLoadJobs;
 
     /**
-     * Đánh số 1..n cho điểm giao theo {@code orderedStopIds} — phải là đúng mọi điểm của chuyến, mỗi điểm một lần.
+     * Đánh số 1..n cho điểm giao theo {@code orderedStopIds} — phải là đúng mọi điểm của chuyến, mỗi điểm một lần. Thứ tự đổi thì
+     * các lần tối ưu xếp hàng chưa xong của chuyến kết thúc luôn: chúng đang xếp theo thứ tự cũ.
      *
      * @param stops điểm giao của chuyến theo thứ tự đang lưu
      * @return thứ tự có đổi hay không
      */
-    public boolean reorder(List<DeliveryStop> stops, List<Long> orderedStopIds) {
+    public boolean reorder(Trip trip, List<DeliveryStop> stops, List<Long> orderedStopIds) {
         List<Long> currentIds = stops.stream().map(DeliveryStop::getId).toList();
         if (orderedStopIds == null || orderedStopIds.isEmpty()
                 || orderedStopIds.size() != currentIds.size()
@@ -51,10 +54,17 @@ public class StopOrderWriter {
         Map<Long, DeliveryStop> stopsById = stops.stream()
                 .collect(Collectors.toMap(DeliveryStop::getId, Function.identity()));
         List<DeliveryStop> ordered = orderedStopIds.stream().map(stopsById::get).toList();
+        boolean changed = !currentIds.equals(orderedStopIds);
+        if (changed) {
+            supersededLoadJobs.lockFenced(trip.getId());
+        }
         if (!numberedInOrder(ordered)) {
             renumber(ordered);
         }
-        return !currentIds.equals(orderedStopIds);
+        if (changed) {
+            supersededLoadJobs.end(trip);
+        }
+        return changed;
     }
 
     /** Cho mọi phương án xếp hàng của chuyến thành lỗi thời; trả {@code true} khi trước đó còn phương án chưa lỗi thời. */

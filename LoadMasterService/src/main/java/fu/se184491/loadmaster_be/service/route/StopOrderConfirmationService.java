@@ -128,7 +128,7 @@ public class StopOrderConfirmationService {
         List<DeliveryStop> stops = stopsOf(tripId);
         List<Long> previousOrder = stops.stream().map(DeliveryStop::getId).toList();
         boolean wasDraft = trip.getStatus() == TripStatus.DRAFT;
-        boolean orderChanged = stopOrderWriter.reorder(stops, stopIds);
+        boolean orderChanged = stopOrderWriter.reorder(trip, stops, stopIds);
         List<DeliveryStop> ordered = stops.stream().sorted(Comparator.comparing(DeliveryStop::getStopSequence)).toList();
         boolean loadPlansMarkedStale = orderChanged && stopOrderWriter.markLoadPlansStale(tripId);
 
