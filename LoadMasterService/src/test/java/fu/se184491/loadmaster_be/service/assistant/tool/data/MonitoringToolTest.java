@@ -9,6 +9,7 @@ import fu.se184491.loadmaster_be.dto.response.monitoring.MonitoringBoardResponse
 import fu.se184491.loadmaster_be.dto.response.monitoring.TripExceptionResponse;
 import fu.se184491.loadmaster_be.entity.account.User;
 import fu.se184491.loadmaster_be.entity.monitoring.EtaRiskAlert;
+import fu.se184491.loadmaster_be.entity.planning.DeliveryRequirement;
 import fu.se184491.loadmaster_be.entity.trip.DeliveryStop;
 import fu.se184491.loadmaster_be.entity.trip.Trip;
 import fu.se184491.loadmaster_be.entity.vehicle.Vehicle;
@@ -144,6 +145,25 @@ class MonitoringToolTest {
         assertThat(result.resolvedExceptions()).isEqualTo(1);
         String json = ToolResults.json(out);
         assertThat(json).doesNotContain("1234").doesNotContain("\"id\"").doesNotContain("reportedBy");
+    }
+
+    @Test
+    void tripWithoutARouteComparesTheAlertWithTheCustomerDeadline() {
+        Trip trip = Trip.builder().id(55L).tripCode("TRIP-A").tripName("Biên Hoà — Dĩ An")
+                .status(TripStatus.IN_TRANSIT).vehicle(Vehicle.builder().name("Xe 3,5 tấn").licensePlate("51C-1")
+                        .build()).driver(User.builder().fullName("Phạm Văn Tài").build()).build();
+        when(lookup.requireTrip("TRIP-A", COMPANY)).thenReturn(trip);
+        when(stops.findByTripIdOrderByStopSequenceAsc(55L)).thenReturn(List.of(
+                DeliveryStop.builder().id(1L).stopSequence(1).stopName("Dĩ An").status(DeliveryStopStatus.PENDING)
+                        .deliveryRequirement(DeliveryRequirement.builder().deadline(DEADLINE).build()).build()));
+        when(alerts.findByTripIdOrderByCreatedAtAsc(55L)).thenReturn(List.of(
+                EtaRiskAlert.builder().stopId(1L).status(DeadlineStatus.MISSED).deadline(DEADLINE)
+                        .eta(DEADLINE.plusMinutes(5)).build()));
+
+        MonitoringTool.TripMonitoring result = (MonitoringTool.TripMonitoring) tool.getTripMonitoring("TRIP-A");
+
+        assertThat(result.stops().getFirst().risk()).isEqualTo(DeadlineStatus.MISSED);
+        assertThat(result.stops().getFirst().deadline()).isEqualTo(DEADLINE);
     }
 
     @Test

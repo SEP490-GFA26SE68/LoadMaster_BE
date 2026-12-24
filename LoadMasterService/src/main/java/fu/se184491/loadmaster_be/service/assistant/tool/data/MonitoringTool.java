@@ -229,10 +229,10 @@ public class MonitoringTool implements AssistantTool {
 
     private static Stop stopOf(DeliveryStop stop, EtaRiskAlert alert) {
         boolean open = stop.getStatus() != DeliveryStopStatus.COMPLETED && stop.getActualArrival() == null;
-        boolean current = alert != null && open && Objects.equals(alert.getDeadline(), stop.getPlannedArrival());
+        boolean current = alert != null && open && Objects.equals(alert.getDeadline(), stop.monitoredDeadline());
         return new Stop(stop.getStopSequence() == null ? 0 : stop.getStopSequence(), stop.getStopName(),
                 stop.getStopType() != null ? stop.getStopType() : DeliveryStopType.DELIVERY, stop.getStatus(),
-                stop.getPlannedArrival(), stop.getActualArrival(), stop.getCompletedAt(),
+                stop.monitoredDeadline(), stop.getActualArrival(), stop.getCompletedAt(),
                 current ? alert.getStatus() : null, current ? alert.getEta() : null,
                 current ? alert.getCreatedAt() : null);
     }

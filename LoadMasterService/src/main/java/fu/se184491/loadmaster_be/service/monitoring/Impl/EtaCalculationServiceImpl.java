@@ -127,16 +127,17 @@ public class EtaCalculationServiceImpl implements EtaCalculationService {
 
             DeadlineStatus deadlineStatus = null;
             String deadlineIso = null;
-            if (stop.getPlannedArrival() != null) {
-                deadlineStatus = resolveDeadlineStatus(clock, stop.getPlannedArrival());
-                deadlineIso = MonitoringTime.toIso(stop.getPlannedArrival());
+            LocalDateTime deadline = stop.monitoredDeadline();
+            if (deadline != null) {
+                deadlineStatus = resolveDeadlineStatus(clock, deadline);
+                deadlineIso = MonitoringTime.toIso(deadline);
                 if (deadlineStatus == DeadlineStatus.AT_RISK || deadlineStatus == DeadlineStatus.MISSED) {
                     upsertAlert(
                             trip,
                             stop,
                             deadlineStatus,
                             clock,
-                            stop.getPlannedArrival(),
+                            deadline,
                             existingAlertKeys
                     );
                 }
