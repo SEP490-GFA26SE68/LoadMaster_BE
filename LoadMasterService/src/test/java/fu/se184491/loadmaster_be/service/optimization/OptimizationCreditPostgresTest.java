@@ -98,7 +98,7 @@ class OptimizationCreditPostgresTest {
         // Only the newly created disposable container is ever modified by these fixtures.
         sql.execute("TRUNCATE credit_transactions,optimization_jobs,load_plans,credit_accounts,company_subscriptions,subscription_plans,trips,companies RESTART IDENTITY");
         sql.update("INSERT INTO companies(id,company_code,company_name,tax_code,billing_email,status) VALUES(1,'C1','C1','T1','test@example.test','ACTIVE'),(2,'C2','C2','T2','test2@example.test','ACTIVE')");
-        sql.update("INSERT INTO trips(id,company_id,status) VALUES(7,1,'DRAFT'),(8,2,'DRAFT'),(9,NULL,'DRAFT')");
+        sql.update("INSERT INTO trips(id,company_id,status) VALUES(7,1,'PLANNED'),(8,2,'PLANNED'),(9,NULL,'PLANNED')");
         sql.update("INSERT INTO subscription_plans(id,plan_code,name,tier,algorithm_tier,active) VALUES(1,'BASIC_MONTHLY','Basic','BASIC','EP_DBLF',true)");
         sql.update("INSERT INTO company_subscriptions(id,company_id,plan_id,status,started_at,expires_at) VALUES(1,1,1,'ACTIVE',date_trunc('second',localtimestamp-interval '1 day'),date_trunc('second',localtimestamp+interval '1 day'))");
         sql.update("INSERT INTO credit_accounts(id,company_id,balance,version) VALUES(1,1,10,0)");
