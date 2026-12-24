@@ -23,7 +23,9 @@ import fu.se184491.loadmaster_be.service.trip.TripStatusService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import lombok.extern.slf4j.Slf4j;
+import org.hibernate.engine.spi.SessionImplementor;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.orm.jpa.EntityManagerFactoryUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -109,6 +111,7 @@ public class StopOrderConfirmationService {
         if (!settled.input().hasCoordinates()) {
             return response(settled, null, List.of(MISSING_STOP_COORDINATES));
         }
+        releaseConnection();
         RouteOptimizationResult route = askMap(settled);
         Map<Long, LocalDateTime> arrivals = route == null ? null : transaction.execute(status -> attach(settled, route));
         return response(settled, arrivals, arrivals == null ? List.of(ROUTE_SERVICE_UNAVAILABLE) : List.of());
@@ -165,6 +168,17 @@ public class StopOrderConfirmationService {
             });
         }
         tripStatusService.clearRoute(trip);
+    }
+
+    /**
+     * Trả kết nối cơ sở dữ liệu trước khi chờ mạng: với open-in-view, phiên Hibernate của yêu cầu HTTP giữ kết nối tới hết yêu cầu,
+     * nên vài lệnh chốt gặp lúc bản đồ chậm là hết kết nối cho mọi người khác. Lượt đọc ghi sau tự lấy kết nối mới.
+     */
+    private void releaseConnection() {
+        EntityManager session = EntityManagerFactoryUtils.getTransactionalEntityManager(entityManager.getEntityManagerFactory());
+        if (session != null) {
+            session.unwrap(SessionImplementor.class).getJdbcCoordinator().getLogicalConnection().manualDisconnect();
+        }
     }
 
     /** Hỏi bản đồ khi không giữ transaction nào; không trả lời kịp hay trả lời hỏng thì {@code null}. */
