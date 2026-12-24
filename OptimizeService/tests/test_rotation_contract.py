@@ -37,7 +37,7 @@ def test_empty_list_permits_none_in_initial_search_and_final(locked):
     original = placement(p, 290)
     assert not ConstraintEngine.check_rotation_allowed(p, original).passed
     assert validate_plan([original], req.vehicle, {'A': p}, time.monotonic()+2) == ['ORIENTATION_NOT_ALLOWED']
-    assert LoadBalanceSearch(req, time.monotonic()+2).improve([original], {}) == []
+    assert LoadBalanceSearch(req, time.monotonic()+2).improve([original]) == []
     result = OptimizationClient().solve_in_process(req)
     assert result.placements == []
     assert [str(u.package_id) for u in result.unplaced] == ['A']
@@ -52,7 +52,7 @@ def test_explicit_whitelist_is_preserved_by_solver_and_improvement(codes):
     assert len(result.placements) == 1
     assert int(result.placements[0].rotation_type) in {int(x) for x in codes}
     assert_safe(result, req)
-    improved = LoadBalanceSearch(req, time.monotonic()+2).improve(result.placements, {})
+    improved = LoadBalanceSearch(req, time.monotonic()+2).improve(result.placements)
     assert len(improved) == 1
     assert int(improved[0].rotation_type) in {int(x) for x in codes}
 
@@ -69,7 +69,7 @@ def test_forbidden_but_fitting_rotation_is_rejected_by_final_and_partial():
     req = problem([p])
     wrong = placement(p, 290).model_copy(update=dict(rotation_type=1, packed_l=30, packed_w=40))
     assert validate_plan([wrong], req.vehicle, {'A':p}, time.monotonic()+2) == ['ORIENTATION_NOT_ALLOWED']
-    best = LoadBalanceSearch(req, time.monotonic()+2).improve([wrong], {})
+    best = LoadBalanceSearch(req, time.monotonic()+2).improve([wrong])
     assert validate_plan(best, req.vehicle, {'A':p}, time.monotonic()+2) == []
     assert all(p.rotation_type == 0 for p in best)
 

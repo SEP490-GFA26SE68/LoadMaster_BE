@@ -72,9 +72,9 @@ class TripsToolTest {
         OptimizationJob job = OptimizationJob.builder().trip(planned).jobUuid("ast-job-001").build();
         entityManager.persist(job);
         entityManager.persist(LoadPlan.builder().job(job).planName("Phương án A").candidateLabel("A")
-                .objective("MAX_VOLUME").approved(false).stale(true).build());
+                .objective("GON_NHAT").approved(false).stale(true).build());
         entityManager.persist(LoadPlan.builder().job(job).planName("Phương án C").candidateLabel("C")
-                .objective("MIN_REHANDLING").approved(true).stale(true).build());
+                .objective("VUNG_NHAT").approved(true).stale(true).build());
 
         trip(longBinh, truck, dispatcher, tuan, "AST-LB-002", "Long Thành — Nhơn Trạch", TripStatus.DRAFT);
         User central = user(longBinh, "ast-central", UserRole.DISPATCHER, "Điều phối miền Trung");

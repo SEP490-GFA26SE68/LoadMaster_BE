@@ -200,7 +200,7 @@ public class WarehouseSessionLookup {
         warehouseProgress.requireStagingComplete(session.execution(), session.trip().getId(), session.placements());
     }
 
-    /** Điểm giao thật của kiện (qua yêu cầu giao), không có thì vùng điểm giao của vị trí. */
+    /** Điểm giao thật của kiện (qua yêu cầu giao), không có thì điểm giao lưu ở chỗ xếp. */
     public DeliveryStop stopOf(PackagePlacement placement) {
         CargoPackage pkg = placement.getCargoPackage();
         if (pkg != null) {

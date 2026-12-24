@@ -298,13 +298,13 @@ public class LoadPlanServiceImpl implements LoadPlanService {
                 if (pDto.getPackageId() != null) {
                     pkg = cargoPackageRepository.findById(pDto.getPackageId()).orElse(null);
                 }
-                fu.se184491.loadmaster_be.entity.trip.DeliveryStop stopZone = pDto.getStopZoneId() != null
-                        ? deliveryStopRepository.findById(pDto.getStopZoneId()).orElse(null)
+                fu.se184491.loadmaster_be.entity.trip.DeliveryStop stop = pDto.getStopId() != null
+                        ? deliveryStopRepository.findById(pDto.getStopId()).orElse(null)
                         : null;
                 PackagePlacement placement = PackagePlacement.builder()
                         .loadPlan(newPlan)
                         .cargoPackage(pkg)
-                        .stopZone(stopZone)
+                        .stopZone(stop)
                         .posX(pDto.getPosX())
                         .posY(pDto.getPosY())
                         .posZ(pDto.getPosZ())
@@ -359,7 +359,6 @@ public class LoadPlanServiceImpl implements LoadPlanService {
                 .cogZ(newPlan.getCogZ())
                 .frontAxleLoad(newPlan.getFrontAxleLoad())
                 .rearAxleLoad(newPlan.getRearAxleLoad())
-                .rehandlingCount(newPlan.getRehandlingCount())
                 .algorithmName(newPlan.getAlgorithmName() != null ? newPlan.getAlgorithmName() : jobAlgorithm(newJob))
                 .runAlgorithm(jobAlgorithm(newJob))
                 .placements(savedPlacements.stream().map(this::mapToResponse).collect(Collectors.toList()))
@@ -436,7 +435,6 @@ public class LoadPlanServiceImpl implements LoadPlanService {
                 .cogZ(plan.getCogZ())
                 .frontAxleLoad(plan.getFrontAxleLoad())
                 .rearAxleLoad(plan.getRearAxleLoad())
-                .rehandlingCount(plan.getRehandlingCount())
                 .build();
     }
 
@@ -449,8 +447,8 @@ public class LoadPlanServiceImpl implements LoadPlanService {
                 .loadPlanId(entity.getLoadPlan() != null ? entity.getLoadPlan().getId() : null)
                 .packageId(entity.getCargoPackage() != null ? entity.getCargoPackage().getId() : null)
                 .trackingBarcode(entity.getCargoPackage() != null ? entity.getCargoPackage().getTrackingBarcode() : null)
-                .stopZoneId(entity.getStopZone() != null ? entity.getStopZone().getId() : null)
-                .stopZoneName(entity.getStopZone() != null ? entity.getStopZone().getStopName() : null)
+                .stopId(entity.getStopZone() != null ? entity.getStopZone().getId() : null)
+                .stopName(entity.getStopZone() != null ? entity.getStopZone().getStopName() : null)
                 .posX(entity.getPosX())
                 .posY(entity.getPosY())
                 .posZ(entity.getPosZ())

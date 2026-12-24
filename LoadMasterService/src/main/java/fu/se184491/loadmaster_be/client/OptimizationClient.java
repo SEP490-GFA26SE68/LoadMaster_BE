@@ -36,6 +36,7 @@ public class OptimizationClient {
             "LOAD_PLAN_NOT_FOUND",
             "PLAN_ALREADY_APPROVED",
             "PLAN_HAS_NO_PLACEMENTS",
+            "PLAN_INCOMPLETE",
             "PLAN_LIFO_INVALID",
             "PLAN_STALE",
             "PLAN_TRIP_NOT_PLANNED",

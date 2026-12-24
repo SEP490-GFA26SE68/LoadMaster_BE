@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import logging
 import math
 from typing import Any, Optional, Union, List
@@ -18,16 +17,12 @@ from app.service.optimize.optimization_job_service import OptimizationJobService
 
 logger = logging.getLogger(__name__)
 
-
-def _plan_score_json(score) -> Optional[dict]:
-    """PlanScoreData → dict cho cột jsonb (khoá snake_case). Số không hữu hạn thành null: jsonb không nhận NaN."""
-    if score is None:
-        return None
-    return json.loads(score.model_dump_json())
+# Dạng JSON của cột load_plans.plan_score; JSON không mang nhãn này là của phương án trước Review 3 và không ai đọc.
+PLAN_INDICATORS_SCHEMA = "r3"
 
 
 def _reason_codes(codes) -> Optional[List[str]]:
-    """Mã lý do đặt; trống (cờ tắt) thì để trống, không ghi [] cho khỏi lẫn với "đã tính, không có lý do"."""
+    """Mã lý do đặt; chưa tính thì để trống, không ghi [] cho khỏi lẫn với "đã tính, không có lý do"."""
     if codes is None:
         return None
     return [str(code).strip() for code in codes if str(code).strip()]
@@ -39,6 +34,28 @@ def _finite(value: Any) -> Optional[float]:
         return None
     number = float(value)
     return number if math.isfinite(number) else None
+
+
+def _stop_id(value: Any) -> Optional[int]:
+    """Mã điểm giao để ghi khoá ngoại: chỉ số (bài không có điểm giao dùng khoá chữ của bộ dựng)."""
+    text = "" if value is None else str(value)
+    return int(text) if text.isdigit() else None
+
+
+def _plan_indicators(result: EngineOptimizationResponse, complete: Optional[bool]) -> Optional[dict]:
+    """
+    Chỉ số của phương án Review 3 để ghi load_plans.plan_score (LoadMasterService đọc đúng các khoá này). Kết quả không
+    có tên phương án (engine ngoài) thì để trống.
+    """
+    if result.plan_name is None:
+        return None
+    return {
+        "schema": PLAN_INDICATORS_SCHEMA,
+        "plan_name": result.plan_name,
+        "complete": not result.unplaced if complete is None else bool(complete),
+        "plan_metrics": None if result.plan_metrics is None else result.plan_metrics.model_dump(mode="json"),
+        "unfit": None if result.unfit is None else result.unfit.model_dump(mode="json"),
+    }
 
 
 class OptimizationResultPersistenceService:
@@ -68,12 +85,11 @@ class OptimizationResultPersistenceService:
     ) -> LoadPlan:
         """
         Lưu kết quả xếp hàng từ EngineOptimizationResponse trong một savepoint:
-          - Kết quả có phương án ứng viên (A · B · C) và ít nhất một phương án xếp được kiện:
+          - Kết quả có phương án ứng viên (1–3, nhãn A · B · C) và ít nhất một phương án xếp được kiện:
             lưu mỗi phương án một LoadPlan cùng job, theo thứ tự A, B, C, kèm mục tiêu và nhãn.
-          - Ngược lại (engine ngoài, hoặc cả ba không xếp được kiện nào): một LoadPlan như cũ,
+          - Ngược lại (engine ngoài, hoặc không phương án nào xếp được kiện): một LoadPlan như cũ,
             không nhãn, giữ lý do của các kiện không xếp được.
-        Cờ PLAN_SCORE_J bật thì kèm điểm J, hồ sơ, nhãn trùng của phương án và lý do đặt của từng kiện
-        (V57); cờ tắt thì các cột đó để trống.
+        Phương án có tên (Review 3) thì kèm chỉ số, có đủ kiện hay không và phân loại khi thiếu kiện.
         Trả LoadPlan đầu tiên đã lưu.
         """
         job = self.job_service.get_job(str(job_uuid), db)
@@ -84,16 +100,16 @@ class OptimizationResultPersistenceService:
         candidates = list(result.candidates or [])
         if candidates and any(c.result.placements for c in candidates):
             entries = [
-                (c.result, f"{base_name}_{c.label}", c.objective, c.label, c.profile, c.duplicate_of)
+                (c.result, f"{base_name}_{c.label}", c.objective, c.label, c.complete)
                 for c in candidates
             ]
         else:
-            entries = [(result, base_name, None, None, None, None)]
+            entries = [(result, base_name, None, None, candidates[0].complete if candidates else None)]
 
         savepoint = db.begin_nested()
         try:
             plans: List[LoadPlan] = []
-            for index, (plan_result, name, objective, label, profile, duplicate_of) in enumerate(entries):
+            for index, (plan_result, name, objective, label, complete) in enumerate(entries):
                 plans.append(
                     self._write_plan(
                         job,
@@ -103,8 +119,7 @@ class OptimizationResultPersistenceService:
                         objective=objective,
                         candidate_label=label,
                         reuse_empty=index == 0,
-                        candidate_profile=profile,
-                        duplicate_of=duplicate_of,
+                        complete=complete,
                     )
                 )
             savepoint.commit()
@@ -130,8 +145,7 @@ class OptimizationResultPersistenceService:
             objective: Optional[str],
             candidate_label: Optional[str],
             reuse_empty: bool,
-            candidate_profile: Optional[str] = None,
-            duplicate_of: Optional[str] = None,
+            complete: Optional[bool] = None,
     ) -> LoadPlan:
         """Ghi một LoadPlan kèm kiện đã xếp và kiện không xếp được (trong savepoint của save)."""
         logger.info(
@@ -155,7 +169,6 @@ class OptimizationResultPersistenceService:
         packed_count = len(result.placements) if result.placements else 0
         cog_x, cog_y, cog_z = None, None, None
         front_axle_load, rear_axle_load = None, None
-        rehandling_count = 0
 
         if result.metrics:
             if result.metrics.volume_utilization is not None:
@@ -174,8 +187,6 @@ class OptimizationResultPersistenceService:
                 front_axle_load = float(result.metrics.front_axle_load)
             if result.metrics.rear_axle_load is not None:
                 rear_axle_load = float(result.metrics.rear_axle_load)
-            if result.metrics.rehandling_count is not None:
-                rehandling_count = int(result.metrics.rehandling_count)
 
         plan = None
 
@@ -214,11 +225,7 @@ class OptimizationResultPersistenceService:
         plan.cog_z = cog_z
         plan.front_axle_load = front_axle_load
         plan.rear_axle_load = rear_axle_load
-        plan.rehandling_count = rehandling_count
-        # Cờ PLAN_SCORE_J (V57): tắt cờ thì solver không điền, các cột để trống (kể cả khi tái sử dụng plan rỗng).
-        plan.plan_score = _plan_score_json(getattr(result, "plan_score", None))
-        plan.candidate_profile = candidate_profile
-        plan.duplicate_of = duplicate_of
+        plan.plan_score = _plan_indicators(result, complete)
 
         self.load_plan_repository.update(plan, db)
 
@@ -233,13 +240,6 @@ class OptimizationResultPersistenceService:
                     elif isinstance(p.package_id, str) and p.package_id.isdigit():
                         pkg_id_val = int(p.package_id)
 
-                zone_id_val = None
-                if p.stop_zone_id is not None:
-                    if isinstance(p.stop_zone_id, int):
-                        zone_id_val = p.stop_zone_id
-                    elif isinstance(p.stop_zone_id, str) and p.stop_zone_id.isdigit():
-                        zone_id_val = int(p.stop_zone_id)
-
                 placement_entities.append(
                     PackagePlacement(
                         load_plan_id=plan.id,
@@ -253,7 +253,7 @@ class OptimizationResultPersistenceService:
                         rotation_type=p.rotation_type or 0,
                         step_sequence=p.step_sequence or 1,
                         pinned=bool(getattr(p, "pinned", False)),
-                        stop_zone_id=zone_id_val,
+                        stop_zone_id=_stop_id(p.stop_id),   # cột giữ tên cũ, giá trị là mã điểm giao
                         reason_codes=_reason_codes(getattr(p, "reason_codes", None)),
                         stack_pressure_kg_m2=_finite(getattr(p, "stack_pressure_kg_m2", None)),
                         top_load_capacity_kg_m2=_finite(getattr(p, "top_load_capacity_kg_m2", None)),

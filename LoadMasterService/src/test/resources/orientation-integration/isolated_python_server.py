@@ -16,7 +16,8 @@ allowed_ports={config['pg_port']}
 def allowed(address):return isinstance(address,tuple) and address[0] in ('127.0.0.1','localhost') and address[1] in allowed_ports
 def connect(sock,address):
     frame=sys._getframe(1)
-    if frame.f_code.co_name=='socketpair' and frame.f_globals.get('__name__')=='socket':return raw_connect(sock,address)
+    # Windows, Python 3.12+ renamed socket.socketpair's body to _fallback_socketpair; asyncio needs it.
+    if frame.f_code.co_name in ('socketpair','_fallback_socketpair') and frame.f_globals.get('__name__')=='socket':return raw_connect(sock,address)
     if allowed(address):return raw_connect(sock,address)
     return bootstrap['blocked']()
 socket.socket.connect=connect
@@ -81,7 +82,7 @@ class RealEpClient:
     async def solve(self,problem):
         state['solve_calls']+=1
         assert await asyncio.to_thread(gates['solver'].wait,20), 'Owned test solver gate timed out'
-        result=OptimizationClient().solve_in_process(problem,use_lumo_scorer=False)
+        result=OptimizationClient().solve_in_process(problem)
         assert_safe(result,problem)
         assert len(result.placements)==5
         return result

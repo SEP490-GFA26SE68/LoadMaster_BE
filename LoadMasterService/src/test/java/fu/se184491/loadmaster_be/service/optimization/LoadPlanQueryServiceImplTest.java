@@ -2,8 +2,10 @@ package fu.se184491.loadmaster_be.service.optimization;
 
 import fu.se184491.loadmaster_be.client.OptimizationClient;
 import fu.se184491.loadmaster_be.dto.response.optimization.LoadPlanDetailResponse;
+import fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobLayoutResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobStatusResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.PlacementDetailResponse;
+import fu.se184491.loadmaster_be.dto.response.optimization.PlanMetricsResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.TripLoadPlansResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.UnplacedPackageResponse;
 import fu.se184491.loadmaster_be.entity.account.User;
@@ -20,7 +22,6 @@ import fu.se184491.loadmaster_be.repository.optimization.LoadPlanReadRepository.
 import fu.se184491.loadmaster_be.repository.trip.TripRepository;
 import fu.se184491.loadmaster_be.service.optimization.Impl.InterruptedOptimizationJobService;
 import fu.se184491.loadmaster_be.service.optimization.Impl.LoadPlanQueryServiceImpl;
-import fu.se184491.loadmaster_be.service.optimization.manual.StopZoneResolver;
 import fu.se184491.loadmaster_be.entity.vehicle.Vehicle;
 import fu.se184491.loadmaster_be.entity.vehicle.VehicleType;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,6 +35,7 @@ import org.mockito.quality.Strictness;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -56,7 +58,6 @@ class LoadPlanQueryServiceImplTest {
     @Mock TripRepository tripRepository;
     @Mock CurrentUserService currentUserService;
     @Mock OptimizationClient optimizationClient;
-    @Mock StopZoneResolver stopZoneResolver;
     @Mock InterruptedOptimizationJobService interruptedJobs;
     @Mock org.springframework.transaction.PlatformTransactionManager transactionManager;
 
@@ -124,21 +125,66 @@ class LoadPlanQueryServiceImplTest {
         assertThat(result.getUnplaced()).extracting(UnplacedPackageResponse::getReason).containsExactly("OUT_OF_SPACE");
     }
 
+    /** Dịch vụ tối ưu chỉ ghi mã số: tên điểm giao, tên loại kiện ghép ở chỗ đọc, một câu cho mọi phương án. */
     @Test
-    void zonesAreAttachedWithTheInnerLengthOfTheTripLookedUpOncePerTrip() {
+    void metricsCarryTheNamesOfTheirStopsAndPackageTypes() {
         when(tripRepository.findByIdAndCompanyId(10L, COMPANY)).thenReturn(Optional.of(new Trip()));
-        LoadPlanDetailResponse first = plan(4L, true);
-        LoadPlanDetailResponse second = plan(6L, false);
-        when(readRepository.findPlansByTrip(10L)).thenReturn(List.of(first, second));
-        Trip trip = new Trip();
-        trip.setVehicle(Vehicle.builder().vehicleType(VehicleType.builder().innerLength(600).build()).build());
-        when(tripRepository.findById(10L)).thenReturn(Optional.of(trip));
+        when(readRepository.findPlansByTrip(10L)).thenReturn(List.of(planWithMetrics(4L), planWithMetrics(6L)));
+        when(readRepository.findPlacements(any())).thenReturn(List.of(
+                new PlacementRow(4L, placementAt(70L, "Kho Biên Hoà", 2)), new PlacementRow(6L, placementAt(70L, "Kho Biên Hoà", 2))));
+        when(readRepository.findPackageTypeNames(any())).thenReturn(Map.of(3L, "Thùng carton 5 lớp"));
 
-        service.getTripLoadPlans(10L);
+        List<LoadPlanDetailResponse> plans = service.getTripLoadPlans(10L).getPlans();
 
-        verify(stopZoneResolver).attach(first, 600);
-        verify(stopZoneResolver).attach(second, 600);
-        verify(tripRepository, times(1)).findById(10L);
+        assertThat(plans).hasSize(2).allSatisfy(plan -> {
+            PlanMetricsResponse.Stop stop = plan.getPlanMetrics().stops().get(0);
+            assertThat(stop.stopId()).isEqualTo(70L);
+            assertThat(stop.stopName()).isEqualTo("Kho Biên Hoà");
+            assertThat(stop.stopSequence()).isEqualTo(2);
+            assertThat(plan.getPlanMetrics().packageTypes().get(0).packageTypeName()).isEqualTo("Thùng carton 5 lớp");
+        });
+        verify(readRepository, times(1)).findPackageTypeNames(any());
+    }
+
+    @Test
+    void incompletePlanCannotBeApproved() {
+        LoadPlanDetailResponse incomplete = plan(5L, false);
+        incomplete.setComplete(false);
+        assertIncomplete(incomplete);
+    }
+
+    /** Phương án của bản tối ưu cũ không ghi đủ kiện hay chưa: kiện chưa xếp trong CSDL vẫn chặn duyệt. */
+    @Test
+    void oldPlanWithUnplacedPackagesCannotBeApproved() {
+        when(readRepository.findUnplaced(any())).thenReturn(List.of(new UnplacedRow(5L,
+                UnplacedPackageResponse.builder().packageId(8L).reason("OUT_OF_SPACE").build())));
+        assertIncomplete(plan(5L, false));
+    }
+
+    private void assertIncomplete(LoadPlanDetailResponse plan) {
+        when(readRepository.findPlan(5L)).thenReturn(Optional.of(new PlanWithCompany(plan, COMPANY)));
+        when(tripRepository.findById(10L)).thenReturn(Optional.of(tripIn(TripStatus.PLANNED)));
+
+        assertThatThrownBy(() -> service.approvePlan(5L))
+                .isInstanceOf(AppException.class)
+                .extracting(LoadPlanQueryServiceImplTest::codeOf)
+                .isEqualTo(ErrorCode.PLAN_INCOMPLETE);
+        assertThat(ErrorCode.PLAN_INCOMPLETE.getHttpStatus().value()).isEqualTo(409);
+        verify(optimizationClient, never()).approvePlan(anyLong(), anyLong());
+    }
+
+    private static PlacementDetailResponse placementAt(long stopId, String stopName, int stopSequence) {
+        return PlacementDetailResponse.builder().id(500L).packageId(101L).posX(BigDecimal.ZERO)
+                .stopId(stopId).stopName(stopName).stopSequence(stopSequence).build();
+    }
+
+    private static LoadPlanDetailResponse planWithMetrics(long id) {
+        LoadPlanDetailResponse plan = plan(id, false);
+        plan.setPlanMetrics(new PlanMetricsResponse(459.0, 0.74, 0.61, null, 1, 1, 0.0, 0.0, 1.0,
+                List.of(new PlanMetricsResponse.Stop(70L, null, 1, 1, 24000.0, 9.5, 0.0, 40.0, 520.0, List.of(101L))),
+                List.of(new PlanMetricsResponse.PackageType(3L, null, 1, 1, 0, 0.0, null, null, 1.0)), null,
+                new PlanMetricsResponse.Reference(20.0, 100.0, 30.0, null, null)));
+        return plan;
     }
 
     @Test
@@ -243,6 +289,36 @@ class LoadPlanQueryServiceImplTest {
                 .extracting(LoadPlanQueryServiceImplTest::codeOf)
                 .isEqualTo(ErrorCode.OPTIMIZATION_JOB_NOT_FOUND);
         verify(readRepository, never()).findJobStatus(anyLong());
+    }
+
+    @Test
+    void bestLayoutOfOwnJobIsReadFromTheDatabase() {
+        when(readRepository.findJobOwner("job-1")).thenReturn(Optional.of(new JobOwner(7L, "job-1", 10L, COMPANY)));
+        OptimizationJobLayoutResponse layout =
+                new OptimizationJobLayoutResponse(1, List.of(List.of(0, 0, 0, 600, 470, 400, 4)));
+        when(readRepository.findBestLayout(7L)).thenReturn(Optional.of(layout));
+
+        assertThat(service.getJobBestLayout("job-1")).isSameAs(layout);
+    }
+
+    @Test
+    void jobWithoutALayoutIsNotAnError() {
+        when(readRepository.findJobOwner("job-1")).thenReturn(Optional.of(new JobOwner(7L, "job-1", 10L, COMPANY)));
+        when(readRepository.findBestLayout(7L)).thenReturn(Optional.empty());
+
+        assertThat(service.getJobBestLayout("job-1")).isNull();
+    }
+
+    @Test
+    void bestLayoutOfAnotherCompanyIsNotFound() {
+        when(readRepository.findJobOwner("job-1"))
+                .thenReturn(Optional.of(new JobOwner(7L, "job-1", 10L, OTHER_COMPANY)));
+
+        assertThatThrownBy(() -> service.getJobBestLayout("job-1"))
+                .isInstanceOf(AppException.class)
+                .extracting(LoadPlanQueryServiceImplTest::codeOf)
+                .isEqualTo(ErrorCode.OPTIMIZATION_JOB_NOT_FOUND);
+        verify(readRepository, never()).findBestLayout(anyLong());
     }
 
     @Test

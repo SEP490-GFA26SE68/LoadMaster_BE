@@ -2,11 +2,10 @@ package fu.se184491.loadmaster_be.repository.optimization;
 
 import fu.se184491.loadmaster_be.dto.response.optimization.LoadPlanDetailResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.DataWarningResponse;
+import fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobLayoutResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobProgressResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobStatusResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.PlacementDetailResponse;
-import fu.se184491.loadmaster_be.dto.response.optimization.PlanScoreComponentResponse;
-import fu.se184491.loadmaster_be.dto.response.optimization.PlanScoreResponse;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -242,11 +241,11 @@ class LoadPlanReadRepositoryTest {
         assertThat(repository.findJobStatus(42L)).hasValueSatisfying(job -> {
             assertThat(job.getElapsedMs()).isEqualTo(23150L);
             assertThat(job.getProgress()).isEqualTo(new OptimizationJobProgressResponse("BUILDING", "EP_DBLF", 3, 97, 87,
-                    54.5, Instant.parse("2026-11-27T01:15:02Z")));
+                    54.5, Instant.parse("2026-11-27T01:15:02Z"), null, null, null, null, null, null));
         });
         ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
         verify(jdbc).query(sql.capture(), eq(Map.of("id", 42L)), any(RowMapper.class));
-        assertThat(sql.getValue()).contains("j.progress")
+        assertThat(sql.getValue()).contains("j.progress - 'best_layout' AS progress")
                 .contains("CASE WHEN j.status = 'RUNNING' AND j.execution_started_at IS NOT NULL")
                 .contains("clock_timestamp() - j.execution_started_at");
     }
@@ -259,7 +258,32 @@ class LoadPlanReadRepositoryTest {
                  "best_placed_count": null, "best_volume_percent": null, "updated_at": "not a time"}""");
         rows(rs);
         assertThat(repository.findJobStatus(1L)).hasValueSatisfying(job -> assertThat(job.getProgress())
-                .isEqualTo(new OptimizationJobProgressResponse("SELECTING", null, 0, 4, null, null, null)));
+                .isEqualTo(new OptimizationJobProgressResponse("SELECTING", null, 0, 4, null, null, null, null, null, null,
+                        null, null, null)));
+    }
+
+    @Test
+    void bestLayoutIsReadOnlyWhileTheJobRuns() throws SQLException {
+        ResultSet rs = mock(ResultSet.class);
+        when(rs.getString("layout_seq")).thenReturn("2");
+        when(rs.getString("best_layout")).thenReturn("[[0, 0, 0, 600, 470, 400, 4], [0, 470, 0, 600, 470, 400, 3]]");
+        rows(rs);
+
+        assertThat(repository.findBestLayout(42L)).contains(new OptimizationJobLayoutResponse(2,
+                List.of(List.of(0, 0, 0, 600, 470, 400, 4), List.of(0, 470, 0, 600, 470, 400, 3))));
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).query(sql.capture(), eq(Map.of("id", 42L)), any(RowMapper.class));
+        assertThat(sql.getValue()).contains("j.id = :id AND j.status = 'RUNNING'");
+    }
+
+    @Test
+    void jobWithoutALayoutHasNoLayout() throws SQLException {
+        rows(mock(ResultSet.class));   // hàng có nhưng hai khoá đều chưa ghi
+        assertThat(repository.findBestLayout(42L)).isEmpty();
+
+        org.mockito.Mockito.reset(jdbc);
+        rows();                        // job không còn chạy
+        assertThat(repository.findBestLayout(42L)).isEmpty();
     }
 
     @Test
@@ -309,82 +333,65 @@ class LoadPlanReadRepositoryTest {
         assertThat(placements.get(0).placement().getAllowedRotations()).containsExactly(0, 1);
     }
 
-    /** Điểm J do dịch vụ tối ưu ghi (V57, khoá snake_case) như cột jsonb trả về. */
-    private static final String SCORE_JSON = """
-            {"profile": "B", "profile_name": "Cân trục", "assumed_weights": true, "j": 61.25, "u_vol": 0.42,
-             "u_n": 1.0, "w_vol": 1.0, "w_n": 0.5,
-             "components": [{"code": "S1", "name": "Lệch trọng tâm", "value": 0.1, "weight": 0.3,
-                             "contribution": -3.0, "computed": true},
-                            {"code": "S3", "name": "Tải trục", "value": 0.0, "weight": 0.2, "contribution": 0.0,
-                             "computed": false}]}
-            """;
-
+    /** Một phương án của bản tối ưu mới: đọc tên phương án, đủ kiện chưa, chỉ số, lý do thiếu kiện từ cột plan_score. */
     @Test
-    void planCarriesTheJScoreProfileAndDuplicateWrittenByTheOptimizer() throws SQLException {
-        ResultSet rs = planRow(2, "AXLE_BALANCE", "B", "MAX_VOLUME");
-        when(rs.getString("plan_score")).thenReturn(SCORE_JSON);
-        when(rs.getString("candidate_profile")).thenReturn("B");
-        when(rs.getString("duplicate_of")).thenReturn("A");
+    void planCarriesItsTypeCompletenessMetricsAndUnfitReasons() throws SQLException {
+        ResultSet rs = planRow(2, "GOM_DIEM_GIAO", "B", "MAX_VOLUME");
+        when(rs.getString("plan_score")).thenReturn(PlanIndicatorsJsonTest.R3);
         rows(rs);
 
         LoadPlanDetailResponse plan = repository.findPlansByJob(7L).get(0);
 
-        assertThat(plan.getCandidateProfile()).isEqualTo("B");
-        assertThat(plan.getDuplicateOf()).isEqualTo("A");
-        assertThat(plan.getPlanScore()).isEqualTo(new PlanScoreResponse("B", "Cân trục", true, 61.25, 0.42, 1.0, 1.0,
-                0.5, List.of(new PlanScoreComponentResponse("S1", "Lệch trọng tâm", 0.1, 0.3, -3.0, true),
-                        new PlanScoreComponentResponse("S3", "Tải trục", 0.0, 0.2, 0.0, false))));
+        assertThat(plan.getPlanType()).isEqualTo("GOM_DIEM_GIAO");
+        assertThat(plan.getComplete()).isFalse();
+        assertThat(plan.getPlanMetrics().usedLengthCm()).isEqualTo(459.0);
+        assertThat(plan.getPlanMetrics().restraint().looseCount()).isEqualTo(31);
+        assertThat(plan.getUnfit().kind()).isEqualTo("CANNOT_FIT");
         ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
         verify(jdbc).query(sql.capture(), anyMap(), any(RowMapper.class));
-        assertThat(sql.getValue()).contains("lp.plan_score", "lp.candidate_profile", "lp.duplicate_of");
+        // Các cột của bản tối ưu cũ còn trong CSDL nhưng không ai đọc nữa.
+        assertThat(sql.getValue()).contains("lp.plan_score")
+                .doesNotContain("candidate_profile", "duplicate_of", "rehandling_count");
     }
 
     @Test
-    void alternativePlanNamesTheLabelHoldingTheBestLayoutOfItsProfile() throws SQLException {
-        ResultSet alternative = planRow(2, "AXLE_BALANCE", "B", "MAX_VOLUME");
-        when(alternative.getString("plan_score")).thenReturn(
-                "{\"profile\": \"B\", \"j\": 44.91, \"best_label\": \"A\", \"best_j\": 47.63}");
-        ResultSet own = planRow(3, "MIN_REHANDLING", "C", "MAX_VOLUME");
-        when(own.getString("plan_score")).thenReturn(
-                "{\"profile\": \"C\", \"j\": 39.4, \"best_label\": null, \"best_j\": null}");
-        rows(alternative, own);
-
-        List<LoadPlanDetailResponse> plans = repository.findPlansByJob(7L);
-
-        assertThat(plans.get(0).getPlanScore().bestLabel()).isEqualTo("A");
-        assertThat(plans.get(0).getPlanScore().bestJ()).isEqualTo(47.63);
-        assertThat(plans.get(0).getPlanScore().j()).isEqualTo(44.91);
-        assertThat(plans.get(1).getPlanScore().bestLabel()).isNull();
-        assertThat(plans.get(1).getPlanScore().bestJ()).isNull();
-    }
-
-    @Test
-    void planWithoutScoreOrWithBrokenScoreJsonHasNoScore() throws SQLException {
-        ResultSet old = planRow(1, null, null, "MAX_VOLUME");
+    void planOfTheOldOptimizerOrWithBrokenJsonHasNoTypeAndNoMetrics() throws SQLException {
+        ResultSet noJson = planRow(1, null, null, "MAX_VOLUME");
         ResultSet broken = planRow(2, null, null, "MAX_VOLUME");
         when(broken.getString("plan_score")).thenReturn("{not json");
         ResultSet notAnObject = planRow(3, null, null, "MAX_VOLUME");
         when(notAnObject.getString("plan_score")).thenReturn("[1, 2]");
-        ResultSet nanJ = planRow(4, null, null, "MAX_VOLUME");
-        when(nanJ.getString("plan_score")).thenReturn("{\"profile\": \"A\", \"j\": null, \"u_vol\": 0.5}");
-        rows(old, broken, notAnObject, nanJ);
+        ResultSet oldScore = planRow(4, "AXLE_BALANCE", "B", "MAX_VOLUME");
+        when(oldScore.getString("plan_score")).thenReturn("{\"profile\": \"B\", \"j\": 61.25, \"u_vol\": 0.42}");
+        rows(noJson, broken, notAnObject, oldScore);
 
-        List<LoadPlanDetailResponse> plans = repository.findPlansByJob(7L);
-
-        assertThat(plans.subList(0, 3)).allSatisfy(plan -> {
-            assertThat(plan.getPlanScore()).isNull();
-            assertThat(plan.getCandidateProfile()).isNull();
-            assertThat(plan.getDuplicateOf()).isNull();
+        assertThat(repository.findPlansByJob(7L)).hasSize(4).allSatisfy(plan -> {
+            assertThat(plan.getPlanType()).isNull();
+            assertThat(plan.getComplete()).isNull();
+            assertThat(plan.getPlanMetrics()).isNull();
+            assertThat(plan.getUnfit()).isNull();
         });
-        // Số không hữu hạn được dịch vụ tối ưu lưu thành null: giữ null, không đổi thành 0.
-        assertThat(plans.get(3).getPlanScore()).isEqualTo(
-                new PlanScoreResponse("A", null, null, null, 0.5, null, null, null, List.of()));
+    }
+
+    @Test
+    void packageTypeNamesAreReadInOneQueryAndNotAtAllWithoutIds() throws SQLException {
+        ResultSet rs = mock(ResultSet.class);
+        when(rs.getLong("id")).thenReturn(3L);
+        when(rs.getString(anyString())).thenReturn("Thùng carton 5 lớp");
+        rows(rs);
+
+        assertThat(repository.findPackageTypeNames(List.of())).isEmpty();
+        verify(jdbc, org.mockito.Mockito.never()).query(anyString(), anyMap(), any(RowMapper.class));
+        assertThat(repository.findPackageTypeNames(List.of(3L))).isEqualTo(Map.of(3L, "Thùng carton 5 lớp"));
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).query(sql.capture(), anyMap(), any(RowMapper.class));
+        assertThat(sql.getValue()).contains("package_types");
     }
 
     @Test
     void placementsCarryTheReasonsAndFactsOfTheirPlace() throws SQLException {
         ResultSet placed = placementRow(3L, true, false, false, true, 0);
-        when(placed.getString("reason_codes")).thenReturn("[\"ZONE_STOP_2\", \" \", \"HEAVY_LOW\", 7]");
+        when(placed.getString("reason_codes")).thenReturn("[\"PINNED\", \" \", \"HEAVY_LOW\", 7]");
         when(placed.getBigDecimal("stack_pressure_kg_m2")).thenReturn(new BigDecimal("412.500"));
         when(placed.getBigDecimal("top_load_capacity_kg_m2")).thenReturn(new BigDecimal("5000.000"));
         when(placed.getBigDecimal("support_ratio")).thenReturn(new BigDecimal("0.8125"));
@@ -397,7 +404,7 @@ class LoadPlanReadRepositoryTest {
         List<LoadPlanReadRepository.PlacementRow> placements = repository.findPlacements(List.of(5L));
 
         PlacementDetailResponse first = placements.get(0).placement();
-        assertThat(first.getReasonCodes()).containsExactly("ZONE_STOP_2", "HEAVY_LOW");
+        assertThat(first.getReasonCodes()).containsExactly("PINNED", "HEAVY_LOW");
         assertThat(first.getStackPressureKgM2()).isEqualByComparingTo("412.5");
         assertThat(first.getTopLoadCapacityKgM2()).isEqualByComparingTo("5000");
         assertThat(first.getSupportRatio()).isEqualByComparingTo("0.8125");
@@ -415,47 +422,174 @@ class LoadPlanReadRepositoryTest {
                 "pp.support_ratio", "pp.distance_to_door_cm");
     }
 
+    /** Dấu hàng của kiện đi ngay trong câu đọc chỗ xếp, không thêm bảng nào ngoài bốn bảng đã nối sẵn. */
+    @Test
+    void placementsCarryTheMarksOfTheirPackage() throws SQLException {
+        ResultSet byLevel = placementRow(3L, true, false, false, true, 0);
+        when(byLevel.getString("handling_class")).thenReturn("HAZARDOUS");
+        when(byLevel.getInt("fragility_level")).thenReturn(3);
+        when(byLevel.getBoolean("upright_only")).thenReturn(true);
+        ResultSet byType = placementRow(3L, true, false, false, true, 0);
+        when(byType.getString("handling_class")).thenReturn("STANDARD");
+        when(byType.getBoolean("is_fragile")).thenReturn(true);
+        ResultSet plain = placementRow(3L, true, false, false, true, 0);
+        when(plain.getString("handling_class")).thenReturn("STANDARD");
+        ResultSet withoutPackage = placementRow(null, false, false, false, false, 0);
+        rows(byLevel, byType, plain, withoutPackage);
+
+        List<LoadPlanReadRepository.PlacementRow> placements = repository.findPlacements(List.of(5L));
+
+        assertThat(placements).extracting(row -> row.placement().getHandlingClass())
+                .containsExactly("HAZARDOUS", "STANDARD", "STANDARD", null);
+        assertThat(placements).extracting(row -> row.placement().getFragile()).containsExactly(true, true, null, null);
+        assertThat(placements).extracting(row -> row.placement().getKeepUpright())
+                .containsExactly(true, null, null, null);
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).query(sql.capture(), anyMap(), any(RowMapper.class));
+        assertThat(sql.getValue()).contains("p.handling_class", "pt.is_fragile", "cpp.fragility_level");
+        assertThat(sql.getValue().split("LEFT JOIN", -1)).hasSize(5);
+    }
+
+    /** Dấu không có thì bỏ hẳn khoá: chuyến 1.000 kiện không chở theo hàng nghìn chữ "false". */
+    @Test
+    void marksThatDoNotApplyAreLeftOutOfTheJson() {
+        JsonMapper mapper = JsonMapper.builder().build();
+
+        JsonNode marked = mapper.readTree(mapper.writeValueAsString(PlacementDetailResponse.builder()
+                .handlingClass("FRAGILE").fragile(true).keepUpright(true).build()));
+        JsonNode plain = mapper.readTree(mapper.writeValueAsString(PlacementDetailResponse.builder()
+                .handlingClass("STANDARD").build()));
+        JsonNode undeclared = mapper.readTree(mapper.writeValueAsString(PlacementDetailResponse.builder().build()));
+
+        assertThat(marked.get("handlingClass").asString()).isEqualTo("FRAGILE");
+        assertThat(marked.get("fragile").asBoolean()).isTrue();
+        assertThat(marked.get("keepUpright").asBoolean()).isTrue();
+        assertThat(plain.get("handlingClass").asString()).isEqualTo("STANDARD");
+        assertThat(fieldNames(plain)).doesNotContain("fragile", "keepUpright");
+        assertThat(fieldNames(undeclared)).doesNotContain("handlingClass", "fragile", "keepUpright");
+    }
+
     /** Web đọc đúng các tên này: đổi tên là vỡ hợp đồng. */
     @Test
-    void scoreAndReasonFieldsKeepTheirJsonNames() {
+    void indicatorAndReasonFieldsKeepTheirJsonNames() {
         JsonMapper mapper = JsonMapper.builder().build();
+        PlanIndicatorsJson.Indicators read = PlanIndicatorsJson.indicators(PlanIndicatorsJsonTest.R3);
         PlacementDetailResponse placement = PlacementDetailResponse.builder()
+                .stopId(70L).stopName("Kho Biên Hoà").stopSequence(1)
                 .reasonCodes(List.of("PINNED")).stackPressureKgM2(BigDecimal.ZERO).supportRatio(BigDecimal.ONE)
                 .build();
         LoadPlanDetailResponse plan = LoadPlanDetailResponse.builder()
-                .candidateProfile("C").duplicateOf("A")
-                .planScore(new PlanScoreResponse("C", "Ít dỡ", false, 50.0, 0.4, 0.9, 1.0, 0.5,
-                        List.of(new PlanScoreComponentResponse("S2", "Dỡ-xếp lại", 1.0, 0.1, -10.0, true))))
+                .planType(read.planType()).complete(read.complete()).planMetrics(read.planMetrics()).unfit(read.unfit())
                 .placements(List.of(placement))
                 .build();
 
         JsonNode json = mapper.readTree(mapper.writeValueAsString(plan));
 
-        assertThat(json.get("candidateProfile").asString()).isEqualTo("C");
-        assertThat(json.get("duplicateOf").asString()).isEqualTo("A");
-        JsonNode score = json.get("planScore");
-        assertThat(fieldNames(score)).containsExactlyInAnyOrder("profile", "profileName", "assumedWeights", "j", "uVol",
-                "uN", "wVol", "wN", "components", "bestLabel", "bestJ");
-        // Phương án là cách tốt nhất của chính hồ sơ: hai trường của phương án thay thế vẫn gửi, giá trị null.
-        assertThat(score.get("bestLabel").isNull()).isTrue();
-        assertThat(score.get("bestJ").isNull()).isTrue();
-        assertThat(score.get("uVol").asDouble()).isEqualTo(0.4);
-        assertThat(score.get("wN").asDouble()).isEqualTo(0.5);
-        assertThat(fieldNames(score.get("components").get(0)))
-                .containsExactlyInAnyOrder("code", "name", "value", "weight", "contribution", "computed");
+        assertThat(json.get("planType").asString()).isEqualTo("GOM_DIEM_GIAO");
+        assertThat(json.get("complete").asBoolean()).isFalse();
+        JsonNode metrics = json.get("planMetrics");
+        assertThat(fieldNames(metrics)).containsExactlyInAnyOrder("usedLengthCm", "usedLengthRatio", "volumeFill",
+                "weightFill", "packedCount", "totalCount", "stopOverlapCm", "weightHeightKgcm", "minSupportRatio",
+                "stops", "packageTypes", "restraint", "reference");
+        assertThat(fieldNames(metrics.get("stops").get(0))).containsExactlyInAnyOrder("stopId", "stopName",
+                "stopSequence", "packageCount", "volumeCm3", "weightKg", "startXCm", "endXCm", "farthestFromDoorCm",
+                "unloadOrder");
+        assertThat(metrics.get("stops").get(0).get("unloadOrder").get(0).isNumber()).isTrue();
+        assertThat(metrics.get("stops").get(1).get("unloadOrder").isNull()).isTrue();
+        assertThat(fieldNames(metrics.get("packageTypes").get(0))).containsExactlyInAnyOrder("packageTypeId",
+                "packageTypeName", "packageCount", "onFloorCount", "upperCount", "maxTopLoadKg", "topLoadLimitKg",
+                "maxLoadRatio", "minSupportRatio");
+        // Không giới hạn tải trên: gửi null, không phải 0.
+        assertThat(metrics.get("packageTypes").get(1).get("topLoadLimitKg").isNull()).isTrue();
+        assertThat(fieldNames(metrics.get("restraint"))).containsExactlyInAnyOrder("looseCount", "tipCount",
+                "slideCount", "packages", "brakingG", "corneringG", "friction", "maxGapCm", "frictionAssumed");
+        assertThat(fieldNames(metrics.get("restraint").get("packages").get(0)))
+                .containsExactlyInAnyOrder("packageId", "tipsWhen", "slidesWhen");
+        assertThat(fieldNames(metrics.get("reference"))).containsExactlyInAnyOrder("cogXCm", "cogYCm", "cogZCm",
+                "frontAxleKg", "rearAxleKg");
+        assertThat(fieldNames(json.get("unfit"))).containsExactlyInAnyOrder("kind", "reasons", "unplacedPackageIds");
+        assertThat(fieldNames(json.get("unfit").get("reasons").get(0)))
+                .containsExactlyInAnyOrder("code", "packageIds");
         JsonNode first = json.get("placements").get(0);
         assertThat(first.get("reasonCodes").get(0).asString()).isEqualTo("PINNED");
-        assertThat(fieldNames(first)).contains("reasonCodes", "stackPressureKgM2", "topLoadCapacityKgM2",
-                "supportRatio", "distanceToDoorCm");
+        assertThat(fieldNames(first)).contains("stopId", "stopName", "stopSequence", "reasonCodes",
+                "stackPressureKgM2", "topLoadCapacityKgM2", "supportRatio", "distanceToDoorCm")
+                .doesNotContain("stopZoneId", "stopZoneName");
         // Trống thì vẫn gửi null, không bỏ trường.
         assertThat(first.get("topLoadCapacityKgM2").isNull()).isTrue();
         JsonNode empty = mapper.readTree(mapper.writeValueAsString(LoadPlanDetailResponse.builder().build()));
-        assertThat(empty.get("planScore").isNull()).isTrue();
-        assertThat(empty.get("candidateProfile").isNull()).isTrue();
-        assertThat(empty.get("duplicateOf").isNull()).isTrue();
+        for (String field : List.of("planType", "complete", "planMetrics", "unfit")) {
+            assertThat(empty.get(field).isNull()).as(field).isTrue();
+        }
+        assertThat(fieldNames(empty)).contains("planName", "objective", "candidateLabel")
+                .doesNotContain("planScore", "candidateProfile", "duplicateOf", "rehandlingCount", "stopZones");
     }
 
     private static List<String> fieldNames(JsonNode node) {
         return List.copyOf(node.propertyNames());
+    }
+    // ---- Review 3 giai đoạn 5, lớp 3: xe nhỏ hơn cũng chở hết hàng ------------------------------------------------------
+
+    private static final String SMALLER = "{\"code\": \"SMALLER_VEHICLE_FITS\", \"package_ids\": [], \"vehicle_id\": \"12\","
+            + " \"placed\": 30, \"total\": 30}";
+
+    /** Dòng job cho truy vấn trạng thái, dòng xe (hoặc không có) cho truy vấn tên xe nhỏ hơn. */
+    @SuppressWarnings("unchecked")
+    private void jobAndVehicle(ResultSet job, ResultSet vehicle) {
+        when(jdbc.query(anyString(), anyMap(), any(RowMapper.class))).thenAnswer(invocation -> {
+            String sql = invocation.getArgument(0);
+            RowMapper<Object> mapper = invocation.getArgument(2);
+            if (sql.contains("FROM vehicles v")) {
+                Map<String, Object> params = invocation.getArgument(1);
+                assertThat(params).containsEntry("jobId", 42L).containsEntry("vehicleId", 12L);
+                return vehicle == null ? List.of() : List.of(mapper.mapRow(vehicle, 0));
+            }
+            return List.of(mapper.mapRow(job, 0));
+        });
+    }
+
+    @Test
+    void smallerVehicleEntryIsItsOwnFieldAndNeverADataWarning() throws SQLException {
+        ResultSet job = mock(ResultSet.class);
+        when(job.getLong("id")).thenReturn(42L);
+        when(job.getString("data_warnings")).thenReturn(
+                "[{\"code\": \"PACKAGE_TYPE_MISSING\", \"package_ids\": [\"4\"]}, " + SMALLER + "]");
+        ResultSet vehicle = mock(ResultSet.class);
+        when(vehicle.getString("name")).thenReturn("Xe 2 tấn");
+        when(vehicle.getString("license_plate")).thenReturn("51C-012.34");
+        jobAndVehicle(job, vehicle);
+
+        assertThat(repository.findJobStatus(42L)).hasValueSatisfying(status -> {
+            assertThat(status.getDataWarnings())
+                    .containsExactly(new DataWarningResponse("PACKAGE_TYPE_MISSING", List.of("4")));
+            assertThat(status.getSmallerVehicle()).isEqualTo(new fu.se184491.loadmaster_be.dto.response.optimization
+                    .SmallerVehicleResponse("12", "Xe 2 tấn", "51C-012.34", 30, 30));
+        });
+    }
+
+    @Test
+    void smallerVehicleOfAnotherCompanyOrDeletedIsDropped() throws SQLException {
+        ResultSet job = mock(ResultSet.class);
+        when(job.getLong("id")).thenReturn(42L);
+        when(job.getString("data_warnings")).thenReturn("[" + SMALLER + "]");
+        jobAndVehicle(job, null);
+
+        assertThat(repository.findJobStatus(42L)).hasValueSatisfying(status -> {
+            assertThat(status.getSmallerVehicle()).isNull();
+            assertThat(status.getDataWarnings()).isEmpty();
+        });
+    }
+
+    @Test
+    void smallerVehicleEntryParsing() {
+        assertThat(LoadPlanReadRepository.smallerVehicle(
+                "[{\"code\": \"SMALLER_VEHICLE_FITS\", \"vehicleId\": 7, \"placed\": 5, \"total\": 5}]"))
+                .isEqualTo(new fu.se184491.loadmaster_be.dto.response.optimization
+                        .SmallerVehicleResponse("7", null, null, 5, 5));
+        assertThat(LoadPlanReadRepository.smallerVehicle(
+                "[{\"code\": \"SMALLER_VEHICLE_FITS\", \"vehicle_id\": \"x1\"}]")).isNull();
+        assertThat(LoadPlanReadRepository.smallerVehicle("[{\"code\": \"PACKAGE_TYPE_MISSING\"}]")).isNull();
+        assertThat(LoadPlanReadRepository.smallerVehicle("{not json")).isNull();
+        assertThat(LoadPlanReadRepository.smallerVehicle(null)).isNull();
     }
 }

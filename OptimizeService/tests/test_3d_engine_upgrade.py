@@ -33,43 +33,13 @@ class Test3DEngineUpgrade(unittest.TestCase):
         self.vehicle = truck(600.0, 200.0, 200.0, 5000.0, axle_limit=3000.0)
         self.client = OptimizationClient()
 
-    def test_zone_aware_packing_order(self):
-        """
-        AC: Pack theo zone: stop cuối cùng xếp trước (sâu nhất, x thấp),
-        stop đầu tiên xếp sau (gần cửa, x cao).
-        Stop 1 (first delivery stop) vs Stop 2 (last delivery stop).
-        """
-        stops = [
-            StopData(id="stop-1", sequence=1),
-            StopData(id="stop-2", sequence=2),
-        ]
-        # Pkg for stop-1 (delivered first, so near door)
-        pkg_stop1 = PackageData(id="p-stop1", l=100.0, w=100.0, h=100.0, weight=100.0, stop_index=1, allowed_rotations=[0, 1])
-        # Pkg for stop-2 (delivered last, so deepest inside)
-        pkg_stop2 = PackageData(id="p-stop2", l=100.0, w=100.0, h=100.0, weight=100.0, stop_index=2, allowed_rotations=[0, 1])
-
-        problem = ProblemRequest(
-            vehicle=self.vehicle,
-            packages=[pkg_stop1, pkg_stop2],
-            stops=stops,
-        )
-
-        response = self.client.solve_in_process(problem)
-        self.assertEqual(len(response.placements), 2)
-
-        p_by_id = {str(p.package_id): p for p in response.placements}
-
-        # Stop 2 package should be placed deeper (smaller x) than Stop 1 package
-        self.assertLess(p_by_id["p-stop2"].x, p_by_id["p-stop1"].x)
-        # Stop zone IDs should be assigned
-        self.assertEqual(str(p_by_id["p-stop1"].stop_zone_id), "stop-1")
-        self.assertEqual(str(p_by_id["p-stop2"].stop_zone_id), "stop-2")
-
     def test_fragility_constraint_in_packing(self):
         """Fragile package must not have any package placed on top of it."""
         stops = [StopData(id="stop-1", sequence=1)]
         pkg_fragile = PackageData(id="fragile-1", l=100.0, w=100.0, h=60.0, weight=50.0, fragile=True, stop_index=1, allowed_rotations=[0, 1])
-        pkg_heavy = PackageData(id="heavy-1", l=100.0, w=100.0, h=40.0, weight=20.0, fragile=False, stop_index=1, allowed_rotations=[0, 1])
+        # Kiện này chỉ chịu 10 kg nên kiện dễ vỡ (50 kg) cũng không đặt lên nó được: chỉ còn cách đè lên hàng dễ vỡ.
+        pkg_heavy = PackageData(id="heavy-1", l=100.0, w=100.0, h=40.0, weight=20.0, fragile=False, stop_index=1,
+                                allowed_rotations=[0, 1], max_stack_weight_kg=10.0)
 
         # Restricted small vehicle where height is 1.0, length 1.0, width 1.0
         small_truck = truck(100.0, 100.0, 100.0, 1000.0)
@@ -88,7 +58,7 @@ class Test3DEngineUpgrade(unittest.TestCase):
         self.assertEqual(response.unplaced[0].reason, "CONSTRAINT_VIOLATED")
 
     def test_metrics_cog_axle_loads(self):
-        """Metrics should include COG (x, y, z), axle loads, and rehandling count."""
+        """Metrics should include COG (x, y, z) and axle loads."""
         stops = [StopData(id="stop-1", sequence=1)]
         pkg = PackageData(id="p1", l=200.0, w=200.0, h=100.0, weight=1000.0, stop_index=1, allowed_rotations=[0, 1])
 
@@ -105,7 +75,6 @@ class Test3DEngineUpgrade(unittest.TestCase):
         self.assertIsNotNone(m.cog_z)
         self.assertIsNotNone(m.front_axle_load)
         self.assertIsNotNone(m.rear_axle_load)
-        self.assertGreaterEqual(m.rehandling_count, 0)
         self.assertAlmostEqual(m.front_axle_load + m.rear_axle_load, 1000.0, places=1)
 
     def test_rotation_forbidden_in_packing(self):
@@ -126,10 +95,10 @@ class Test3DEngineUpgrade(unittest.TestCase):
         self.assertEqual(len(response.unplaced), 1)
         self.assertIn("ORIENTATION_NOT_ALLOWED", response.unplaced[0].violated_constraints)
 
-    def test_rehandling_count_when_zone_overflows(self):
-        """When a zone cannot fit all packages of a stop, packages spill over to available vehicle space and increment rehandling_count."""
-        # Thùng 500 cm; vùng chia theo thể tích, nhưng ba kiện thấp của điểm 2 không chồng được lên nhau
-        # (2 x 60 > 100 cm) nên cần nhiều sàn hơn vùng của chúng: một kiện nằm ngoài vùng.
+    def test_stop_takes_more_floor_than_its_volume_share(self):
+        """Điểm giao cần nhiều sàn hơn phần thể tích của nó vẫn xếp đủ, kiện mang mã điểm giao của mình."""
+        # Thùng 500 cm; ba kiện thấp của điểm 2 không chồng được lên nhau (2 x 60 > 100 cm) nên phải nằm sàn cả ba,
+        # cộng kiện của điểm 1 thì cần 550 cm: một kiện không còn chỗ.
         vehicle = truck(500.0, 100.0, 100.0, 5000.0)
         stops = [
             StopData(id="stop-1", sequence=1),
@@ -147,8 +116,9 @@ class Test3DEngineUpgrade(unittest.TestCase):
             stops=stops,
         )
         response = self.client.solve_in_process(problem)
-        # Check if rehandling occurred
-        self.assertGreater(response.metrics.rehandling_count, 0)
+        self.assertEqual(len(response.placements), 3)
+        for p in response.placements:
+            self.assertEqual(p.stop_id, "stop-1" if p.package_id == "s1-pkg" else "stop-2")
 
 
 if __name__ == "__main__":

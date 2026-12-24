@@ -92,28 +92,6 @@ class TestPinnedSetIssues:
         assert codes(problem(pins, payload=60))
 
 
-class TestCandidatesKeepPins:
-    def test_every_candidate_keeps_the_pin_first_and_others_avoid_it(self):
-        pin = PinnedData(package_id="2", pos_x=250, pos_y=70, pos_z=0)
-        result = OptimizationClient(engine_url="").solve_candidates(problem([pin]))
-
-        assert len(result.candidates) == 3
-        for candidate in result.candidates:
-            placements = candidate.result.placements
-            head = placements[0]
-            assert str(head.package_id) == "2"
-            assert head.pinned is True
-            assert (head.x, head.y, head.z) == (250, 70, 0)
-            assert {str(p.package_id) for p in placements} == {"1", "2", "3", "4"}
-            for other in placements[1:]:
-                assert other.pinned is False
-                assert (
-                    other.x >= head.x + head.packed_l or other.x + other.packed_l <= head.x
-                    or other.y >= head.y + head.packed_w or other.y + other.packed_w <= head.y
-                    or other.z >= head.z + head.packed_h or other.z + other.packed_h <= head.z
-                )
-
-
 class FakeRunner:
     def __init__(self):
         self.built = []

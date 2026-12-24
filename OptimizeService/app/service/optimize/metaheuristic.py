@@ -1,23 +1,23 @@
 """
-GA + SA của gói PRO (EP_DBLF_GA) — cũng chạy trong gói ULTIMATE.
+GA + SA cũ trên bộ dựng EP — Review 3 chỉ còn là đường dự phòng của gói PRO / ULTIMATE khi bộ dựng lmai không dùng
+được (review3_plans.advanced_layouts).
 
 Nhiễm sắc thể (Genome):
-  groups    thứ tự kiện TRONG từng vùng điểm giao (hoán vị riêng mỗi vùng; vùng vẫn xếp sâu trước,
+  groups    thứ tự kiện trong từng nhóm của bộ dựng (Review 3: một nhóm cho cả thùng;
             kiện ghim không nằm trong nhiễm sắc thể và luôn được đặt trước đúng chỗ cũ);
   orient    mỗi kiện một chỉ số hướng ưu tiên trong các hướng được phép (-1: không ưu tiên);
   strategy  cách chấm điểm chỗ đặt của bộ dựng (một LayoutStrategy).
 Giải mã bằng chính OptimizationClient.solve_in_process (EP + DBLF, đủ HC-01 → HC-12 và kiểm dỡ hàng),
 nên mọi cách xếp GA / SA tìm ra hợp lệ như cách xếp của EP.
 
-GA: quần thể nhỏ, chọn lọc giải đấu (k = 3), lai thứ tự OX theo từng vùng + lai đều cho hướng,
-đột biến đổi chỗ / đảo đoạn trong một vùng + đổi hướng ưu tiên, giữ cá thể tốt nhất (elitism).
+GA: quần thể nhỏ, chọn lọc giải đấu (k = 3), lai thứ tự OX theo từng nhóm + lai đều cho hướng,
+đột biến đổi chỗ / đảo đoạn trong một nhóm + đổi hướng ưu tiên, giữ cá thể tốt nhất (elitism).
 Quần thể đầu gồm các cách xếp EP đã chạy (không giải mã lại) và vài cá thể ngẫu nhiên.
-SA: bắt đầu từ cá thể tốt nhất của GA, láng giềng = đổi chỗ / dời một kiện trong vùng / đổi hướng
+SA: bắt đầu từ cá thể tốt nhất của GA, láng giềng = đổi chỗ / dời một kiện trong nhóm / đổi hướng
 ưu tiên, làm nguội theo cấp số nhân.
 
-Độ thích nghi (cùng chiều với ba mục tiêu A · B · C): thể tích xếp được là chính, rồi số kiện,
-ít dỡ-xếp lại, ít lệch tải trục. Mọi cá thể con đã giải mã được giữ lại; cuối cùng chọn bằng
-pick_candidates như các cách xếp khác, nên GA / SA có thể thắng bất kỳ mục tiêu nào.
+Độ thích nghi: khoá so sánh của Review 3 (review3_plans.search_key = r3_plan.compare_key). Mọi cá thể con đã giải mã
+được giữ lại; cuối cùng chọn các cách xếp khác nhau bằng review3_plans.unique_layouts.
 
 Bộ sinh số ngẫu nhiên lấy hạt giống từ bài toán (problem.seed, không có thì băm dữ liệu kiện):
 cùng đầu vào thì cùng dãy cá thể; số cá thể kịp giải mã phụ thuộc ngân sách thời gian.
@@ -35,13 +35,11 @@ from typing import Optional
 from app.constant.optimization.plan_algorithm import PlanAlgorithm
 from app.dto.optimization.engine.engine_response import EngineOptimizationResponse
 from app.dto.optimization.engine.problem_request import ProblemRequest
-from app.service.optimize import plan_score
 from app.service.optimize import job_progress
+from app.service.optimize import review3_plans
 from app.service.optimize.candidate_plans import (
     LayoutStrategy,
-    axle_imbalance,
     layout_strategies_for,
-    pick_candidates,
 )
 
 logger = logging.getLogger(__name__)
@@ -97,31 +95,19 @@ def problem_seed(problem: ProblemRequest) -> int:
     return zlib.crc32("|".join(parts).encode("utf-8"))
 
 
-def fitness(result: EngineOptimizationResponse, vehicle, total_packages: int) -> float:
-    """Điểm vô hướng: 100 × tỉ lệ thể tích + 2 × tỉ lệ kiện xếp được − tỉ lệ dỡ-xếp lại − độ lệch tải trục."""
-    metrics = result.metrics
-    n = max(total_packages, 1)
-    packed = len(result.placements or [])
-    volume = float(metrics.volume_utilization or 0.0) if metrics else 0.0
-    rehandling = int(metrics.rehandling_count or 0) if metrics else 0
-    imbalance = axle_imbalance(result, vehicle) if packed else None
-    return 100.0 * volume + 2.0 * packed / n - rehandling / n - (imbalance or 0.0)
-
-
 class _Search:
     """Bộ giải mã có bộ nhớ đệm và ngân sách chung cho GA rồi SA."""
 
     def __init__(self, client, problem: ProblemRequest, seed: int, decode_estimate: float):
         self.client = client
         self.problem = problem
-        self.profile = plan_score.resolve_profile(problem.plan_profile) if plan_score.enabled() else None
         self.rng = random.Random(seed)
         self.decode_estimate = decode_estimate
         self.deadline: Optional[float] = None  # hết ngân sách GA + SA: lần giải mã đang chạy cũng dừng (cờ hạn chung)
         self.cache: dict[tuple, EngineOptimizationResponse] = {}
         self.total = len(problem.packages)
         pinned = {str(p.package_id) for p in problem.pinned or []}
-        stops_dict, _, _ = client._stop_groups(problem)
+        stops_dict, _ = client._stop_groups(problem)
         self.groups: dict[str, list] = {}
         for stop_id, pkgs in stops_dict.items():
             free = [p for p in pkgs if str(p.id) not in pinned]
@@ -145,7 +131,6 @@ class _Search:
             strategy=genome.strategy,
             order=genome.order(),
             orientation_pref=genome.orient,
-            use_lumo_scorer=False,
             quiet=True,
             job_deadline=self.deadline,
         )
@@ -155,12 +140,10 @@ class _Search:
         self.cache[key] = result
         return result, True
 
-    def score(self, result: EngineOptimizationResponse) -> float:
-        if plan_score.enabled():
-            # M6: J theo hồ sơ của lần chạy; phương án rỗng (vi phạm ràng buộc cứng) không có J → dưới mọi J.
-            rehandling = result.metrics.rehandling_count if result.metrics else None
-            return plan_score.selection_scalar(self.problem, result.placements, self.profile, rehandling)
-        return fitness(result, self.problem.vehicle, self.total)
+    def score(self, result: EngineOptimizationResponse):
+        # Review 3 (mục 9): khoá so sánh của r3_plan (R3Key: so sánh = compare_key, hiệu = chênh năng lượng cho chấp
+        # nhận Metropolis); phương án rỗng = NO_KEY.
+        return review3_plans.search_key(self.problem, result.placements)
 
     # ------------------------------------------------------------------ cá thể
     def seed_genome(self, strategy: str) -> Genome:
@@ -241,15 +224,12 @@ def _order_crossover(a: list[str], b: list[str], rng: random.Random) -> list[str
     return rest[:i] + middle + rest[i:]
 
 
-def _unique_picks(results: list[EngineOptimizationResponse], vehicle, code: str) -> list[EngineOptimizationResponse]:
-    """Cách xếp tốt nhất theo từng mục tiêu A · B · C trong số đã tìm, mỗi cách một lần, gắn mã thuật toán."""
+def _unique_picks(results: list[EngineOptimizationResponse], code: str,
+                  problem: ProblemRequest) -> list[EngineOptimizationResponse]:
+    """Các cách xếp khác nhau trong số đã tìm (review3_plans.unique_layouts), gắn mã thuật toán."""
     if not results:
         return []
-    picked: list[EngineOptimizationResponse] = []
-    for candidate in pick_candidates(results, vehicle):
-        if not any(candidate.result is p for p in picked):
-            picked.append(candidate.result)
-    return [r.model_copy(update={"algorithm_name": code}) for r in picked]
+    return [r.model_copy(update={"algorithm_name": code}) for r in review3_plans.unique_layouts(problem, results)]
 
 
 def run_ga_sa(
@@ -326,7 +306,7 @@ def run_ga_sa(
     out.evaluations[PlanAlgorithm.GA.value] = used
     if used:
         out.tried.append(PlanAlgorithm.GA.value)
-        out.layouts += _unique_picks(offspring, problem.vehicle, PlanAlgorithm.GA.value)
+        out.layouts += _unique_picks(offspring, PlanAlgorithm.GA.value, problem)
 
     # ---------------------------------------------------------------- SA
     if run_sa and population:
@@ -353,7 +333,7 @@ def run_ga_sa(
         out.evaluations[PlanAlgorithm.SA.value] = sa_used
         if sa_used:
             out.tried.append(PlanAlgorithm.SA.value)
-            out.layouts += _unique_picks(sa_results, problem.vehicle, PlanAlgorithm.SA.value)
+            out.layouts += _unique_picks(sa_results, PlanAlgorithm.SA.value, problem)
 
     logger.info(
         "GA/SA: %d generation(s), evaluations=%s, %.2fs, decode≈%.2fs",

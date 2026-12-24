@@ -6,7 +6,7 @@ LoadMaster giúp doanh nghiệp vận tải lập chuyến hàng, tối ưu các
 
 ## Một chuyến hàng đi qua năm chặng
 
-1. Lập chuyến và chọn phương án — điều phối viên: lập chuyến, đưa yêu cầu giao vào chuyến, tối ưu tuyến, chạy tối ưu xếp hàng, so sánh ba phương án rồi duyệt một phương án.
+1. Lập chuyến và chọn phương án — điều phối viên: lập chuyến, đưa yêu cầu giao vào chuyến, tối ưu tuyến, chạy tối ưu xếp hàng, so sánh các phương án rồi duyệt một phương án.
 2. Soạn và xếp ở kho — nhân viên kho: soạn đủ kiện của chuyến rồi xếp lên xe theo thứ tự của phương án đã duyệt, đối chiếu từng kiện.
 3. Trên đường — điều phối viên: theo dõi vị trí xe, giờ đến dự kiến và cảnh báo nguy cơ trễ hạn ở màn Giám sát, xử lý sự cố trên đường.
 4. Tại điểm giao — tài xế: báo đã đến, dỡ và đối chiếu từng kiện, báo sự cố nếu có, rồi hoàn tất điểm giao.
@@ -33,7 +33,7 @@ Nhân viên kho dùng trên máy tính bảng, tài xế dùng trên điện tho
 ## Gói cước và credit
 
 Mỗi gói tính theo tháng và kèm credit để chạy tối ưu xếp hàng 3D. Có ba hạng gói: Basic, Pro, Ultimate. Giá, số credit của từng gói và số credit một lần chạy luôn đọc từ công cụ bảng giá; không có công cụ thì nói người dùng xem Bảng giá.
-- "Chạy lại giữ ghim" (chạy lại tối ưu mà giữ nguyên các kiện đã ghim) là một lần tối ưu xếp hàng như mọi lần khác: vẫn ra ba phương án và tốn đúng số credit của một lần tối ưu. Không có giá riêng cho chạy lại.
+- "Chạy lại giữ ghim" (chạy lại tối ưu mà giữ nguyên các kiện đã ghim) là một lần tối ưu xếp hàng như mọi lần khác: vẫn ra các phương án để so sánh và tốn đúng số credit của một lần tối ưu. Không có giá riêng cho chạy lại.
 - Tối ưu thứ tự điểm giao (tối ưu tuyến) không tốn credit.
 - Credit còn thừa cuối kỳ không cộng dồn sang kỳ sau: mỗi kỳ mới số dư đặt lại theo credit tháng của gói.
 - Quản trị công ty nạp thêm credit và gia hạn gói ở mục "Gói và credit".
@@ -53,11 +53,11 @@ Nhân viên kho nhập kiện từ file Excel theo mẫu hoặc thêm từng ki�
 
 ## Phương án xếp hàng 3D
 
-Mỗi lần chạy tối ưu cho ra ba phương án để so sánh: A — tối đa thể tích, B — cân bằng tải trục, C — ít dỡ-xếp lại. Hệ thống tự chọn thuật toán theo hạng gói; người dùng không chọn thuật toán. Điều phối viên xoay xem từng kiện trong thùng xe, tô theo màu điểm giao, chỉnh tay rồi duyệt. Thùng xe chia vùng theo điểm giao: điểm giao trước nằm gần cửa sau. Kiện nằm ngoài vùng của điểm giao mình tính là một lần dỡ-xếp lại. Sửa xe hay kiện sau khi tối ưu làm phương án lỗi thời, phải tối ưu lại rồi duyệt.
+Mỗi lần chạy tối ưu cho ra một đến ba phương án để so sánh, đánh chữ A, B, C theo thứ tự: Gọn nhất (chiếm ít chiều dài thùng nhất, là phương án mặc định), Gom theo điểm giao (hàng của mỗi điểm giao nằm gọn một chỗ), Vững nhất (hàng nặng nằm thấp). Hai cách xếp trùng nhau thì chỉ hiện một, nên có lần chỉ có A, hoặc A và B. Hệ thống tự chọn thuật toán theo hạng gói; người dùng không chọn thuật toán. Điều phối viên xoay xem từng kiện trong thùng xe, tô theo màu điểm giao, chỉnh tay rồi duyệt. Phương án còn kiện chưa xếp vẫn hiện để xem nhưng không duyệt được. Kiện dễ đổ hay dễ trượt khi phanh, vào cua được nêu ra để chằng buộc; đó là cảnh báo theo hệ số ma sát giả định, không chặn duyệt. Sửa xe hay kiện sau khi tối ưu làm phương án lỗi thời, phải tối ưu lại rồi duyệt.
 
 ## Tải trục
 
-LoadMaster ước lượng tải trục trước và sau của phương án và báo rõ khi vượt giới hạn, khi xe đã khai vị trí và giới hạn của các trục. Xe chưa khai trục thì không có số tải trục. Phương án vượt tải trục không duyệt được.
+LoadMaster ước lượng tải trục trước và sau của phương án và báo rõ khi vượt giới hạn, khi xe đã khai vị trí và giới hạn của các trục. Xe chưa khai trục thì không có số tải trục. Số tải trục chỉ để tham khảo, không chặn duyệt.
 
 ## Việc của nhân viên kho
 
@@ -99,5 +99,4 @@ Người dùng của công ty mở mục "Yêu cầu hỗ trợ" trong menu tài
 - Yêu cầu giao: hàng cần giao tới một địa chỉ trước một hạn, gồm các kiện; điều phối viên đưa yêu cầu vào chuyến.
 - Kho kiện: nơi giữ mọi kiện đã nhập của công ty, trước khi kiện vào chuyến.
 - Phương án: một cách xếp kiện vào thùng xe; phương án đã duyệt là bản kho và tài xế làm theo.
-- Dỡ-xếp lại: phải dời kiện khác để lấy được kiện cần giao.
 - Credit: đơn vị tính cho một lần chạy tối ưu xếp hàng 3D.

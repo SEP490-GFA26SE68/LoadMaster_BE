@@ -48,9 +48,17 @@ public class RequirementExcelService {
 
     /**
      * Mẫu tạo yêu cầu giao (cùng file kho dùng để nhập kiện). Hội đồng bỏ mức dễ vỡ, xếp chồng,
-     * tải trên, số tầng, tỷ lệ đỡ đáy, bắt buộc xếp và sức chịu nén mặt trên — không còn trên mẫu.
+     * tải trên, số tầng, tỷ lệ đỡ đáy, bắt buộc xếp và sức chịu nén mặt trên; Review 3 bỏ thêm độ ưu tiên
+     * và nhóm kiện — không còn trên mẫu.
      */
     static final String[] HEADERS = {
+            "Mã kiện khách", "Tên kiện", "Dài (cm)", "Rộng (cm)", "Cao (cm)",
+            "Khối lượng (kg)", "Số lượng", "Tên điểm giao", "Địa chỉ điểm giao",
+            "Hướng đặt", "Giữ thẳng đứng", "Loại hàng", "Mã loại kiện", "Ghi chú"
+    };
+
+    /** Mẫu trước Review 3 (thêm "Độ ưu tiên", "Nhóm"): file đã điền vẫn nhận, hai cột đó bị bỏ qua. */
+    static final String[] LEGACY_HEADERS = {
             "Mã kiện khách", "Tên kiện", "Dài (cm)", "Rộng (cm)", "Cao (cm)",
             "Khối lượng (kg)", "Số lượng", "Tên điểm giao", "Địa chỉ điểm giao",
             "Hướng đặt", "Giữ thẳng đứng", "Độ ưu tiên", "Nhóm", "Loại hàng", "Mã loại kiện", "Ghi chú"
@@ -242,14 +250,19 @@ public class RequirementExcelService {
     }
 
     private static void validateHeader(DataFormatter formatter, Row header) {
-        if (header == null) {
+        if (header == null
+                || !matches(formatter, header, HEADERS) && !matches(formatter, header, LEGACY_HEADERS)) {
             throw new AppException(ErrorCode.INVALID_INPUT, TEMPLATE_ERROR);
         }
-        for (int i = 0; i < HEADERS.length; i++) {
-            if (!HEADERS[i].equals(cell(formatter, header, i))) {
-                throw new AppException(ErrorCode.INVALID_INPUT, TEMPLATE_ERROR);
+    }
+
+    private static boolean matches(DataFormatter formatter, Row header, String[] expected) {
+        for (int i = 0; i < expected.length; i++) {
+            if (!expected[i].equals(cell(formatter, header, i))) {
+                return false;
             }
         }
+        return true;
     }
 
     private static String cell(DataFormatter formatter, Row row, int col) {

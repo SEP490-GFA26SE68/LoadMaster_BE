@@ -56,7 +56,7 @@ class RequirementListPostgresTest {
  @EnableJpaRepositories(basePackages="fu.se184491.loadmaster_be.repository",
   includeFilters=@ComponentScan.Filter(type=FilterType.ASSIGNABLE_TYPE,classes={VehicleRepository.class,VehicleTypeRepository.class,TripRepository.class,DeliveryRequirementRepository.class,CargoPackageRepository.class,fu.se184491.loadmaster_be.repository.customer.CustomerRepository.class,fu.se184491.loadmaster_be.repository.account.UserRepository.class}),
   excludeFilters=@ComponentScan.Filter(type=FilterType.REGEX,pattern="^(?!.*\\.(VehicleRepository|VehicleTypeRepository|TripRepository|DeliveryRequirementRepository|CargoPackageRepository|CustomerRepository|UserRepository)$).*$"))
- @Import({fu.se184491.loadmaster_be.service.vehicle.VehicleDepartureEligibility.class,fu.se184491.loadmaster_be.service.vehicle.VehiclePresenceStore.class,fu.se184491.loadmaster_be.controller.trip.TripController.class,fu.se184491.loadmaster_be.service.trip.impl.TripServiceImpl.class,fu.se184491.loadmaster_be.controller.planning.DeliveryRequirementController.class,fu.se184491.loadmaster_be.service.planning.Impl.DeliveryRequirementServiceImpl.class,fu.se184491.loadmaster_be.repository.vehicle.VehicleListRepository.class,VehicleController.class,VehicleServiceImpl.class,fu.se184491.loadmaster_be.exception.GlobalExceptionHandler.class,TestJwtSupport.class,FlaggedUserEnforcementFilter.class})
+ @Import({fu.se184491.loadmaster_be.service.vehicle.VehicleDepartureEligibility.class,fu.se184491.loadmaster_be.service.vehicle.VehiclePresenceStore.class,fu.se184491.loadmaster_be.controller.trip.TripController.class,fu.se184491.loadmaster_be.service.trip.impl.TripServiceImpl.class,fu.se184491.loadmaster_be.service.trip.TripPackageResolver.class,fu.se184491.loadmaster_be.controller.planning.DeliveryRequirementController.class,fu.se184491.loadmaster_be.service.planning.Impl.DeliveryRequirementServiceImpl.class,fu.se184491.loadmaster_be.repository.vehicle.VehicleListRepository.class,VehicleController.class,VehicleServiceImpl.class,fu.se184491.loadmaster_be.exception.GlobalExceptionHandler.class,TestJwtSupport.class,FlaggedUserEnforcementFilter.class})
  static class Config {
   @Bean fu.se184491.loadmaster_be.service.planning.RequirementPackageResolver packageResolver(fu.se184491.loadmaster_be.repository.cargo.CargoPackageRepository packages, fu.se184491.loadmaster_be.repository.planning.DeliveryRequirementRepository requirements){ return new fu.se184491.loadmaster_be.service.planning.RequirementPackageResolver(packages,requirements); }
   @Bean com.fasterxml.jackson.databind.ObjectMapper legacyObjectMapper(){ return new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules(); }
@@ -92,7 +92,7 @@ class RequirementListPostgresTest {
   @Bean fu.se184491.loadmaster_be.service.planning.RequirementCargoPriority cargoPriority(){return mock(fu.se184491.loadmaster_be.service.planning.RequirementCargoPriority.class);}
   @Bean fu.se184491.loadmaster_be.service.trip.TripLifecycleService lifecycle(){return mock(fu.se184491.loadmaster_be.service.trip.TripLifecycleService.class);}
   @Bean fu.se184491.loadmaster_be.service.trip.TripVehicleChoiceService choices(){return mock(fu.se184491.loadmaster_be.service.trip.TripVehicleChoiceService.class);}
-  @Bean fu.se184491.loadmaster_be.service.trip.TripVehicleSuggestionService vehicleSuggestions(){return mock(fu.se184491.loadmaster_be.service.trip.TripVehicleSuggestionService.class);}
+  @Bean fu.se184491.loadmaster_be.service.trip.VehicleSuggestionService vehicleSuggestions(){return mock(fu.se184491.loadmaster_be.service.trip.VehicleSuggestionService.class);}
   @Bean fu.se184491.loadmaster_be.service.planning.RequirementExcelService requirementExcel(){return mock(fu.se184491.loadmaster_be.service.planning.RequirementExcelService.class);}
   @Bean fu.se184491.loadmaster_be.repository.planning.DeliveryRequirementFileRepository requirementFiles(){return mock(fu.se184491.loadmaster_be.repository.planning.DeliveryRequirementFileRepository.class);}
   @Bean CurrentUserService principal(){
@@ -102,7 +102,7 @@ class RequirementListPostgresTest {
     if (token.getToken().getSubject().equals("no-company")) return User.builder().status(UserStatus.ACTIVE).build();
     var company=new fu.se184491.loadmaster_be.entity.company.Company();
     company.setId(token.getToken().getSubject().equals("company-b")?2L:1L);
-    return User.builder().id(8L).company(company).status(UserStatus.ACTIVE).build();
+    return User.builder().id(8L).company(company).region(fu.se184491.loadmaster_be.support.RegionFixture.REGION).status(UserStatus.ACTIVE).build();
    });
    when(p.getCurrentCompanyId()).thenAnswer(a->{
     var token=(JwtAuthenticationToken)SecurityContextHolder.getContext().getAuthentication();
@@ -133,6 +133,7 @@ class RequirementListPostgresTest {
   sql.update("INSERT INTO delivery_requirements(id,company_id,customer_id,destination,deadline,priority,status,created_at) VALUES(111,2,2,'Foreign','2026-11-12T08:00:00','HIGH','PENDING',localtimestamp)");
   sql.update("INSERT INTO packages(id,company_id,package_code,qr_token,handling_class,is_pinned,status,dropped_requirement_id) VALUES(1,1,'FIX-1','one','STANDARD',false,'PENDING',109),(2,1,'FIX-2','two','STANDARD',false,'RETURNED',null)");
   sql.update("INSERT INTO delivery_requirement_packages(delivery_requirement_id,package_id) VALUES(110,2)");
+  fu.se184491.loadmaster_be.support.RegionFixture.assignMissing(sql);
  }
  @AfterAll static void stop(){if(ctx!=null)ctx.close();if(pg!=null)pg.stop();}
  static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder req(String params)throws Exception{
@@ -201,7 +202,11 @@ class RequirementListPostgresTest {
     .andExpect(status().isForbidden());
    http.perform(post("/api/delivery-requirements").header("Authorization","Bearer "+TestJwtSupport.userToken("company-a","DISPATCHER")).contentType("application/json").content(body.replace("\"customerId\":1","\"customerId\":2")))
     .andExpect(status().isBadRequest());
-  } finally { sql.update("DELETE FROM delivery_requirements WHERE destination='Fixture create'"); }
+  } finally {
+   // Yêu cầu giao tạo qua API nay có dòng điểm đến riêng (V74). Schema của test do Hibernate dựng nên khoá ngoại không có ON DELETE CASCADE như migration: xoá dòng con trước.
+   sql.update("DELETE FROM delivery_requirement_destinations WHERE delivery_requirement_id IN (SELECT id FROM delivery_requirements WHERE destination='Fixture create')");
+   sql.update("DELETE FROM delivery_requirements WHERE destination='Fixture create'");
+  }
  }
  @ParameterizedTest @ValueSource(strings={"no-such-customer","%","_"})
  void nonexistentOrLiteralWildcardDoesNotReturnUnrelatedRows(String term)throws Exception{
