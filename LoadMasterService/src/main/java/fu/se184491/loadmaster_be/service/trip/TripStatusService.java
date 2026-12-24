@@ -30,7 +30,7 @@ import java.util.Map;
  * Nơi duy nhất đổi {@link Trip#getStatus()}.
  *
  * <pre>
- * DRAFT      → PLANNED     đã tối ưu tuyến (route_plan có dữ liệu)
+ * DRAFT      → PLANNED     đã chốt thứ tự điểm giao (duyệt một phương án tuyến, hoặc chốt thứ tự đang có); không đòi có tuyến
  * PLANNED    → DRAFT       điểm giao / kho xuất phát / giờ xuất phát đổi: tuyến cũ không còn đúng
  * PLANNED    → LOADING     kho đã mở phiên xếp (loading execution IN_PROGRESS)
  * LOADING    → IN_TRANSIT  kho đã xếp xong (loading execution COMPLETED), tài xế xuất phát
@@ -137,15 +137,21 @@ public class TripStatusService {
      */
     @Transactional
     public void invalidateRoute(Trip trip, Long userId) {
-        trip.setRoutePlan(null);
-        routePlanRepository.deactivateAllByTripId(trip.getId());
-        for (DeliveryStop stop : deliveryStopRepository.findByTripIdOrderByStopSequenceAsc(trip.getId())) {
-            stop.setPlannedArrival(null);
-        }
+        clearRoute(trip);
         if (trip.getStatus() == TripStatus.PLANNED) {
             transitionTo(trip.getId(), TripStatus.DRAFT, userId);
         } else {
             tripRepository.save(trip);
+        }
+    }
+
+    /** Bỏ tuyến của chuyến, không đổi trạng thái: JSON trên chuyến, bản tuyến đang dùng và giờ đến dự kiến của điểm. */
+    @Transactional
+    public void clearRoute(Trip trip) {
+        trip.setRoutePlan(null);
+        routePlanRepository.deactivateAllByTripId(trip.getId());
+        for (DeliveryStop stop : deliveryStopRepository.findByTripIdOrderByStopSequenceAsc(trip.getId())) {
+            stop.setPlannedArrival(null);
         }
     }
 
@@ -157,7 +163,7 @@ public class TripStatusService {
     private boolean isValidTransition(Trip trip, TripStatus currentStatus, TripStatus newStatus) {
         Long tripId = trip.getId();
         if (currentStatus == TripStatus.DRAFT && newStatus == TripStatus.PLANNED) {
-            return trip.getRoutePlan() != null && !trip.getRoutePlan().isEmpty();
+            return deliveryStopRepository.countByTripId(tripId) > 0;
         }
         if (currentStatus == TripStatus.PLANNED && newStatus == TripStatus.DRAFT) {
             return true;
