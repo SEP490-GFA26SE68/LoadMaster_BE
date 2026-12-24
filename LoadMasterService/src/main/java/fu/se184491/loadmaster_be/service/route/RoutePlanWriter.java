@@ -65,6 +65,19 @@ public class RoutePlanWriter {
         return persistPlan(trip, totalDistanceMeters, totalDurationSeconds, legs, true, null);
     }
 
+    /** Tuyến theo thứ tự điều phối viên tự chốt: có hiệu lực ngay, giữ nội dung tuyến như bản ứng viên nhưng không mang nhãn A·B·C. */
+    @Transactional
+    public RoutePlan persistNewActivePlan(
+            Trip trip,
+            Integer totalDistanceMeters,
+            Integer totalDurationSeconds,
+            List<LegDraft> legs,
+            Map<String, Object> proposalJson
+    ) {
+        return persistPlan(trip, totalDistanceMeters, totalDurationSeconds, legs, true,
+                new CandidateMeta(null, null, null, proposalJson));
+    }
+
     @Transactional
     public RoutePlan persistCandidate(
             Trip trip,
