@@ -38,6 +38,24 @@ class ConfirmStopOrderPostgresTest extends StopOrderPostgresTestBase {
 
     // ---------- chốt được ----------
 
+    /** Lượt ghi tuyến hỏng sau khi thứ tự đã lưu: lệnh đã có hiệu lực nên không được trả lỗi. */
+    @Test
+    void aRouteThatCannotBeSavedDoesNotFailTheConfirmation() throws Exception {
+        Fixture fixture = draftTrip(3);
+        // PostgreSQL không nhận ký tự NUL trong cột chữ: câu ghi chặng đường lỗi thật.
+        when(goongMapsClient.getDirections(any(), any(), anyBoolean()))
+                .thenReturn(directions(route(LEG_METERS, LEG_SECONDS, "a\u0000b")));
+
+        confirm(fixture, fixture.order(3, 1, 2)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("PLANNED"))
+                .andExpect(jsonPath("$.data.orderChanged").value(true))
+                .andExpect(jsonPath("$.data.routeAvailable").value(false))
+                .andExpect(jsonPath("$.data.warnings", contains("ROUTE_SERVICE_UNAVAILABLE")));
+
+        assertThat(savedOrder(fixture)).isEqualTo(fixture.order(3, 1, 2));
+        assertThat(activeRoutes(fixture)).isZero();
+    }
+
     @Test
     @DisplayName("Chuyến nháp ba điểm, chốt thứ tự 3, 1, 2: lưu đúng thứ tự, sang Đã lập kế hoạch, có tuyến và giờ đến")
     void draftTripWithNewOrderIsSavedPlannedAndRouted() throws Exception {

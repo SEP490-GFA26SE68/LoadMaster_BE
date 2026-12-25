@@ -113,7 +113,7 @@ public class StopOrderConfirmationService {
         }
         releaseConnection();
         RouteOptimizationResult route = askMap(settled);
-        Map<Long, LocalDateTime> arrivals = route == null ? null : transaction.execute(status -> attach(settled, route));
+        Map<Long, LocalDateTime> arrivals = route == null ? null : saveRoute(settled, route);
         return response(settled, arrivals, arrivals == null ? List.of(ROUTE_SERVICE_UNAVAILABLE) : List.of());
     }
 
@@ -206,6 +206,17 @@ public class StopOrderConfirmationService {
             Thread.currentThread().interrupt();
         }
         return null;
+    }
+
+    /** Ghi tuyến là bước phụ: thứ tự đã lưu xong từ trước, nên ghi hỏng thì chuyến chỉ chưa có tuyến. */
+    private Map<Long, LocalDateTime> saveRoute(Settled settled, RouteOptimizationResult route) {
+        try {
+            return transaction.execute(status -> attach(settled, route));
+        } catch (RuntimeException exception) {
+            log.warn("Chốt thứ tự chuyến {}: không ghi được tuyến ({})",
+                    settled.tripId(), exception.getClass().getSimpleName());
+            return null;
+        }
     }
 
     /**
