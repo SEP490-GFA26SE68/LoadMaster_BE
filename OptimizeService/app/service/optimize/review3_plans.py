@@ -42,7 +42,6 @@ from app.dto.optimization.engine.engine_response import (
     R3UnfitReasonData,
 )
 from app.ml.lmai import r3_plan
-from app.service.optimize import review3_core
 
 logger = logging.getLogger(__name__)
 
@@ -294,10 +293,8 @@ def run_chain(problem, client, built, deadline: float, algo: str, max_evals: Opt
 
     `built`: LmaiBuild của M9. `deadline`: mốc của các bước tối ưu thêm (`optimization_client.lmai_target` trừ lề).
     Chuỗi dừng ở min(bây giờ + `chain_seconds`, `deadline` − phần giữ cho bước kiểm − `chain_improve_sec`) hoặc sau
-    `max_evals` lượt (test: tất định); sau đó phương án tốt nhất của chuỗi qua bước dồn nén / xếp nốt. Trả MetaResult: các phương án bộ giữ còn giữ (chưa từng kiểm ở M9) đã qua luật của service.
-
-    `new_core` (cờ PACKING_LOI_MOI): lõi xếp mới (`review3_core`) tìm thay chuỗi `algo` trong cùng phần giờ; nó không
-    chạy được thì chuỗi `algo` chạy như thường."""
+    `max_evals` lượt (test: tất định); sau đó phương án tốt nhất của chuỗi qua bước dồn nén / xếp nốt. Trả MetaResult: các phương án bộ giữ còn giữ (chưa từng kiểm ở M9) đã qua luật của service."""
+    from app.service.optimize import review3_core
     from app.service.optimize.lmai_builder import _to_placements, signature
     from app.service.optimize.metaheuristic import MetaResult
     from app.service.optimize.run_seed import chain_seed
@@ -325,9 +322,10 @@ def run_chain(problem, client, built, deadline: float, algo: str, max_evals: Opt
         r3_plan.pool_add_result(pool, res)
     seed = chain_seed(lm.seed, 0)
     t0 = time.monotonic()
+    # `new_core` (cờ PACKING_LOI_MOI): lõi xếp mới tìm thay chuỗi `algo` trong cùng phần giờ; không chạy được thì trả None.
     found = review3_core.search(lm, built, pool, chain_end, seed, max_evals) if new_core else None
     if new_core and found is None and max_evals is None:
-        # Lõi mới không chạy được: chuỗi cũ nhận lại đủ phần giờ của mình, vẫn không quá hạn của job.
+        # Chuỗi `algo` chạy thay, nhận lại đủ phần giờ của mình, vẫn không quá hạn của job.
         chain_end = min(deadline - reserve - improve_sec, time.monotonic() + chain_seconds(algo, len(lm.packages)))
     if found is not None:
         best, st = found
