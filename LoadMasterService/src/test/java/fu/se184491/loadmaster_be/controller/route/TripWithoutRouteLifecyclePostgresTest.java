@@ -6,11 +6,9 @@ import fu.se184491.loadmaster_be.constant.monitoring.DeadlineStatus;
 import fu.se184491.loadmaster_be.constant.trip.DeliveryStopStatus;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.entity.cargo.CargoPackage;
-import fu.se184491.loadmaster_be.entity.company.Company;
 import fu.se184491.loadmaster_be.entity.optimization.LoadPlan;
 import fu.se184491.loadmaster_be.entity.optimization.OptimizationJob;
 import fu.se184491.loadmaster_be.entity.optimization.PackagePlacement;
-import fu.se184491.loadmaster_be.entity.planning.DeliveryRequirement;
 import fu.se184491.loadmaster_be.entity.trip.DeliveryStop;
 import fu.se184491.loadmaster_be.exception.ServiceUnavailableException;
 import fu.se184491.loadmaster_be.repository.monitoring.EtaRiskAlertRepository;
@@ -219,18 +217,6 @@ class TripWithoutRouteLifecyclePostgresTest extends StopOrderPostgresTestBase {
         });
         jdbc.update("update optimization_jobs set status = 'COMPLETED' where job_uuid = ?", run);
         return planId;
-    }
-
-    private void customerDeadline(Fixture trip, Long stop, LocalDateTime deadline) {
-        Long requirement = inTransaction(() -> {
-            DeliveryRequirement saved = DeliveryRequirement.builder()
-                    .company(entityManager.getReference(Company.class, trip.companyId()))
-                    .destination("Điểm giao " + stop).deadline(deadline).expectedPackageCount(1).build();
-            entityManager.persist(saved);
-            entityManager.flush();
-            return saved.getId();
-        });
-        jdbc.update("update delivery_stops set delivery_requirement_id = ? where id = ?", requirement, stop);
     }
 
     private Long userId(String keycloakId) {

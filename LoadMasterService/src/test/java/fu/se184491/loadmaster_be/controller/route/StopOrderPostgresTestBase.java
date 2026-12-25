@@ -548,6 +548,19 @@ abstract class StopOrderPostgresTestBase {
                 Boolean.class, planId));
     }
 
+    /** Điểm giao nhận một yêu cầu giao có hạn của khách. */
+    void customerDeadline(Fixture trip, Long stop, LocalDateTime deadline) {
+        Long requirement = inTransaction(() -> {
+            DeliveryRequirement saved = DeliveryRequirement.builder()
+                    .company(entityManager.getReference(Company.class, trip.companyId()))
+                    .destination("Điểm giao " + stop).deadline(deadline).expectedPackageCount(1).build();
+            entityManager.persist(saved);
+            entityManager.flush();
+            return saved.getId();
+        });
+        jdbc.update("update delivery_stops set delivery_requirement_id = ? where id = ?", requirement, stop);
+    }
+
     /** Xe của chuyến đang đứng ở kho {@code depot}, nhân viên nào cũng thuộc kho đó. */
     void vehicleStandsAt(Fixture trip, Long depot) {
         when(presenceStore.assigned(anyLong(), anyLong(), anyLong())).thenReturn(true);
