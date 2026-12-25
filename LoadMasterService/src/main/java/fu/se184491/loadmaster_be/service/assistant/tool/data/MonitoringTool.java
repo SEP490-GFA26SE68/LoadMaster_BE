@@ -119,10 +119,14 @@ public class MonitoringTool implements AssistantTool {
                           long openExceptions, long escalatedExceptions, Location location) {
     }
 
-    /** Một điểm của chuyến; {@code risk} là cảnh báo trễ hạn hệ thống ghi gần nhất cho đúng hạn hiện tại của điểm. */
+    /**
+     * Một điểm của chuyến; {@code deadline} là hạn giao của khách, {@code plannedArrival} là giờ đến kế hoạch của tuyến;
+     * {@code risk} là cảnh báo trễ hạn hệ thống ghi gần nhất cho đúng hạn hiện tại của điểm.
+     */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Stop(int number, String name, DeliveryStopType type, DeliveryStopStatus status,
-                       LocalDateTime deadline, LocalDateTime arrivedAt, LocalDateTime completedAt,
+                       LocalDateTime deadline, LocalDateTime plannedArrival, LocalDateTime arrivedAt,
+                       LocalDateTime completedAt,
                        DeadlineStatus risk, LocalDateTime riskEta, LocalDateTime riskRecordedAt) {
     }
 
@@ -179,9 +183,11 @@ public class MonitoringTool implements AssistantTool {
 
     @Tool(name = "get_trip_monitoring", description = """
             Giám sát một chuyến của công ty theo mã chuyến (TRIP-…): vị trí mới nhất của xe (nguồn GPS hay mô \
-            phỏng, lúc ghi, tốc độ), từng điểm theo thứ tự đi — hạn (giờ đến kế hoạch của tuyến), đã đến / đã hoàn \
+            phỏng, lúc ghi, tốc độ), từng điểm theo thứ tự đi — hạn giao của khách (deadline), \
+            giờ đến kế hoạch của tuyến (plannedArrival, chỉ có khi chuyến có tuyến), đã đến / đã hoàn \
             tất lúc nào, và cảnh báo trễ hạn gần nhất hệ thống đã ghi (risk AT_RISK sát hạn, MISSED trễ hạn dự \
-            kiến, kèm giờ đến dự kiến lúc cảnh báo) —, cùng các sự cố cấp chuyến chưa xử lý (OPEN mới báo, \
+            kiến, kèm giờ đến dự kiến lúc cảnh báo; so với giờ đến kế hoạch, chuyến không có tuyến thì so với hạn \
+            giao của khách) —, cùng các sự cố cấp chuyến chưa xử lý (OPEN mới báo, \
             ESCALATED đã chuyển quản lý). Không có risk nghĩa là chưa có cảnh báo, không phải chắc chắn kịp; giờ đến \
             trực tiếp xem ở màn Giám sát. Không có toạ độ hay đường đi. Chuyến không tồn tại hoặc của công ty khác \
             trả lỗi TRIP_NOT_FOUND.""")
@@ -203,7 +209,7 @@ public class MonitoringTool implements AssistantTool {
 
     private TripMonitoring monitoringOf(String code, Long companyId) {
         Trip trip = lookup.requireTrip(code, companyId);
-        List<DeliveryStop> tripStops = stops.findByTripIdOrderByStopSequenceAsc(trip.getId());
+        List<DeliveryStop> tripStops = stops.findDispatcherStopsByTripIds(List.of(trip.getId()));
         Map<Long, EtaRiskAlert> latestAlert = latestAlerts(trip.getId());
         List<Stop> stopRows = tripStops.stream().map(stop -> stopOf(stop, latestAlert.get(stop.getId()))).toList();
         List<TripExceptionResponse> all = exceptions.list(trip.getTripCode(), companyId);
@@ -232,7 +238,7 @@ public class MonitoringTool implements AssistantTool {
         boolean current = alert != null && open && Objects.equals(alert.getDeadline(), stop.monitoredDeadline());
         return new Stop(stop.getStopSequence() == null ? 0 : stop.getStopSequence(), stop.getStopName(),
                 stop.getStopType() != null ? stop.getStopType() : DeliveryStopType.DELIVERY, stop.getStatus(),
-                stop.monitoredDeadline(), stop.getActualArrival(), stop.getCompletedAt(),
+                stop.customerDeadline(), stop.getPlannedArrival(), stop.getActualArrival(), stop.getCompletedAt(),
                 current ? alert.getStatus() : null, current ? alert.getEta() : null,
                 current ? alert.getCreatedAt() : null);
     }
