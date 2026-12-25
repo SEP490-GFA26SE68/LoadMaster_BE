@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from typing import Optional
 
+from app.config.settings import settings
+
 
 def run_review3_chain(problem, client, built, deadline: float, max_evals: Optional[int] = None):
     """MỘT chuỗi SA mỗi job theo khoá so sánh của `r3_plan`, tối đa R3_PRO_SEARCH_SEC và không quá `deadline` (trừ phần
@@ -14,4 +16,5 @@ def run_review3_chain(problem, client, built, deadline: float, max_evals: Option
     `review3_plans.run_chain`."""
     from app.service.optimize.review3_plans import run_chain
 
-    return run_chain(problem, client, built, deadline, "sa", max_evals=max_evals)
+    return run_chain(problem, client, built, deadline, "sa", max_evals=max_evals,
+                     new_core=settings.PACKING_LOI_MOI)

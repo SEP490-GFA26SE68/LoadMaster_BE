@@ -96,6 +96,11 @@ class Settings(BaseSettings):
     # LoadMasterService gửi là 90 giây, nên bộ dựng + 30 giây + lớp 3 (R3_ULTIMATE_SMALLER_SEC) vẫn nằm trong hạn.
     R3_PRO_SEARCH_SEC: float = 8.0
     R3_ULTIMATE_SEARCH_SEC: float = 30.0
+    # Lõi xếp mới (KE-HOACH-NANG-CAP-XEP-DAY mục 2.3): bật thì gói PRO / ULTIMATE gọi app/ml/lmai/r3_core.py thay chuỗi SA /
+    # Lumo Ultimate, cùng hai ngân sách ở trên (app/service/optimize/review3_core.py). BASIC, kiện ghim, gợi ý xe và phần
+    # thử xe nhỏ hơn giữ nguyên. Cần gói numba; thiếu gói, chưa biên dịch xong hay lõi hỏng thì job chạy chuỗi cũ kèm cảnh
+    # báo. Mặc định tắt: tắt thì không nạp numba, kết quả như trước. Đổi cờ phải khởi động lại dịch vụ.
+    PACKING_LOI_MOI: bool = False
     # Review 3 giai đoạn 5 (gợi ý xe, _fix/r3/gd5/thiet-ke.md G3, G9).
     # Lớp 2: tổng ngân sách xếp thử các loại xe của một lần gợi ý (POST /api/v2/optimization/vehicle-suggestions).
     # Chủ dự án chốt 15 giây (22/12/2026). LoadMasterService chờ `optimization.suggest.timeout-seconds` (30 giây).
