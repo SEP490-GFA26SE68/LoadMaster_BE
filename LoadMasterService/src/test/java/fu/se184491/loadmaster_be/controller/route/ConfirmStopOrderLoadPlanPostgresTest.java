@@ -3,11 +3,6 @@ package fu.se184491.loadmaster_be.controller.route;
 import com.jayway.jsonpath.JsonPath;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.dto.route.RouteOptimizationRunResponse;
-import fu.se184491.loadmaster_be.entity.cargo.CargoPackage;
-import fu.se184491.loadmaster_be.entity.optimization.LoadPlan;
-import fu.se184491.loadmaster_be.entity.optimization.OptimizationJob;
-import fu.se184491.loadmaster_be.entity.optimization.PackagePlacement;
-import fu.se184491.loadmaster_be.entity.trip.DeliveryStop;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -15,8 +10,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.client.ResourceAccessException;
 
-import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -37,22 +30,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * thứ tự đổi thì dừng, trả lại credit, không bao giờ ra phương án duyệt được.
  */
 class ConfirmStopOrderLoadPlanPostgresTest extends StopOrderPostgresTestBase {
-
-    /** Lần chạy chưa xong ở hai giao thức: giao thức cũ không có số thế hệ, giao thức 2 có. */
-    enum Unfinished {
-        OLD_PENDING("PENDING", null),
-        OLD_RUNNING("RUNNING", null),
-        V2_PENDING("PENDING", 0L),
-        V2_RUNNING("RUNNING", 1L);
-
-        private final String status;
-        private final Long generation;
-
-        Unfinished(String status, Long generation) {
-            this.status = status;
-            this.generation = generation;
-        }
-    }
 
     /** Vì sao chốt xong mà không có tuyến. */
     enum NoRoute { MAP_DOWN, MISSING_COORDINATES }
@@ -225,83 +202,5 @@ class ConfirmStopOrderLoadPlanPostgresTest extends StopOrderPostgresTestBase {
         });
 
         assertThat(starting.get().get(30, TimeUnit.SECONDS).getStatus()).isEqualTo(HttpStatus.ACCEPTED.value());
-    }
-
-    // ---------- dựng dữ liệu và đọc lại ----------
-
-    /** Chuyến ba điểm giao, mỗi điểm một kiện, công ty đủ credit để chạy. */
-    private Fixture tripWithCargo(TripStatus status) {
-        Fixture fixture = trip(status, 3);
-        addPackages(fixture);
-        creditService.grantMonthlyCredits(fixture.companyId(), 100);
-        return fixture;
-    }
-
-    /** Lần chạy đã trừ credit, bấm qua API như thật rồi đưa về dạng {@code kind}; trả mã lần chạy. */
-    private String unfinishedRun(Fixture fixture, Unfinished kind) throws Exception {
-        String run = runId(optimizeLoading(fixture, UUID.randomUUID().toString()).andExpect(status().isAccepted())
-                .andReturn().getResponse());
-        jdbc.update("update optimization_jobs set status = ?, execution_generation = ?, "
-                + "execution_started_at = case when ? = 'RUNNING' then clock_timestamp() end where job_uuid = ?",
-                kind.status, kind.generation, kind.status, run);
-        return run;
-    }
-
-    private static String runId(MockHttpServletResponse response) throws Exception {
-        return JsonPath.read(response.getContentAsString(), "$.data.job_id");
-    }
-
-    private void assertRunEnded(Fixture fixture, String run, Unfinished kind) throws Exception {
-        mockMvc.perform(get("/api/trips/optimization-jobs/{run}", run).with(as(fixture.dispatcher(), "DISPATCHER")))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.status").value("FAILED"))
-                .andExpect(jsonPath("$.data.failureCode").value("STOP_ORDER_CHANGED"))
-                .andExpect(jsonPath("$.data.creditStatus").value("REFUNDED"));
-        assertThat(refundedUsages(run)).isEqualTo(1);
-        // Giao thức 2: tăng số thế hệ để tiến trình đang chạy không còn là chủ của lần chạy.
-        assertThat(jdbc.queryForObject("select execution_generation from optimization_jobs where job_uuid = ?", Long.class,
-                run)).isEqualTo(kind.generation == null ? null : kind.generation + 1);
-    }
-
-    private String runStatus(String run) {
-        return jdbc.queryForObject("select status from optimization_jobs where job_uuid = ?", String.class, run);
-    }
-
-    /** Câu kết thúc của OptimizeService: chỉ khớp khi lần chạy còn dở và (giao thức 2) đúng số thế hệ đang giữ. */
-    private int finishAsOptimizeService(String run, Unfinished kind) {
-        return kind.generation == null
-                ? jdbc.update("update optimization_jobs set status = 'COMPLETED' where job_uuid = ? "
-                        + "and execution_generation is null and status in ('PENDING', 'RUNNING')", run)
-                : jdbc.update("update optimization_jobs set status = 'COMPLETED' where job_uuid = ? "
-                        + "and execution_generation = ? and status = 'RUNNING'", run, kind.generation);
-    }
-
-    /** Một phương án có một kiện, vùng xếp gắn với điểm giao như OptimizeService ghi. */
-    private Long savePlan(Fixture fixture, String run) {
-        OptimizationJob job = entityManager.createQuery("select j from OptimizationJob j where j.jobUuid = :run",
-                OptimizationJob.class).setParameter("run", run).getSingleResult();
-        LoadPlan plan = LoadPlan.builder().job(job).planName("Phương án A").approved(false).version(1).build();
-        entityManager.persist(plan);
-        CargoPackage cargo = entityManager.createQuery("select p from CargoPackage p where p.order.deliveryStop.id = :stop",
-                CargoPackage.class).setParameter("stop", fixture.stops().getFirst()).getSingleResult();
-        entityManager.persist(PackagePlacement.builder().loadPlan(plan).cargoPackage(cargo)
-                .stopZone(entityManager.find(DeliveryStop.class, fixture.stops().getFirst()))
-                .posX(0).posY(0).posZ(0).packedLength(1000).packedWidth(1000).packedHeight(1000)
-                .rotationType(0).stepSequence(1).pinned(false).build());
-        entityManager.flush();
-        return plan.getId();
-    }
-
-    private int balance(Fixture fixture) {
-        return count("select balance from credit_accounts where company_id = ?", fixture.companyId());
-    }
-
-    private int usages(Fixture fixture) {
-        return count("select count(*) from credit_transactions t join credit_accounts a on a.id = t.credit_account_id "
-                + "where a.company_id = ? and t.type = 'USAGE'", fixture.companyId());
-    }
-
-    private int refundedUsages(String run) {
-        return count("select count(*) from credit_transactions where reference = ? and type = 'USAGE' and refunded", run);
     }
 }

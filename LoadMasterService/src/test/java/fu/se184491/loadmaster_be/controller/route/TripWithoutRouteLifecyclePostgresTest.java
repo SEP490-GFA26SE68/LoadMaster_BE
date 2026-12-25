@@ -14,14 +14,12 @@ import fu.se184491.loadmaster_be.entity.planning.DeliveryRequirement;
 import fu.se184491.loadmaster_be.entity.trip.DeliveryStop;
 import fu.se184491.loadmaster_be.exception.ServiceUnavailableException;
 import fu.se184491.loadmaster_be.repository.monitoring.EtaRiskAlertRepository;
-import fu.se184491.loadmaster_be.service.vehicle.VehiclePresenceStore;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import java.nio.charset.StandardCharsets;
-import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.EnumSet;
 import java.util.List;
@@ -160,16 +158,6 @@ class TripWithoutRouteLifecyclePostgresTest extends StopOrderPostgresTestBase {
                 .when(optimizationClient).approvePlan(anyLong(), anyLong());
         vehicleStandsAt(trip, depot);
         return crew;
-    }
-
-    private void vehicleStandsAt(Fixture trip, Long depot) {
-        when(presenceStore.assigned(anyLong(), anyLong(), anyLong())).thenReturn(true);
-        when(presenceStore.lockAssignment(anyLong(), anyLong(), anyLong())).thenReturn(true);
-        when(presenceStore.presence(anyLong(), anyLong())).thenReturn(new VehiclePresenceStore.Presence(
-                trip.vehicleId(), trip.companyId(), depot, "AT_WAREHOUSE", Instant.now(), 1L, "Kho", 1L));
-        when(presenceStore.lockVehicle(anyLong(), anyLong())).thenReturn(Map.of("region", "I", "status", "AVAILABLE"));
-        when(presenceStore.lockWarehouse(anyLong(), anyLong())).thenReturn(true);
-        when(presenceStore.warehouseInRegion(anyLong(), anyLong(), any())).thenReturn(true);
     }
 
     /** Xe đã rời kho và gửi một điểm vị trí, chưa tới điểm giao nào. */

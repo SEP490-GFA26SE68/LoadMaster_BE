@@ -133,7 +133,9 @@ public class StopOrderConfirmationService {
         boolean wasDraft = trip.getStatus() == TripStatus.DRAFT;
         boolean orderChanged = stopOrderWriter.reorder(trip, stops, stopIds);
         List<DeliveryStop> ordered = stops.stream().sorted(Comparator.comparing(DeliveryStop::getStopSequence)).toList();
-        boolean loadPlansMarkedStale = orderChanged && stopOrderWriter.markLoadPlansStale(tripId);
+        boolean loadPlansMarkedStale = orderChanged
+                ? stopOrderWriter.markLoadPlansStale(tripId)
+                : stopOrderWriter.markMismatchedLoadPlansStale(tripId);
 
         Map<Long, LocalDateTime> arrivals = orderChanged ? null : arrivalsOfActiveRoute(tripId, ordered);
         if (arrivals == null) {

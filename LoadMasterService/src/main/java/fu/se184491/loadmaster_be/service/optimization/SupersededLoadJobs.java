@@ -14,8 +14,9 @@ import org.springframework.stereotype.Component;
 import java.util.List;
 
 /**
- * Kết thúc các lần tối ưu xếp hàng chưa xong khi thứ tự điểm giao của chuyến vừa đổi. Lần chạy đó nhận việc theo thứ tự cũ: để nó
- * chạy tiếp thì phương án về sau không mang dấu lỗi thời nên vẫn duyệt được, dù xếp theo thứ tự dỡ không còn dùng. Job thành FAILED
+ * Kết thúc các lần tối ưu xếp hàng chưa xong khi thứ tự điểm giao của chuyến vừa đổi, hay khi chốt thứ tự cho chuyến Nháp.
+ * Lần chạy đó nhận việc theo thứ tự hoặc hàng cũ: để nó chạy tiếp thì phương án về sau không mang dấu lỗi thời nên vẫn duyệt được,
+ * dù xếp theo thứ tự dỡ không còn dùng hay thiếu kiện vừa thêm. Job thành FAILED
  * với mã {@link #STOP_ORDER_CHANGED} và credit được hoàn; dịch vụ tối ưu chỉ ghi kết quả khi job chưa kết thúc và còn đúng lượt
  * của nó, nên kết quả về muộn bị bỏ.
  *

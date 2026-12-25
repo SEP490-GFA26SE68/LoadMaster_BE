@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.controller.route;
 
+import com.jayway.jsonpath.JsonPath;
 import fu.se184491.loadmaster_be.client.GoongMapsClient;
 import fu.se184491.loadmaster_be.client.OptimizationClient;
 import fu.se184491.loadmaster_be.constant.account.UserRole;
@@ -19,7 +20,9 @@ import fu.se184491.loadmaster_be.entity.cargo.CargoPackage;
 import fu.se184491.loadmaster_be.entity.company.Company;
 import fu.se184491.loadmaster_be.entity.optimization.LoadPlan;
 import fu.se184491.loadmaster_be.entity.optimization.OptimizationJob;
+import fu.se184491.loadmaster_be.entity.optimization.PackagePlacement;
 import fu.se184491.loadmaster_be.entity.order.TransportOrder;
+import fu.se184491.loadmaster_be.entity.planning.DeliveryRequirement;
 import fu.se184491.loadmaster_be.entity.trip.DeliveryStop;
 import fu.se184491.loadmaster_be.entity.trip.Trip;
 import fu.se184491.loadmaster_be.entity.vehicle.Vehicle;
@@ -40,6 +43,7 @@ import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactor
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.JwtRequestPostProcessor;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -72,13 +76,18 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * Nền chung cho test chốt thứ tự điểm giao: gọi qua HTTP, PostgreSQL thật trong Testcontainers, bản đồ Goong và
@@ -140,6 +149,22 @@ abstract class StopOrderPostgresTestBase {
         /** Mã điểm giao theo số thứ tự đã nhập, ví dụ {@code order(3, 1, 2)}. */
         List<Long> order(int... numbers) {
             return Arrays.stream(numbers).mapToObj(number -> stops.get(number - 1)).toList();
+        }
+    }
+
+    /** Lần chạy chưa xong ở hai giao thức: giao thức cũ không có số thế hệ, giao thức 2 có. */
+    enum Unfinished {
+        OLD_PENDING("PENDING", null),
+        OLD_RUNNING("RUNNING", null),
+        V2_PENDING("PENDING", 0L),
+        V2_RUNNING("RUNNING", 1L);
+
+        final String status;
+        final Long generation;
+
+        Unfinished(String status, Long generation) {
+            this.status = status;
+            this.generation = generation;
         }
     }
 
@@ -245,9 +270,7 @@ abstract class StopOrderPostgresTestBase {
             OptimizationJob job = OptimizationJob.builder().trip(entityManager.find(Trip.class, fixture.tripId()))
                     .jobUuid(UUID.randomUUID().toString()).status(OptimizationJobStatus.COMPLETED).build();
             entityManager.persist(job);
-            LoadPlan plan = LoadPlan.builder().job(job).planName("Phương án A").approved(approved).version(1).build();
-            entityManager.persist(plan);
-            return plan.getId();
+            return savePlan(fixture, job, approved);
         });
     }
 
@@ -273,9 +296,32 @@ abstract class StopOrderPostgresTestBase {
         });
     }
 
+    /** Một yêu cầu giao đang chờ có một kiện, đưa vào chuyến qua API: chuyến thêm một điểm giao và về Nháp. */
+    void addRequirement(Fixture fixture) throws Exception {
+        Long requirement = inTransaction(() -> {
+            Company company = entityManager.find(Company.class, fixture.companyId());
+            String code = "PKG-" + SEQUENCE.incrementAndGet();
+            CargoPackage cargo = CargoPackage.builder().company(company).trackingBarcode(code)
+                    .actualLength(new BigDecimal("1000")).actualWidth(new BigDecimal("1000"))
+                    .actualHeight(new BigDecimal("1000")).actualWeightKg(new BigDecimal("100"))
+                    .status(PackageStatus.PENDING).build();
+            entityManager.persist(cargo);
+            DeliveryRequirement added = DeliveryRequirement.builder().company(company).region(Region.I)
+                    .destination("Điểm thêm").destinationLat(new BigDecimal("10.7900000"))
+                    .destinationLng(new BigDecimal("106.6900000")).deadline(DEPARTURE.plusDays(1))
+                    .expectedPackageCount(1).build();
+            added.getPackages().add(cargo);
+            entityManager.persist(added);
+            entityManager.flush();
+            return added.getId();
+        });
+        mockMvc.perform(post("/api/trips/{trip}/delivery-requirements/{requirement}", fixture.tripId(), requirement)
+                .with(as(fixture.dispatcher(), "DISPATCHER"))).andExpect(status().is2xxSuccessful());
+    }
+
     /** Ba đề xuất tuyến A · B · C của tối ưu tuyến; chưa đề xuất nào được duyệt. */
     RouteOptimizationRunResponse optimizeRoute(Fixture fixture) {
-        int points = fixture.stops().size() + 1;
+        int points = savedOrder(fixture).size() + 1;
         long[][] durations = new long[points][points];
         for (int from = 0; from < points; from++) {
             for (int to = 0; to < points; to++) {
@@ -284,6 +330,100 @@ abstract class StopOrderPostgresTestBase {
         }
         when(goongMapsClient.getDistanceMatrix(anyList(), anyList())).thenReturn(matrix(durations));
         return routeOptimizationService.optimizeRoute(fixture.companyId(), fixture.tripId(), fixture.dispatcherId());
+    }
+
+    // ---------- lần tối ưu xếp hàng ----------
+
+    /** Duyệt phương án xếp hàng qua API; OptimizeService giả ghi dấu duyệt như thật. */
+    ResultActions approveLoadPlan(Fixture fixture, Long planId) throws Exception {
+        doAnswer(call -> jdbc.update("update load_plans set is_approved = true, approved_by = ? where id = ?",
+                (Long) call.getArgument(1), (Long) call.getArgument(0)))
+                .when(optimizationClient).approvePlan(anyLong(), anyLong());
+        return mockMvc.perform(post("/api/load-plans/{plan}/approve", planId)
+                .with(as(fixture.dispatcher(), "DISPATCHER")).contentType(MediaType.APPLICATION_JSON));
+    }
+
+    /** Chuyến ba điểm giao, mỗi điểm một kiện, công ty đủ credit để chạy. */
+    Fixture tripWithCargo(TripStatus status) {
+        Fixture fixture = trip(status, 3);
+        addPackages(fixture);
+        creditService.grantMonthlyCredits(fixture.companyId(), 100);
+        return fixture;
+    }
+
+    /** Lần chạy đã trừ credit, bấm qua API như thật rồi đưa về dạng {@code kind}; trả mã lần chạy. */
+    String unfinishedRun(Fixture fixture, Unfinished kind) throws Exception {
+        String run = runId(optimizeLoading(fixture, UUID.randomUUID().toString()).andExpect(status().isAccepted())
+                .andReturn().getResponse());
+        jdbc.update("update optimization_jobs set status = ?, execution_generation = ?, "
+                + "execution_started_at = case when ? = 'RUNNING' then clock_timestamp() end where job_uuid = ?",
+                kind.status, kind.generation, kind.status, run);
+        return run;
+    }
+
+    static String runId(MockHttpServletResponse response) throws Exception {
+        return JsonPath.read(response.getContentAsString(), "$.data.job_id");
+    }
+
+    void assertRunEnded(Fixture fixture, String run, Unfinished kind) throws Exception {
+        mockMvc.perform(get("/api/trips/optimization-jobs/{run}", run).with(as(fixture.dispatcher(), "DISPATCHER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("FAILED"))
+                .andExpect(jsonPath("$.data.failureCode").value("STOP_ORDER_CHANGED"))
+                .andExpect(jsonPath("$.data.creditStatus").value("REFUNDED"));
+        assertThat(refundedUsages(run)).isEqualTo(1);
+        // Giao thức 2: tăng số thế hệ để tiến trình đang chạy không còn là chủ của lần chạy.
+        assertThat(jdbc.queryForObject("select execution_generation from optimization_jobs where job_uuid = ?", Long.class,
+                run)).isEqualTo(kind.generation == null ? null : kind.generation + 1);
+    }
+
+    String runStatus(String run) {
+        return jdbc.queryForObject("select status from optimization_jobs where job_uuid = ?", String.class, run);
+    }
+
+    /** Câu kết thúc của OptimizeService: chỉ khớp khi lần chạy còn dở và (giao thức 2) đúng số thế hệ đang giữ. */
+    int finishAsOptimizeService(String run, Unfinished kind) {
+        return kind.generation == null
+                ? jdbc.update("update optimization_jobs set status = 'COMPLETED' where job_uuid = ? "
+                        + "and execution_generation is null and status in ('PENDING', 'RUNNING')", run)
+                : jdbc.update("update optimization_jobs set status = 'COMPLETED' where job_uuid = ? "
+                        + "and execution_generation = ? and status = 'RUNNING'", run, kind.generation);
+    }
+
+    /** Một phương án xếp mọi kiện của chuyến, mỗi chỗ xếp gắn với điểm giao như OptimizeService ghi. */
+    Long savePlan(Fixture fixture, String run) {
+        OptimizationJob job = entityManager.createQuery("select j from OptimizationJob j where j.jobUuid = :run",
+                OptimizationJob.class).setParameter("run", run).getSingleResult();
+        return savePlan(fixture, job, false);
+    }
+
+    private Long savePlan(Fixture fixture, OptimizationJob job, boolean approved) {
+        LoadPlan plan = LoadPlan.builder().job(job).planName("Phương án A").approved(approved).version(1).build();
+        entityManager.persist(plan);
+        int step = 0;
+        for (CargoPackage cargo : entityManager.createQuery("select p from CargoPackage p "
+                + "where p.order.deliveryStop.trip.id = :trip order by p.id", CargoPackage.class)
+                .setParameter("trip", fixture.tripId()).getResultList()) {
+            entityManager.persist(PackagePlacement.builder().loadPlan(plan).cargoPackage(cargo)
+                    .stopZone(cargo.getOrder().getDeliveryStop())
+                    .posX(step * 1000).posY(0).posZ(0).packedLength(1000).packedWidth(1000).packedHeight(1000)
+                    .rotationType(0).stepSequence(++step).pinned(false).build());
+        }
+        entityManager.flush();
+        return plan.getId();
+    }
+
+    int balance(Fixture fixture) {
+        return count("select balance from credit_accounts where company_id = ?", fixture.companyId());
+    }
+
+    int usages(Fixture fixture) {
+        return count("select count(*) from credit_transactions t join credit_accounts a on a.id = t.credit_account_id "
+                + "where a.company_id = ? and t.type = 'USAGE'", fixture.companyId());
+    }
+
+    int refundedUsages(String run) {
+        return count("select count(*) from credit_transactions where reference = ? and type = 'USAGE' and refunded", run);
     }
 
     // ---------- gọi API ----------
@@ -406,6 +546,17 @@ abstract class StopOrderPostgresTestBase {
     boolean loadPlanStale(Long planId) {
         return Boolean.TRUE.equals(jdbc.queryForObject("select coalesce(is_stale, false) from load_plans where id = ?",
                 Boolean.class, planId));
+    }
+
+    /** Xe của chuyến đang đứng ở kho {@code depot}, nhân viên nào cũng thuộc kho đó. */
+    void vehicleStandsAt(Fixture trip, Long depot) {
+        when(presenceStore.assigned(anyLong(), anyLong(), anyLong())).thenReturn(true);
+        when(presenceStore.lockAssignment(anyLong(), anyLong(), anyLong())).thenReturn(true);
+        when(presenceStore.presence(anyLong(), anyLong())).thenReturn(new VehiclePresenceStore.Presence(
+                trip.vehicleId(), trip.companyId(), depot, "AT_WAREHOUSE", Instant.now(), 1L, "Kho", 1L));
+        when(presenceStore.lockVehicle(anyLong(), anyLong())).thenReturn(Map.of("region", "I", "status", "AVAILABLE"));
+        when(presenceStore.lockWarehouse(anyLong(), anyLong())).thenReturn(true);
+        when(presenceStore.warehouseInRegion(anyLong(), anyLong(), any())).thenReturn(true);
     }
 
     <T> T inTransaction(java.util.function.Supplier<T> work) {

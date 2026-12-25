@@ -39,7 +39,8 @@ public class StopOrderWriter {
 
     /**
      * Đánh số 1..n cho điểm giao theo {@code orderedStopIds} — phải là đúng mọi điểm của chuyến, mỗi điểm một lần. Thứ tự đổi thì
-     * các lần tối ưu xếp hàng chưa xong của chuyến kết thúc luôn: chúng đang xếp theo thứ tự cũ.
+     * các lần tối ưu xếp hàng chưa xong của chuyến kết thúc luôn: chúng đang xếp theo thứ tự cũ. Chuyến Nháp cũng vậy, dù thứ tự
+     * không đổi: lần chạy nhận việc trước khi chuyến về Nháp, có thể thiếu kiện hay điểm vừa thêm.
      *
      * @param stops điểm giao của chuyến theo thứ tự đang lưu
      * @return thứ tự có đổi hay không
@@ -55,13 +56,14 @@ public class StopOrderWriter {
                 .collect(Collectors.toMap(DeliveryStop::getId, Function.identity()));
         List<DeliveryStop> ordered = orderedStopIds.stream().map(stopsById::get).toList();
         boolean changed = !currentIds.equals(orderedStopIds);
-        if (changed) {
+        boolean endsRuns = changed || trip.getStatus() == TripStatus.DRAFT;
+        if (endsRuns) {
             supersededLoadJobs.lockFenced(trip.getId());
         }
         if (!numberedInOrder(ordered)) {
             renumber(ordered);
         }
-        if (changed) {
+        if (endsRuns) {
             supersededLoadJobs.end(trip);
         }
         return changed;
@@ -72,6 +74,14 @@ public class StopOrderWriter {
         boolean anyFresh = loadPlanRepository.countFreshPlansOfTrip(tripId, EnumSet.allOf(OptimizationJobStatus.class)) > 0;
         loadPlanRepository.markStaleByTripId(tripId);
         return anyFresh;
+    }
+
+    /**
+     * Thứ tự giữ nguyên: chỉ phương án không còn đúng xe, đúng hàng của chuyến thành lỗi thời; trả {@code true} khi có phương án
+     * vừa bị đánh dấu.
+     */
+    public boolean markMismatchedLoadPlansStale(Long tripId) {
+        return loadPlanRepository.markStaleWhereTripDiffers(tripId) > 0;
     }
 
     /** Thứ tự đã chốt: kiện nhận ưu tiên theo yêu cầu giao của điểm, chuyến Nháp sang Đã lập kế hoạch (có ghi nhật ký). */
