@@ -125,6 +125,8 @@ public interface DeliveryStopRepository extends JpaRepository<DeliveryStop, Long
     @Query("""
             SELECT s
             FROM DeliveryStop s
+            LEFT JOIN FETCH s.deliveryRequirement
+            LEFT JOIN FETCH s.requirementDestination
             WHERE s.trip.id IN :tripIds
             ORDER BY s.trip.id ASC, s.stopSequence ASC
             """)

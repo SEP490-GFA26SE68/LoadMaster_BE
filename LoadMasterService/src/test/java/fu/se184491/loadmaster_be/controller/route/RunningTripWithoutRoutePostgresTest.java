@@ -3,6 +3,8 @@ package fu.se184491.loadmaster_be.controller.route;
 import com.jayway.jsonpath.JsonPath;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.constant.account.UserRole;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
@@ -70,6 +72,36 @@ class RunningTripWithoutRoutePostgresTest extends StopOrderPostgresTestBase {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("MISSING_STOP_COORDINATES"))
                 .andExpect(jsonPath("$.errors.stopIds[0]").value(next));
+    }
+
+    @Test
+    void theBoardAsksTheSameNumberOfQuestionsHoweverManyStopsATripHas() throws Exception {
+        long few = boardStatements(3);
+        long many = boardStatements(9);
+
+        assertThat(many).as("số câu truy vấn với 9 điểm so với 3 điểm").isEqualTo(few);
+    }
+
+    private long boardStatements(int stops) throws Exception {
+        Fixture trip = runningTrip(stops);
+        for (Long stop : trip.stops()) {
+            customerDeadline(trip, stop, AHEAD);
+        }
+        Statistics statistics = entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+        boolean before = statistics.isStatisticsEnabled();
+        statistics.setStatisticsEnabled(true);
+        // Bộ đếm là của cả ứng dụng, việc chạy nền có lúc chen vào: lấy lượt ít câu nhất trong năm lượt
+        long statements = Long.MAX_VALUE;
+        String board = null;
+        for (int round = 0; round < 5; round++) {
+            statistics.clear();
+            board = body(send(trip.dispatcher(), "DISPATCHER", get("/api/trips/monitoring")));
+            statements = Math.min(statements, statistics.getPrepareStatementCount());
+        }
+        statistics.setStatisticsEnabled(before);
+        assertThat((List<Object>) JsonPath.read(board, "$.data[0].stops[*].eta")).hasSize(stops);
+        assertThat((List<Object>) JsonPath.read(board, "$.data[0].stops[*].deadline")).hasSize(stops);
+        return statements;
     }
 
     /** Xe đang chạy và vừa gửi một điểm vị trí; chuyến không có tuyến nên không điểm nào có giờ đến kế hoạch. */
