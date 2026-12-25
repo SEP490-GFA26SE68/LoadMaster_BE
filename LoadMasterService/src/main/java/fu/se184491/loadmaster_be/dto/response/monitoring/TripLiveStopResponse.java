@@ -15,10 +15,11 @@ public class TripLiveStopResponse {
 
     private String stopId;
     private Integer number;
-    /** ISO-8601 estimated arrival */
+    /** ISO-8601 estimated arrival; vắng khi điểm chưa có toạ độ */
     private String eta;
-    /** ISO-8601 deadline proxy (planned_arrival) */
+    /** ISO-8601: giờ đến kế hoạch của tuyến; chuyến không có tuyến thì hạn giao của khách; vắng khi không có cả hai */
     private String deadline;
+    /** Vắng khi điểm không có hạn, hoặc chưa có toạ độ mà hạn chưa qua */
     private String deadlineStatus;
     private Boolean arrived;
 }

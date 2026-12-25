@@ -37,7 +37,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -278,13 +277,15 @@ public class RoutePlanServiceImpl implements RoutePlanService {
                 .build();
     }
 
+    /** Hạn giao của khách theo điểm; điểm không có hạn thì không có trong bảng. */
     private Map<Long, LocalDateTime> deadlinesByStopId(Long tripId) {
-        return deliveryStopRepository.findByTripIdOrderByStopSequenceAsc(tripId).stream()
-                .collect(Collectors.toMap(
-                        DeliveryStop::getId,
-                        DeliveryStop::customerDeadline,
-                        (left, right) -> left,
-                        HashMap::new));
+        Map<Long, LocalDateTime> deadlines = new HashMap<>();
+        for (DeliveryStop stop : deliveryStopRepository.findByTripIdOrderByStopSequenceAsc(tripId)) {
+            if (stop.customerDeadline() != null) {
+                deadlines.put(stop.getId(), stop.customerDeadline());
+            }
+        }
+        return deadlines;
     }
 
     private static List<Long> proposalIds(RoutePlan plan, String key) {

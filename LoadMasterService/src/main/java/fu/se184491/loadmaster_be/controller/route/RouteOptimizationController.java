@@ -1,6 +1,8 @@
 package fu.se184491.loadmaster_be.controller.route;
 
 import fu.se184491.loadmaster_be.dto.ApiResponse;
+import fu.se184491.loadmaster_be.dto.request.trip.ConfirmStopOrderRequest;
+import fu.se184491.loadmaster_be.dto.response.trip.ConfirmStopOrderResponse;
 import fu.se184491.loadmaster_be.dto.route.RouteOptimizationJobStatusResponse;
 import fu.se184491.loadmaster_be.dto.route.RouteOptimizationJobSubmitResponse;
 import fu.se184491.loadmaster_be.dto.route.RouteOptimizationResult;
@@ -10,6 +12,7 @@ import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
 import fu.se184491.loadmaster_be.service.route.RouteOptimizationJobService;
 import fu.se184491.loadmaster_be.service.route.RouteOptimizationService;
+import fu.se184491.loadmaster_be.service.route.StopOrderConfirmationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -23,6 +26,7 @@ public class RouteOptimizationController {
 
     private final RouteOptimizationService routeOptimizationService;
     private final RouteOptimizationJobService routeOptimizationJobService;
+    private final StopOrderConfirmationService stopOrderConfirmationService;
     private final CurrentUserService currentUserService;
 
     /**
@@ -70,6 +74,21 @@ public class RouteOptimizationController {
                 currentUser.getId()
         );
         return ApiResponse.success("Đã duyệt phương án tuyến", result);
+    }
+
+    /**
+     * Chốt thứ tự điểm giao điều phối viên đã nhập hoặc tự sắp lại, không cần tối ưu tuyến: chuyến Nháp thành Đã lập kế hoạch.
+     * Thiếu toạ độ hay bản đồ lỗi vẫn là 200, chỉ không có tuyến ({@code routeAvailable = false} kèm {@code warnings}).
+     */
+    @PostMapping("/trips/{id}/confirm-stop-order")
+    @PreAuthorize("hasRole('DISPATCHER')")
+    public ApiResponse<ConfirmStopOrderResponse> confirmStopOrder(
+            @PathVariable Long id,
+            @RequestBody(required = false) ConfirmStopOrderRequest request
+    ) {
+        ConfirmStopOrderResponse result = stopOrderConfirmationService.confirm(
+                requireUser(), id, request == null ? null : request.stopIds());
+        return ApiResponse.success("Đã chốt thứ tự điểm giao", result);
     }
 
     private User requireUser() {

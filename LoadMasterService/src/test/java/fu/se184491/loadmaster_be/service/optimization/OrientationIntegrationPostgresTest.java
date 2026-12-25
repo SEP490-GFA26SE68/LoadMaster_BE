@@ -82,7 +82,7 @@ class OrientationIntegrationPostgresTest {
         var sql=OptimizationCreditPostgresTest.sql;
         sql.execute("TRUNCATE package_placements,unplaced_packages,load_plans,optimization_jobs,credit_transactions,credit_accounts,company_subscriptions,subscription_plans,trips,companies,delivery_requirement_packages,cargo_package_packing_profiles,packages,orders,delivery_stops,delivery_requirements,vehicles,vehicle_types,package_types,vehicle_type_obstacles RESTART IDENTITY CASCADE");
         sql.update("INSERT INTO companies(id,company_code,company_name,tax_code,billing_email,status) VALUES(1,'C1','Fixture','T1','fixture@example.test','ACTIVE')");
-        sql.update("INSERT INTO trips(id,company_id,status) VALUES(7,1,'DRAFT')");
+        sql.update("INSERT INTO trips(id,company_id,status) VALUES(7,1,'PLANNED')");
         sql.update("INSERT INTO subscription_plans(id,plan_code,name,tier,algorithm_tier,active) VALUES(1,'BASIC_MONTHLY','Basic','BASIC','EP_DBLF',true)");
         sql.update("INSERT INTO company_subscriptions(id,company_id,plan_id,status,started_at,expires_at) VALUES(1,1,1,'ACTIVE',date_trunc('second',localtimestamp-interval '1 day'),date_trunc('second',localtimestamp+interval '1 day'))");
         sql.update("INSERT INTO credit_accounts(id,company_id,balance,version) VALUES(1,1,100,0)");

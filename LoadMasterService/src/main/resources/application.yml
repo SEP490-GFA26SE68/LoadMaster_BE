@@ -199,6 +199,13 @@ app:
       poll-ms: 2000
     retry:
       poll-ms: 5000
+    # Chốt thứ tự điểm giao chờ bản đồ tối đa bấy nhiêu; web bỏ cuộc sau 15 giây nên phải ngắn hơn
+    confirm-budget-ms: 10000
   apibox:
     base-url: ${APIBOX_BASE_URL:https://apibox.io.vn}
     api-key: ${APIBOX_API_KEY:}
+
+loadmaster:
+  packing:
+    # Luật xếp hàng Review 3 (cùng biến PACKING_REVIEW3 với OptimizeService): bật thì tải trục và "bắt buộc xếp" không còn chặn chỉnh tay, đổi xe hay lần chạy tối ưu. Mặc định bật (Review 3 giai đoạn 7).
+    review3: ${PACKING_REVIEW3:true}

@@ -98,7 +98,7 @@ class OptimizationCreditPostgresTest {
         // Only the newly created disposable container is ever modified by these fixtures.
         sql.execute("TRUNCATE credit_transactions,optimization_jobs,load_plans,credit_accounts,company_subscriptions,subscription_plans,trips,companies RESTART IDENTITY");
         sql.update("INSERT INTO companies(id,company_code,company_name,tax_code,billing_email,status) VALUES(1,'C1','C1','T1','test@example.test','ACTIVE'),(2,'C2','C2','T2','test2@example.test','ACTIVE')");
-        sql.update("INSERT INTO trips(id,company_id,status) VALUES(7,1,'DRAFT'),(8,2,'DRAFT'),(9,NULL,'DRAFT')");
+        sql.update("INSERT INTO trips(id,company_id,status) VALUES(7,1,'PLANNED'),(8,2,'PLANNED'),(9,NULL,'PLANNED')");
         sql.update("INSERT INTO subscription_plans(id,plan_code,name,tier,algorithm_tier,active) VALUES(1,'BASIC_MONTHLY','Basic','BASIC','EP_DBLF',true)");
         sql.update("INSERT INTO company_subscriptions(id,company_id,plan_id,status,started_at,expires_at) VALUES(1,1,1,'ACTIVE',date_trunc('second',localtimestamp-interval '1 day'),date_trunc('second',localtimestamp+interval '1 day'))");
         sql.update("INSERT INTO credit_accounts(id,company_id,balance,version) VALUES(1,1,10,0)");
@@ -408,7 +408,7 @@ class OptimizationCreditPostgresTest {
     }
     static final String SCHEMA="""
         CREATE TABLE companies(id BIGSERIAL PRIMARY KEY,company_code varchar(50),company_name varchar(255),tax_code varchar(50),billing_email varchar(150),status varchar(30),created_at timestamptz);
-        CREATE TABLE trips(id BIGSERIAL PRIMARY KEY,company_id bigint,vehicle_id bigint,driver_user_id bigint,created_by_dispatcher_id bigint,origin_warehouse_id bigint,trip_name varchar(150),origin_name varchar(150),origin_address varchar(255),origin_latitude numeric,origin_longitude numeric,trip_code varchar(50),departure_time timestamp,status varchar(20),route_plan json,handling_class_lock varchar(20),override_reason text,created_at timestamptz,departed_at timestamp,completed_at timestamp,cancel_reason text,cancelled_from_status varchar(20),cancel_returned_count integer);
+        CREATE TABLE trips(id BIGSERIAL PRIMARY KEY,company_id bigint,vehicle_id bigint,driver_user_id bigint,created_by_dispatcher_id bigint,origin_warehouse_id bigint,destination_warehouse_id bigint,region varchar(4),trip_name varchar(150),origin_name varchar(150),origin_address varchar(255),origin_latitude numeric,origin_longitude numeric,trip_code varchar(50),departure_time timestamp,status varchar(20),route_plan json,handling_class_lock varchar(20),override_reason text,created_at timestamptz,departed_at timestamp,completed_at timestamp,cancel_reason text,cancelled_from_status varchar(20),cancel_returned_count integer);
         CREATE TABLE subscription_plans(id BIGSERIAL PRIMARY KEY,plan_code varchar(50),name varchar(150),price numeric,billing_cycle varchar(30),tier varchar(20),monthly_credits int,algorithm_tier varchar(20),features text,active boolean);
         CREATE TABLE company_subscriptions(id BIGSERIAL PRIMARY KEY,company_id bigint UNIQUE,plan_id bigint,status varchar(20),started_at varchar(19),expires_at varchar(19),auto_renew boolean);
         CREATE TABLE credit_accounts(id BIGSERIAL PRIMARY KEY,company_id bigint UNIQUE,balance int NOT NULL CHECK(balance>=0),version bigint);

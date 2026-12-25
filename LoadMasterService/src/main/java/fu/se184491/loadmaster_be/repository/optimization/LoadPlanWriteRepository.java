@@ -78,11 +78,17 @@ public class LoadPlanWriteRepository {
                 .addValue("ms", computationMs, Types.BIGINT));
     }
 
-    /** Chép kiện không xếp được của phương án nguồn sang phương án mới. */
-    public void copyUnplaced(Long sourcePlanId, Long targetPlanId) {
+    /** Chép tên phương án, chỉ số và lý do thiếu kiện: chỉ dùng khi cách xếp của hai bản giống hệt nhau. */
+    public void copyIndicators(Long sourcePlanId, Long targetPlanId) {
         jdbc.update("""
-                INSERT INTO unplaced_packages (load_plan_id, package_id, rejection_reason, violated_constraints)
-                SELECT :target, package_id, rejection_reason, violated_constraints FROM unplaced_packages WHERE load_plan_id = :source
+                UPDATE load_plans target SET plan_score = source.plan_score
+                FROM load_plans source WHERE target.id = :target AND source.id = :source
                 """, Map.of("source", sourcePlanId, "target", targetPlanId));
+    }
+
+    /** Bản duyệt đã chỉnh tay: giữ tên phương án nguồn, bỏ chỉ số vì chúng tính trên cách xếp cũ. */
+    public void saveIndicatorsOfEditedPlan(Long planId, String planType, boolean complete) {
+        jdbc.update("UPDATE load_plans SET plan_score = CAST(:json AS jsonb) WHERE id = :planId",
+                Map.of("json", PlanIndicatorsJson.withoutMetrics(planType, complete), "planId", planId));
     }
 }

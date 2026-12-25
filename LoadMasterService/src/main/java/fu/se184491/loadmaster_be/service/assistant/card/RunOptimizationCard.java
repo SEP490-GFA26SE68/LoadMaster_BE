@@ -26,7 +26,7 @@ import java.util.Set;
  * Thẻ chạy tối ưu xếp hàng 3D ({@code POST /api/trips/{tripId}/optimize-loading}), việc tốn credit. Kiểm trước khi bấm:
  * chuyến Đã lập kế hoạch, có xe, chưa có lần tối ưu nào đang chạy (job chờ hay đang chạy), có kiện, và đủ credit, theo thứ tự
  * đó (phép rẻ trước, nạp kiện sau, đọc số dư cuối cùng). Các phép kiểm này là chính sách của thẻ, chặt hơn đường nhận lệnh thật
- * ({@code OptimizationAdmissionService.reserve} không kiểm trạng thái chuyến, kiện hay job đang chạy); quyền gói, hạng thuật
+ * ({@code OptimizationAdmissionService.reserve} chỉ từ chối chuyến Nháp, không kiểm kiện hay job đang chạy); quyền gói, hạng thuật
  * toán, mã {@code Idempotency-Key} và công ty còn hoạt động chỉ được kiểm lúc bấm Xác nhận, không ở thẻ. Job chờ hay đang chạy
  * không có hạn tuổi: một job treo vẫn chặn thẻ.
  *

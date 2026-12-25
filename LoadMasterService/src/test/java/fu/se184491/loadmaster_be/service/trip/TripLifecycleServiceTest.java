@@ -41,10 +41,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -356,6 +358,23 @@ class TripLifecycleServiceTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void vehicleChangeRejectionCarriesTheIssuesInErrors() {
+        // Review 3 giai đoạn 5 (mục 4.3): cùng mã lỗi, thêm errors.issues để màn nói đúng lý do.
+        ReflectionTestUtils.setField(service, "packingReview3", true);
+        when(vehicleRepository.findById(4L)).thenReturn(Optional.of(vehicle(4L, 500, 600, 240, 240)));
+        when(tripPackageResolver.packagesOfTrip(10L)).thenReturn(List.of(box("PK-1", 120, 80, 60, 300), box("PK-2", 120, 80, 60, 300)));
+
+        AppException error = assertThrows(AppException.class,
+                () -> service.updateTrip(10L, new TripUpdateRequest(null, null, 4L, null, null, null)));
+
+        assertEquals(ErrorCode.VEHICLE_CANNOT_CARRY_CARGO, error.getErrorCode());
+        List<Map<String, Object>> issues = (List<Map<String, Object>>) ((Map<String, Object>) error.getDetails()).get("issues");
+        assertEquals("CARGO_WEIGHT_EXCEEDED", issues.get(0).get("code"));
+        verify(loadPlanRepository, never()).markStaleByTripId(any());
+    }
+
+    @Test
     void packageThatFitsNoOrientationIsRejected() {
         when(vehicleRepository.findById(4L)).thenReturn(Optional.of(vehicle(4L, 5000, 400, 200, 200)));
         when(tripPackageResolver.packagesOfTrip(10L)).thenReturn(List.of(box("PK-LONG", 450, 50, 50, 20)));
@@ -364,6 +383,42 @@ class TripLifecycleServiceTest {
                 () -> service.updateTrip(10L, new TripUpdateRequest(null, null, 4L, null, null, null)));
 
         assertEquals(ErrorCode.VEHICLE_CANNOT_CARRY_CARGO, error.getErrorCode());
+    }
+
+    /** Xe chở 1.000 kg nhưng hai nhóm trục chỉ còn nhận 500 kg; hàng của chuyến nặng 600 kg. */
+    private void tightAxleVehicleAndCargo() {
+        Vehicle tight = vehicle(4L, 1000, 600, 240, 240);
+        VehicleType type = tight.getVehicleType();
+        type.setFrontAxleX(BigDecimal.valueOf(-100));
+        type.setRearAxleX(BigDecimal.valueOf(400));
+        type.setFrontAxleLimitKg(BigDecimal.valueOf(1500));
+        type.setRearAxleLimitKg(BigDecimal.valueOf(1000));
+        type.setEmptyFrontAxleLoadKg(BigDecimal.valueOf(1200));
+        type.setEmptyRearAxleLoadKg(BigDecimal.valueOf(800));
+        when(vehicleRepository.findById(4L)).thenReturn(Optional.of(tight));
+        when(tripPackageResolver.packagesOfTrip(10L)).thenReturn(List.of(box("PK-1", 120, 80, 60, 300), box("PK-2", 120, 80, 60, 300)));
+    }
+
+    @Test
+    void axleCapacityRejectsVehicleChangeWhenReview3FlagIsOff() {
+        tightAxleVehicleAndCargo();
+
+        AppException error = assertThrows(AppException.class,
+                () -> service.updateTrip(10L, new TripUpdateRequest(null, null, 4L, null, null, null)));
+
+        assertEquals(ErrorCode.VEHICLE_CANNOT_CARRY_CARGO, error.getErrorCode());
+        verify(loadPlanRepository, never()).markStaleByTripId(any());
+    }
+
+    @Test
+    void axleCapacityNoLongerRejectsVehicleChangeWhenReview3FlagIsOn() {
+        ReflectionTestUtils.setField(service, "packingReview3", true);
+        tightAxleVehicleAndCargo();
+
+        service.updateTrip(10L, new TripUpdateRequest(null, null, 4L, null, null, null));
+
+        assertEquals(4L, trip.getVehicle().getId());
+        verify(loadPlanRepository).markStaleByTripId(10L);
     }
 
     private Vehicle vehicle(Long id, int payloadKg, int length, int width, int height) {

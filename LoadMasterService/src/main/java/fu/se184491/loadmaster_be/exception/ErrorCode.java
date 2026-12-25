@@ -291,6 +291,7 @@ public enum ErrorCode {
     MUST_LOAD_EXCEEDS_VEHICLE("Hàng bắt buộc xếp của chuyến vượt sức chứa của xe; chưa chạy tối ưu và không trừ credit", HttpStatus.BAD_REQUEST),
     PINNED_SET_INVALID("Bộ kiện đã ghim không đứng vững; chưa chạy tối ưu và không trừ credit", HttpStatus.BAD_REQUEST),
     PLAN_STALE("Phương án lỗi thời: hàng, xe hoặc điểm giao của chuyến đã đổi sau khi tối ưu", HttpStatus.CONFLICT),
+    PLAN_INCOMPLETE("Phương án còn kiện chưa xếp nên chưa duyệt được", HttpStatus.CONFLICT),
     MANUAL_EDIT_INVALID("Bản chỉnh tay không hợp lệ", HttpStatus.BAD_REQUEST),
     MANUAL_EDIT_OUT_OF_BOUNDS("Có kiện nằm ngoài lòng thùng", HttpStatus.UNPROCESSABLE_ENTITY),
     MANUAL_EDIT_OVERLAP("Có kiện chồng lấn kiện khác hoặc vật cản", HttpStatus.UNPROCESSABLE_ENTITY),

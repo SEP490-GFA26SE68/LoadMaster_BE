@@ -27,18 +27,21 @@ public interface EtaRiskAlertRepository extends JpaRepository<EtaRiskAlert, Long
 
     /**
      * Theo chuyến của công ty ở trạng thái {@code tripStatus}: số điểm chưa tới đã có cảnh báo ở một trong
-     * {@code statuses} cho đúng hạn hiện tại của điểm (hạn đã gia hạn thì cảnh báo cũ không tính). Chỉ đọc.
+     * {@code statuses} cho đúng hạn hiện tại của điểm (hạn đã gia hạn thì cảnh báo cũ không tính). Hạn của điểm theo
+     * cùng luật với {@link fu.se184491.loadmaster_be.entity.trip.DeliveryStop#monitoredDeadline()}. Chỉ đọc.
      */
     @Query("""
             SELECT t.tripCode AS tripCode, COUNT(DISTINCT a.stopId) AS total
             FROM EtaRiskAlert a
             JOIN a.trip t
             JOIN DeliveryStop s ON s.id = a.stopId
+            LEFT JOIN s.requirementDestination destination
+            LEFT JOIN s.deliveryRequirement requirement
             WHERE t.company.id = :companyId
               AND t.status = :tripStatus
               AND s.trip = t
               AND a.status IN :statuses
-              AND a.deadline = s.plannedArrival
+              AND a.deadline = COALESCE(s.plannedArrival, destination.deadline, requirement.deadline)
               AND s.actualArrival IS NULL
               AND s.status <> :completed
             GROUP BY t.tripCode

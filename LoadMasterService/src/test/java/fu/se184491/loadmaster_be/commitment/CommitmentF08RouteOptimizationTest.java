@@ -18,9 +18,11 @@ import fu.se184491.loadmaster_be.repository.optimization.LoadPlanRepository;
 import fu.se184491.loadmaster_be.repository.route.RoutePlanRepository;
 import fu.se184491.loadmaster_be.repository.trip.DeliveryStopRepository;
 import fu.se184491.loadmaster_be.repository.trip.TripRepository;
+import fu.se184491.loadmaster_be.service.optimization.SupersededLoadJobs;
 import fu.se184491.loadmaster_be.service.planning.RequirementCargoPriority;
 import fu.se184491.loadmaster_be.service.route.RouteOptimizationService;
 import fu.se184491.loadmaster_be.service.route.RoutePlanWriter;
+import fu.se184491.loadmaster_be.service.route.StopOrderWriter;
 import fu.se184491.loadmaster_be.service.route.StopSequenceOptimizer;
 import fu.se184491.loadmaster_be.service.route.StopSequenceOptimizer.SequencePolicy;
 import fu.se184491.loadmaster_be.service.trip.TripPackageResolver;
@@ -67,13 +69,15 @@ class CommitmentF08RouteOptimizationTest {
     @Mock private TripStatusService tripStatusService;
     @Mock private RequirementCargoPriority requirementCargoPriority;
     @Mock private LoadPlanRepository loadPlanRepository;
+    @Mock private SupersededLoadJobs supersededLoadJobs;
 
     private final StopSequenceOptimizer optimizer = new StopSequenceOptimizer();
 
     private RouteOptimizationService routeService() {
         return new RouteOptimizationService(tripRepository, deliveryStopRepository, auditLogRepository, goongMapsClient,
-                routePlanWriter, routePlanRepository, tripPackageResolver, tripStatusService, requirementCargoPriority,
-                loadPlanRepository);
+                routePlanWriter, routePlanRepository, tripPackageResolver, tripStatusService,
+                new StopOrderWriter(deliveryStopRepository, requirementCargoPriority, loadPlanRepository, tripStatusService,
+                        supersededLoadJobs));
     }
 
     private static StopSequenceRequest.Stop stop(long id, LocalDateTime deadline) {

@@ -3,6 +3,9 @@
 
 - Bộ chuẩn (`benchmark.SUITE`): mỗi bộ chiếm [seed, seed + n).
 - Bộ kiểm định chọn mô hình: [900.000, 900.000 + VAL_RESERVED).
+- Ba bộ Review 3 (`lmai.rb_r3`, 16/12/2026): rb-r3-dev, rb-r3-test, rb-r3-big — train không được sinh bài trong dải của chúng.
+  Riêng **rb-r3-test** là bộ kiểm cuối: mọi script chỉnh thuật toán gọi `check_not_final_test(seed)` (hoặc đọc bài qua
+  `rb_r3.problems`, vốn từ chối bộ này nếu không có `kiem_cuoi=True`).
 
 Ghi chú 25/11/2026: `VecEnv` cũ lấy seed env 0 = `seed × 1.000.003`; với `seed = 1` thì giai đoạn đầu chạy qua
 1.000.003…, trùng DẢI SỐ của bộ `vua`. Ở `configs/train_v2.yaml` giai đoạn đó sinh bài 15–30 kiện (khác cấu hình
@@ -21,7 +24,23 @@ def reserved_ranges() -> List[Tuple[int, int, str]]:
     from .benchmark import SUITE
     out = [(VAL_SEED, VAL_SEED + VAL_RESERVED, "kiểm định")]
     out += [(t.seed, t.seed + t.n, f"bộ chuẩn {name}") for name, t in SUITE.items()]
+    from .rb_r3 import SETS, seed_range
+    out += [(seed_range(name).start, seed_range(name).stop, f"bộ Review 3 {name}") for name in SETS]
     return out
+
+
+def final_test_owner(seed: int) -> Optional[str]:
+    """Tên bộ kiểm cuối chứa `seed` (rb-r3-test, rb-r3-test-2), hoặc None."""
+    from .rb_r3 import FINAL_TESTS, seed_range
+    return next((name for name in FINAL_TESTS if seed in seed_range(name)), None)
+
+
+def check_not_final_test(seed: int, kiem_cuoi: bool = False) -> None:
+    """Script chỉnh thuật toán / chọn cấu hình gọi hàm này trước khi dùng một bài: seed của bộ kiểm cuối thì dừng,
+    trừ khi đúng là lần chạy kiểm cuối (giai đoạn 7) và nơi gọi nói rõ `kiem_cuoi=True`."""
+    owner = final_test_owner(seed)
+    if owner and not kiem_cuoi:
+        raise PermissionError(f"seed {seed} thuộc bộ kiểm cuối {owner} — chỉ chạy một lần ở giai đoạn 7")
 
 
 _CACHE: Optional[List[Tuple[int, int, str]]] = None

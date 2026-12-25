@@ -24,11 +24,9 @@ import fu.se184491.loadmaster_be.exception.MissingCoordinatesException;
 import fu.se184491.loadmaster_be.exception.RouteOptimizationUnavailableException;
 import fu.se184491.loadmaster_be.exception.ServiceUnavailableException;
 import fu.se184491.loadmaster_be.repository.common.AuditLogRepository;
-import fu.se184491.loadmaster_be.repository.optimization.LoadPlanRepository;
 import fu.se184491.loadmaster_be.repository.route.RoutePlanRepository;
 import fu.se184491.loadmaster_be.repository.trip.DeliveryStopRepository;
 import fu.se184491.loadmaster_be.repository.trip.TripRepository;
-import fu.se184491.loadmaster_be.service.planning.RequirementCargoPriority;
 import fu.se184491.loadmaster_be.service.trip.TripPackageResolver;
 import fu.se184491.loadmaster_be.service.trip.TripStatusService;
 import org.springframework.stereotype.Service;
@@ -52,8 +50,6 @@ public class RouteOptimizationService {
     static final String OBJECTIVE_AVOID_CONGESTION = "AVOID_CONGESTION";
     static final String OBJECTIVE_DEADLINE_FIRST = "DEADLINE_FIRST";
 
-    private static final int SERVICE_TIME_SECONDS = 15 * 60;
-
     private final TripRepository tripRepository;
     private final DeliveryStopRepository deliveryStopRepository;
     private final AuditLogRepository auditLogRepository;
@@ -62,8 +58,8 @@ public class RouteOptimizationService {
     private final RoutePlanRepository routePlanRepository;
     private final TripPackageResolver tripPackageResolver;
     private final TripStatusService tripStatusService;
-    private final RequirementCargoPriority requirementCargoPriority;
-    private final LoadPlanRepository loadPlanRepository;
+    private final StopOrderWriter stopOrderWriter;
+    private final RouteBuilder routeBuilder;
     private final StopSequenceOptimizer stopSequenceOptimizer = new StopSequenceOptimizer();
 
     public RouteOptimizationService(
@@ -75,8 +71,7 @@ public class RouteOptimizationService {
             RoutePlanRepository routePlanRepository,
             TripPackageResolver tripPackageResolver,
             TripStatusService tripStatusService,
-            RequirementCargoPriority requirementCargoPriority,
-            LoadPlanRepository loadPlanRepository
+            StopOrderWriter stopOrderWriter
     ) {
         this.tripRepository = tripRepository;
         this.deliveryStopRepository = deliveryStopRepository;
@@ -86,8 +81,8 @@ public class RouteOptimizationService {
         this.routePlanRepository = routePlanRepository;
         this.tripPackageResolver = tripPackageResolver;
         this.tripStatusService = tripStatusService;
-        this.requirementCargoPriority = requirementCargoPriority;
-        this.loadPlanRepository = loadPlanRepository;
+        this.stopOrderWriter = stopOrderWriter;
+        this.routeBuilder = new RouteBuilder(goongMapsClient);
     }
 
     @Transactional
@@ -124,12 +119,12 @@ public class RouteOptimizationService {
             packagesByStop.put(stop.getId(), tripPackageResolver.packagesOfStop(stop.getId()));
         }
 
-        LatLng origin = resolveOrigin(trip, stops);
+        LatLng origin = RouteBuilder.originOf(trip).orElseThrow(() -> new AppException(ErrorCode.INVALID_INPUT));
         Map<Long, DeliveryStop> stopsById = stops.stream()
                 .collect(Collectors.toMap(DeliveryStop::getId, Function.identity()));
         List<LatLng> points = new ArrayList<>();
         points.add(origin);
-        points.addAll(stops.stream().map(this::coordinates).toList());
+        points.addAll(stops.stream().map(RouteBuilder::positionOf).toList());
 
         DistanceMatrixResponse matrixResponse = getDistanceMatrix(points);
         int[][] durationMatrix = durationMatrix(matrixResponse);
@@ -193,7 +188,7 @@ public class RouteOptimizationService {
         Map<Long, DeliveryStop> stopsById = stops.stream()
                 .collect(Collectors.toMap(DeliveryStop::getId, Function.identity()));
         RouteOptimizationResult result = resultFromProposal(plan.getProposalJson());
-        updateSequences(stops, result.getOrderedStops(), stopsById);
+        stopOrderWriter.reorder(trip, stops, result.getOrderedStops());
         for (RouteOptimizationResult.StopSchedule schedule : result.getStopSchedules()) {
             DeliveryStop stop = stopsById.get(schedule.stopId());
             if (stop != null) {
@@ -219,8 +214,7 @@ public class RouteOptimizationService {
         trip.setRoutePlan(routePlanCache);
         tripRepository.save(trip);
 
-        requirementCargoPriority.applyStops(stops);
-        loadPlanRepository.markStaleByTripId(trip.getId());
+        stopOrderWriter.markLoadPlansStale(trip.getId());
 
         auditLogRepository.save(AuditLog.builder()
                 .companyId(AuditCompany.ofTrip(trip))
@@ -237,9 +231,7 @@ public class RouteOptimizationService {
                 .createdAt(Instant.now())
                 .build());
 
-        if (trip.getStatus() == TripStatus.DRAFT) {
-            tripStatusService.transitionTo(trip.getId(), TripStatus.PLANNED, actorUserId);
-        }
+        stopOrderWriter.settle(trip, stops, actorUserId);
         return result;
     }
 
@@ -257,9 +249,18 @@ public class RouteOptimizationService {
     }
 
     private RoutePlan persistCandidate(Trip trip, String runId, String label, String objective, BuiltRoute built) {
+        return routePlanWriter.persistCandidate(
+                trip,
+                Math.toIntExact(built.result().getTotalDistanceMeters()),
+                built.result().getTotalTravelDurationSeconds(),
+                legDrafts(built.result(), built.stopsById()),
+                new RoutePlanWriter.CandidateMeta(runId, label, objective, routePlan(built.result())));
+    }
+
+    /** Các chặng của một tuyến, để lưu thành {@code route_legs}. */
+    static List<RoutePlanWriter.LegDraft> legDrafts(RouteOptimizationResult result, Map<Long, DeliveryStop> stopsById) {
         List<RoutePlanWriter.LegDraft> legDrafts = new ArrayList<>();
-        Map<Long, DeliveryStop> stopsById = built.stopsById();
-        List<RouteOptimizationResult.RouteSegment> segments = built.result().getSegments();
+        List<RouteOptimizationResult.RouteSegment> segments = result.getSegments();
         for (int index = 0; index < segments.size(); index++) {
             RouteOptimizationResult.RouteSegment segment = segments.get(index);
             DeliveryStop startStop = segment.fromStopId() != null ? stopsById.get(segment.fromStopId()) : null;
@@ -273,12 +274,7 @@ public class RouteOptimizationService {
                     segment.polyline(),
                     segment.steps()));
         }
-        return routePlanWriter.persistCandidate(
-                trip,
-                Math.toIntExact(built.result().getTotalDistanceMeters()),
-                built.result().getTotalTravelDurationSeconds(),
-                legDrafts,
-                new RoutePlanWriter.CandidateMeta(runId, label, objective, proposalOf(built.result())));
+        return legDrafts;
     }
 
     private RoutePlanCandidateResponse toCandidate(RoutePlan plan, BuiltRoute built, boolean sameStopOrderAsA) {
@@ -298,54 +294,13 @@ public class RouteOptimizationService {
             boolean avoidCongestion,
             Map<String, DirectionsResponse> directionsCache
     ) {
-        List<RouteOptimizationResult.RouteSegment> segments = new ArrayList<>();
-        List<RouteOptimizationResult.StopSchedule> schedules = new ArrayList<>();
-        int travelSeconds = 0;
-        long distanceMeters = 0;
-        int elapsedSeconds = 0;
-        LatLng segmentOrigin = origin;
-        Long previousStopId = null;
-        for (int index = 0; index < sequence.getOrderedStops().size(); index++) {
-            Long stopId = sequence.getOrderedStops().get(index);
-            DeliveryStop stop = stopsById.get(stopId);
-            DirectionsResponse directions = cachedDirections(segmentOrigin, coordinates(stop), directionsCache);
-            DirectionsResponse.Route shortest = RoutePathSelector.shortest(directions);
-            DirectionsResponse.Route chosen = avoidCongestion
-                    ? RoutePathSelector.quieter(directions, shortest, trip.getDepartureTime())
-                    : shortest;
-            int segmentSeconds = Math.toIntExact(chosen.getDurationSeconds());
-            travelSeconds += segmentSeconds;
-            distanceMeters += chosen.getDistanceMeters();
-            elapsedSeconds += segmentSeconds;
-            LocalDateTime plannedArrival = trip.getDepartureTime().plusSeconds(elapsedSeconds);
-            elapsedSeconds += SERVICE_TIME_SECONDS;
-            segments.add(new RouteOptimizationResult.RouteSegment(
-                    previousStopId, stopId, segmentSeconds,
-                    chosen.getDistanceMeters(), chosen.getPolyline(),
-                    chosen.toGuidanceSteps()));
-            schedules.add(new RouteOptimizationResult.StopSchedule(stopId, index + 1, plannedArrival));
-            previousStopId = stopId;
-            segmentOrigin = coordinates(stop);
-        }
-        RouteOptimizationResult result = new RouteOptimizationResult(
-                new RouteOptimizationResult.Origin(origin.latitude(), origin.longitude()),
-                sequence.getOrderedStops(),
-                travelSeconds,
-                distanceMeters,
-                elapsedSeconds,
-                sequence.getDeadlineMissedStops(),
-                segments,
-                schedules);
+        List<RouteBuilder.Point> points = sequence.getOrderedStops().stream()
+                .map(stopId -> new RouteBuilder.Point(stopId, RouteBuilder.positionOf(stopsById.get(stopId))))
+                .toList();
+        RouteOptimizationResult result = routeBuilder.build(
+                origin, trip.getDepartureTime(), points, avoidCongestion, directionsCache,
+                schedules -> sequence.getDeadlineMissedStops());
         return new BuiltRoute(result, stopsById);
-    }
-
-    private DirectionsResponse cachedDirections(
-            LatLng origin,
-            LatLng destination,
-            Map<String, DirectionsResponse> cache
-    ) {
-        String key = origin.latitude() + "," + origin.longitude() + ">" + destination.latitude() + "," + destination.longitude();
-        return cache.computeIfAbsent(key, ignored -> getDirections(origin, destination, true));
     }
 
     private DistanceMatrixResponse getDistanceMatrix(List<LatLng> points) {
@@ -356,19 +311,8 @@ public class RouteOptimizationService {
         }
     }
 
-    private DirectionsResponse getDirections(LatLng origin, LatLng destination, boolean alternatives) {
-        try {
-            return goongMapsClient.getDirections(origin, destination, alternatives);
-        } catch (ServiceUnavailableException exception) {
-            throw new RouteOptimizationUnavailableException(exception);
-        }
-    }
-
-    private Map<String, Object> proposalOf(RouteOptimizationResult result) {
-        return routePlan(result);
-    }
-
-    private Map<String, Object> routePlan(RouteOptimizationResult result) {
+    /** Tuyến ở dạng JSON: lưu cùng bản tuyến ({@code proposal_json}) và trên chuyến ({@code trips.route_plan}). */
+    static Map<String, Object> routePlan(RouteOptimizationResult result) {
         Map<String, Object> plan = new HashMap<>();
         plan.put("origin", Map.of(
                 "latitude", result.getOrigin().latitude(),
@@ -478,60 +422,6 @@ public class RouteOptimizationService {
                     .toArray();
         }
         return matrix;
-    }
-
-    private void updateSequences(
-            List<DeliveryStop> stops,
-            List<Long> orderedStopIds,
-            Map<Long, DeliveryStop> stopsById
-    ) {
-        int temporarySequence = stops.stream()
-                .map(DeliveryStop::getStopSequence)
-                .filter(java.util.Objects::nonNull)
-                .max(Integer::compareTo)
-                .orElse(0) + 1;
-        for (int index = 0; index < orderedStopIds.size(); index++) {
-            stopsById.get(orderedStopIds.get(index)).setStopSequence(temporarySequence + index);
-        }
-        deliveryStopRepository.flush();
-        for (int index = 0; index < orderedStopIds.size(); index++) {
-            stopsById.get(orderedStopIds.get(index)).setStopSequence(index + 1);
-        }
-        deliveryStopRepository.flush();
-    }
-
-    private LatLng resolveOrigin(Trip trip, List<DeliveryStop> stops) {
-        if (trip.getOriginLatitude() != null && trip.getOriginLongitude() != null) {
-            return new LatLng(
-                    trip.getOriginLatitude().doubleValue(),
-                    trip.getOriginLongitude().doubleValue()
-            );
-        }
-        Map<String, Object> routePlan = trip.getRoutePlan();
-        if (routePlan != null) {
-            Double latitude = number(routePlan.get("originLat"));
-            Double longitude = number(routePlan.get("originLng"));
-            if (latitude != null && longitude != null) {
-                return new LatLng(latitude, longitude);
-            }
-            Object storedOrigin = routePlan.get("origin");
-            if (storedOrigin instanceof Map<?, ?> originMap) {
-                latitude = number(originMap.get("latitude"));
-                longitude = number(originMap.get("longitude"));
-                if (latitude != null && longitude != null) {
-                    return new LatLng(latitude, longitude);
-                }
-            }
-        }
-        throw new AppException(ErrorCode.INVALID_INPUT);
-    }
-
-    private Double number(Object value) {
-        return value instanceof Number numberValue ? numberValue.doubleValue() : null;
-    }
-
-    private LatLng coordinates(DeliveryStop stop) {
-        return new LatLng(stop.getLatitude().doubleValue(), stop.getLongitude().doubleValue());
     }
 
     private record BuiltRoute(RouteOptimizationResult result, Map<Long, DeliveryStop> stopsById) {

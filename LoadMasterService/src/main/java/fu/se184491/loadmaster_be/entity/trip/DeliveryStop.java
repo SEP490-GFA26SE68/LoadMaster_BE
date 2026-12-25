@@ -84,4 +84,9 @@ public class DeliveryStop {
         }
         return deliveryRequirement == null ? null : deliveryRequirement.getDeadline();
     }
+
+    /** Hạn để giám sát cảnh báo trễ: giờ đến kế hoạch của tuyến; chuyến không có tuyến thì hạn giao của khách. */
+    public LocalDateTime monitoredDeadline() {
+        return plannedArrival != null ? plannedArrival : customerDeadline();
+    }
 }

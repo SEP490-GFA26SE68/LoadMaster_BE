@@ -21,7 +21,7 @@ class RequirementExcelServiceTest {
     void previewGroupsStopsAndSumsQuantities() throws Exception {
         RequirementExcelPreview preview = service.preview(excel(
                 line("KH-1", "Thung A", "40", "30", "20", "5", "2", "Kho A", "1 Nguyen Trai"),
-                line("KH-1", "Thung B", "40", "30", "20", "5", "1", "Kho B", "2 Le Loi", "0,1,2", "Không", "2", "R3B-03", "STANDARD", "TGD-604040", "gap")
+                line("KH-1", "Thung B", "40", "30", "20", "5", "1", "Kho B", "2 Le Loi", "0,1,2", "Không", "STANDARD", "TGD-604040", "gap")
         ));
         assertEquals(3, preview.expectedPackageCount());
         assertEquals(2, preview.destinations().size());
@@ -74,32 +74,49 @@ class RequirementExcelServiceTest {
     @Test
     void templateBytesUsesCommitteeHeaders() {
         byte[] bytes = service.templateBytes();
-        assertEquals(16, RequirementExcelService.HEADERS.length);
+        assertEquals(14, RequirementExcelService.HEADERS.length);
         assertEquals("Hướng đặt", RequirementExcelService.HEADERS[9]);
-        assertEquals("Ghi chú", RequirementExcelService.HEADERS[15]);
+        assertEquals("Ghi chú", RequirementExcelService.HEADERS[13]);
         assertTrue(bytes.length > 0);
         String joined = String.join("|", RequirementExcelService.HEADERS);
         assertFalse(joined.contains("Mức dễ vỡ"));
         assertFalse(joined.contains("Cho xếp chồng"));
         assertFalse(joined.contains("Bắt buộc xếp"));
         assertFalse(joined.contains("Sức chịu nén"));
+        assertFalse(joined.contains("Độ ưu tiên"));
+        assertFalse(joined.contains("Nhóm"));
+    }
+
+    /** Review 3 bỏ "Độ ưu tiên", "Nhóm" khỏi mẫu; file điền theo mẫu 16 cột cũ vẫn nhận. */
+    @Test
+    void previewStillAcceptsTheSixteenColumnTemplate() throws Exception {
+        RequirementExcelPreview preview = service.preview(excelWithHeaders(
+                new String[]{
+                        "Mã kiện khách", "Tên kiện", "Dài (cm)", "Rộng (cm)", "Cao (cm)", "Khối lượng (kg)",
+                        "Số lượng", "Tên điểm giao", "Địa chỉ điểm giao", "Hướng đặt", "Giữ thẳng đứng",
+                        "Độ ưu tiên", "Nhóm", "Loại hàng", "Mã loại kiện", "Ghi chú"},
+                new String[]{
+                        "KH-1", "Thung B", "40", "30", "20", "5", "3", "Kho B", "2 Le Loi", "0,1,2", "Không",
+                        "2", "R3B-03", "STANDARD", "TGD-604040", "gap"}));
+        assertEquals(3, preview.expectedPackageCount());
+        assertEquals("2 Le Loi", preview.destinations().get(0).address());
     }
 
     private static String[] line(
             String code, String name, String length, String width, String height, String weight, String qty,
             String stop, String address
     ) {
-        return line(code, name, length, width, height, weight, qty, stop, address, "", "", "", "", "", "", "");
+        return line(code, name, length, width, height, weight, qty, stop, address, "", "", "", "", "");
     }
 
     private static String[] line(
             String code, String name, String length, String width, String height, String weight, String qty,
-            String stop, String address, String orientation, String upright, String priority, String group,
+            String stop, String address, String orientation, String upright,
             String handling, String type, String note
     ) {
         return new String[]{
                 code, name, length, width, height, weight, qty, stop, address,
-                orientation, upright, priority, group, handling, type, note
+                orientation, upright, handling, type, note
         };
     }
 

@@ -72,6 +72,12 @@ def _id(value: Any) -> Any:
     return int(text) if text.isdigit() else text
 
 
+def _stop_id(value: Any) -> Optional[int]:
+    """Mã điểm giao (số); bài không có điểm giao thì bộ dựng dùng khoá chữ, không trả ra."""
+    text = "" if value is None else str(value)
+    return int(text) if text.isdigit() else None
+
+
 def _cm(value: Any) -> int:
     return int(round(float(value)))
 
@@ -89,7 +95,6 @@ def to_rerun_result(result: EngineOptimizationResponse) -> dict[str, Any]:
         "cogZ": metrics.cog_z,
         "frontAxleLoad": metrics.front_axle_load,
         "rearAxleLoad": metrics.rear_axle_load,
-        "rehandlingCount": metrics.rehandling_count,
         # Thuật toán đã sinh ra phương án (EP_DBLF | GA | SA | EP_LUMO_R1_1 | LUMO_R1 | LUMO_R1_1 | LUMO_R2).
         "algorithmName": result.algorithm_name,
         "placements": [
@@ -104,7 +109,7 @@ def to_rerun_result(result: EngineOptimizationResponse) -> dict[str, Any]:
                 "rotationType": int(p.rotation_type) if str(p.rotation_type).isdigit() else 0,
                 "stepSequence": p.step_sequence,
                 "pinned": bool(p.pinned),
-                "stopZoneId": _id(p.stop_zone_id) if p.stop_zone_id is not None else None,
+                "stopId": _stop_id(p.stop_id),
             }
             for p in result.placements
         ],
