@@ -2,12 +2,14 @@ package fu.se184491.loadmaster_be.controller.route;
 
 import fu.se184491.loadmaster_be.constant.account.UserRole;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
+import fu.se184491.loadmaster_be.dto.goong.LatLng;
 import fu.se184491.loadmaster_be.dto.route.RouteOptimizationRunResponse;
 import fu.se184491.loadmaster_be.exception.ServiceUnavailableException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.http.MediaType;
 
 import java.util.ArrayList;
@@ -141,6 +143,61 @@ class ConfirmStopOrderPostgresTest extends StopOrderPostgresTestBase {
                 .containsExactly(routeId);
         assertThat(activeRoutes(trip)).isEqualTo(1);
         assertThat(auditRows(trip)).isEqualTo(auditRows);
+    }
+
+    @Test
+    @DisplayName("Tuyến đang dùng đi theo thứ tự khác điểm giao thì không giữ, phải tính lại")
+    void aRouteOfAnotherOrderIsNotKept() throws Exception {
+        Fixture trip = draftTrip(3);
+        confirm(trip, trip.order(3, 1, 2)).andExpect(status().isOk());
+        jdbc.update("update delivery_stops set stop_sequence = stop_sequence + 100 where trip_id = ?", trip.tripId());
+        jdbc.update("update delivery_stops set stop_sequence = 104 - stop_sequence where trip_id = ?", trip.tripId());
+
+        confirm(trip, savedOrder(trip)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.orderChanged").value(false));
+
+        assertThat(activeRouteStops(trip)).isEqualTo(savedOrder(trip));
+    }
+
+    @Test
+    @DisplayName("Điều phối viên khác vùng của chuyến bị từ chối, không đổi gì")
+    void dispatcherOfAnotherRegionIsRefused() throws Exception {
+        Fixture trip = draftTrip(3);
+        jdbc.update("update users set region = 'II' where keycloak_id = ?", trip.dispatcher());
+
+        confirm(trip, trip.order(3, 1, 2)).andExpect(status().isBadRequest());
+
+        assertThat(savedOrder(trip)).isEqualTo(trip.stops());
+        assertThat(savedStatus(trip)).isEqualTo("DRAFT");
+    }
+
+    @Test
+    @DisplayName("Bản đồ được hỏi từng chặng, đúng chiều, theo thứ tự đã chốt")
+    void theMapIsAskedLegByLegInTheConfirmedOrder() throws Exception {
+        Fixture trip = draftTrip(3);
+
+        confirm(trip, trip.order(3, 1, 2)).andExpect(status().isOk());
+
+        ArgumentCaptor<LatLng> from = ArgumentCaptor.forClass(LatLng.class);
+        ArgumentCaptor<LatLng> to = ArgumentCaptor.forClass(LatLng.class);
+        verify(goongMapsClient, times(3)).getDirections(from.capture(), to.capture(), anyBoolean());
+        assertThat(from.getAllValues()).extracting(LatLng::latitude).containsExactly(10.85, 10.73, 10.71);
+        assertThat(to.getAllValues()).extracting(LatLng::latitude).containsExactly(10.73, 10.71, 10.72);
+    }
+
+    @Test
+    @DisplayName("Toạ độ một điểm đổi trong lúc hỏi bản đồ thì không gắn tuyến vừa tính")
+    void aRouteOfCoordinatesThatChangedMeanwhileIsNotAttached() throws Exception {
+        Fixture trip = draftTrip(3);
+        when(goongMapsClient.getDirections(any(), any(), anyBoolean())).thenAnswer(call -> {
+            jdbc.update("update delivery_stops set latitude = 10.9 where id = ?", trip.stops().getFirst());
+            return directions(route(LEG_METERS, LEG_SECONDS, "polyline"));
+        });
+
+        confirm(trip, trip.order(3, 1, 2)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.routeAvailable").value(false));
+
+        assertThat(activeRoutes(trip)).isZero();
     }
 
     @Test

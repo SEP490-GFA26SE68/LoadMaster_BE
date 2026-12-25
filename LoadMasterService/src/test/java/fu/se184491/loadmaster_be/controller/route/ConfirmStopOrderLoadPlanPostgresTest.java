@@ -187,6 +187,45 @@ class ConfirmStopOrderLoadPlanPostgresTest extends StopOrderPostgresTestBase {
         assertThat(loadPlanStale(planId)).isTrue();
     }
 
+    /** Lần chạy cũ xong đúng lúc lệnh chốt đang chờ: kết quả giữ nguyên và credit đã dùng không được hoàn. */
+    @Test
+    void aRunFinishedWhileTheConfirmationWaitsKeepsItsResultAndItsCredit() throws Exception {
+        Fixture fixture = tripWithCargo(TripStatus.PLANNED);
+        String run = unfinishedRun(fixture, Unfinished.OLD_RUNNING);
+        AtomicReference<CompletableFuture<MockHttpServletResponse>> confirming = new AtomicReference<>();
+
+        inTransaction(() -> {
+            assertThat(finishAsOptimizeService(run, Unfinished.OLD_RUNNING)).isEqualTo(1);
+            confirming.set(elsewhere(() -> confirm(fixture, fixture.order(3, 1, 2)).andReturn().getResponse()));
+            waitUntilBlocked(1);
+            return null;
+        });
+
+        assertThat(confirming.get().get(30, TimeUnit.SECONDS).getStatus()).isEqualTo(HttpStatus.OK.value());
+        assertThat(runStatus(run)).isEqualTo("COMPLETED");
+        assertThat(refundedUsages(run)).isZero();
+    }
+
+    /** Giao thức 2 khoá lần chạy rồi mới ghi chỗ xếp: lệnh chốt chờ ở lần chạy, không giữ điểm giao mà chờ. */
+    @Test
+    void aFencedResultWrittenWhileTheConfirmationWaitsIsStale() throws Exception {
+        Fixture fixture = tripWithCargo(TripStatus.PLANNED);
+        String run = unfinishedRun(fixture, Unfinished.V2_RUNNING);
+        AtomicReference<CompletableFuture<MockHttpServletResponse>> confirming = new AtomicReference<>();
+
+        Long planId = inTransaction(() -> {
+            jdbc.queryForObject("select id from optimization_jobs where job_uuid = ? for update", Long.class, run);
+            confirming.set(elsewhere(() -> confirm(fixture, fixture.order(3, 1, 2)).andReturn().getResponse()));
+            waitUntilBlocked(1);
+            Long saved = savePlan(fixture, run);
+            assertThat(finishAsOptimizeService(run, Unfinished.V2_RUNNING)).isEqualTo(1);
+            return saved;
+        });
+
+        assertThat(confirming.get().get(30, TimeUnit.SECONDS).getStatus()).isEqualTo(HttpStatus.OK.value());
+        assertThat(loadPlanStale(planId)).isTrue();
+    }
+
     /** Lần chạy mới xếp hàng sau lệnh đang đổi thứ tự của cùng chuyến, nên lệnh đó không bỏ sót lần chạy nào. */
     @Test
     void aNewLoadRunWaitsForAnOrderChangeInProgress() throws Exception {
