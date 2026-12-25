@@ -10,7 +10,7 @@ phương án) là phần chung ở `run_chain`, lõi mới không được miễ
 Lõi mới không bao giờ làm hỏng job: thiếu numba, chưa biên dịch xong, bài quá lớn, dữ liệu trọng tài không nhận hay lỗi
 bất kỳ thì `search` ghi cảnh báo và trả None, job chạy chuỗi cũ.
 
-Lần chạy đầu của lõi phải biên dịch khoảng một phút (sau đó đọc bản đã biên dịch ở thư mục cache, dưới một giây) nên
+Lần chạy đầu của lõi phải biên dịch một đến hai phút (sau đó đọc bản đã biên dịch ở thư mục cache, dưới một giây) nên
 `start_warm_up` biên dịch ở luồng nền ngay khi dịch vụ khởi động. Mỗi tiến trình uvicorn tự làm việc này: job chạy ở luồng
 của chính tiến trình đó, các tiến trình phụ của `parallel_pool` không chạy lõi.
 """
@@ -24,7 +24,7 @@ from typing import Optional
 
 from app.config.settings import settings
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("uvicorn.error")     # logger duy nhất hiện mức INFO khi chạy bằng uvicorn, như config/diagnostics.py
 
 _lock = threading.Lock()
 _thread: Optional[threading.Thread] = None

@@ -13,9 +13,11 @@ import asyncio
 import dataclasses
 import importlib
 import logging
+import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -246,6 +248,16 @@ def test_thieu_numba_thi_chay_chuoi_cu(monkeypatch, ca, caplog):
     assert "Lõi xếp mới không dùng được" in caplog.text and "numba" in caplog.text
     assert "Lõi xếp mới chưa dùng được" in caplog.text
     assert moi == cu
+
+
+def test_dong_log_cua_loi_hien_ra_khi_chay_bang_uvicorn():
+    """Uvicorn chỉ mở mức INFO cho logger của nó: dùng logger khác thì dòng "đã biên dịch xong" không ai thấy."""
+    ma = ("import logging.config, uvicorn.config; logging.config.dictConfig(uvicorn.config.LOGGING_CONFIG); "
+          "from app.service.optimize import review3_core; review3_core.logger.info('dong-thu')")
+    r = subprocess.run([sys.executable, "-X", "utf8", "-c", ma], capture_output=True, text=True, encoding="utf-8",
+                       cwd=Path(__file__).resolve().parents[1])
+    assert r.returncode == 0, r.stderr
+    assert "dong-thu" in r.stderr
 
 
 def test_chua_bien_dich_xong_thi_job_khong_cho(monkeypatch, caplog):
