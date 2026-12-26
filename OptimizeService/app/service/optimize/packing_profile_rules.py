@@ -49,12 +49,10 @@ def profile_gives_rotations(profile) -> bool:
 
 
 def resolve_fragile(type_fragile: bool, profile) -> bool:
-    """Preserve legacy physical fragility from PackageType.
-
-    Profile fragility_level is a separate soft preference,
-    not an implicit hard stacking restriction.
-    """
-    return bool(type_fragile)
+    """Dễ vỡ là có / không (chốt 22/12): cờ của loại kiện, hoặc mức dễ vỡ cũ 0–5 trong hồ sơ từ `FRAGILE_FROM_LEVEL`
+    trở lên. Kiện dễ vỡ không nhận gì đè lên."""
+    level = _attr(profile, "fragility_level")
+    return bool(type_fragile) or (level is not None and int(level) >= FRAGILE_FROM_LEVEL)
 
 
 def _layers_cap_kg(profile, weight_kg: float) -> Optional[float]:
@@ -72,7 +70,7 @@ def resolve_max_stack(
     profile,
     weight_kg: float,
 ) -> Optional[float]:
-    """Resolve stacking load without approximating layer count."""
+    """Tải trên tối đa [kg]: hồ sơ kiện > loại kiện; trống = không giới hạn. Không quy đổi từ số tầng."""
 
     if _attr(profile, "stackable") is False:
         return 0.0

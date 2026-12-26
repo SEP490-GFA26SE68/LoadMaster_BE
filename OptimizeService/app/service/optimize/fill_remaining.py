@@ -7,13 +7,13 @@ thể tích 6 %). Giờ, trước bước chọn phương án, cách xếp có n
 một lượt tham lam nhanh, rồi kiểm lại toàn bộ như mọi cách xếp:
 
   - Chỉ kiện mang mã hết giờ; kiện bị bỏ vì lý do khác (vượt tải, không lọt cửa, …) đã được xét và giữ nguyên lý do.
-  - Điểm đặt: Extreme Points của các kiện đã xếp + đầu và giữa mỗi vùng điểm giao; trong vùng điểm giao của kiện trước,
-    rồi tới cả thùng (như bộ dựng cũ); thấp trước, gần giữa vùng theo X trước (giữ trọng tâm). Kiện của điểm giao sau xếp
-    trước (vùng sâu trước).
+  - Điểm đặt: Extreme Points của các kiện đã xếp + đầu và giữa thùng; thấp trước, gần giữa thùng theo X trước. Thứ tự
+    kiện: ba cấp của Review 3 (build_order.review3_build_key).
   - Mỗi chỗ đặt: biên thùng + chồng lấn (numpy), luật thứ tự dỡ từng cặp với kiện đã xếp (HC-09 dạng hình học), rồi
     đủ ConstraintEngine.check_all (vật cản, cửa, hướng xoay, chỗ đỡ, ổn định, tải đè H7 / tải sàn H10, tải trọng). Chỗ
     đầu tiên qua được chọn — không chấm điểm mọi chỗ.
-  - Kiểm cuối trên cả phương án: trọng tâm (HC-11), tải trục (HC-12), trình tự dỡ thật (UnloadFeasibilityValidator).
+  - Kiểm cuối trên cả phương án: trình tự dỡ thật (UnloadFeasibilityValidator). Review 3: trọng tâm / tải trục chỉ là
+    số tham khảo, không chặn.
     Không qua (hay hết giờ kiểm) thì bỏ phần xếp nốt, giữ cách xếp gốc — fail-closed như mọi bước khác.
 
 Thời gian: từ lúc gọi tới `end` (hạn của job + OPTIMIZATION_FILL_GRACE_SEC); dừng đặt kiện sớm hơn để còn thời gian kiểm.
@@ -27,8 +27,8 @@ from typing import Optional
 from app.dto.optimization.engine.engine_response import EngineOptimizationResponse, PlacementData, UnplacedData
 from app.dto.optimization.engine.problem_request import ProblemRequest
 from app.dto.optimization.engine.rotation_contract import orientations
+from app.service.optimize.build_order import review3_build_key
 from app.service.optimize.constraint_engine import ConstraintEngine
-from app.service.optimize.stop_zone_calculator import StopZoneCalculator
 from app.service.optimize.unload_feasibility_validator import UnloadFeasibilityValidator
 
 logger = logging.getLogger(__name__)
@@ -97,7 +97,7 @@ def fill_remaining(
     end: float,
 ) -> Optional[EngineOptimizationResponse]:
     """Cách xếp `result` cộng các kiện bị bỏ vì hết giờ xếp nốt được; None khi không thêm được kiện nào hoặc kiểm cuối
-    không qua. `client`: OptimizationClient (vùng điểm giao, chỉ số). `end`: time.monotonic() phải xong."""
+    không qua. `client`: OptimizationClient (nhóm kiện, chỉ số). `end`: time.monotonic() phải xong."""
     import numpy as np
 
     targets = time_limited(result)
@@ -106,8 +106,7 @@ def fill_remaining(
         return None
     vt = problem.vehicle
     packages_map = {str(p.id): p for p in problem.packages}
-    _, zone_res, package_stop = client._stop_groups(problem)
-    zone_of = {str(z.stop_id): (float(z.zone_start_x), float(z.zone_end_x)) for z in zone_res.zones}
+    _, package_stop = client._stop_groups(problem)
     place_end = end - max(CHECK_MIN_SEC, CHECK_SHARE * (end - started))
     # Trình tự dỡ (UnloadFeasibilityValidator) chỉ nâng kiện lên rồi kéo ra qua cửa: kiện có mặt trên cao hơn mép trên cửa
     # không bao giờ ra được, nên không đặt ở đó (cửa không khai: bước kiểm cuối sẽ từ chối như mọi cách xếp).
@@ -125,10 +124,10 @@ def fill_remaining(
     count = len(placements)
 
     eps_set = {(0.0, 0.0, 0.0)}
-    for start_x, end_x in zone_of.values():
-        # Đầu và giữa mỗi vùng (như điểm khởi đầu của bộ dựng cũ).
-        eps_set.add((start_x, 0.0, 0.0))
-        eps_set.add(((start_x + end_x) / 2.0, 0.0, 0.0))
+    # Không chia vùng theo điểm giao (Review 3): đầu và giữa của cả thùng — đúng hai điểm mà khung cả thùng của bộ dựng
+    # EP cho ở đây.
+    eps_set.add((0.0, 0.0, 0.0))
+    eps_set.add((float(vt.inner_l) / 2.0, 0.0, 0.0))
     for p in placements:
         eps_set.update(_points_around(p))
 
@@ -139,16 +138,12 @@ def fill_remaining(
                      & (a[2] - EPS < z) & (z < a[5] - EPS)).any())
 
     points = sorted(pt for pt in eps_set if not inside(pt, count))
-    context = {"vehicle": vt, "existing_placements": placements, "packages_map": packages_map,
-               "check_cog": False, "check_axle": False}
+    context = {"vehicle": vt, "existing_placements": placements, "packages_map": packages_map}
     blocked: set[tuple] = set()   # (điểm, kích thước) đã chồng lấn / ra ngoài thùng: còn đúng khi xếp thêm kiện
     added: list[str] = []
     last_codes: dict[str, tuple[str, list[str]]] = {}   # kiện đã xét lại mà không đặt được: lý do thật
 
-    order = sorted(
-        (packages_map[str(u.package_id)] for u in targets),
-        key=lambda p: (-int(p.stop_index), -(p.l * p.w * p.h), -float(p.weight), str(p.id)),
-    )
+    order = sorted((packages_map[str(u.package_id)] for u in targets), key=review3_build_key)
     timed_out = False
     for pkg in order:
         if time.monotonic() >= place_end:
@@ -159,14 +154,12 @@ def fill_remaining(
             last_codes[key] = ("OVER_WEIGHT", ["WEIGHT_LIMIT_EXCEEDED"])
             continue
         stop = int(pkg.stop_index)
-        zone = zone_of.get(str(package_stop.get(key)))
         dims = [o for o in orientations(pkg)]
-        # Trong vùng điểm giao trước, rồi cả thùng; trong mỗi phần: thấp trước (xếp kín từng lớp), gần giữa vùng theo X
-        # trước (trọng tâm dọc giữ quanh giữa vùng — xếp sâu trước dồn cả lượt về vách trước, trọng tâm ra ngoài HC-11),
-        # rồi gần giữa thùng theo Y (trọng tâm ngang).
-        lo, hi = zone if zone else (0.0, float(vt.inner_l))
+        # Cả thùng (Review 3 không vùng theo điểm giao): thấp trước (xếp kín từng lớp), gần giữa thùng theo X trước, rồi
+        # gần giữa thùng theo Y.
+        lo, hi = 0.0, float(vt.inner_l)
         mid = (lo + hi) / 2.0
-        # Giữa thùng theo Y cho kiện ở hướng đầu tiên (trọng tâm ngang, H11): thêm điểm đặt kiện ngay giữa vùng / giữa thùng.
+        # Giữa thùng theo Y cho kiện ở hướng đầu tiên: thêm điểm đặt kiện ngay đầu thùng / giữa thùng.
         y_mid = (float(vt.inner_w) - dims[0][1]) / 2.0 if dims else 0.0
         for seed in ((lo, y_mid, 0.0), (mid, y_mid, 0.0)):
             if seed not in eps_set and not inside(seed, count):
@@ -199,11 +192,11 @@ def fill_remaining(
                     continue   # lơ lửng: không kiện nào có mặt trên chạm đáy (check_all cũng sẽ từ chối)
                 box = (px, py, pz, px + ol, py + ow, pz + oh)
                 if not _lifo_pair_ok(np, arr, stops, count, box, stop):
-                    codes = ["LIFO_BLOCKED" if ConstraintEngine.physics_v2() else "MULTI_DROP_LIFO_VIOLATION"]
+                    codes = ["LIFO_BLOCKED"]
                     continue
                 candidate = PlacementData(
                     package_id=pkg.id, x=px, y=py, z=pz, packed_l=ol, packed_w=ow, packed_h=oh,
-                    rotation_type=rot, step_sequence=count + 1, stop_zone_id=package_stop.get(key),
+                    rotation_type=rot, step_sequence=count + 1, stop_id=package_stop.get(key),
                 )
                 violations = ConstraintEngine.check_all(candidate, context)
                 if violations:
@@ -234,11 +227,7 @@ def fill_remaining(
         return None
     if time.monotonic() >= end:
         return None
-    for check in (ConstraintEngine.check_cog, ConstraintEngine.check_axle_load):
-        res = check(placements, vt, packages_map)
-        if not res.passed:
-            logger.info("fill: bỏ phần xếp nốt (%s)", res.violation_code)
-            return None
+    # Review 3: trọng tâm / tải trục chỉ là số tham khảo, không chặn phần xếp nốt.
     unload = UnloadFeasibilityValidator.validate(placements=placements, packages_map=packages_map, vehicle=vt,
                                                  deadline=end)
     if not unload.passed:
@@ -257,9 +246,8 @@ def fill_remaining(
         unplaced.append(u)
     total_weight = sum(float(packages_map[str(p.package_id)].weight) for p in placements)
     total_volume = sum(p.packed_l * p.packed_w * p.packed_h for p in placements)
-    rehandling = StopZoneCalculator.count_rehandling(zone_res.zones, placements, package_stop)
     computed = int(result.metrics.computation_ms or 0) + int((time.monotonic() - started) * 1000)
-    metrics = client._plan_metrics(placements, packages_map, vt, total_weight, total_volume, rehandling, computed)
+    metrics = client._plan_metrics(placements, packages_map, vt, total_weight, total_volume, computed)
     logger.info("fill: xếp nốt %d / %d kiện hết giờ trong %.1fs%s", len(added), len(targets),
                 time.monotonic() - started, " (dừng vì hết giờ)" if timed_out else "")
     return result.model_copy(update={"placements": placements, "unplaced": unplaced, "metrics": metrics})

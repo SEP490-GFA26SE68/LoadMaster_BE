@@ -22,7 +22,7 @@ public class UnplacedPackageResponse {
     private String reason;
     /**
      * Mã ràng buộc cứng khi {@code reason} là {@code CONSTRAINT_VIOLATED}
-     * ({@code AXLE_CONFIG_MISSING}, {@code PACKAGE_CANNOT_PASS_DOOR}, …). Rỗng khi solver không ghi.
+     * ({@code PACKAGE_CANNOT_PASS_DOOR}, {@code STACKING_WEIGHT_EXCEEDED}, …). Rỗng khi solver không ghi.
      */
     private List<String> violatedConstraints;
     /** Kích thước (cm) và khối lượng (kg) của kiện; null khi kiện không còn. */

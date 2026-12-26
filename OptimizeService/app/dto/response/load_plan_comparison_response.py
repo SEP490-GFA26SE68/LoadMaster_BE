@@ -45,6 +45,5 @@ class LoadPlanComparisonResponse(BaseModel):
     cog_z: MetricDiff = Field(alias="cogZ")
     front_axle_load: MetricDiff = Field(alias="frontAxleLoad")
     rear_axle_load: MetricDiff = Field(alias="rearAxleLoad")
-    rehandling_count: MetricDiff = Field(alias="rehandlingCount")
 
     deadline_feasibility: DeadlineFeasibilityResponse = Field(alias="deadlineFeasibility")

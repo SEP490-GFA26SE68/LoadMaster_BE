@@ -8,14 +8,11 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /**
- * Hồ sơ xếp hàng riêng của kiện &gt; loại kiện &gt; mặc định cũ — chép đúng
- * {@code packing_profile_rules.py} của
- * OptimizeService, để LoadMasterService đọc một kiện như bộ giải đọc nó. Đổi
- * luật bên đó thì đổi cả ở đây.
+ * Đọc một kiện như bộ giải đọc nó: hồ sơ xếp hàng riêng của kiện &gt; loại kiện &gt; mặc định — cùng luật với
+ * {@code packing_profile_rules.py} và luật Review 3 của OptimizeService. Đổi luật bên đó thì đổi cả ở đây.
  *
- * <p>
- * Đơn vị cm, kg; σ là kg/m². {@code null} là "chưa khai".
- * </p>
+ * <p>Sức chịu nén mặt trên, số tầng, tỷ lệ đỡ đáy, độ ưu tiên và cờ bắt buộc xếp còn cột ở cơ sở dữ liệu nhưng
+ * không còn tham gia luật nào. Đơn vị cm, kg; {@code null} là "chưa khai".</p>
  */
 public final class PackingProfileRules {
 
@@ -54,124 +51,34 @@ public final class PackingProfileRules {
     }
 
     /**
-     * Giữ hành vi vật lý cũ của PackageType.
-     * FragilityLevel của hồ sơ là soft preference.
+     * Hàng dễ vỡ là có / không: loại kiện khai dễ vỡ, hoặc hồ sơ mức từ {@value #FRAGILE_FROM_LEVEL}
+     * trở lên (form mới gửi 3 / 0; dữ liệu cũ thang 0–5 đọc cùng luật).
      */
-    public static boolean fragile(
-            PackageType type,
-            CargoPackagePackingProfile profile) {
-        return type != null
-                && Boolean.TRUE.equals(type.getIsFragile());
+    public static boolean fragile(PackageType type, CargoPackagePackingProfile profile) {
+        return type != null && Boolean.TRUE.equals(type.getIsFragile())
+                || profile != null && profile.getFragilityLevel() != null
+                        && profile.getFragilityLevel() >= FRAGILE_FROM_LEVEL;
     }
 
-    /** Tải chồng tối đa [kg] (HC-07). */
-    /** Tải chồng tối đa [kg] (HC-07). */
-    public static Double maxStackKg(
-            PackageType type,
-            CargoPackagePackingProfile profile,
-            double weightKg) {
-
-        if (profile != null
-                && Boolean.FALSE.equals(profile.getStackable())) {
+    /**
+     * Tải đặt lên trên tối đa [kg]: kiện tắt xếp chồng là 0; không thì của kiện, rồi của loại kiện.
+     * {@code null} là không giới hạn, 0 là không đặt gì lên trên.
+     */
+    public static Double maxStackKg(PackageType type, CargoPackagePackingProfile profile) {
+        if (profile != null && Boolean.FALSE.equals(profile.getStackable())) {
             return 0.0;
         }
-
-        if (profile != null
-                && profile.getMaxTopLoadKg() != null) {
+        if (profile != null && profile.getMaxTopLoadKg() != null) {
             return profile.getMaxTopLoadKg().doubleValue();
         }
-
-        if (type != null
-                && type.getMaxStackingWeightKg() != null) {
-            return type.getMaxStackingWeightKg().doubleValue();
-        }
-
-        return null;
+        return type == null || type.getMaxStackingWeightKg() == null
+                ? null
+                : type.getMaxStackingWeightKg().doubleValue();
     }
 
-    /** σ [kg/m²] (H7), trước khi bộ kiểm đổi "dễ vỡ" hay tải chồng thành σ. */
-    /** Sức chịu nén mặt trên [kg/m²] (H7). */
-    public static Double sigma(
-            PackageType type,
-            CargoPackagePackingProfile profile,
-            double lengthCm,
-            double widthCm,
-            double weightKg) {
-
-        if (profile != null
-                && Boolean.FALSE.equals(profile.getStackable())) {
-            return 0.0;
-        }
-
-        if (profile != null
-                && profile.getTopLoadCapacityKgM2() != null) {
-            return profile.getTopLoadCapacityKgM2().doubleValue();
-        }
-
-        if (type != null
-                && type.getTopLoadCapacityKgM2() != null) {
-            return type.getTopLoadCapacityKgM2().doubleValue();
-        }
-
-        return null;
-    }
-
-    /**
-     * Kiện đã được khai rõ là không chịu hàng đè: σ bằng 0 hoặc tải chồng bằng 0
-     * sau luật ưu tiên (gồm
-     * {@code stackable = false}, tải trên tối đa 0, {@code max_layers = 1}, mức dễ
-     * vỡ từ 3), hoặc dễ vỡ mà không có σ
-     * dương. Kiện chưa khai gì bộ giải cũng không cho đè, nhưng không tính ở đây để
-     * không chặn nhầm dữ liệu cũ.
-     */
-    /**
-     * Xác định kiện có ràng buộc không chịu hàng đè.
-     * Không suy diễn từ fragilityLevel hoặc xấp xỉ tải trọng
-     * theo số tầng.
-     */
-    public static boolean nonStackable(
-            PackageType type,
-            CargoPackagePackingProfile profile,
-            double lengthCm,
-            double widthCm,
-            double weightKg) {
-
-        if (profile != null) {
-            if (Boolean.FALSE.equals(profile.getStackable())) {
-                return true;
-            }
-
-            if (Integer.valueOf(1).equals(profile.getMaxLayers())) {
-                return true;
-            }
-        }
-
-        Double sigma = sigma(
-                type, profile, lengthCm, widthCm, weightKg);
-
-        Double maxStack = maxStackKg(
-                type, profile, weightKg);
-
-        if (isZero(sigma) || isZero(maxStack)) {
-            return true;
-        }
-
-        return fragile(type, profile)
-                && (sigma == null || sigma <= 0);
-    }
-
-    /**
-     * (max_layers − 1) × khối lượng của chính kiện; {@code null} khi hồ sơ không
-     * khai max_layers.
-     */
-    private static Double layersCapKg(CargoPackagePackingProfile profile, double weightKg) {
-        if (profile == null || profile.getMaxLayers() == null) {
-            return null;
-        }
-        return Math.max(profile.getMaxLayers() - 1, 0) * Math.max(weightKg, 0.0);
-    }
-
-    private static boolean isZero(Double value) {
-        return value != null && value <= 0;
+    /** Không đặt gì lên trên: tắt xếp chồng, hàng dễ vỡ, hoặc tải trên tối đa bằng 0. Chưa khai gì là chồng được. */
+    public static boolean nonStackable(PackageType type, CargoPackagePackingProfile profile) {
+        Double maxStack = maxStackKg(type, profile);
+        return fragile(type, profile) || maxStack != null && maxStack <= 0;
     }
 }

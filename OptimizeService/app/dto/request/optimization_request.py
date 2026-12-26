@@ -38,3 +38,7 @@ class OptimizationJobRequest(BaseModel):
 
     # Giữ kiện đã ghim của một phương án: vắng hoặc rỗng là lần chạy bình thường
     pinned_placements: List[JobPinnedPlacement] = Field(default_factory=list)
+
+    # Review 3 giai đoạn 5, lớp 3 (thiet-ke.md G9): xe nhỏ hơn liền trước do Java chọn (cờ PACKING_REVIEW3, gói
+    # ULTIMATE, không ghim). Vắng = không thử; xe không hợp lệ thì bỏ qua, job chạy như không có.
+    smaller_vehicle_id: Optional[int] = Field(default=None, gt=0)

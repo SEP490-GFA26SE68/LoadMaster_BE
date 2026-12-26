@@ -69,9 +69,16 @@ class TripCapacityCheckSecurityTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.tripId").value(22))
-                .andExpect(jsonPath("$.data.mustLoadVolumeM3").value(32.2))
-                .andExpect(jsonPath("$.data.issues[0].code").value("MUST_LOAD_VOLUME_EXCEEDS"))
-                .andExpect(jsonPath("$.data.issues[0].severity").value("BLOCKING"))
+                // Cờ bắt buộc xếp không còn được đọc; vượt sức chở và vượt sàn đều chỉ là cảnh báo.
+                .andExpect(jsonPath("$.data.mustLoadVolumeM3").value(0.0))
+                .andExpect(jsonPath("$.data.cargoVolumeM3").value(75.7))
+                .andExpect(jsonPath("$.data.issues.length()").value(3))
+                .andExpect(jsonPath("$.data.issues[0].code").value("CARGO_VOLUME_EXCEEDS"))
+                .andExpect(jsonPath("$.data.issues[0].severity").value("WARNING"))
+                .andExpect(jsonPath("$.data.issues[1].code").value("CARGO_WEIGHT_EXCEEDS"))
+                .andExpect(jsonPath("$.data.issues[1].severity").value("WARNING"))
+                .andExpect(jsonPath("$.data.issues[2].code").value("NON_STACKABLE_FLOOR_EXCEEDS"))
+                .andExpect(jsonPath("$.data.issues[2].severity").value("WARNING"))
                 .andExpect(jsonPath("$.data.blockingIssue").doesNotExist());
     }
 

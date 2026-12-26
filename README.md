@@ -98,7 +98,7 @@ Theo nhóm chức năng (68 controller trong `LoadMasterService`):
 
 | Nhóm | Có gì |
 |---|---|
-| Tối ưu xếp hàng 3D | Một lần chạy ra ba phương án A · B · C theo ba hồ sơ: chở nhiều, an toàn tải, dỡ nhanh. Hạng thuật toán theo gói: `BASIC` chạy EP-DBLF, `PRO` thêm SA, `ULTIMATE` thêm mô hình Lumo (cần torch, thiếu thì chạy heuristic). Giới hạn thời gian theo số kiện. Kiểm sức chở trước khi chạy, ghim kiện, chạy lại, chỉnh tay rồi duyệt bản chỉnh |
+| Tối ưu xếp hàng 3D | Một lần chạy ra một tới ba phương án khác nhau: gọn nhất, gom theo điểm giao, vững nhất (trùng cách xếp thì bỏ bớt), mỗi phương án kèm bộ chỉ số để so. Phương án còn kiện chưa xếp không duyệt được. Hạng thuật toán theo gói: `BASIC` chạy EP-DBLF, `PRO` thêm SA, `ULTIMATE` thêm mô hình Lumo (cần torch, thiếu thì chạy heuristic). Giới hạn thời gian theo số kiện. Kiểm sức chở trước khi chạy, ghim kiện, chạy lại, chỉnh tay rồi duyệt bản chỉnh |
 | Tối ưu tuyến | Thứ tự điểm và giờ đến dự kiến qua Goong, chạy nền bằng job (`route_optimization_jobs`); Goong lỗi thì thử lại sau 15 giây, 45 giây, 2 phút…, dừng sau 10 lần hoặc 15 phút |
 | Kho và giao hàng | Soạn hàng, báo thiếu, xếp theo phương án đã duyệt, kiện hỏng, xác nhận tay chờ điều phối duyệt; tài xế xin nhận chuyến, dỡ bằng QR hoặc mã, bằng chứng giao hàng (ảnh, chữ ký) |
 | Giám sát | Vị trí xe, giờ đến tính từ vị trí, nguy cơ trễ hạn, sự cố trên đường, chuyển quản lý, gia hạn, tuyến thay thế, đổi thứ tự điểm khi xe đang chạy |
@@ -116,14 +116,14 @@ LoadMasterService/          Spring Boot 4.1, Java 21, Maven
   src/main/resources/       application.yml, db/migration (V*.sql), db/manual, nội dung trợ lý
   docker-compose.yml        Postgres, Keycloak, Redis, Kafka cho máy dev
 OptimizeService/            FastAPI, Python 3.12
-  app/service/optimize/     bộ xếp, chấm điểm phương án, chạy song song, nhặt lại job còn chờ
+  app/service/optimize/     bộ xếp, so phương án, chạy song song, nhặt lại job còn chờ
   app/ml/                   mô hình Lumo (gói ULTIMATE)
 keycloak/                   realm loadmaster để import, script đặt origin web
 docker-compose.prod.yml     LoadMasterService, OptimizeService, Redis, Kafka cho production
 ```
 
 Một lần tối ưu xếp hàng: `POST /api/trips/{tripId}/optimize-loading` → `LoadMasterService` giữ credit, ghi job và gửi sang
-`OptimizeService` → `OptimizeService` trả 202, chạy nền, ghi ba phương án vào PostgreSQL → web và app đọc tiến độ qua
+`OptimizeService` → `OptimizeService` trả 202, chạy nền, ghi các phương án vào PostgreSQL → web và app đọc tiến độ qua
 `GET /api/trips/optimization-jobs/{jobId}`. Job còn chờ mà chưa được lên lịch chạy thì `OptimizeService` tự nhặt lại.
 
 Tối ưu tuyến đi qua outbox trong PostgreSQL: `KAFKA_ENABLED=true` thì đẩy lên topic `route.optimize.requested`, `false` thì
@@ -193,7 +193,7 @@ Mẫu đầy đủ: [`LoadMasterService/.env.example`](LoadMasterService/.env.ex
 | `LOADMASTER_SERVICE_URL` | Địa chỉ `LoadMasterService` | `http://localhost:8080` |
 | `LUMO_MODEL_PATH`, `LUMO_MODELS_DIR`, `LUMO_TIME_BUDGET_SEC` | Mô hình Lumo của gói `ULTIMATE` | `app/ml/models/…`, `8.0` |
 | `METAHEURISTIC_TIME_BUDGET_SEC`, `METAHEURISTIC_MAX_EVALUATIONS` | Ngân sách của bước SA | `6.0`, `60` |
-| `PLAN_SCORE_J` | Trả điểm phương án J và lý do đặt kiện | `false` |
+| `PACKING_REVIEW3` | Luật xếp hàng Review 3; `false` không còn được hỗ trợ (dịch vụ không khởi động) | `true` |
 | `WEB_CONCURRENCY` | Số worker uvicorn | `1` |
 
 </details>

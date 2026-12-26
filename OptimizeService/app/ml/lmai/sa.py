@@ -16,6 +16,13 @@ theo thời gian đã dùng, T0 → T_END (đơn vị điểm J). Luôn trả ph
 phương án xuất phát tốt nhất.
 
 Tất định khi cùng hạt giống và cùng số lần giải mã (số lần giải mã phụ thuộc thời gian máy).
+
+Review 3 (`Problem.review3`, KE-HOACH-CODE-LAI-REVIEW3 mục 9): "tốt hơn" là khoá so sánh của `r3_plan` (hợp lệ → số kiện →
+chiều dài thùng đã dùng → kiện giao trước gần cửa), KHÔNG còn J hay hồ sơ — tham số `profile` bị bỏ qua (một chuỗi mỗi
+job). Khoá là `r3_plan.R3Key`: so sánh theo khoá; hiệu hai khoá trong xác suất Metropolis là hiệu năng lượng
+`r3_plan.energy` (1000 mỗi kiện thiếu + 100 × chiều dài đã dùng / L). Cột thưởng J tức thời (F_DJ, F_PEN) không dùng (môi
+trường giải mã tắt reward_j / obs_dj, trọng số hai cột bị bỏ, bước thêm đặc trưng không thêm chúng). Mọi phương án giải
+mã được đưa vào bộ giữ phương án `r3_plan.PlanPool` (`plan_pool`, mặc định tạo mới), trả ở `SAStats.plans`.
 """
 from __future__ import annotations
 
@@ -29,7 +36,7 @@ import numpy as np
 from .env import FC, FC3, EnvConfig, PackingEnv
 from .problem import Problem
 from .result import PlanResult
-from .teacher import F_CX, F_CY, F_OZ, F_SUP, F_TOP, F_VOL, F_WALL, F_XZ0, F_Z, PRESETS, _score
+from .teacher import F_CX, F_CY, F_OZ, F_SUP, F_TOP, F_VOL, F_WALL, F_XZ0, F_Z, PRESETS, _score, presets, score_env
 
 F_DJ, F_PEN = FC + FC3, FC + FC3 + 1      # cột obs_dj: thưởng J tức thời / phần phạt (càng cao càng tốt → trọng số âm)
 F_Y = 4                                   # y / W (trái → phải)
@@ -48,6 +55,25 @@ PRESET_DBLF: Dict[int, float] = {F_OZ: 10, F_XZ0: 1.0, F_Z: 1e-3, F_Y: 1e-5}
 
 T0, T_END = 1.0, 0.02
 NO_KEY = -1e18
+FILL_EVAL_ENV = "LMAI_SA_XEP_NOT"   # Review 3 bước 4.5 (thí nghiệm): xếp nốt (bước 4.4) mỗi phương án giải mã thiếu kiện
+FILL_EVAL_DEFAULT = False
+
+
+def _fill_eval_on() -> bool:
+    import os
+    v = os.environ.get(FILL_EVAL_ENV)
+    return FILL_EVAL_DEFAULT if v is None or v.strip() == "" else v.strip() not in ("0", "false", "False")
+
+
+def _fill_missing(problem: Problem, res: PlanResult, deadline: float) -> PlanResult:
+    """Review 3, công tắc `LMAI_SA_XEP_NOT`: phương án thiếu kiện → bước xếp nốt của 4.4 (`r3_plan.improve_result`,
+    không dồn nén); không thêm được thì trả nguyên."""
+    if len(res.placements) >= len(problem.packages) or not res.verdict.valid:
+        return res
+    from . import r3_plan
+    out, _ = r3_plan.improve_result(res, False, True, deadline)
+    out.algorithm = res.algorithm
+    return out
 
 
 def env_config(profile_code: Optional[str] = None) -> EnvConfig:
@@ -80,24 +106,30 @@ class SAStats:
     best_key: float = NO_KEY
     seconds: float = 0.0
     trace: List[Tuple[int, float]] = field(default_factory=list)   # (lần giải mã, khoá tốt nhất) khi khoá tăng
+    plans: Optional[object] = None   # Review 3: r3_plan.PlanPool các phương án gặp trên đường (None ở đường cũ)
 
 
-def default_starts() -> List[Tuple[Sol, None]]:
-    """4 bộ Heuristic-4 + PRESET_J + PRESET_DBLF (chưa dựng)."""
-    return [(Sol.of(w), None) for w in list(PRESETS) + [PRESET_J]] + [(Sol.of(PRESET_DBLF, buf=1, rot=21), None)]
+def default_starts(problem: Optional[Problem] = None) -> List[Tuple[Sol, None]]:
+    """4 bộ Heuristic-4 (`teacher.presets(problem)`) + PRESET_J + PRESET_DBLF (chưa dựng)."""
+    return [(Sol.of(w), None) for w in list(presets(problem)) + [PRESET_J]] + [(Sol.of(PRESET_DBLF, buf=1, rot=21), None)]
 
 
 def decode(problem: Problem, sol: Sol, profile, env_cfg: Optional[EnvConfig] = None) -> PlanResult:
     env_cfg = env_cfg or env_config()
     if (env_cfg.buffer_k, env_cfg.per_rot) != (sol.buf, sol.rot):
         env_cfg = replace(env_cfg, buffer_k=sol.buf, per_rot=sol.rot)
+    w = sol.weights()
+    if problem.review3:   # không J: môi trường không tính thưởng / cột J, hai cột đó không vào điểm chỗ đặt
+        if env_cfg.reward_j or env_cfg.obs_dj:
+            env_cfg = replace(env_cfg, reward_j=False, obs_dj=False)
+        w = {k: v for k, v in w.items() if k not in (F_DJ, F_PEN)}
+        profile = None
     env = PackingEnv(env_cfg)
     obs = env.reset(problem, profile=profile)
-    w = sol.weights()
     rng = np.random.default_rng(sol.seed) if sol.noise > 0 else None
     while not env.done:
         n = int(obs["cand_mask"].sum())
-        s = _score(obs["cand"][:n], w)
+        s = score_env(env, obs, w)
         if rng is not None:
             s = s + sol.noise * rng.standard_normal(n)
         obs, _, _, _ = env.step(int(np.argmin(s)))
@@ -106,7 +138,10 @@ def decode(problem: Problem, sol: Sol, profile, env_cfg: Optional[EnvConfig] = N
 
 def key_of(res: PlanResult, profile) -> float:
     """Khoá sản phẩm thành một số (lớn hơn = tốt hơn): hợp lệ → số kiện (pack_count_first) → J của hồ sơ.
-    profile None: cách chấm cũ của lmai (hợp lệ → hàng lên xe)."""
+    profile None: cách chấm cũ của lmai (hợp lệ → hàng lên xe). Review 3: `r3_plan.result_key` (bỏ qua `profile`)."""
+    if res.problem.review3:
+        from .r3_plan import result_key
+        return result_key(res)
     if not res.verdict.valid or not res.placements:
         return NO_KEY
     if profile is None:
@@ -117,7 +152,11 @@ def key_of(res: PlanResult, profile) -> float:
     return j + (1000.0 * len(res.placements) if PF.pack_count_first() else 0.0)
 
 
-def neighbour(sol: Sol, rng: np.random.Generator) -> Sol:
+ADDABLE_R3: Dict[int, Tuple[float, float]] = {k: v for k, v in ADDABLE.items() if k not in (F_DJ, F_PEN)}
+
+
+def neighbour(sol: Sol, rng: np.random.Generator, addable: Optional[Dict] = None) -> Sol:
+    addable = ADDABLE if addable is None else addable
     w = sol.weights()
     noise, seed, buf, rot = sol.noise, sol.seed, sol.buf, sol.rot
     active = [k for k in w if k != F_OZ]
@@ -131,10 +170,10 @@ def neighbour(sol: Sol, rng: np.random.Generator) -> Sol:
         k = active[int(rng.integers(len(active)))]
         w[k] *= math.exp(0.5 * rng.standard_normal())
     elif u < 0.85:
-        absent = [k for k in ADDABLE if k not in w]
+        absent = [k for k in addable if k not in w]
         if absent and (rng.random() < 0.6 or len(active) <= 1):
             k = absent[int(rng.integers(len(absent)))]
-            sign, mag = ADDABLE[k]
+            sign, mag = addable[k]
             w[k] = sign * mag * math.exp(0.5 * rng.standard_normal())
         elif len(active) > 1:
             del w[active[int(rng.integers(len(active)))]]
@@ -147,18 +186,28 @@ def neighbour(sol: Sol, rng: np.random.Generator) -> Sol:
 
 def anneal(problem: Problem, profile, deadline: float, starts: Sequence[Tuple[Sol, Optional[PlanResult]]] = (),
            seed: int = 0, env_cfg: Optional[EnvConfig] = None, max_evals: Optional[int] = None,
-           t0: float = T0, t_end: float = T_END) -> Tuple[Optional[PlanResult], Optional[Sol], SAStats]:
+           t0: float = T0, t_end: float = T_END, plan_pool=None,
+           tick=None) -> Tuple[Optional[PlanResult], Optional[Sol], SAStats]:
     """SA tới `deadline` (time.monotonic()). `starts`: (lời giải, phương án đã dựng hoặc None) — mặc định
     `default_starts()` (4 bộ Heuristic-4 + PRESET_J + PRESET_DBLF). Trả (phương án tốt nhất, lời giải của nó,
-    thống kê). `profile`: PlanProfile hoặc mã; None = cách chấm cũ (khi backend tắt J)."""
+    thống kê). `profile`: PlanProfile hoặc mã; None = cách chấm cũ (khi backend tắt J). Review 3: `profile` bị bỏ qua;
+    `plan_pool` (r3_plan.PlanPool, None → tạo mới) nhận mọi phương án đã giải mã, trả ở `st.plans`.
+    `tick(lấy_tốt_nhất, số_lượt)` (tuỳ chọn): gọi đầu mỗi vòng và một lần khi dừng — `r3_plan.solve` ghi đường cong
+    theo thời gian; không đổi lượt nào."""
     from . import profiles as PF
-    prof = PF.get(profile) if isinstance(profile, str) else profile
+    r3 = bool(problem.review3)
+    prof = None if r3 else (PF.get(profile) if isinstance(profile, str) else profile)
     env_cfg = env_cfg or env_config()
     rng = np.random.default_rng([int(problem.seed or 0), int(seed), 11])
     st = SAStats()
+    pool = None
+    if r3:
+        from .r3_plan import PlanPool, pool_add_result
+        pool = st.plans = plan_pool if plan_pool is not None else PlanPool()
     t_start = time.monotonic()
     if not starts:
-        starts = default_starts()
+        starts = default_starts(problem)
+    fill_eval = r3 and _fill_eval_on()
 
     def budget_left() -> bool:
         return time.monotonic() < deadline and (max_evals is None or st.evaluations < max_evals)
@@ -171,6 +220,10 @@ def anneal(problem: Problem, profile, deadline: float, starts: Sequence[Tuple[So
                 break
             res = decode(problem, sol, prof, env_cfg)
             st.evaluations += 1
+            if fill_eval:
+                res = _fill_missing(problem, res, deadline)
+        if pool is not None:
+            pool_add_result(pool, res)
         k = key_of(res, prof)
         if best is None or k > best_key:
             best, best_key, cur, cur_key = (sol, res), k, (sol, res), k
@@ -183,9 +236,11 @@ def anneal(problem: Problem, profile, deadline: float, starts: Sequence[Tuple[So
     seen = {best[0]}
     stale = 0
     while budget_left() and stale < 200:
+        if tick is not None:
+            tick(lambda: best[1], st.evaluations)
         frac = min(1.0, (time.monotonic() - t_first) / span)
         temp = t0 * (t_end / t0) ** frac
-        cand = neighbour(cur[0], rng)
+        cand = neighbour(cur[0], rng, ADDABLE_R3 if r3 else None)
         if cand in seen:
             stale += 1
             continue
@@ -193,6 +248,10 @@ def anneal(problem: Problem, profile, deadline: float, starts: Sequence[Tuple[So
         seen.add(cand)
         res = decode(problem, cand, prof, env_cfg)
         st.evaluations += 1
+        if fill_eval:
+            res = _fill_missing(problem, res, deadline)
+        if pool is not None:
+            pool_add_result(pool, res)
         k = key_of(res, prof)
         if k >= cur_key or rng.random() < math.exp((k - cur_key) / temp):
             cur, cur_key = (cand, res), k
@@ -201,6 +260,8 @@ def anneal(problem: Problem, profile, deadline: float, starts: Sequence[Tuple[So
             best, best_key = (cand, res), k
             st.improved += 1
             st.trace.append((st.evaluations, best_key))
+    if tick is not None:
+        tick(lambda: best[1], st.evaluations)
     st.best_key = best_key
     st.seconds = time.monotonic() - t_start
     best[1].algorithm = "SA"

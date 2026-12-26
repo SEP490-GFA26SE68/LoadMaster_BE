@@ -264,11 +264,10 @@ def test_hc07_called_from_check_all():
 
 
 
-def test_hc07_null_stack_capacity_rejects_load():
+def test_hc07_null_stack_capacity_is_unlimited():
     """
-    HC-07 — Phương án A:
-    NULL nghĩa là chưa khai báo khả năng chịu tải.
-    Không được đặt kiện khác lên trên.
+    HC-07 (chốt 22/12): NULL = không khai tải trên tối đa = không giới hạn.
+    Kiện dễ vỡ do luật dễ vỡ chặn, không do ô này.
     """
     bottom = make_placement("A", z=0)
     top = make_placement("B", z=50)
@@ -280,16 +279,12 @@ def test_hc07_null_stack_capacity_rejects_load():
 
     result = check_stack(top, [bottom], packages)
 
-    assert result.passed is False
-    assert result.violation_code == "STACKING_WEIGHT_EXCEEDED"
-    assert "no declared stacking capacity" in result.detail
+    assert result.passed is True
 
 
 def test_hc07_null_stack_capacity_without_load():
     """
-    Kiện chưa khai báo khả năng chịu tải vẫn
-    được phép đặt trên sàn nếu không chịu tải
-    từ bất kỳ kiện nào phía trên.
+    Kiện không khai tải trên tối đa đặt trên sàn, không có gì phía trên.
     """
     bottom = make_placement("A", z=0)
 

@@ -70,17 +70,6 @@ public final class PackageFactsCalculator {
         return round(Math.max(0, gap));
     }
 
-    /**
-     * Kiện nằm ngoài vùng của điểm giao của nó: vùng chứa tâm kiện ({@code stopZoneId}) khác {@code "ZONE-" + stopId}.
-     * {@code null} khi phương án không dựng lại được vùng (kiện không có {@code stopZoneId}) hoặc kiện không có điểm giao.
-     */
-    public static Boolean outOfZone(PlacementDetailResponse target) {
-        if (target.getStopZoneId() == null || target.getStopId() == null) {
-            return null;
-        }
-        return !target.getStopZoneId().equals("ZONE-" + target.getStopId());
-    }
-
     /** Các kiện theo thứ tự dỡ ({@link #UNLOAD_ORDER}); danh sách mới, không đổi {@code all}. */
     public static List<PlacementDetailResponse> unloadOrder(List<PlacementDetailResponse> all) {
         List<PlacementDetailResponse> out = new ArrayList<>(all);

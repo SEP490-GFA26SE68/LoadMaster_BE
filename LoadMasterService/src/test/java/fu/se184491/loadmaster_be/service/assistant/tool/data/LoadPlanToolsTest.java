@@ -8,6 +8,9 @@ import fu.se184491.loadmaster_be.constant.optimization.UnplacedReason;
 import fu.se184491.loadmaster_be.constant.trip.DeliveryStopStatus;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.dto.response.optimization.LoadPlanDetailResponse;
+import fu.se184491.loadmaster_be.dto.response.optimization.PlacementDetailResponse;
+import fu.se184491.loadmaster_be.dto.response.optimization.PlanMetricsResponse;
+import fu.se184491.loadmaster_be.dto.response.optimization.PlanUnfitResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.UnplacedPackageResponse;
 import fu.se184491.loadmaster_be.dto.response.trip.TripDetailResponse;
 import fu.se184491.loadmaster_be.entity.account.User;
@@ -88,11 +91,11 @@ class LoadPlanToolsTest {
         DeliveryStop second = stop(trip, 2, "Siêu thị Thủ Đức");
 
         OptimizationJob oldRun = job(trip, "lpt-job-old");
-        plan(oldRun, "A", "MAX_VOLUME", true);
+        plan(oldRun, "A", "GON_NHAT", true);
         OptimizationJob latestRun = job(trip, "lpt-job-new");
-        plan(latestRun, "A", "MAX_VOLUME", false);
-        plan(latestRun, "B", "AXLE_BALANCE", false);
-        LoadPlan c = plan(latestRun, "C", "MIN_REHANDLING", false);
+        plan(latestRun, "A", "GON_NHAT", false);
+        plan(latestRun, "B", "GOM_DIEM_GIAO", false);
+        LoadPlan c = plan(latestRun, "C", "VUNG_NHAT", false);
         planC = c.getId();
         // A nằm sàn ở vách trước, B đặt lên A (cùng giao điểm 2), N sát cửa giao điểm 1 và đã ghim.
         place(c, cargo(longBinh, "PK-A", 40), second, 0, 0, 0, 60, 40, 40, 1, false);
@@ -103,7 +106,7 @@ class LoadPlanToolsTest {
 
         Trip big = trip(longBinh, truck, dispatcher, "LPT-LB-002");
         DeliveryStop only = stop(big, 1, "Kho Long Thành");
-        LoadPlan crowded = plan(job(big, "lpt-job-big"), "A", "MAX_VOLUME", false);
+        LoadPlan crowded = plan(job(big, "lpt-job-big"), "A", "GON_NHAT", false);
         bigPlan = crowded.getId();
         for (int i = 1; i <= 300; i++) {
             place(crowded, cargo(longBinh, "PK-BIG-" + i, i), only, (i % 10) * 50, 0, 0, 50, 50, 50, i, false);
@@ -111,7 +114,7 @@ class LoadPlanToolsTest {
 
         Trip otherTrip = trip(phuongNam, otherTruck, otherDispatcher, "LPT-PN-001");
         DeliveryStop otherStop = stop(otherTrip, 1, "Cần Thơ");
-        LoadPlan foreign = plan(job(otherTrip, "lpt-job-pn"), "A", "MAX_VOLUME", false);
+        LoadPlan foreign = plan(job(otherTrip, "lpt-job-pn"), "A", "GON_NHAT", false);
         otherCompanyPlan = foreign.getId();
         place(foreign, cargo(phuongNam, "PK-PN-1", 5), otherStop, 0, 0, 0, 20, 20, 20, 1, false);
         entityManager.flush();
@@ -161,6 +164,11 @@ class LoadPlanToolsTest {
         assertThat(plan.get("pinnedCount").asInt()).isEqualTo(1);
         assertThat(plan.get("unplacedByReason").get(0).get("reason").asString()).isEqualTo("OUT_OF_SPACE");
         assertThat(plan.get("unplacedByReason").get(0).get("samplePackageCodes").get(0).asString()).isEqualTo("PK-U");
+        // Phương án cũ không có chỉ số: trường vắng hẳn, không có số 0 thay vào
+        for (String field : List.of("planType", "complete", "usedLengthCm", "stopOverlapCm", "minSupportPercent",
+                "needsRestraintCount", "mayTipCount", "maySlideCount", "unfitKind", "unfitReasons", "stops")) {
+            assertThat(plan.has(field)).as(field).isFalse();
+        }
     }
 
     @Test
@@ -187,7 +195,7 @@ class LoadPlanToolsTest {
         assertThat(nearDoor.get("totalSteps").asInt()).isEqualTo(3);
         assertThat(nearDoor.get("unloadRank").asInt()).isEqualTo(1);
         assertThat(nearDoor.get("pinned").asBoolean()).isTrue();
-        assertThat(nearDoor.has("outOfZone")).isFalse();
+        assertThat(nearDoor.has("needsRestraint")).isFalse();
         assertThat(unplaced.get("placed").asBoolean()).isFalse();
         assertThat(unplaced.get("reason").asString()).isEqualTo("OUT_OF_SPACE");
         assertThat(unplaced.has("restsOn")).isFalse();
@@ -214,8 +222,8 @@ class LoadPlanToolsTest {
 
         assertThat(call(() -> tool.findPackages(planC, LoadPlanTools.PackageFilter.BY_STOP, null)))
                 .isEqualTo("{\"error\":\"INVALID_INPUT\"}");
-        assertThat(call(() -> tool.findPackages(planC, LoadPlanTools.PackageFilter.OUT_OF_ZONE, null)))
-                .isEqualTo("{\"error\":\"ZONES_NOT_AVAILABLE\"}");
+        assertThat(call(() -> tool.findPackages(planC, LoadPlanTools.PackageFilter.NEEDS_RESTRAINT, null)))
+                .isEqualTo("{\"error\":\"METRICS_NOT_AVAILABLE\"}");
         JsonNode byStop = JSON.readTree(call(() -> tool.findPackages(planC, LoadPlanTools.PackageFilter.BY_STOP, 2)));
         assertThat(byStop.get("rows")).extracting(row -> row.get("packageCode").asString())
                 .containsExactly("PK-B", "PK-A");
@@ -237,6 +245,81 @@ class LoadPlanToolsTest {
         assertThat(comparison.get("plans").get(2).get("loadPlanId").asLong()).isEqualTo(planC);
         assertThat(comparison.get("plans").get(0).has("unplacedByReason")).isTrue();
         assertThat(comparison.get("plans").get(2).get("unplacedByReason").get(0).has("samplePackageCodes")).isFalse();
+    }
+
+    /** Lần chạy chỉ ra một phương án: câu trả lời có đúng một phương án, không lỗi vì thiếu B, C. */
+    @Test
+    void aRunWithOnePlanIsComparedAsOnePlan() {
+        signIn("lpt-dispatcher");
+
+        JsonNode comparison = JSON.readTree(call(() -> tool.comparePlans("LPT-LB-002")));
+
+        assertThat(comparison.get("runCount").asInt()).isEqualTo(1);
+        assertThat(comparison.get("plans")).extracting(plan -> plan.get("label").asString()).containsExactly("A");
+    }
+
+    @Test
+    void indicatorsOfThePlanAreReturnedWithoutInternalPackageIds() {
+        LoadPlanTools isolated = toolsWithIndicators();
+
+        String json = call(() -> isolated.getLoadPlan(9L));
+        JsonNode plan = JSON.readTree(json);
+
+        assertThat(plan.get("planType").asString()).isEqualTo("GOM_DIEM_GIAO");
+        assertThat(plan.get("complete").asBoolean()).isFalse();
+        assertThat(plan.get("usedLengthCm").asDouble()).isEqualTo(459.0);
+        assertThat(plan.get("stopOverlapCm").asDouble()).isEqualTo(12.5);
+        assertThat(plan.get("minSupportPercent").asDouble()).isEqualTo(82.0);
+        assertThat(plan.get("needsRestraintCount").asInt()).isEqualTo(1);
+        assertThat(plan.get("mayTipCount").asInt()).isZero();
+        assertThat(plan.get("maySlideCount").asInt()).isEqualTo(1);
+        assertThat(plan.get("unfitKind").asString()).isEqualTo("CANNOT_FIT");
+        assertThat(plan.get("unfitReasons")).extracting(JsonNode::asString).containsExactly("PACKAGE_CANNOT_PASS_DOOR");
+        assertThat(plan.get("stops").get(0).get("stopName").asString()).isEqualTo("Kho Tân Vạn");
+        assertThat(plan.get("stops").get(0).get("farthestFromDoorCm").asDouble()).isEqualTo(220.0);
+        assertThat(json).doesNotContain("9107");
+    }
+
+    @Test
+    void packagesThatNeedRestraintAreListedAndNamedInTheFacts() {
+        LoadPlanTools isolated = toolsWithIndicators();
+
+        JsonNode page = JSON.readTree(call(() -> isolated.findPackages(9L,
+                LoadPlanTools.PackageFilter.NEEDS_RESTRAINT, null)));
+        JsonNode loose = JSON.readTree(call(() -> isolated.getPackageFacts(9L, "PK-LOOSE")));
+        JsonNode steady = JSON.readTree(call(() -> isolated.getPackageFacts(9L, "PK-STEADY")));
+
+        assertThat(page.get("total").asInt()).isEqualTo(1);
+        assertThat(page.get("rows").get(0).get("packageCode").asString()).isEqualTo("PK-LOOSE");
+        assertThat(loose.get("needsRestraint").asBoolean()).isTrue();
+        assertThat(steady.get("needsRestraint").asBoolean()).isFalse();
+    }
+
+    /** Phương án mã 9 có đủ chỉ số: PK-LOOSE dễ trượt khi phanh, kiện 9107 không qua lọt cửa. */
+    private static LoadPlanTools toolsWithIndicators() {
+        LoadPlanQueryService plans = mock(LoadPlanQueryService.class);
+        TripService trips = mock(TripService.class);
+        PlanMetricsResponse metrics = new PlanMetricsResponse(459.0, 0.74, 0.61, 0.4, 2, 3, 12.5, 123456.0, 0.82,
+                List.of(new PlanMetricsResponse.Stop(70L, "Kho Tân Vạn", 1, 2, 48000.0, 30.0, 300.0, 459.0, 220.0,
+                        List.of(9101L, 9102L))),
+                List.of(), new PlanMetricsResponse.Restraint(1, 0, 1,
+                        List.of(new PlanMetricsResponse.RestraintPackage(9101L, List.of(), List.of("BRAKING"))),
+                        0.8, 0.5, 0.3, 15.0, true),
+                new PlanMetricsResponse.Reference(210.0, 101.0, 64.0, null, null));
+        when(plans.getPlan(9L)).thenReturn(LoadPlanDetailResponse.builder().id(9L).tripId(7L)
+                .planType("GOM_DIEM_GIAO").complete(false).planMetrics(metrics)
+                .unfit(new PlanUnfitResponse("CANNOT_FIT", List.of(new PlanUnfitResponse.Reason(
+                        "PACKAGE_CANNOT_PASS_DOOR", List.of(9107L))), List.of(9107L)))
+                .placements(List.of(placed(9101L, "PK-LOOSE"), placed(9102L, "PK-STEADY"))).unplaced(List.of()).build());
+        when(trips.getTripDetail(7L)).thenReturn(new TripDetailResponse(null, List.of()));
+        return new LoadPlanTools(mock(CurrentUserService.class), trips, mock(TripLookupHelper.class), plans);
+    }
+
+    private static PlacementDetailResponse placed(Long packageId, String code) {
+        BigDecimal side = new BigDecimal("40");
+        return PlacementDetailResponse.builder().packageId(packageId).packageCode(code).stopSequence(1)
+                .posX(BigDecimal.ZERO).posY(BigDecimal.ZERO).posZ(BigDecimal.ZERO)
+                .packedLength(side).packedWidth(side).packedHeight(side).stepSequence(1).build();
     }
 
     /** Dịch vụ tối ưu ghi cả lý do ngoài enum Java (cột của JPA là enum nên dựng phương án giả để có chuỗi đó). */
@@ -320,13 +403,13 @@ class LoadPlanToolsTest {
         return job;
     }
 
-    /** Phương án không có số dỡ-xếp lại nên không dựng lại được vùng điểm giao. */
+    /** Phương án cũ: chưa có chỉ số nào trong {@code plan_score}. */
     private LoadPlan plan(OptimizationJob job, String label, String objective, boolean stale) {
         LoadPlan plan = LoadPlan.builder().job(job).planName("Phương án " + label).candidateLabel(label)
                 .objective(objective).approved(false).stale(stale).manuallyEdited(false)
                 .volumeUtilization(new BigDecimal("0.8740")).weightUtilization(new BigDecimal("0.5000"))
                 .frontAxleLoad(new BigDecimal("1200")).rearAxleLoad(new BigDecimal("1800"))
-                .rehandlingCount(null).build();
+                .build();
         entityManager.persist(plan);
         return plan;
     }

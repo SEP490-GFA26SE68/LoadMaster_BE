@@ -33,7 +33,8 @@ class OptimizationClientTest {
 
     @Test
     void approvalConflictCodesAreNotConvertedToServiceUnavailable() {
-        for (ErrorCode code : new ErrorCode[]{ErrorCode.PLAN_STALE, ErrorCode.PLAN_TRIP_NOT_PLANNED}) {
+        for (ErrorCode code : new ErrorCode[]{ErrorCode.PLAN_STALE, ErrorCode.PLAN_TRIP_NOT_PLANNED,
+                ErrorCode.PLAN_INCOMPLETE}) {
             assertThat(client.translate(error(HttpStatus.CONFLICT,
                     "{\"code\":\"" + code.name() + "\"}")).getErrorCode()).isEqualTo(code);
         }
