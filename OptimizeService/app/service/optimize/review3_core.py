@@ -8,8 +8,9 @@ tiếp, nên kết quả không kém bản dựng nào của gói BASIC. Phần 
 phương án) là phần chung ở `run_chain`, lõi mới không được miễn bước nào.
 
 ULTIMATE chia phần giờ của mình (`first_sec`): lượt đầu y hệt lượt của PRO, nên gói cao không trả bản kém gói thấp (một mạch 30
-giây đi đường khác hẳn mạch 8 giây, không phải là đi tiếp). Lượt đầu mà chưa hơn được bản dựng M9 nào — chuyến vài trăm kiện —
-thì phần giờ còn lại trả cho chuỗi Lumo Ultimate cũ, vốn sửa từng chút từ chính bản M9; không thì chạy thêm một lượt từ hạt giống khác.
+giây đi đường khác hẳn mạch 8 giây, không phải là đi tiếp). Bản dựng M9 đã đủ kiện mà lượt đầu chưa hơn được — chuyến vài
+trăm kiện — thì phần giờ còn lại trả cho chuỗi Lumo Ultimate cũ, vốn sửa từng chút từ chính bản M9; không thì chạy thêm một lượt từ
+hạt giống khác.
 
 Lõi mới không bao giờ làm hỏng job: thiếu numba, chưa biên dịch xong, bài quá lớn, dữ liệu trọng tài không nhận hay lỗi
 bất kỳ thì `search` ghi cảnh báo và trả None, job chạy chuỗi cũ.
@@ -79,14 +80,15 @@ def search(lm, built, pool, chain_end: float, seeds: Sequence[int], max_evals: O
     """Tìm phương án cho bài `lm` bằng lõi mới tới mốc `chain_end` (hoặc sau `max_evals` lượt), đưa mọi phương án hợp lệ
     vào bộ giữ `pool`. `built`: LmaiBuild của M9. `first_sec`: lượt đầu chỉ chạy chừng ấy giây, phần còn lại (từ `min_sec`
     giây trở lên) là lượt thứ hai; mỗi lượt một hạt giống của `seeds`. Trả (phương án tốt nhất, số lượt) như hai chuỗi cũ,
-    hoặc None khi job phải chạy chuỗi cũ. `handed` ở phần số lượt: lõi không hơn bản dựng M9, nơi gọi cho chuỗi cũ chạy nốt."""
+    hoặc None khi job phải chạy chuỗi cũ. `handed` ở phần số lượt: lõi không hơn bản M9 đủ kiện, nơi gọi cho chuỗi cũ chạy nốt."""
     ready = pool.best()
     split = max_evals is None and first_sec is not None and time.monotonic() + first_sec + min_sec <= chain_end
     end = time.monotonic() + first_sec if split else chain_end
     evals = _leg(lm, list(built.lm_results.values()), pool, end, seeds[0], max_evals)
     if evals is None:
         return None
-    handed = split and pool.best() is ready     # bộ giữ chỉ đổi bản tốt nhất khi có bản hơn hẳn
+    # Bộ giữ chỉ đổi bản tốt nhất khi có bản hơn hẳn.
+    handed = split and pool.best() is ready and ready is not None and ready.complete
     if split and not handed and chain_end - time.monotonic() >= min_sec:
         evals += _leg(lm, [pool.best().data], pool, chain_end, seeds[1], None) or 0
     best = pool.best()

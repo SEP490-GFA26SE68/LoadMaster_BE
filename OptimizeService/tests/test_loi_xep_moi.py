@@ -202,6 +202,14 @@ def test_ultimate_loi_khong_hon_ban_dung_san_thi_chuoi_cu_dung_phan_gio_con_lai(
     assert "lumo-u: một chuỗi 12 lượt" in caplog.text       # 7 lượt của lõi + 5 lượt của chuỗi cũ
 
 
+def test_ultimate_ban_dung_san_con_thieu_kien_thi_loi_tim_tiep(monkeypatch, thieu_ba_kien):
+    """Bản M9 còn để kiện ở ngoài thì lõi mới xếp thêm được, chỉ là cần nhiều giờ hơn: không giao cho chuỗi cũ."""
+    loi = _bat(monkeypatch, LoiGia())
+    _khong_chay_chuoi_cu(monkeypatch)
+    _job(monkeypatch, ULTIMATE, luot=None)
+    assert [g.luot for g in loi.goi] == [None, None] and loi.goi[1].gio > 21.0
+
+
 def test_ultimate_luot_sau_hong_thi_giu_ket_qua_luot_dau(monkeypatch, thieu_ba_kien, caplog):
     def tim(i, lm):
         if i:
