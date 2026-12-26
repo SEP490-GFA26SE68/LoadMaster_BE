@@ -210,6 +210,15 @@ def test_ultimate_ban_dung_san_con_thieu_kien_thi_loi_tim_tiep(monkeypatch, thie
     assert [g.luot for g in loi.goi] == [None, None] and loi.goi[1].gio > 21.0
 
 
+def test_ultimate_chuyen_lon_con_thieu_kien_thi_mot_luot_tron_gio(monkeypatch, thieu_ba_kien):
+    """Chuyến lớn mỗi lượt dựng gần một giây: chia giờ thì không lượt nào kịp xếp thêm kiện."""
+    monkeypatch.setattr(review3_core, "LARGE", len(bai(ULTIMATE[1], **ULTIMATE[2]).packages) - 1)
+    loi = _bat(monkeypatch, LoiGia())
+    _khong_chay_chuoi_cu(monkeypatch)
+    _job(monkeypatch, ULTIMATE, luot=None)
+    assert len(loi.goi) == 1 and 22.0 < loi.goi[0].gio <= 30.0
+
+
 def test_ultimate_luot_sau_hong_thi_giu_ket_qua_luot_dau(monkeypatch, thieu_ba_kien, caplog):
     def tim(i, lm):
         if i:
