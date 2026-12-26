@@ -7,11 +7,11 @@ giữ phương án, cùng hạt giống. Lõi nhận sẵn các bản dựng M9 
 tiếp, nên kết quả không kém bản dựng nào của gói BASIC. Phần sau chuỗi (dồn nén / xếp nốt, luật của service cho từng
 phương án) là phần chung ở `run_chain`, lõi mới không được miễn bước nào.
 
-ULTIMATE chia phần giờ của mình (`first_sec`): lượt đầu y hệt lượt của PRO, nên gói cao không trả bản kém gói thấp (một mạch 30
-giây đi đường khác hẳn mạch 8 giây, không phải là đi tiếp). Bản dựng M9 đã đủ kiện mà lượt đầu chưa hơn được — chuyến vài
-trăm kiện — thì phần giờ còn lại trả cho chuỗi Lumo Ultimate cũ, vốn sửa từng chút từ chính bản M9; không thì chạy thêm một lượt từ
-hạt giống khác. Chuyến trên `LARGE` kiện mà M9 còn để kiện ở ngoài thì không chia: ở cỡ đó 8 giây chỉ được chừng mười lượt dựng,
-chia ra thì xếp được ít kiện hơn hẳn (đo 26/12 trên đề 500 kiện: 455 so với 474 và 469 kiện).
+ULTIMATE chia phần giờ của mình (`first_sec`) khi bản dựng M9 đã đủ kiện: lượt đầu cùng hạt giống và cùng số giây với
+lượt của PRO, nên gói cao hiếm khi kém gói thấp (một mạch 30 giây đi đường khác hẳn mạch 8 giây, không phải là đi tiếp;
+hai lần chạy dừng theo đồng hồ vẫn có thể lệch nhau). Lượt đầu chưa hơn được bản M9 — chuyến vài trăm kiện — thì phần giờ
+còn lại trả cho chuỗi Lumo Ultimate cũ, vốn sửa từng chút từ chính bản M9; không thì chạy thêm một lượt từ hạt giống khác.
+M9 còn để kiện ở ngoài thì không chia: một lượt dài xếp thêm được nhiều kiện hơn (đo 26/12 trên 144 bài và hai đề 500 kiện).
 
 Lõi mới không bao giờ làm hỏng job: thiếu numba, chưa biên dịch xong, bài quá lớn, dữ liệu trọng tài không nhận hay lỗi
 bất kỳ thì `search` ghi cảnh báo và trả None, job chạy chuỗi cũ.
@@ -31,8 +31,6 @@ from typing import Optional, Sequence
 from app.config.settings import settings
 
 logger = logging.getLogger("uvicorn.error")     # logger duy nhất hiện mức INFO khi chạy bằng uvicorn, như config/diagnostics.py
-
-LARGE = 300     # kiện; cũng là mốc LoadMasterService cho job thêm giờ
 
 _lock = threading.Lock()
 _thread: Optional[threading.Thread] = None
@@ -85,15 +83,14 @@ def search(lm, built, pool, chain_end: float, seeds: Sequence[int], max_evals: O
     giây trở lên) là lượt thứ hai; mỗi lượt một hạt giống của `seeds`. Trả (phương án tốt nhất, số lượt) như hai chuỗi cũ,
     hoặc None khi job phải chạy chuỗi cũ. `handed` ở phần số lượt: lõi không hơn bản M9 đủ kiện, nơi gọi cho chuỗi cũ chạy nốt."""
     ready = pool.best()
-    full = ready is not None and ready.complete
     split = (max_evals is None and first_sec is not None and time.monotonic() + first_sec + min_sec <= chain_end
-             and (full or len(lm.packages) <= LARGE))
+             and ready is not None and ready.complete)
     end = time.monotonic() + first_sec if split else chain_end
     evals = _leg(lm, list(built.lm_results.values()), pool, end, seeds[0], max_evals)
     if evals is None:
         return None
     # Bộ giữ chỉ đổi bản tốt nhất khi có bản hơn hẳn.
-    handed = split and full and pool.best() is ready
+    handed = split and pool.best() is ready
     if split and not handed and chain_end - time.monotonic() >= min_sec:
         evals += _leg(lm, [pool.best().data], pool, chain_end, seeds[1], None) or 0
     best = pool.best()

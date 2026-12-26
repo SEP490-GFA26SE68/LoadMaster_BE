@@ -28,6 +28,7 @@ from app.dto.optimization.engine.problem_request import PinnedData
 from app.ml import lmai
 from app.ml.lmai import lumo_ultimate, r3_plan
 from app.ml.lmai import sa as lm_sa
+from app.ml.lmai.validate import final_checks
 from app.service.optimize import lmai_builder, review3_core, review3_plans
 from app.service.optimize.optimization_client import OptimizationClient
 from app.service.optimize.run_seed import chain_seed
@@ -115,6 +116,25 @@ def thieu_ba_kien(monkeypatch):
     return that
 
 
+@pytest.fixture
+def ban_m9_dai(monkeypatch):
+    """Bản dựng M9 nào cũng là bản EP-DBLF đủ kiện với khối hàng lùi về phía cửa vài cm, nên lõi trả bản không lùi thì hơn hẳn; không
+    bước cải thiện nào chạy. Trả hàm dựng thật."""
+    that = lmai_builder._build
+
+    def lui(lm, name):
+        res = that(lm, "EP-DBLF")
+        d = min(5.0, lm.vehicle.inner_l - max(p.x + p.packed_l for p in res.placements))
+        assert d > 0 and not res.unplaced, (d, lm.vehicle.inner_l, len(res.unplaced))
+        dat = [dataclasses.replace(p, x=p.x + d) for p in res.placements]
+        return dataclasses.replace(res, placements=dat, verdict=final_checks(lm, dat))
+
+    monkeypatch.setattr(lmai_builder, "_build", lui)
+    monkeypatch.setattr(review3_plans, "improved_layouts", lambda *a, **kw: [])
+    monkeypatch.setenv("LMAI_TIM_DON", "0")
+    return that
+
+
 # ---------------------------------------------------------------------------------------------------------- cờ
 def test_co_mac_dinh_tat():
     assert Settings.model_fields["PACKING_LOI_MOI"].default is False
@@ -165,13 +185,13 @@ def test_pro_mot_luot_tron_phan_gio(monkeypatch):
     assert 7.0 < loi.goi[0].gio <= 8.0
 
 
-def test_ultimate_chay_dung_luot_cua_pro_roi_moi_tim_tiep(monkeypatch, thieu_ba_kien):
+def test_ultimate_chay_dung_luot_cua_pro_roi_moi_tim_tiep(monkeypatch, ban_m9_dai):
     """Lượt đầu y hệt lượt của PRO (cùng bài, hạt giống, ngân sách, bản dựng); phần giờ còn lại là một lượt khác, từ hạt
     giống khác. Lượt sau tìm ra bản kém hơn thì job vẫn trả bản của lượt đầu: ULTIMATE không kém PRO."""
     lan = {}
     for ca in (PRO, ULTIMATE):
         loi = _bat(monkeypatch, LoiGia(tim=_tim_khac(
-            lambda i, lm: thieu_ba_kien(lm, "EP-DBLF") if i == 0 else _cut_tail(thieu_ba_kien(lm, "EP-DBLF"), 1))))
+            lambda i, lm: ban_m9_dai(lm, "EP-DBLF") if i == 0 else _cut_tail(ban_m9_dai(lm, "EP-DBLF"), 1))))
         _khong_chay_chuoi_cu(monkeypatch)
         lan[ca[0]] = loi.goi, _job(monkeypatch, ca, luot=None)
     (pro,), kq_pro = lan[PRO[0]]
@@ -202,28 +222,20 @@ def test_ultimate_loi_khong_hon_ban_dung_san_thi_chuoi_cu_dung_phan_gio_con_lai(
     assert "lumo-u: một chuỗi 12 lượt" in caplog.text       # 7 lượt của lõi + 5 lượt của chuỗi cũ
 
 
-def test_ultimate_ban_dung_san_con_thieu_kien_thi_loi_tim_tiep(monkeypatch, thieu_ba_kien):
-    """Bản M9 còn để kiện ở ngoài thì lõi mới xếp thêm được, chỉ là cần nhiều giờ hơn: không giao cho chuỗi cũ."""
-    loi = _bat(monkeypatch, LoiGia())
-    _khong_chay_chuoi_cu(monkeypatch)
-    _job(monkeypatch, ULTIMATE, luot=None)
-    assert [g.luot for g in loi.goi] == [None, None] and loi.goi[1].gio > 21.0
-
-
-def test_ultimate_chuyen_lon_con_thieu_kien_thi_mot_luot_tron_gio(monkeypatch, thieu_ba_kien):
-    """Chuyến lớn mỗi lượt dựng gần một giây: chia giờ thì không lượt nào kịp xếp thêm kiện."""
-    monkeypatch.setattr(review3_core, "LARGE", len(bai(ULTIMATE[1], **ULTIMATE[2]).packages) - 1)
+def test_ultimate_ban_dung_san_con_thieu_kien_thi_mot_luot_tron_gio(monkeypatch, thieu_ba_kien):
+    """Bản M9 còn để kiện ở ngoài: một lượt dài xếp thêm được nhiều kiện hơn hai lượt ngắn, nên không chia giờ, và không
+    giao cho chuỗi cũ."""
     loi = _bat(monkeypatch, LoiGia())
     _khong_chay_chuoi_cu(monkeypatch)
     _job(monkeypatch, ULTIMATE, luot=None)
     assert len(loi.goi) == 1 and 22.0 < loi.goi[0].gio <= 30.0
 
 
-def test_ultimate_luot_sau_hong_thi_giu_ket_qua_luot_dau(monkeypatch, thieu_ba_kien, caplog):
+def test_ultimate_luot_sau_hong_thi_giu_ket_qua_luot_dau(monkeypatch, ban_m9_dai, caplog):
     def tim(i, lm):
         if i:
             raise RuntimeError("hỏng ở lượt sau")
-        return thieu_ba_kien(lm, "EP-DBLF")
+        return ban_m9_dai(lm, "EP-DBLF")
 
     loi = _bat(monkeypatch, LoiGia(tim=_tim_khac(tim)))
     _khong_chay_chuoi_cu(monkeypatch)
@@ -232,10 +244,10 @@ def test_ultimate_luot_sau_hong_thi_giu_ket_qua_luot_dau(monkeypatch, thieu_ba_k
     assert len(kq.placements) == len(bai(ULTIMATE[1], **ULTIMATE[2]).packages)
 
 
-def test_ultimate_it_gio_thi_mot_luot(monkeypatch, thieu_ba_kien):
+def test_ultimate_it_gio_thi_mot_luot(monkeypatch, ban_m9_dai):
     """Phần giờ còn lại sau lượt đầu quá ngắn thì lượt đầu nhận hết, không cắt ra một mẩu vô ích."""
     monkeypatch.setattr(settings, "R3_ULTIMATE_SEARCH_SEC", 8.3)
-    loi = _bat(monkeypatch, LoiGia(tim=lambda lm: thieu_ba_kien(lm, "EP-DBLF")))
+    loi = _bat(monkeypatch, LoiGia(tim=lambda lm: ban_m9_dai(lm, "EP-DBLF")))
     _khong_chay_chuoi_cu(monkeypatch)
     _job(monkeypatch, ULTIMATE, luot=None)
     assert len(loi.goi) == 1 and 8.0 < loi.goi[0].gio < 8.31
