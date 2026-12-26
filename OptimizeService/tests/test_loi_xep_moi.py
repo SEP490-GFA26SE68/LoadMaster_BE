@@ -151,13 +151,77 @@ def test_loi_moi_thay_chuoi_cu(monkeypatch, ca, thieu_ba_kien):
     assert result.candidates[0].complete and _ma(result.candidates[0].result) == MA[ca[0]]
 
 
-@pytest.mark.parametrize("ca, tran", [(PRO, 8.0), (ULTIMATE, 30.0)], ids=["pro", "ultimate"])
-def test_loi_moi_giu_ngan_sach_cua_goi(monkeypatch, ca, tran):
+def _tim_khac(ham):
+    """Cách tìm của lõi giả: lượt thứ i trả `ham(i, bài)`."""
+    dem = iter(range(99))
+    return lambda lm: ham(next(dem), lm)
+
+
+def test_pro_mot_luot_tron_phan_gio(monkeypatch):
     loi = _bat(monkeypatch, LoiGia())
     _khong_chay_chuoi_cu(monkeypatch)
-    _job(monkeypatch, ca, luot=None)
-    assert loi.goi[0].luot is None
-    assert 0 < loi.goi[0].gio <= tran
+    _job(monkeypatch, PRO, luot=None)
+    assert len(loi.goi) == 1 and loi.goi[0].luot is None
+    assert 7.0 < loi.goi[0].gio <= 8.0
+
+
+def test_ultimate_chay_dung_luot_cua_pro_roi_moi_tim_tiep(monkeypatch, thieu_ba_kien):
+    """Lượt đầu y hệt lượt của PRO (cùng bài, hạt giống, ngân sách, bản dựng); phần giờ còn lại là một lượt khác, từ hạt
+    giống khác. Lượt sau tìm ra bản kém hơn thì job vẫn trả bản của lượt đầu: ULTIMATE không kém PRO."""
+    lan = {}
+    for ca in (PRO, ULTIMATE):
+        loi = _bat(monkeypatch, LoiGia(tim=_tim_khac(
+            lambda i, lm: thieu_ba_kien(lm, "EP-DBLF") if i == 0 else _cut_tail(thieu_ba_kien(lm, "EP-DBLF"), 1))))
+        _khong_chay_chuoi_cu(monkeypatch)
+        lan[ca[0]] = loi.goi, _job(monkeypatch, ca, luot=None)
+    (pro,), kq_pro = lan[PRO[0]]
+    (dau, sau), kq = lan[ULTIMATE[0]]
+    assert dau.seed == pro.seed and len(dau.built) == len(pro.built) == 6
+    assert 7.0 < pro.gio <= 8.0 and abs(dau.gio - pro.gio) < 0.1
+    assert sau.seed == chain_seed(sau.bai.seed, 1) != dau.seed
+    assert 21.0 < sau.gio <= 30.0
+    assert len(sau.built) == 1 and len(sau.built[0].placements) == len(kq.placements) == len(kq_pro.placements)
+    assert len(kq.placements) == len(bai(ca[1], **ca[2]).packages)
+
+
+def test_ultimate_loi_khong_hon_ban_dung_san_thi_chuoi_cu_dung_phan_gio_con_lai(monkeypatch, caplog):
+    """Bài lớn: hết lượt đầu mà lõi chưa hơn bản dựng M9 nào thì phần giờ còn lại là của chuỗi Lumo Ultimate cũ."""
+    loi = _bat(monkeypatch, LoiGia())
+    nhan = []
+
+    def tim(self, problem, model, deadline, starts, seed=0, max_evals=None, plan_pool=None, **kw):
+        nhan.append((deadline - time.monotonic(), max_evals, plan_pool.best()))
+        return next(res for _, res in starts if res is not None), SimpleNamespace(evaluations=5)
+
+    monkeypatch.setattr(lumo_ultimate.LumoUltimate, "search", tim)
+    caplog.set_level(logging.INFO, logger=review3_plans.logger.name)
+    assert _job(monkeypatch, ULTIMATE, luot=None).candidates
+    assert len(loi.goi) == 1 and len(nhan) == 1
+    assert nhan[0][1] is None and nhan[0][2] is not None
+    assert 21.0 < nhan[0][0] <= 30.0
+    assert "lumo-u: một chuỗi 12 lượt" in caplog.text       # 7 lượt của lõi + 5 lượt của chuỗi cũ
+
+
+def test_ultimate_luot_sau_hong_thi_giu_ket_qua_luot_dau(monkeypatch, thieu_ba_kien, caplog):
+    def tim(i, lm):
+        if i:
+            raise RuntimeError("hỏng ở lượt sau")
+        return thieu_ba_kien(lm, "EP-DBLF")
+
+    loi = _bat(monkeypatch, LoiGia(tim=_tim_khac(tim)))
+    _khong_chay_chuoi_cu(monkeypatch)
+    kq = _job(monkeypatch, ULTIMATE, luot=None)
+    assert len(loi.goi) == 2 and "hỏng ở lượt sau" in caplog.text
+    assert len(kq.placements) == len(bai(ULTIMATE[1], **ULTIMATE[2]).packages)
+
+
+def test_ultimate_it_gio_thi_mot_luot(monkeypatch, thieu_ba_kien):
+    """Phần giờ còn lại sau lượt đầu quá ngắn thì lượt đầu nhận hết, không cắt ra một mẩu vô ích."""
+    monkeypatch.setattr(settings, "R3_ULTIMATE_SEARCH_SEC", 8.3)
+    loi = _bat(monkeypatch, LoiGia(tim=lambda lm: thieu_ba_kien(lm, "EP-DBLF")))
+    _khong_chay_chuoi_cu(monkeypatch)
+    _job(monkeypatch, ULTIMATE, luot=None)
+    assert len(loi.goi) == 1 and 8.0 < loi.goi[0].gio < 8.31
 
 
 def test_goi_basic_khong_goi_loi_moi(monkeypatch):
@@ -209,7 +273,7 @@ def test_phuong_an_sai_cua_loi_bi_bo_va_co_log(monkeypatch, ca, thieu_ba_kien, c
 
 
 @pytest.mark.parametrize("tu_choi, dong", [
-    ((2, 0), ["trọng tài từ chối 2 cách xếp của lõi"]), ((0, 3), ["trọng tài từ chối 3 bản dựng M9"]), ((0, 0), [])])
+    ((2, 0), ["trọng tài từ chối 2 cách xếp của lõi"]), ((0, 3), ["trọng tài từ chối 3 bản dựng đưa sẵn"]), ((0, 0), [])])
 def test_trong_tai_tu_choi_thi_co_canh_bao(monkeypatch, caplog, tu_choi, dong):
     """Trọng tài bác một cách xếp của lõi là lỗi của lõi: job vẫn xong nhưng nhật ký phải nói."""
     _bat(monkeypatch, LoiGia(tu_choi=tu_choi))

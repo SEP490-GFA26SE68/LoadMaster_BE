@@ -323,11 +323,14 @@ def run_chain(problem, client, built, deadline: float, algo: str, max_evals: Opt
     seed = chain_seed(lm.seed, 0)
     t0 = time.monotonic()
     # `new_core` (cờ PACKING_LOI_MOI): lõi xếp mới tìm thay chuỗi `algo` trong cùng phần giờ; không chạy được thì trả None.
-    found = review3_core.search(lm, built, pool, chain_end, seed, max_evals) if new_core else None
+    # ULTIMATE: lượt đầu là lượt của PRO; `handed` thì chuỗi cũ dùng phần giờ còn lại.
+    first = None if algo == "sa" else chain_seconds("sa", len(lm.packages))
+    found = review3_core.search(lm, built, pool, chain_end, (seed, chain_seed(lm.seed, 1)), max_evals, first,
+                                MIN_CHAIN_SEC) if new_core else None
     if new_core and found is None and max_evals is None:
         # Chuỗi `algo` chạy thay, nhận lại đủ phần giờ của mình, vẫn không quá hạn của job.
         chain_end = min(deadline - reserve - improve_sec, time.monotonic() + chain_seconds(algo, len(lm.packages)))
-    if found is not None:
+    if found is not None and not found[1].handed:
         best, st = found
     elif algo == "sa":
         from app.ml.lmai.sa import anneal
@@ -338,6 +341,8 @@ def run_chain(problem, client, built, deadline: float, algo: str, max_evals: Opt
 
         best, st = LumoUltimate([], []).search(lm, None, chain_end, starts, seed=seed, max_evals=max_evals,
                                                plan_pool=pool)
+        if found is not None:
+            st.evaluations += found[1].evaluations
     if best is not None and improve_sec > 0:
         # Bước 4.5: phương án tốt nhất của chuỗi qua bước 4.4 sau khi chuỗi dừng, như `r3_plan.solve`; bản đổi vào bộ
         # giữ rồi qua luật của service ở vòng kiểm bên dưới.
