@@ -53,8 +53,9 @@ def tien_trinh_moi(monkeypatch):
 class LoiGia:
     """Lõi giả: ghi lại lời gọi, đưa vào bộ giữ phương án mà test chọn (`tim`: bài → PlanResult)."""
 
-    def __init__(self, tim=None, loi: Exception | None = None, du_lieu_sai=(), cham: float = 0.0):
+    def __init__(self, tim=None, loi: Exception | None = None, du_lieu_sai=(), cham: float = 0.0, tu_choi=(0, 0)):
         self.tim, self.loi, self.du_lieu_sai, self.cham = tim, loi, list(du_lieu_sai), cham
+        self.tu_choi = tu_choi      # số cách xếp của lõi, số bản dựng M9 mà trọng tài từ chối
         self.goi: list[SimpleNamespace] = []
         self.bien_dich = 0
 
@@ -69,8 +70,9 @@ class LoiGia:
             raise self.loi
         if self.tim is not None:
             r3_plan.pool_add_result(pool, self.tim(problem))
-        return SimpleNamespace(evals=7, wall_s=0.0, stats={"input": self.du_lieu_sai, "rejected": 0, "stop": "evals",
-                                                           "built": len(built), "built_rejected": 0, "source": "SA"})
+        return SimpleNamespace(evals=7, wall_s=0.0, stats={"input": self.du_lieu_sai, "rejected": self.tu_choi[0], "stop": "evals",
+                                                           "built": len(built), "built_rejected": self.tu_choi[1],
+                                                           "source": "SA"})
 
 
 def _bat(monkeypatch, loi, san_sang: bool = True):
@@ -204,6 +206,42 @@ def test_phuong_an_sai_cua_loi_bi_bo_va_co_log(monkeypatch, ca, thieu_ba_kien, c
     assert "bỏ cách xếp vì luật của service từ chối" in caplog.text
     assert all(_ma(c.result) == PlanAlgorithm.EP_DBLF.value for c in result.candidates)
     assert len(result.placements) == len(basic.placements)
+
+
+@pytest.mark.parametrize("tu_choi, dong", [
+    ((2, 0), ["trọng tài từ chối 2 cách xếp của lõi"]), ((0, 3), ["trọng tài từ chối 3 bản dựng M9"]), ((0, 0), [])])
+def test_trong_tai_tu_choi_thi_co_canh_bao(monkeypatch, caplog, tu_choi, dong):
+    """Trọng tài bác một cách xếp của lõi là lỗi của lõi: job vẫn xong nhưng nhật ký phải nói."""
+    _bat(monkeypatch, LoiGia(tu_choi=tu_choi))
+    with caplog.at_level(logging.WARNING):
+        assert _job(monkeypatch, PRO).candidates
+    assert [r.getMessage().split(": ", 1)[1] for r in caplog.records if "trọng tài từ chối" in r.getMessage()] == dong
+
+
+@HAI_GOI
+def test_phuong_an_cua_loi_qua_buoc_don_nen(monkeypatch, ca, thieu_ba_kien):
+    """Phương án tốt nhất của lõi, không phải bản dựng nào của M9, đi tiếp qua bước dồn nén sau chuỗi như chuỗi cũ; bản
+    dồn nén tốt hơn thành phương án của job."""
+    tim, dua_vao = [], []
+
+    def cua_loi(lm):
+        tim.append(_cut_tail(thieu_ba_kien(lm, "EP-DBLF"), 1))
+        return tim[-1]
+
+    def don(res, *a, **kw):
+        dua_vao.append(res)
+        return thieu_ba_kien(res.problem, "EP-DBLF"), {}
+
+    _bat(monkeypatch, LoiGia(tim=cua_loi))
+    monkeypatch.setenv("LMAI_TIM_DON", "1")
+    monkeypatch.setattr(r3_plan, "improve_result", don)
+    result = _job(monkeypatch, ca)
+    assert len(tim) == 1 and [_khoa_cho(r) for r in dua_vao] == [_khoa_cho(tim[0])]
+    assert len(result.placements) == len(tim[0].placements) + 1
+
+
+def _khoa_cho(res):
+    return sorted((p.package_id, p.x, p.y, p.z) for p in res.placements)
 
 
 # ------------------------------------------------------------------------------------------- đường lùi về chuỗi cũ
