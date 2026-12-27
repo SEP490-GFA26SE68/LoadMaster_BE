@@ -95,7 +95,8 @@ def to_rerun_result(result: EngineOptimizationResponse) -> dict[str, Any]:
         "cogZ": metrics.cog_z,
         "frontAxleLoad": metrics.front_axle_load,
         "rearAxleLoad": metrics.rear_axle_load,
-        # Thuật toán đã sinh ra phương án (EP_DBLF | GA | SA | EP_LUMO_R1_1 | LUMO_R1 | LUMO_R1_1 | LUMO_R2).
+        # Thuật toán đã sinh ra phương án (EP_DBLF | GA | SA | SA_V2 | EP_LUMO_R1_1 | LUMO_R1 | LUMO_R1_1 |
+        # LUMO_ULTIMATE | LUMO_ULTIMATE_V2 | LUMO_R2).
         "algorithmName": result.algorithm_name,
         "placements": [
             {

@@ -39,7 +39,8 @@ from tests.test_review3_do_day import _cut_tail
 PRO = ("pro-v1", 24, {"algorithm": "EP_DBLF_GA"}, {}, True)
 ULTIMATE = ("ultimate-j", 26, {"algorithm": "EP_DBLF_GA_AI"}, {}, True)
 HAI_GOI = pytest.mark.parametrize("ca", [PRO, ULTIMATE], ids=["pro", "ultimate"])
-MA = {PRO[0]: PlanAlgorithm.SA.value, ULTIMATE[0]: PlanAlgorithm.LUMO_ULTIMATE.value}
+MA_CU = {PRO[0]: PlanAlgorithm.SA.value, ULTIMATE[0]: PlanAlgorithm.LUMO_ULTIMATE.value}
+MA_MOI = {PRO[0]: "SA_V2", ULTIMATE[0]: "LUMO_ULTIMATE_V2"}
 
 
 @pytest.fixture(autouse=True)
@@ -160,7 +161,8 @@ def test_co_tat_thi_khong_dung_toi_loi(monkeypatch, ca):
 # ------------------------------------------------------------------------------------------------ cờ bật: lời gọi
 @HAI_GOI
 def test_loi_moi_thay_chuoi_cu(monkeypatch, ca, thieu_ba_kien):
-    """Lõi nhận bài, hạt giống, các bản dựng M9 của job; bản nó tìm ra thành phương án của job, mang mã của gói."""
+    """Lõi nhận bài, hạt giống, các bản dựng M9 của job; bản nó tìm ra thành phương án của job, mang mã riêng
+    của lõi mới theo gói, không phải mã của chuỗi cũ."""
     loi = _bat(monkeypatch, LoiGia(tim=lambda lm: thieu_ba_kien(lm, "EP-DBLF")))
     _khong_chay_chuoi_cu(monkeypatch)
     result = _job(monkeypatch, ca)
@@ -172,7 +174,7 @@ def test_loi_moi_thay_chuoi_cu(monkeypatch, ca, thieu_ba_kien):
     assert goi.trong_bo_giu >= 1
     assert (goi.luot, goi.gio) == (chup.SEARCH_EVALS, None)
     assert len(result.placements) == len(de.packages)
-    assert result.candidates[0].complete and _ma(result.candidates[0].result) == MA[ca[0]]
+    assert result.candidates[0].complete and _ma(result.candidates[0].result) == MA_MOI[ca[0]]
 
 
 def _tim_khac(ham):
@@ -282,6 +284,89 @@ def test_phan_thu_xe_nho_hon_giu_chuoi_cu(monkeypatch):
     built = lmai_builder.build_layouts(de, client, time.monotonic() + 60)
     meta = review3_plans.run_chain(de, client, built, time.monotonic() + 60, "lumo-u", max_evals=3)
     assert loi.goi == [] and meta.tried == [PlanAlgorithm.LUMO_ULTIMATE.value]
+
+
+# ------------------------------------------------------------------------------------------- mã thuật toán của phương án
+def _chuoi(monkeypatch, ca, cach_xep):
+    """Chuỗi cũ giả của gói `ca`: đưa `cach_xep(bài)` vào bộ giữ phương án."""
+    def tim(lm, pool):
+        res = cach_xep(lm)
+        r3_plan.pool_add_result(pool, res)
+        return res, SimpleNamespace(evaluations=5)
+
+    monkeypatch.setattr(lm_sa, "anneal", lambda lm, model, deadline, plan_pool=None, **kw: (
+        lambda kq: (kq[0], None, kq[1]))(tim(lm, plan_pool)))
+    monkeypatch.setattr(lumo_ultimate.LumoUltimate, "search",
+                        lambda self, lm, model, deadline, starts, plan_pool=None, **kw: tim(lm, plan_pool))
+
+
+def _chay_chuoi(ca, luot: int | None = 3):
+    """Bước tìm kiếm của gói `ca`, gọi như job gọi."""
+    de = bai(ca[1], **ca[2])
+    client = OptimizationClient(engine_url="")
+    built = lmai_builder.build_layouts(de, client, time.monotonic() + 60)
+    ten = "lmai_sa" if ca is PRO else "lmai_ultimate"
+    return importlib.import_module(f"app.service.optimize.{ten}").run_review3_chain(
+        de, client, built, time.monotonic() + 60, max_evals=luot)
+
+
+def _lui_vao(res, cm: float):
+    """`res` với cả khối hàng lùi về phía cửa `cm`: một cách xếp khác, kém gọn hơn."""
+    dat = [dataclasses.replace(p, x=p.x + cm) for p in res.placements]
+    return dataclasses.replace(res, placements=dat, verdict=final_checks(res.problem, dat))
+
+
+@HAI_GOI
+def test_co_tat_thi_ma_ghi_ra_nhu_truoc(monkeypatch, ca, thieu_ba_kien):
+    monkeypatch.setattr(settings, "PACKING_LOI_MOI", False)
+    _chuoi(monkeypatch, ca, lambda lm: thieu_ba_kien(lm, "EP-DBLF"))
+    meta = _chay_chuoi(ca)
+    assert [_ma(x) for x in meta.layouts] == [MA_CU[ca[0]]]
+    assert meta.tried == [MA_CU[ca[0]]] and meta.evaluations == {MA_CU[ca[0]]: 5}
+
+
+@HAI_GOI
+def test_loi_khong_chay_duoc_thi_ma_la_cua_chuoi_cu(monkeypatch, ca, thieu_ba_kien):
+    """Cờ bật nhưng lõi hỏng: cách xếp do chuỗi cũ tìm ra nên mang mã cũ."""
+    _bat(monkeypatch, LoiGia(loi=RuntimeError("hỏng")))
+    _chuoi(monkeypatch, ca, lambda lm: thieu_ba_kien(lm, "EP-DBLF"))
+    meta = _chay_chuoi(ca)
+    assert [_ma(x) for x in meta.layouts] == [MA_CU[ca[0]]]
+    assert meta.tried == [MA_CU[ca[0]]] and meta.evaluations == {MA_CU[ca[0]]: 5}
+
+
+@HAI_GOI
+def test_loi_moi_chay_thi_chi_ghi_ma_moi(monkeypatch, ca, thieu_ba_kien):
+    _bat(monkeypatch, LoiGia(tim=lambda lm: thieu_ba_kien(lm, "EP-DBLF")))
+    _khong_chay_chuoi_cu(monkeypatch)
+    meta = _chay_chuoi(ca)
+    assert [_ma(x) for x in meta.layouts] == [MA_MOI[ca[0]]]
+    assert meta.tried == [MA_MOI[ca[0]]] and meta.evaluations == {MA_MOI[ca[0]]: 7}
+
+
+def test_ultimate_nhuong_chuoi_cu_thi_moi_cach_xep_mang_ma_cua_noi_tim_ra(monkeypatch):
+    """Lõi không hơn bản M9 nên chuỗi cũ chạy nốt: cách xếp của lõi còn trong bộ giữ mang mã mới, của chuỗi cũ mang mã cũ."""
+    that = lmai_builder._build
+    monkeypatch.setattr(lmai_builder, "_build", lambda lm, name: that(lm, "EP-DBLF"))
+    monkeypatch.setenv("LMAI_TIM_DON", "0")
+    _bat(monkeypatch, LoiGia(tim=lambda lm: _lui_vao(that(lm, "EP-DBLF"), 2.0)))
+    _chuoi(monkeypatch, ULTIMATE, lambda lm: _lui_vao(that(lm, "EP-DBLF"), 4.0))
+    meta = _chay_chuoi(ULTIMATE, luot=None)
+    theo_cho = {round(min(p.x for p in x.placements), 1): _ma(x) for x in meta.layouts}
+    assert theo_cho == {2.0: "LUMO_ULTIMATE_V2", 4.0: "LUMO_ULTIMATE"}
+    assert meta.tried == ["LUMO_ULTIMATE_V2", "LUMO_ULTIMATE"]
+    assert meta.evaluations == {"LUMO_ULTIMATE_V2": 7, "LUMO_ULTIMATE": 5}
+
+
+def test_ma_moi_vua_cot_va_khong_doi_quyen_chay():
+    """Mã mới chỉ nói phương án đến từ đâu: vừa cột load_plans.algorithm_name, và danh sách được chạy của gói giữ nguyên."""
+    from app.entity.optimization.load_plan import LoadPlan
+    from app.service.optimize.algorithm_tier_service import AlgorithmTierService
+
+    dai = LoadPlan.__table__.c.algorithm_name.type.length
+    assert all(PlanAlgorithm(ma).value == ma and len(ma) <= dai for ma in MA_MOI.values())
+    assert AlgorithmTierService.plan_algorithms_for("EP_DBLF_GA") == ["EP_DBLF", "SA"]
+    assert not set(MA_MOI.values()) & set(AlgorithmTierService.plan_algorithms_for("EP_DBLF_GA_AI"))
 
 
 # ------------------------------------------------------------------------------------- phương án qua luật của service

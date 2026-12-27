@@ -28,7 +28,8 @@ class LoadPlan(Base):
     # nhãn theo thứ tự (A | B | C). Phương án của lần chạy lại để trống.
     objective = Column(String(30), nullable=True)
     candidate_label = Column(String(1), nullable=True)
-    # Thuật toán đã thật sự sinh ra phương án (EP_DBLF | GA | SA | EP_LUMO_R1_1 | LUMO_R1 | LUMO_R1_1 | LUMO_R2).
+    # Thuật toán đã thật sự sinh ra phương án (EP_DBLF | GA | SA | SA_V2 | EP_LUMO_R1_1 | LUMO_R1 | LUMO_R1_1 |
+    # LUMO_ULTIMATE | LUMO_ULTIMATE_V2 | LUMO_R2).
     # Khác optimization_jobs.algorithm_name (hạng của gói). Phương án cũ / engine ngoài để trống.
     algorithm_name = Column(String(60), nullable=True)
     # Chỉ số của phương án Review 3: {schema: "r3", plan_name, complete, plan_metrics, unfit} — tên cột giữ từ V57.

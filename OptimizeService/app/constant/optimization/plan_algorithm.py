@@ -22,5 +22,9 @@ class PlanAlgorithm(str, Enum):
     LUMO_R1_1 = "LUMO_R1_1"
     # Lumo Ultimate: tìm kiếm dựng lại phần đuôi trên bộ dựng lmai, xuất phát từ kho lời giải học từ dữ liệu (gói ULTIMATE).
     LUMO_ULTIMATE = "LUMO_ULTIMATE"
+    # Lõi xếp mới (cờ PACKING_LOI_MOI) tìm thay chuỗi SA của gói PRO / chuỗi Lumo Ultimate của gói ULTIMATE. Chỉ ghi ở
+    # phương án: danh sách thuật toán job được chạy (`AlgorithmTierService.plan_algorithms_for`) vẫn là SA, LUMO_ULTIMATE.
+    SA_V2 = "SA_V2"
+    LUMO_ULTIMATE_V2 = "LUMO_ULTIMATE_V2"
     # Bản thử nghiệm: chưa qua tiêu chí phát hành.
     LUMO_R2 = "LUMO_R2"

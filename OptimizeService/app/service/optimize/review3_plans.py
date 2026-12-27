@@ -296,7 +296,9 @@ def run_chain(problem, client, built, deadline: float, algo: str, max_evals: Opt
 
     `built`: LmaiBuild của M9. `deadline`: mốc của các bước tối ưu thêm (`optimization_client.lmai_target` trừ lề).
     Chuỗi dừng ở min(bây giờ + `chain_seconds`, `deadline` − phần giữ cho bước kiểm − `chain_improve_sec`) hoặc sau
-    `max_evals` lượt (test: tất định); sau đó phương án tốt nhất của chuỗi qua bước dồn nén / xếp nốt. Trả MetaResult: các phương án bộ giữ còn giữ (chưa từng kiểm ở M9) đã qua luật của service."""
+    `max_evals` lượt (test: tất định); sau đó phương án tốt nhất của chuỗi qua bước dồn nén / xếp nốt.
+    Trả MetaResult: các phương án bộ giữ còn giữ (chưa từng kiểm ở M9) đã qua luật của service, mang mã SA / LUMO_ULTIMATE
+    khi chuỗi `algo` tìm ra, SA_V2 / LUMO_ULTIMATE_V2 khi lõi mới tìm ra."""
     from app.service.optimize import review3_core
     from app.service.optimize.lmai_builder import _to_placements, signature
     from app.service.optimize.metaheuristic import MetaResult
@@ -310,7 +312,9 @@ def run_chain(problem, client, built, deadline: float, algo: str, max_evals: Opt
     if not starts:   # bài lớn: chưa kịp dựng cách nào của M9 thì cũng không đủ giờ để tìm kiếm
         logger.info("Review 3 %s skipped: no M9 start", algo)
         return out
-    code = PlanAlgorithm.SA.value if algo == "sa" else PlanAlgorithm.LUMO_ULTIMATE.value
+    P = PlanAlgorithm
+    old_code, core_code = ((P.SA.value, P.SA_V2.value) if algo == "sa"
+                           else (P.LUMO_ULTIMATE.value, P.LUMO_ULTIMATE_V2.value))
     reserve = CHAIN_CHECKS * CHECK_MARGIN * max(built.check_sec, 0.5)
     improve_sec = chain_improve_sec()
     now = time.monotonic()
@@ -329,12 +333,17 @@ def run_chain(problem, client, built, deadline: float, algo: str, max_evals: Opt
     # ULTIMATE: lượt đầu là lượt của PRO; `handed` thì chuỗi cũ dùng phần giờ còn lại.
     first = None if algo == "sa" else chain_seconds("sa", len(lm.packages))
     seeds = [chain_seed(lm.seed, i) for i in range(2 * max(1, settings.PACKING_LOI_MOI_SO_LUOT))]
+    before = pool.kept()
     found = review3_core.search(lm, built, pool, chain_end, seeds, max_evals, first, MIN_CHAIN_SEC) if new_core else None
     if new_core and found is None and max_evals is None:
         # Chuỗi `algo` chạy thay, nhận lại đủ phần giờ của mình, vẫn không quá hạn của job.
         chain_end = min(deadline - reserve - improve_sec, time.monotonic() + chain_seconds(algo, len(lm.packages)))
-    if found is not None and not found[1].handed:
+    # Mã của phương án nói cách xếp đến từ đâu: lõi mới có mã riêng, cả khi sau đó chuỗi cũ chạy nốt phần giờ còn lại.
+    from_core = [p for p in pool.kept() if all(p is not b for b in before)] if new_core else []
+    core_only = found is not None and not found[1].handed
+    if core_only:
         best, st = found
+        out.evaluations[core_code] = st.evaluations
     elif algo == "sa":
         from app.ml.lmai.sa import anneal
 
@@ -344,8 +353,10 @@ def run_chain(problem, client, built, deadline: float, algo: str, max_evals: Opt
 
         best, st = LumoUltimate([], []).search(lm, None, chain_end, starts, seed=seed, max_evals=max_evals,
                                                plan_pool=pool)
+    if not core_only:
         if found is not None:
-            st.evaluations += found[1].evaluations
+            out.evaluations[core_code] = found[1].evaluations
+        out.evaluations[old_code] = st.evaluations
     if best is not None and improve_sec > 0:
         # Bước 4.5: phương án tốt nhất của chuỗi qua bước 4.4 sau khi chuỗi dừng, như `r3_plan.solve`; bản đổi vào bộ
         # giữ rồi qua luật của service ở vòng kiểm bên dưới.
@@ -353,9 +364,7 @@ def run_chain(problem, client, built, deadline: float, algo: str, max_evals: Opt
         if better is not best:
             r3_plan.pool_add_result(pool, better)
     search_sec = time.monotonic() - t0
-    out.evaluations[code] = st.evaluations
-    if st.evaluations:
-        out.tried.append(code)
+    out.tried += [code for code, evals in out.evaluations.items() if evals]
     seen = set(built.signatures)
     chosen = [c.plan for c in pool.select()]
     todo = chosen + [p for p in pool.kept() if all(p is not c for c in chosen)]
@@ -370,6 +379,7 @@ def run_chain(problem, client, built, deadline: float, algo: str, max_evals: Opt
         if time.monotonic() >= deadline:
             logger.warning("Review 3 %s: hết giờ trước khi kiểm", algo)
             break
+        code = core_code if core_only or any(plan is p for p in from_core) else old_code
         layout, reason = client.evaluate_fixed_layout(problem, _to_placements(res), code,
                                                       started_at=time.time() - search_sec, deadline=deadline)
         if layout is None:
@@ -377,7 +387,8 @@ def run_chain(problem, client, built, deadline: float, algo: str, max_evals: Opt
             continue
         out.layouts.append(layout)
     logger.info("Review 3 %s: một chuỗi %d lượt, %.1fs; bộ giữ %d/%d (đủ kiện %d); %d cách xếp mới qua kiểm",
-                algo, st.evaluations, search_sec, len(pool.kept()), pool.added, pool.complete_added, len(out.layouts))
+                algo, sum(out.evaluations.values()), search_sec, len(pool.kept()), pool.added, pool.complete_added,
+                len(out.layouts))
     return out
 
 
