@@ -39,6 +39,11 @@ M9_COST = 12.0            # cả sáu bản dựng M9 tốn chừng 12 lần m�
 CHECK_SEC = 5e-6          # giây trọng tài kiểm một cách xếp n kiện: CHECK_SEC * n^2, dùng tới khi có số đo thật
 CHECKS_LEFT = 4.0         # cuối giờ chừa đủ cho bốn lần trọng tài kiểm
 LATE_SEC = 0.25           # lần kiểm cuối được lấn quá hạn chừng này; chưa xong thì bỏ, không trả cách xếp chưa kiểm
+LAST_SEC = 1.0            # nhiều lời gọi cùng lúc: bản tốt nhất của mỗi lời gọi được lấn thêm, mỗi lời gọi kia LATE_SEC, tối đa chừng này
+
+_REFEREE = threading.Lock()     # trọng tài là Python thuần: nhiều lời gọi cùng kiểm chỉ giành GIL, nên kiểm lần lượt
+_COUNT = threading.Lock()
+_running = 0                    # số lời gọi `solve_core` đang chạy trong tiến trình này
 
 
 @dataclass
@@ -51,6 +56,7 @@ class CoreResult:
     `stats`: `source` (bản dựng nào thắng), `stop` (vì sao dừng: "evals" đủ số lượt, "time" hết giờ, "done" không còn gì để
     tìm, "input" bài nhập sai nên không xếp), `input` (mã lỗi dữ liệu nhập của trọng tài, có mã thì `valid` luôn False),
     `rejected` (số cách xếp của hạt nhân bị trọng tài bác, phải là 0), `seconds` và `evals` (giờ và số lượt dựng của từng phần),
+    `skipped` (số cách xếp hạt nhân giữ mà không kịp hỏi trọng tài), `lost` (có khi cách tốt nhất của hạt nhân nằm trong số đó),
     `beam_width`, `beam_rounds` (bề rộng lớn nhất và số vòng của beam search), `basic` (bao nhiêu trong sáu bản dựng của gói
     Basic đã chạy trọn cả bước 4.4: đủ 6 thì kết quả chắc chắn không kém gói Basic). Khi nơi gọi đưa `built` thì có thêm
     `built` (số bản trọng tài nhận), `built_rejected` (số bản bị bác), `built_skipped` (số bản chưa hỏi vì hết phần giờ dành
@@ -163,9 +169,10 @@ class _Job:
         return int(self.H.num[K.EVALS])
 
     def stop(self) -> float:
-        """Lúc phải ngừng tìm để các cách xếp tốt nhất còn kịp qua trọng tài."""
+        """Lúc phải ngừng tìm để các cách xếp tốt nhất còn kịp qua trọng tài. Các lời gọi cùng lúc thường hết giờ cùng lúc và
+        phải kiểm lần lượt, nên chừa đủ cho tất cả."""
         left = max(self.deadline - time.monotonic(), 0.0)
-        return self.deadline - min(CHECKS_LEFT * self.check_sec + 0.02, 0.5 * left)
+        return self.deadline - min(CHECKS_LEFT * self.check_sec * max(_running, 1) + 0.02, 0.5 * left)
 
     def over(self, share: float) -> bool:
         """Đã dùng hết `share` ngân sách. Theo số lượt thì không hỏi đồng hồ, để cùng số lượt luôn ra cùng kết quả."""
@@ -295,17 +302,22 @@ class _Job:
         return sorted(placements, key=lambda p: p.z)
 
     # -------------------------------------------------------------- chọn
-    def judged(self, name: str, placements: List[Placement]) -> Optional[Tuple[PlanResult, bool]]:
+    def judged(self, name: str, placements: List[Placement], extra: float = 0.0) -> Optional[Tuple[PlanResult, bool]]:
         """Cách xếp kèm phán quyết của trọng tài, và nó có đúng mọi luật không. None khi hết giờ giữa chừng: chưa kiểm xong
-        thì không dùng. Lần kiểm này cho số đo thật để ước lượng các lần sau."""
+        thì không dùng. Lần kiểm này cho số đo thật để ước lượng các lần sau. `extra`: số giây được lấn thêm quá hạn."""
+        end = self.deadline + LATE_SEC + extra
+        if not _REFEREE.acquire(timeout=min(max(end - time.monotonic(), 0.0), threading.TIMEOUT_MAX)):
+            return None
         t0 = time.perf_counter()
         try:
-            with budget(self.deadline + LATE_SEC):
+            with budget(end):
                 res = PlanResult(name, self.problem, placements, self.missing(placements), _judge(self.problem, placements),
                                  time.monotonic() - self.begin)
                 sound = _sound(self.problem, res)
         except BudgetExpired:
             return None
+        finally:
+            _REFEREE.release()
         self.check_sec = (time.perf_counter() - t0) * (self.n / len(placements)) ** 2
         return res, sound
 
@@ -323,19 +335,26 @@ class _Job:
             self.pool.add(view)
 
     def harvest(self, slots: Sequence[int]) -> None:
-        """Đưa các cách xếp hạt nhân đang giữ qua trọng tài. Sắp hết giờ mà đã có cái để trả thì bỏ phần còn lại."""
+        """Đưa các cách xếp hạt nhân đang giữ qua trọng tài. Sắp hết giờ mà đã có cái để trả thì bỏ phần còn lại; riêng cách
+        tốt nhất được lấn thêm khi phải chờ các lời gọi khác kiểm xong, vì bỏ nó là mất cả lần tìm."""
         for slot in slots:
             rows = self.H.rows[slot, :self.H.count[slot]]
             mark = rows.tobytes()
             if len(rows) == 0 or mark in self.seen:
                 continue
-            if self.results and time.monotonic() + self.check_sec > self.deadline:
-                self.stats["skipped"] = self.stats.get("skipped", 0) + 1
-                continue
-            answer = self.judged(ALGORITHM, M.placements_of(self.problem, self.enc, rows))
+            top = slot in (K.SHORT, K.BEST)
+            extra = min(LATE_SEC * max(_running - 1, 0), LAST_SEC) if top else 0.0
+            late = self.results and time.monotonic() + self.check_sec > self.deadline + extra
+            answer = None if late else self.judged(ALGORITHM, M.placements_of(self.problem, self.enc, rows), extra)
             if answer is None:
                 self.stats["skipped"] = self.stats.get("skipped", 0) + 1
+                if top:
+                    self.stats["lost"] = True
+                if late:
+                    continue
                 return
+            if top:
+                self.stats.pop("lost", None)
             self.seen.add(mark)
             if answer[1]:
                 self.take(ALGORITHM, answer[0])
@@ -441,9 +460,16 @@ def solve_core(problem: Problem, time_limit_s: float, seed: int = 0, max_evals: 
     if not problem.packages:
         return CoreResult([], False, 0, 0.0, 0.0, False, [], {"rejected": 0, "source": "", "stop": "done", "input": []})
     enc = M.encode(problem)
-    job = _Job(problem, enc, limit, seed, max_evals, pool, begin)
-    if built:
-        job.timed("built", lambda: job.given(built))
-    if not enc.dead and int(enc.P.nrot.max()) > 0:
-        job.run()
-    return job.result(cpu)
+    global _running
+    with _COUNT:
+        _running += 1
+    try:
+        job = _Job(problem, enc, limit, seed, max_evals, pool, begin)
+        if built:
+            job.timed("built", lambda: job.given(built))
+        if not enc.dead and int(enc.P.nrot.max()) > 0:
+            job.run()
+        return job.result(cpu)
+    finally:
+        with _COUNT:
+            _running -= 1

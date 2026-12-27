@@ -29,6 +29,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from .deadline import BudgetExpired, check, current
 from .load_order import loading_order
 from .problem import Placement, Problem
 from .state import EPS, LoadState
@@ -304,6 +305,34 @@ def _signature(pkg, rho: float) -> tuple:
             pkg.max_top_load_kg, pkg.r3_stack_limit, pkg.r3_fragile)
 
 
+def _best_spot(st: LoadState, pkg, rho: float, cache: Dict[tuple, np.ndarray], deadline: Optional[float]):
+    """(chỗ đặt sâu → thấp → trái nhất của `pkg`, đã hết giờ chưa). Hết giờ giữa chừng thì trả chỗ tốt nhất đã tìm được: vẫn
+    là chỗ đặt hợp lệ, chỉ chưa so hết các hướng. Một kiện trên thùng gần đầy có thể tốn vài giây nên phải hỏi giờ ở trong."""
+    v, best, outer = st.veh, None, st.deadline
+    st.deadline = current(deadline)       # `feasible_positions` tự hỏi mốc này
+    try:
+        for rot in pkg.rotations():
+            l, w, h = pkg.dims(rot)
+            if w > v.door_w + EPS or h > v.door_h + EPS or l > v.inner_l + EPS or w > v.inner_w + EPS:
+                continue
+            check(deadline)
+            ck = (st.n, l, w, h, rho)        # điểm chỉ phụ thuộc trạng thái + kích thước: dùng lại cho kiện cùng cỡ
+            P = cache.get(ck)
+            if P is None:
+                P = cache[ck] = _points(st, l, w, h, rho)
+            if not len(P):
+                continue
+            for c in st.feasible_positions(pkg, rot, 0.0, v.inner_l, P):
+                key = (round(c.x, 4), round(c.z, 4), round(c.y, 4), rot)
+                if best is None or key < best[0]:
+                    best = (key, c)
+    except BudgetExpired:
+        return best, True
+    finally:
+        st.deadline = outer
+    return best, False
+
+
 def _try_fill(problem: Problem, base: List[Placement], todo: Sequence[int], deadline) -> Tuple[List[Placement], List[int]]:
     st = LoadState.from_placements(problem, base)
     v = problem.vehicle
@@ -318,21 +347,7 @@ def _try_fill(problem: Problem, base: List[Placement], todo: Sequence[int], dead
         sig = _signature(pkg, rho)
         if sig in failed or st.total_weight + pkg.weight > v.max_payload_kg + EPS:
             continue
-        best = None
-        for rot in pkg.rotations():
-            l, w, h = pkg.dims(rot)
-            if w > v.door_w + EPS or h > v.door_h + EPS or l > v.inner_l + EPS or w > v.inner_w + EPS:
-                continue
-            ck = (st.n, l, w, h, rho)        # điểm chỉ phụ thuộc trạng thái + kích thước: dùng lại cho kiện cùng cỡ
-            P = cache.get(ck)
-            if P is None:
-                P = cache[ck] = _points(st, l, w, h, rho)
-            if not len(P):
-                continue
-            for c in st.feasible_positions(pkg, rot, 0.0, v.inner_l, P):
-                key = (round(c.x, 4), round(c.z, 4), round(c.y, 4), rot)
-                if best is None or key < best[0]:
-                    best = (key, c)
+        best, ended = _best_spot(st, pkg, rho, cache, deadline)
         if best is not None:
             st.place(k, best[1])
             added.append(k)
@@ -340,6 +355,8 @@ def _try_fill(problem: Problem, base: List[Placement], todo: Sequence[int], dead
             cache.clear()
         else:
             failed.add(sig)
+        if ended:
+            break
     return stop_order(problem, st.placements()), added
 
 
@@ -349,7 +366,7 @@ def fill(problem: Problem, pls: Sequence[Placement], deadline: Optional[float] =
     placed = {p.package_id for p in base}
     todo = [i for i, p in enumerate(problem.packages) if p.id not in placed]
     todo.sort(key=lambda i: (-problem.packages[i].volume, problem.packages[i].id))
-    if not todo:
+    if not todo or _expired(deadline):
         return list(pls), 0
     new, added = _try_fill(problem, base, todo, deadline)
     if not added:

@@ -71,9 +71,10 @@ class LoiGia:
             raise self.loi
         if self.tim is not None:
             r3_plan.pool_add_result(pool, self.tim(problem))
-        return SimpleNamespace(evals=7, wall_s=0.0, stats={"input": self.du_lieu_sai, "rejected": self.tu_choi[0], "stop": "evals",
-                                                           "built": len(built), "built_rejected": self.tu_choi[1],
-                                                           "source": "SA"})
+        return SimpleNamespace(placements=[], evals=7, wall_s=0.0,
+                               stats={"input": self.du_lieu_sai, "rejected": self.tu_choi[0], "stop": "evals",
+                                      "built": len(built), "built_rejected": self.tu_choi[1],
+                                      "source": "SA"})
 
 
 def _bat(monkeypatch, loi, san_sang: bool = True):

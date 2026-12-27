@@ -130,6 +130,9 @@ def _legs(lm, built: list, pool, chain_end: float, seeds: Sequence[int], max_eva
     try:
         # Bộ giữ không an toàn luồng: mỗi lượt phụ một bộ riêng, bắt đầu từ những gì `pool` đang giữ.
         given = pool.kept()
+        # Trọng tài kiểm lần lượt từng bản đưa sẵn: lượt đầu kiểm đủ, lượt phụ chỉ cần bản tốt nhất để không kiểm trùng.
+        top = pool.best()
+        start = [top.data] if top is not None and top.data is not None else built
         pools = []
         for _ in range(extra):
             own = type(pool)()
@@ -137,7 +140,7 @@ def _legs(lm, built: list, pool, chain_end: float, seeds: Sequence[int], max_eva
                 own.add(view)
             pools.append(own)
         with ThreadPoolExecutor(extra, thread_name_prefix="loi-xep-moi-luot") as threads:
-            others = [threads.submit(contextvars.copy_context().run, _leg, lm, built, own, chain_end, seed, max_evals)
+            others = [threads.submit(contextvars.copy_context().run, _leg, lm, start, own, chain_end, seed, max_evals)
                       for own, seed in zip(pools, seeds[1:])]
             evals = [_leg(lm, built, pool, chain_end, seeds[0], max_evals)] + [f.result() for f in others]
     finally:
@@ -173,6 +176,8 @@ def _leg(lm, built: list, pool, chain_end: float, seed: int, max_evals: Optional
         logger.warning("Lõi xếp mới: trọng tài từ chối %d cách xếp của lõi", st["rejected"])
     if st.get("built_rejected"):
         logger.warning("Lõi xếp mới: trọng tài từ chối %d bản dựng đưa sẵn", st["built_rejected"])
-    logger.info("Lõi xếp mới: %d lượt, %.1fs (dừng vì %s), nhận %s bản dựng đưa sẵn, phương án thắng từ %s",
-                res.evals, res.wall_s, st.get("stop"), st.get("built"), st.get("source"))
+    if st.get("lost"):
+        logger.warning("Lõi xếp mới: hết giờ trước khi kiểm xong cách xếp tốt nhất của lõi, trả bản đã kiểm trước đó")
+    logger.info("Lõi xếp mới: %d lượt, %.1fs (dừng vì %s), %d/%d kiện, nhận %s bản dựng đưa sẵn, phương án thắng từ %s",
+                res.evals, res.wall_s, st.get("stop"), len(res.placements), len(lm.packages), st.get("built"), st.get("source"))
     return res.evals
