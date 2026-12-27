@@ -1,7 +1,7 @@
 # Chép từ LoadMaster_AI/lmai/r3_core.py (E:/SEP490/LoadMaster_AI) để OptimizeService chạy suy luận Lumo — không sửa nội dung, sửa ở dự án gốc rồi chép lại.
 """Lõi xếp hàng mới cho Review 3 (KE-HOACH-NANG-CAP-XEP-DAY mục 2.2 và 2.3).
 
-Lối vào công khai: `solve_core(problem, time_limit_s, seed=0, max_evals=None, pool=None, built=None) -> CoreResult`.
+Lối vào công khai: `solve_core(problem, time_limit_s, seed=0, max_evals=None, pool=None, built=None, board=None) -> CoreResult`.
 
 Một lời gọi chạy lần lượt: vài cách dựng khởi đầu bằng hạt nhân Numba (`r3_core_kernel`) → các bản dựng của gói Basic (sáu
 bản dựng M9, mỗi bản đi tiếp qua bước 4.4) → beam search tới nửa ngân sách → SA tới hết ngân sách. Cách xếp nào cũng qua trọng
@@ -33,6 +33,7 @@ ALGORITHM = "LOI-MOI"
 STARTS = 12               # số cách dựng khởi đầu (`r3_core_kernel.fresh` có 12 kiểu)
 START_SHARE = 0.30        # phần ngân sách tối đa cho các cách dựng khởi đầu
 BEAM_SHARE = 0.50         # beam search chạy tới mốc này của ngân sách
+SWAP_AT = (0.5, 0.6, 0.7, 0.8, 0.9)     # SA theo giờ: các mốc của ngân sách mà lượt chạy trao đổi qua `Board`
 CHUNK_SEC = 0.02          # SA theo giờ: mỗi chặng dài khoảng chừng này tới ba lần chừng này
 M9_SHARE = 0.25           # EP-DBLF luôn chạy; năm bản dựng M9 kia và bước 4.4 của chúng phải xong trước mốc này
 M9_COST = 12.0            # cả sáu bản dựng M9 tốn chừng 12 lần một bản EP-DBLF
@@ -72,6 +73,36 @@ class CoreResult:
 
 
 # ------------------------------------------------------------------------------------------------ dừng đúng giờ
+class Board:
+    """Chỗ các lượt chạy cùng lúc trên **một** bài gặp nhau: giữ cách dựng tốt nhất từ trước tới giờ. Lượt đang hơn thì ghi lên,
+    lượt đang kém thì nhận về và SA đi tiếp từ đó, nên cuối giờ cả nhóm cùng đào sâu một chỗ tốt thay vì mỗi lượt một chỗ."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.problem: Optional[Problem] = None
+        self.cost, self.gene, self.rows = math.inf, [], None
+
+    def bind(self, problem: Problem) -> None:
+        with self.lock:
+            if self.problem is None:
+                self.problem = problem
+            if self.problem is not problem:
+                raise ValueError("board đang phục vụ một bài khác")
+
+    def swap(self, P, H) -> None:
+        count, cost = int(H.count[K.BEST]), float(H.val[K.BEST_COST])
+        with self.lock:
+            if cost < min(self.cost, K.INF) - 1e-9:
+                self.cost, self.gene, self.rows = cost, [a.copy() for a in H.best], H.rows[K.BEST, :count].copy()
+            elif self.cost < cost - 1e-9:
+                for mine, best in zip(H.best, self.gene):
+                    mine[...] = best
+                H.count[K.BEST] = len(self.rows)
+                H.rows[K.BEST, :len(self.rows)] = self.rows
+                H.val[K.BEST_COST] = self.cost
+                K.back_to_best(P, H)
+
+
 class _Alarm:
     """Bật cờ dừng của hạt nhân đúng lúc `deadline` (time.monotonic), kể cả khi hạt nhân đang giữa một lượt dựng."""
 
@@ -150,10 +181,10 @@ def _sound(problem: Problem, res: PlanResult) -> bool:
 # ------------------------------------------------------------------------------------------------ một lời gọi
 class _Job:
     def __init__(self, problem: Problem, enc: M.Encoded, limit: float, seed: int, max_evals: Optional[int],
-                 pool: Optional[R.PlanPool], begin: float):
+                 pool: Optional[R.PlanPool], begin: float, board: Optional[Board] = None):
         self.problem, self.enc, self.P = problem, enc, enc.P
         self.begin, self.limit, self.deadline = begin, limit, begin + limit
-        self.max_evals, self.pool = max_evals, pool
+        self.max_evals, self.pool, self.board = max_evals, pool, board
         self.S = M.new_state(enc.P)
         self.H = M.new_search(enc.P, seed, enc.scale)
         M.require_room(enc.P, self.S)
@@ -223,17 +254,22 @@ class _Job:
 
     def anneal(self) -> None:
         """SA từ cách tốt nhất đang có tới hết ngân sách. Nhiệt độ giảm theo phần ngân sách đã tiêu: có `max_evals` thì theo số
-        lượt, gọi một mạch; không thì theo giờ, gọi từng chặng `CHUNK_SEC` để đọc lại đồng hồ."""
+        lượt, gọi một mạch; không thì theo giờ, gọi từng chặng `CHUNK_SEC` để đọc lại đồng hồ, và gặp các lượt khác ở `board`
+        tại các mốc `SWAP_AT`."""
         if self.over(1.0):
             return
         with _Alarm(self.S.halt, self.stop()):
             if self.max_evals is not None:
                 K.anneal(self.P, self.S, self.H, 0.0, 1.0 / self.max_evals, self.max_evals)
                 return
-            step = 1
+            step, marks = 1, list(SWAP_AT) if self.board is not None else []
             while not self.over(1.0):
+                now = (time.monotonic() - self.begin) / self.limit
+                if marks and now >= marks[0]:
+                    del marks[0]
+                    self.board.swap(self.P, self.H)
                 t0 = time.perf_counter()
-                K.anneal(self.P, self.S, self.H, (time.monotonic() - self.begin) / self.limit, 0.0, self.evals + step)
+                K.anneal(self.P, self.S, self.H, now, 0.0, self.evals + step)
                 spent = time.perf_counter() - t0
                 if spent < CHUNK_SEC:
                     step *= 2
@@ -428,7 +464,8 @@ def _old_branch(problem: Problem, limit: float, seed: int, max_evals: Optional[i
 
 
 def solve_core(problem: Problem, time_limit_s: float, seed: int = 0, max_evals: Optional[int] = None,
-               pool: Optional[R.PlanPool] = None, built: Optional[Sequence[Any]] = None) -> CoreResult:
+               pool: Optional[R.PlanPool] = None, built: Optional[Sequence[Any]] = None,
+               board: Optional[Board] = None) -> CoreResult:
     """Xếp `problem` (phải bật `review3`) trong `time_limit_s` giây.
 
     `max_evals`: dừng sau chừng ấy lượt dựng; khi đó cùng bài, cùng `seed`, cùng `max_evals` cho kết quả giống hệt, miễn là
@@ -438,6 +475,9 @@ def solve_core(problem: Problem, time_limit_s: float, seed: int = 0, max_evals: 
     `built`: các bản dựng Basic nơi gọi đã có (mỗi bản là một `PlanResult` hay một dãy `Placement`). Trọng tài nhận bản nào thì
     bản đó vào vòng chọn và vào `pool`, lõi không dựng lại, và kết quả không kém bản nào được nhận. Không đưa bản nào, hay
     không bản nào được nhận, thì lõi tự dựng. Bài có kiện ghim chạy nhánh cũ, không dùng `built`.
+
+    `board`: các lượt chạy cùng lúc trên cùng bài (cùng một đối tượng `problem`) dùng chung một `Board` thì trao nhau cách dựng
+    tốt nhất ở nửa sau. Chỉ có tác dụng khi dừng theo giờ; có `max_evals` thì bỏ qua, để kết quả vẫn tất định.
 
     Bài nhập sai (`_wrong_input`: xe, cửa, kiện, tải đè, vật cản, điểm giao không phải số, âm, chưa khai) thì trả `valid=False`,
     không xếp kiện nào và nói mã ở `stats["input"]`, như backend trả 0 chỗ đặt. Bài hạt nhân không nhận được (quá nhiều hộp,
@@ -449,6 +489,8 @@ def solve_core(problem: Problem, time_limit_s: float, seed: int = 0, max_evals: 
         raise ValueError("time_limit_s phải là một số giây khi không có max_evals")
     if max_evals is not None and max_evals < 1:
         raise ValueError("max_evals phải từ 1 trở lên")
+    if board is not None:
+        board.bind(problem)
     wrong = _wrong_input(problem)
     if wrong:
         return CoreResult([], False, 0, 0.0, 0.0, False, [p.id for p in problem.packages],
@@ -464,7 +506,7 @@ def solve_core(problem: Problem, time_limit_s: float, seed: int = 0, max_evals: 
     with _COUNT:
         _running += 1
     try:
-        job = _Job(problem, enc, limit, seed, max_evals, pool, begin)
+        job = _Job(problem, enc, limit, seed, max_evals, pool, begin, board)
         if built:
             job.timed("built", lambda: job.given(built))
         if not enc.dead and int(enc.P.nrot.max()) > 0:

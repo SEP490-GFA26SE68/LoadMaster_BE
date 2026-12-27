@@ -122,8 +122,8 @@ def _give_back(count: int) -> None:
 
 
 def _legs(lm, built: list, pool, chain_end: float, seeds: Sequence[int], max_evals: Optional[int]) -> Optional[int]:
-    """Các lượt chạy cùng lúc tới `chain_end`, mỗi lượt một hạt giống; `pool` nhận phương án của mọi lượt. Lượt đầu chạy ở luồng
-    của job. Trả tổng số lượt dựng, None khi không lượt nào chạy được."""
+    """Các lượt chạy cùng lúc tới `chain_end`, mỗi lượt một hạt giống; `pool` nhận phương án của mọi lượt. Dừng theo giờ thì
+    các lượt trao nhau cách dựng tốt nhất qua một `Board`. Lượt đầu chạy ở luồng của job. Trả tổng số lượt dựng, None khi không lượt nào chạy được."""
     extra = _take_extra(len(seeds) - 1) if _ready else 0
     if extra <= 0:
         return _leg(lm, built, pool, chain_end, seeds[0], max_evals)
@@ -133,6 +133,7 @@ def _legs(lm, built: list, pool, chain_end: float, seeds: Sequence[int], max_eva
         # Trọng tài kiểm lần lượt từng bản đưa sẵn: lượt đầu kiểm đủ, lượt phụ chỉ cần bản tốt nhất để không kiểm trùng.
         top = pool.best()
         start = [top.data] if top is not None and top.data is not None else built
+        board = _core().Board() if max_evals is None else None
         pools = []
         for _ in range(extra):
             own = type(pool)()
@@ -140,9 +141,9 @@ def _legs(lm, built: list, pool, chain_end: float, seeds: Sequence[int], max_eva
                 own.add(view)
             pools.append(own)
         with ThreadPoolExecutor(extra, thread_name_prefix="loi-xep-moi-luot") as threads:
-            others = [threads.submit(contextvars.copy_context().run, _leg, lm, start, own, chain_end, seed, max_evals)
+            others = [threads.submit(contextvars.copy_context().run, _leg, lm, start, own, chain_end, seed, max_evals, board)
                       for own, seed in zip(pools, seeds[1:])]
-            evals = [_leg(lm, built, pool, chain_end, seeds[0], max_evals)] + [f.result() for f in others]
+            evals = [_leg(lm, built, pool, chain_end, seeds[0], max_evals, board)] + [f.result() for f in others]
     finally:
         _give_back(extra)
     # Gộp theo thứ tự hạt giống, không theo lượt nào xong trước, nên dừng theo số lượt thì kết quả tất định.
@@ -155,7 +156,7 @@ def _legs(lm, built: list, pool, chain_end: float, seeds: Sequence[int], max_eva
     return sum(ran) if ran else None
 
 
-def _leg(lm, built: list, pool, chain_end: float, seed: int, max_evals: Optional[int]) -> Optional[int]:
+def _leg(lm, built: list, pool, chain_end: float, seed: int, max_evals: Optional[int], board=None) -> Optional[int]:
     """Một lượt của lõi, từ các bản dựng `built`. Trả số lượt dựng, None khi lõi không chạy được."""
     if not _ready:
         start_warm_up()     # dịch vụ khởi động không qua lifespan (script, test): lần chạy sau sẽ dùng được
@@ -164,7 +165,7 @@ def _leg(lm, built: list, pool, chain_end: float, seed: int, max_evals: Optional
     try:
         limit = None if max_evals is not None else chain_end - time.monotonic()
         res = _core().solve_core(lm, limit, seed=seed, max_evals=max_evals, pool=pool,
-                                 built=built)
+                                 built=built, board=board)
     except Exception as exc:  # lõi hỏng không được làm hỏng job
         logger.warning("Lõi xếp mới hỏng (%s: %s): chạy chuỗi cũ", type(exc).__name__, exc, exc_info=True)
         return None

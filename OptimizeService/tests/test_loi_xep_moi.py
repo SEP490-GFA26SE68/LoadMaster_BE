@@ -63,8 +63,11 @@ class LoiGia:
     def warm_up(self):
         self.bien_dich += 1
 
-    def solve_core(self, problem, time_limit_s, seed=0, max_evals=None, pool=None, built=None):
-        self.goi.append(SimpleNamespace(bai=problem, gio=time_limit_s, seed=seed, luot=max_evals, built=built,
+    class Board:
+        """Bảng chung giả: chỉ cần phân biệt được bảng nào với bảng nào."""
+
+    def solve_core(self, problem, time_limit_s, seed=0, max_evals=None, pool=None, built=None, board=None):
+        self.goi.append(SimpleNamespace(bai=problem, gio=time_limit_s, seed=seed, luot=max_evals, built=built, bang=board,
                                         trong_bo_giu=len(pool.kept())))
         time.sleep(self.cham)
         if self.loi is not None:
@@ -491,13 +494,13 @@ class LoiNhieuLuot(LoiGia):
         self.theo, self.cong = theo or {}, threading.Barrier(cung_luc)
         self.bo_giu = []
 
-    def solve_core(self, problem, time_limit_s, seed=0, max_evals=None, pool=None, built=None):
+    def solve_core(self, problem, time_limit_s, seed=0, max_evals=None, pool=None, built=None, board=None):
         self.cong.wait(5)
         self.bo_giu.append(pool)
         tim = self.theo.get(seed)
         if tim is not None:
             r3_plan.pool_add_result(pool, tim(problem))
-        return super().solve_core(problem, time_limit_s, seed, max_evals, pool, built)
+        return super().solve_core(problem, time_limit_s, seed, max_evals, pool, built, board)
 
 
 def _hong(_lm):
@@ -527,6 +530,24 @@ def test_nhieu_luot_chay_cung_luc_moi_luot_mot_hat_giong_va_mot_bo_giu(monkeypat
     assert len({g.seed for g in loi.goi}) == 4 and chain_seed(loi.goi[0].bai.seed, 0) == min(g.seed for g in loi.goi)
     assert all(7.0 < g.gio <= 8.0 for g in loi.goi)             # cùng phần giờ, không chia nhỏ
     assert len({id(b) for b in loi.bo_giu}) == 4                # bộ giữ không an toàn luồng: không lượt nào dùng chung
+    bang = [g.bang for g in loi.goi]                            # cách dựng tốt nhất thì trao nhau qua đúng một bảng
+    assert isinstance(bang[0], LoiGia.Board) and all(b is bang[0] for b in bang)
+
+
+def test_moi_job_mot_bang_rieng(monkeypatch):
+    monkeypatch.setattr(settings, "PACKING_LOI_MOI_SO_LUOT", 2)
+    loi = _bat(monkeypatch, LoiNhieuLuot())
+    _khong_chay_chuoi_cu(monkeypatch)
+    for _ in range(2):
+        _job(monkeypatch, PRO, luot=None)
+    assert len({id(g.bang) for g in loi.goi}) == 2
+
+
+def test_mot_luot_thi_khong_co_bang(monkeypatch):
+    loi = _bat(monkeypatch, LoiGia())
+    _khong_chay_chuoi_cu(monkeypatch)
+    _job(monkeypatch, PRO, luot=None)
+    assert [g.bang for g in loi.goi] == [None]
 
 
 @pytest.mark.parametrize("trung", [0, 2])
