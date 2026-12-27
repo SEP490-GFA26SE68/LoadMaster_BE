@@ -325,8 +325,8 @@ def run_chain(problem, client, built, deadline: float, algo: str, max_evals: Opt
     # `new_core` (cờ PACKING_LOI_MOI): lõi xếp mới tìm thay chuỗi `algo` trong cùng phần giờ; không chạy được thì trả None.
     # ULTIMATE: lượt đầu là lượt của PRO; `handed` thì chuỗi cũ dùng phần giờ còn lại.
     first = None if algo == "sa" else chain_seconds("sa", len(lm.packages))
-    found = review3_core.search(lm, built, pool, chain_end, (seed, chain_seed(lm.seed, 1)), max_evals, first,
-                                MIN_CHAIN_SEC) if new_core else None
+    seeds = [chain_seed(lm.seed, i) for i in range(2 * max(1, settings.PACKING_LOI_MOI_SO_LUOT))]
+    found = review3_core.search(lm, built, pool, chain_end, seeds, max_evals, first, MIN_CHAIN_SEC) if new_core else None
     if new_core and found is None and max_evals is None:
         # Chuỗi `algo` chạy thay, nhận lại đủ phần giờ của mình, vẫn không quá hạn của job.
         chain_end = min(deadline - reserve - improve_sec, time.monotonic() + chain_seconds(algo, len(lm.packages)))

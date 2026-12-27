@@ -13,6 +13,11 @@ hai lần chạy dừng theo đồng hồ vẫn có thể lệch nhau). Lượt 
 còn lại trả cho chuỗi Lumo Ultimate cũ, vốn sửa từng chút từ chính bản M9; không thì chạy thêm một lượt từ hạt giống khác.
 M9 còn để kiện ở ngoài thì không chia: một lượt dài xếp thêm được nhiều kiện hơn (đo 26/12 trên 144 bài và hai đề 500 kiện).
 
+`PACKING_LOI_MOI_SO_LUOT` lớn hơn 1: mỗi lượt nói trên là chừng ấy lượt chạy cùng lúc trong cùng số giây, mỗi lượt một hạt
+giống và một bộ giữ riêng, rồi gộp lại lấy bản tốt nhất. Hạt nhân đã biên dịch nhả GIL nên các luồng của một tiến trình chạy
+thật song song. Lượt đầu là đúng lượt duy nhất khi đặt 1. Các job chạy chồng nhau chia nhau số luồng phụ đó, job nào cũng được
+ít nhất một lượt, không chờ.
+
 Lõi mới không bao giờ làm hỏng job: thiếu numba, chưa biên dịch xong, bài quá lớn, dữ liệu trọng tài không nhận hay lỗi
 bất kỳ thì `search` ghi cảnh báo và trả None, job chạy chuỗi cũ.
 
@@ -22,9 +27,11 @@ của chính tiến trình đó, các tiến trình phụ của `parallel_pool` 
 """
 from __future__ import annotations
 
+import contextvars
 import logging
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from typing import Optional, Sequence
 
@@ -36,6 +43,7 @@ _lock = threading.Lock()
 _thread: Optional[threading.Thread] = None
 _ready = False
 _reason = "chưa biên dịch xong"     # vì sao chưa dùng được, cho dòng cảnh báo của job
+_extra_busy = 0     # số luồng phụ mọi job của tiến trình đang dùng
 
 
 def _core():
@@ -80,21 +88,68 @@ def search(lm, built, pool, chain_end: float, seeds: Sequence[int], max_evals: O
            first_sec: Optional[float] = None, min_sec: float = 0.0):
     """Tìm phương án cho bài `lm` bằng lõi mới tới mốc `chain_end` (hoặc sau `max_evals` lượt), đưa mọi phương án hợp lệ
     vào bộ giữ `pool`. `built`: LmaiBuild của M9. `first_sec`: lượt đầu chỉ chạy chừng ấy giây, phần còn lại (từ `min_sec`
-    giây trở lên) là lượt thứ hai; mỗi lượt một hạt giống của `seeds`. Trả (phương án tốt nhất, số lượt) như hai chuỗi cũ,
+    giây trở lên) là lượt thứ hai. `seeds`: hạt giống của lượt đầu ở vị trí chẵn, của lượt thứ hai ở vị trí lẻ; nhiều hơn hai
+    hạt giống thì mỗi lượt chạy song song chừng ấy hạt giống của nó. Trả (phương án tốt nhất, số lượt) như hai chuỗi cũ,
     hoặc None khi job phải chạy chuỗi cũ. `handed` ở phần số lượt: lõi không hơn bản M9 đủ kiện, nơi gọi cho chuỗi cũ chạy nốt."""
     ready = pool.best()
     split = (max_evals is None and first_sec is not None and time.monotonic() + first_sec + min_sec <= chain_end
              and ready is not None and ready.complete)
     end = time.monotonic() + first_sec if split else chain_end
-    evals = _leg(lm, list(built.lm_results.values()), pool, end, seeds[0], max_evals)
+    evals = _legs(lm, list(built.lm_results.values()), pool, end, seeds[::2], max_evals)
     if evals is None:
         return None
     # Bộ giữ chỉ đổi bản tốt nhất khi có bản hơn hẳn.
     handed = split and pool.best() is ready
     if split and not handed and chain_end - time.monotonic() >= min_sec:
-        evals += _leg(lm, [pool.best().data], pool, chain_end, seeds[1], None) or 0
+        evals += _legs(lm, [pool.best().data], pool, chain_end, seeds[1::2], None) or 0
     best = pool.best()
     return best.data if best is not None else None, SimpleNamespace(evaluations=evals, handed=handed)
+
+
+def _take_extra(wanted: int) -> int:
+    """Xin `wanted` luồng phụ, trả số được cấp (không chờ). Mọi job cộng lại không quá PACKING_LOI_MOI_SO_LUOT − 1."""
+    global _extra_busy
+    with _lock:
+        got = max(0, min(wanted, settings.PACKING_LOI_MOI_SO_LUOT - 1 - _extra_busy))
+        _extra_busy += got
+        return got
+
+
+def _give_back(count: int) -> None:
+    global _extra_busy
+    with _lock:
+        _extra_busy -= count
+
+
+def _legs(lm, built: list, pool, chain_end: float, seeds: Sequence[int], max_evals: Optional[int]) -> Optional[int]:
+    """Các lượt chạy cùng lúc tới `chain_end`, mỗi lượt một hạt giống; `pool` nhận phương án của mọi lượt. Lượt đầu chạy ở luồng
+    của job. Trả tổng số lượt dựng, None khi không lượt nào chạy được."""
+    extra = _take_extra(len(seeds) - 1) if _ready else 0
+    if extra <= 0:
+        return _leg(lm, built, pool, chain_end, seeds[0], max_evals)
+    try:
+        # Bộ giữ không an toàn luồng: mỗi lượt phụ một bộ riêng, bắt đầu từ những gì `pool` đang giữ.
+        given = pool.kept()
+        pools = []
+        for _ in range(extra):
+            own = type(pool)()
+            for view in given:
+                own.add(view)
+            pools.append(own)
+        with ThreadPoolExecutor(extra, thread_name_prefix="loi-xep-moi-luot") as threads:
+            others = [threads.submit(contextvars.copy_context().run, _leg, lm, built, own, chain_end, seed, max_evals)
+                      for own, seed in zip(pools, seeds[1:])]
+            evals = [_leg(lm, built, pool, chain_end, seeds[0], max_evals)] + [f.result() for f in others]
+    finally:
+        _give_back(extra)
+    # Gộp theo thứ tự hạt giống, không theo lượt nào xong trước, nên dừng theo số lượt thì kết quả tất định.
+    known = {id(view) for view in given}
+    for own in pools:
+        for view in own.kept():
+            if id(view) not in known:
+                pool.add(view)
+    ran = [n for n in evals if n is not None]
+    return sum(ran) if ran else None
 
 
 def _leg(lm, built: list, pool, chain_end: float, seed: int, max_evals: Optional[int]) -> Optional[int]:

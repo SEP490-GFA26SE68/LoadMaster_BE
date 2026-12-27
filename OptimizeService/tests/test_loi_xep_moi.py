@@ -481,6 +481,99 @@ def test_dich_vu_khoi_dong_thi_bien_dich_moi(monkeypatch):
 
 
 # ----------------------------------------------------------------------------------------------------------- lõi thật
+class LoiNhieuLuot(LoiGia):
+    """Lõi giả theo hạt giống: `theo[seed](bài)` là phương án (hoặc lỗi) của lượt đó. `cung_luc`: mỗi lượt chờ đủ chừng ấy lượt
+    cùng vào mới trả, nên chạy lần lượt là hỏng."""
+
+    def __init__(self, theo=None, cung_luc: int = 1):
+        super().__init__()
+        self.theo, self.cong = theo or {}, threading.Barrier(cung_luc)
+        self.bo_giu = []
+
+    def solve_core(self, problem, time_limit_s, seed=0, max_evals=None, pool=None, built=None):
+        self.cong.wait(5)
+        self.bo_giu.append(pool)
+        tim = self.theo.get(seed)
+        if tim is not None:
+            r3_plan.pool_add_result(pool, tim(problem))
+        return super().solve_core(problem, time_limit_s, seed, max_evals, pool, built)
+
+
+def _hong(_lm):
+    raise RuntimeError("lượt này hỏng")
+
+
+def _lm_seed(monkeypatch, ca):
+    """Hạt giống của bài lmai mà job `ca` dựng ra."""
+    loi = LoiGia()
+    with monkeypatch.context() as mp:
+        _bat(mp, loi)
+        mp.setattr(settings, "PACKING_LOI_MOI_SO_LUOT", 1)
+        _job(mp, ca)
+    return loi.goi[0].bai.seed
+
+
+def test_so_luot_song_song_mac_dinh_la_mot():
+    assert Settings.model_fields["PACKING_LOI_MOI_SO_LUOT"].default == 1
+
+
+def test_nhieu_luot_chay_cung_luc_moi_luot_mot_hat_giong_va_mot_bo_giu(monkeypatch):
+    monkeypatch.setattr(settings, "PACKING_LOI_MOI_SO_LUOT", 4)
+    loi = _bat(monkeypatch, LoiNhieuLuot(cung_luc=4))
+    _khong_chay_chuoi_cu(monkeypatch)
+    _job(monkeypatch, PRO, luot=None)
+    assert loi.cong.broken is False
+    assert len({g.seed for g in loi.goi}) == 4 and chain_seed(loi.goi[0].bai.seed, 0) == min(g.seed for g in loi.goi)
+    assert all(7.0 < g.gio <= 8.0 for g in loi.goi)             # cùng phần giờ, không chia nhỏ
+    assert len({id(b) for b in loi.bo_giu}) == 4                # bộ giữ không an toàn luồng: không lượt nào dùng chung
+
+
+@pytest.mark.parametrize("trung", [0, 2])
+def test_nhieu_luot_lay_ban_xep_duoc_nhieu_kien_nhat(monkeypatch, thieu_ba_kien, trung):
+    """Chỉ một lượt xếp đủ kiện thì job trả bản đủ kiện, lượt đó đứng ở đâu cũng vậy."""
+    monkeypatch.setattr(settings, "PACKING_LOI_MOI_SO_LUOT", 3)
+    du = lambda lm: thieu_ba_kien(lm, "EP-DBLF")
+    thieu = lambda lm: _cut_tail(thieu_ba_kien(lm, "EP-DBLF"), 1)
+    lm_seed = _lm_seed(monkeypatch, ULTIMATE)
+    loi = _bat(monkeypatch, LoiNhieuLuot({chain_seed(lm_seed, 2 * k): du if k == trung else thieu for k in range(3)}, 3))
+    _khong_chay_chuoi_cu(monkeypatch)
+    kq = _job(monkeypatch, ULTIMATE, luot=None)
+    assert len(loi.goi) == 3
+    assert len(kq.placements) == len(bai(ULTIMATE[1], **ULTIMATE[2]).packages)
+
+
+def test_mot_luot_hong_thi_lay_cac_luot_con_lai(monkeypatch, thieu_ba_kien, caplog):
+    monkeypatch.setattr(settings, "PACKING_LOI_MOI_SO_LUOT", 3)
+    lm_seed = _lm_seed(monkeypatch, ULTIMATE)
+    _bat(monkeypatch, LoiNhieuLuot({chain_seed(lm_seed, 0): _hong, chain_seed(lm_seed, 4): lambda lm: thieu_ba_kien(lm, "EP-DBLF")}))
+    _khong_chay_chuoi_cu(monkeypatch)
+    kq = _job(monkeypatch, ULTIMATE, luot=None)
+    assert "lượt này hỏng" in caplog.text
+    assert len(kq.placements) == len(bai(ULTIMATE[1], **ULTIMATE[2]).packages)
+    assert review3_core._extra_busy == 0
+
+
+def test_moi_luot_deu_hong_thi_chay_chuoi_cu(monkeypatch):
+    monkeypatch.setattr(settings, "PACKING_LOI_MOI_SO_LUOT", 3)
+    loi = _bat(monkeypatch, LoiGia(loi=RuntimeError("hỏng")))
+    da_chay = []
+    that = lm_sa.anneal
+    monkeypatch.setattr(lm_sa, "anneal", lambda *a, **kw: da_chay.append(1) or that(*a, **kw))
+    assert _job(monkeypatch, PRO).candidates
+    assert len(loi.goi) == 3 and da_chay == [1] and review3_core._extra_busy == 0
+
+
+@pytest.mark.parametrize("dang_ban, so_luot", [(0, 4), (2, 2), (3, 1)])
+def test_moi_job_cong_lai_khong_qua_so_luong_da_dat(monkeypatch, dang_ban, so_luot):
+    """Job khác đang giữ `dang_ban` luồng phụ thì job này chỉ xin phần còn lại; lượt đầu luôn được chạy, không phải chờ."""
+    monkeypatch.setattr(settings, "PACKING_LOI_MOI_SO_LUOT", 4)
+    monkeypatch.setattr(review3_core, "_extra_busy", dang_ban)
+    loi = _bat(monkeypatch, LoiGia())
+    _khong_chay_chuoi_cu(monkeypatch)
+    _job(monkeypatch, PRO, luot=None)
+    assert len(loi.goi) == so_luot and review3_core._extra_busy == dang_ban
+
+
 @pytest.fixture(scope="module")
 def da_bien_dich():
     """Lõi thật, biên dịch một lần cho cả file (khoảng một phút khi thư mục cache còn trống)."""
@@ -537,3 +630,13 @@ def test_loi_that_dung_dung_ngan_sach(monkeypatch, loi_that):
     monkeypatch.setattr(review3_core, "search", do)
     assert _job(monkeypatch, ("pro", 35, {"n": 40, "stops": 5, "algorithm": "EP_DBLF_GA"}, {}, True), luot=None).candidates
     assert len(gio) == 1 and gio[0] <= 1.5 + 0.5
+
+
+@HAI_GOI
+def test_loi_that_nhieu_luot_tat_dinh_va_khong_kem_mot_luot(monkeypatch, loi_that, ca):
+    de = bai(ca[1], **ca[2])
+    mot = _job(monkeypatch, ca, luot=60)
+    monkeypatch.setattr(settings, "PACKING_LOI_MOI_SO_LUOT", 3)
+    nhieu = _job(monkeypatch, ca, luot=60)
+    assert _khoa(de, nhieu) <= _khoa(de, mot)
+    assert chup.dump(nhieu) == chup.dump(_job(monkeypatch, ca, luot=60))

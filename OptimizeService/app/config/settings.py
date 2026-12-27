@@ -101,6 +101,9 @@ class Settings(BaseSettings):
     # thử xe nhỏ hơn giữ nguyên. Cần gói numba; thiếu gói, chưa biên dịch xong hay lõi hỏng thì job chạy chuỗi cũ kèm cảnh
     # báo. Mặc định tắt: tắt thì không nạp numba, kết quả như trước. Đổi cờ phải khởi động lại dịch vụ.
     PACKING_LOI_MOI: bool = False
+    # Số lượt lõi xếp mới chạy cùng lúc, mỗi lượt một luồng CPU và một hạt giống, trong cùng ngân sách giây; lấy bản tốt nhất.
+    # 1: như không có. Các job chạy chồng nhau chia nhau số luồng phụ này. Đừng đặt quá số nhân CPU dành cho dịch vụ tối ưu.
+    PACKING_LOI_MOI_SO_LUOT: int = 1
     # Review 3 giai đoạn 5 (gợi ý xe, _fix/r3/gd5/thiet-ke.md G3, G9).
     # Lớp 2: tổng ngân sách xếp thử các loại xe của một lần gợi ý (POST /api/v2/optimization/vehicle-suggestions).
     # Chủ dự án chốt 15 giây (22/12/2026). LoadMasterService chờ `optimization.suggest.timeout-seconds` (30 giây).
