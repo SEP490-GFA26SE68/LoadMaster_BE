@@ -5,7 +5,8 @@ Từ giai đoạn 7 đây là đường chạy duy nhất (cờ PACKING_REVIEW3 
 Mọi phép so hai phương án của backend dưới cờ đi qua `app.ml.lmai.r3_plan` (bản chép của LoadMaster_AI) — không viết
 lại phép so ở đây:
   - `compare_key` / `argbest` / `R3Key` (hợp lệ → số kiện → chiều dài thùng đã dùng → kiện giao trước gần cửa);
-  - `select_plans`: tối đa ba phương án Gọn nhất · Gom theo điểm giao · Vững nhất, đủ kiện, trùng vị trí thì bỏ;
+  - `select_plans`: tối đa ba phương án Gọn nhất · Gom theo điểm giao · Vững nhất, đủ kiện, không trùng cách
+    xếp (tiêu chí bị trùng lấy cách kế tiếp của nó, `alternative`);
   - `plan_metrics`, `group_packages`, `unfit_reasons`: chỉ số và phân loại khi không xếp đủ.
 Cách xếp của backend (`EngineOptimizationResponse`, đã qua luật của service) được đổi sang `PlanView` bằng `view_of` trên
 bài dạng lmai (`Problem.from_request`).
@@ -51,7 +52,7 @@ NOT_FOUND_IN_TIME = "NOT_FOUND_IN_TIME"   # chưa tìm ra trong thời gian cho 
 
 MIN_CHAIN_SEC = 0.5               # chuỗi ngắn hơn thì không chạy
 CHECK_MARGIN = 1.5                # phần giữ cho mỗi lần kiểm = CHECK_MARGIN × lần kiểm lâu nhất của M9
-CHAIN_CHECKS = 3                  # số phương án mới tối đa phải kiểm sau chuỗi (bộ giữ giữ ≤ 4, ≥ 1 là của M9)
+CHAIN_CHECKS = 3                  # số phương án được chọn, luôn kiểm trước; các bản khác trong bộ giữ (≤ 8) chỉ kiểm khi còn giờ
 
 
 # ------------------------------------------------------------------------------------------------ bài và PlanView
@@ -108,7 +109,8 @@ def best_index(problem, layouts: Sequence[EngineOptimizationResponse], indexes: 
 # ------------------------------------------------------------------------------------------------ chọn phương án
 def select(problem, layouts: Sequence[EngineOptimizationResponse], single: bool = False) -> list:
     """`r3_plan.Chosen` của job: gói không tìm kiếm (`single`) → đúng một (tốt nhất theo khoá so sánh); còn lại
-    `select_plans` (tối đa ba, đủ kiện, không trùng vị trí; không có phương án đủ kiện → một phương án, chưa đủ)."""
+    `select_plans` (tối đa ba, đủ kiện, không trùng cách xếp: tiêu chí bị trùng lấy cách kế tiếp của nó; không có phương
+    án đủ kiện → một phương án, chưa đủ)."""
     if not layouts:
         raise ValueError("Cần ít nhất một cách xếp để chọn phương án")
     lm = lm_problem(problem)
@@ -134,7 +136,8 @@ def candidates(problem, layouts: Sequence[EngineOptimizationResponse], single: b
     for k, chosen in enumerate(select(problem, layouts, single)):
         result = finish(problem, chosen.plan.data, chosen.name, chosen.complete, lm)
         out.append(CandidatePlanData(label=LABELS[k], objective=chosen.name, result=result,
-                                     plan_name=chosen.name, complete=chosen.complete))
+                                     plan_name=chosen.name, complete=chosen.complete,
+                                     alternative=chosen.alternative or None))
     return out
 
 

@@ -45,6 +45,8 @@ public class LoadPlanDetailResponse {
     private Integer packedItemsCount;
     /** Đã xếp đủ kiện của chuyến; false thì không duyệt được. Phương án cũ: null (xem {@code unplaced}). */
     private Boolean complete;
+    /** true: cách tốt nhất theo tiêu chí của phương án này đã thuộc phương án khác của lần chạy, đây là cách kế tiếp. */
+    private Boolean alternative;
     private BigDecimal volumeUtilization;
     private BigDecimal weightUtilization;
     private Boolean approved;

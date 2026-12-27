@@ -76,6 +76,17 @@ def test_moi_phuong_an_luu_json_r3(db_session, sample_job, phuong_an_that, count
         assert r.rehandling_count is None and r.candidate_profile is None and r.duplicate_of is None
 
 
+def test_cach_xep_ke_tiep_luu_kem_co(db_session, sample_job, phuong_an_that):  # noqa: F811
+    metrics = phuong_an_that.candidates[0].result.plan_metrics
+    cands = [CandidatePlanData(label="ABC"[i], objective=n, plan_name=n, complete=True, alternative=alt,
+                               result=_ket_qua(n, metrics))
+             for i, (n, alt) in enumerate(zip(r3_plan.PLAN_NAMES, (None, True, None)))]
+    rows = _luu(db_session, sample_job, cands[0].result.model_copy(update={"candidates": cands}))
+
+    assert [r.plan_score.get("alternative") for r in rows] == [None, True, None]
+    assert ["alternative" in c.model_dump() for c in cands] == [False, True, False]
+
+
 def test_phuong_an_thieu_kien_luu_complete_false_kem_phan_loai(db_session, sample_job, phuong_an_that):  # noqa: F811
     from app.dto.optimization.engine.engine_response import R3UnfitData, R3UnfitReasonData
 

@@ -71,15 +71,23 @@ class PlanIndicatorsJsonTest {
             "{\"profile\": \"B\", \"j\": 61.25, \"u_vol\": 0.42, \"components\": []}",
             "{\"schema\": \"r2\", \"plan_name\": \"GON_NHAT\", \"complete\": true}"})
     void oldOrBrokenJsonHasNoIndicators(String raw) {
-        assertThat(PlanIndicatorsJson.indicators(raw)).isEqualTo(new PlanIndicatorsJson.Indicators(null, null, null, null));
+        assertThat(PlanIndicatorsJson.indicators(raw)).isEqualTo(new PlanIndicatorsJson.Indicators(null, null, null, null, null));
     }
 
     @Test
     void manuallyEditedPlanKeepsItsNameButHasNoMetrics() {
         assertThat(PlanIndicatorsJson.indicators(PlanIndicatorsJson.withoutMetrics("VUNG_NHAT", true)))
-                .isEqualTo(new PlanIndicatorsJson.Indicators("VUNG_NHAT", true, null, null));
+                .isEqualTo(new PlanIndicatorsJson.Indicators("VUNG_NHAT", true, null, null, null));
         assertThat(PlanIndicatorsJson.indicators(PlanIndicatorsJson.withoutMetrics(null, true)))
-                .isEqualTo(new PlanIndicatorsJson.Indicators(null, true, null, null));
+                .isEqualTo(new PlanIndicatorsJson.Indicators(null, true, null, null, null));
+    }
+
+    @Test
+    void nextBestPackingIsReadFromItsFlag() {
+        assertThat(PlanIndicatorsJson.indicators("""
+                {"schema": "r3", "plan_name": "GOM_DIEM_GIAO", "complete": true, "alternative": true}
+                """).alternative()).isTrue();
+        assertThat(PlanIndicatorsJson.indicators(R3).alternative()).isNull();
     }
 
     @Test

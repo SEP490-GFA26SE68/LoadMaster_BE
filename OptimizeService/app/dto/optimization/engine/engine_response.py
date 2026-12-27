@@ -143,7 +143,7 @@ class R3UnfitData(BaseModel):
 
 
 R3_RESULT_FIELDS = ("plan_name", "plan_metrics", "unfit")
-R3_CANDIDATE_FIELDS = ("plan_name", "complete")
+R3_CANDIDATE_FIELDS = ("plan_name", "complete", "alternative")
 
 
 class EngineOptimizationResponse(BaseModel):
@@ -179,6 +179,8 @@ class CandidatePlanData(BaseModel):
     # Review 3: tên phương án (như result.plan_name) và có đủ kiện hay không. Nhãn A / B / C giữ làm nhãn vị trí.
     plan_name: Optional[str] = None
     complete: Optional[bool] = None
+    # Chỉ True khi cách tốt nhất theo tiêu chí này đã thuộc phương án khác: đây là cách kế tiếp. Không thì để trống.
+    alternative: Optional[bool] = None
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler):

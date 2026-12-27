@@ -276,9 +276,10 @@ def _crit(plan: PlanView, name: str, _cache: Optional[dict] = None) -> tuple:
 
 
 def signature(plan: PlanView) -> tuple:
-    """Vị trí kiện (cùng kiện, cùng toạ độ và kích thước xếp, làm tròn 0,1 cm): hai phương án cùng chữ ký là trùng."""
-    return tuple(sorted((b.id, round(b.x, 1), round(b.y, 1), round(b.z, 1), round(b.l, 1), round(b.w, 1), round(b.h, 1))
-                        for b in plan.boxes))
+    """Chỗ đặt nhìn từ ngoài (điểm giao, khối lượng, toạ độ và kích thước xếp, làm tròn 0,1 cm): hai phương án cùng chữ ký là
+    trùng. Không mang mã kiện, nên hai kiện giống hệt nhau đổi chỗ cho nhau vẫn là một cách xếp."""
+    return tuple(sorted((b.stop, b.weight, round(b.x, 1), round(b.y, 1), round(b.z, 1),
+                         round(b.l, 1), round(b.w, 1), round(b.h, 1)) for b in plan.boxes))
 
 
 @dataclass
@@ -286,60 +287,63 @@ class Chosen:
     name: str               # GON_NHAT | GOM_DIEM_GIAO | VUNG_NHAT
     plan: PlanView
     complete: bool          # False: phương án thiếu kiện (hay không hợp lệ) trả khi không có phương án đủ kiện
-
-
-def _first_best(plans: Sequence[PlanView], name: str) -> Optional[PlanView]:
-    best, bk = None, None
-    for p in plans:
-        k = _crit(p, name)
-        if bk is None or k < bk:
-            best, bk = p, k
-    return best
+    alternative: bool = False   # True: cách tốt nhất của tiêu chí này đã thuộc phương án khác, đây là cách kế tiếp
 
 
 def select_plans(plans: Sequence[PlanView]) -> List[Chosen]:
-    """Chọn tối đa ba phương án trả ra (mục 9) từ các phương án của MỘT job (cùng xe):
+    """Chọn ba phương án trả ra (mục 9) từ các phương án của MỘT job (cùng xe):
     - chỉ xét phương án hợp lệ, đủ kiện; theo thứ tự Gọn nhất, Gom theo điểm giao, Vững nhất; mỗi tiêu chí lấy phương án
       đầu tiên có khoá tiêu chí nhỏ nhất;
-    - phương án trùng chữ ký (`signature`) với phương án đã chọn đứng trước thì bị bỏ — KHÔNG lấy phương án hạng hai;
+    - tiêu chí có cách tốt nhất trùng chữ ký (`signature`) với phương án đứng trước thì lấy cách tốt kế tiếp của chính nó,
+      ghi `alternative=True`. Các cách kế tiếp được chọn sau cùng, để không lấy mất cách tốt nhất thật của tiêu chí khác;
+    - job có dưới ba cách xếp đủ kiện khác nhau thì trả bấy nhiêu;
     - không có phương án đủ kiện: chỉ phương án tốt nhất theo khoá so sánh (`complete=False`); danh sách rỗng → []."""
-    full = [p for p in plans if p.complete]
+    full = [(p, signature(p)) for p in plans if p.complete]
     if not full:
         i = argbest(plans)
         return [] if i < 0 else [Chosen(GON_NHAT, plans[i], False)]
-    out: List[Chosen] = []
+    keys = {name: [_crit(p, name) for p, _ in full] for name in PLAN_NAMES}
+    out: Dict[str, Chosen] = {}
     seen = set()
-    for name in PLAN_NAMES:
-        p = _first_best(full, name)
-        sig = signature(p)
-        if sig in seen:
-            continue
-        seen.add(sig)
-        out.append(Chosen(name, p, True))
-    return out
+    for again in (False, True):
+        for name in PLAN_NAMES:
+            left = [i for i, (_, sig) in enumerate(full) if not again or sig not in seen]
+            if name in out or not left:
+                continue
+            i = min(left, key=keys[name].__getitem__)
+            if full[i][1] not in seen:
+                seen.add(full[i][1])
+                out[name] = Chosen(name, full[i][0], True, again)
+    return [out[name] for name in PLAN_NAMES if name in out]
 
 
 class PlanPool:
-    """Giữ phương án gặp trên đường tìm kiếm với bộ nhớ bị chặn (tối đa 4 phương án): phương án tốt nhất của từng tiêu chí
-    (chỉ phương án đủ kiện, cùng luật phá hoà "cái đầu tiên") + phương án tốt nhất theo khoá so sánh trong mọi phương án
-    đã thêm (cho trường hợp không có phương án đủ kiện). `select()` cho đúng kết quả `select_plans` trên MỌI phương án đã
-    thêm (tests/test_r3_plan.py)."""
+    """Giữ phương án gặp trên đường tìm kiếm với bộ nhớ bị chặn (tối đa 8 phương án): mỗi tiêu chí giữ các cách xếp đủ kiện
+    khác nhau tốt nhất của nó (cùng luật phá hoà "cái đầu tiên") — Gọn nhất một, hai tiêu chí kia ba, vì hai cách đầu có thể
+    đã thuộc phương án khác — + phương án tốt nhất theo khoá so sánh trong mọi phương án đã thêm (cho trường hợp không có
+    phương án đủ kiện). `select()` cho đúng kết quả `select_plans` trên MỌI phương án đã thêm (tests/test_r3_plan.py)."""
+
+    RANKS = {GON_NHAT: 1, GOM_DIEM_GIAO: 3, VUNG_NHAT: 3}
 
     def __init__(self):
-        self._slot: Dict[str, Tuple[int, tuple, PlanView]] = {}     # tiêu chí → (thứ tự thêm, khoá, phương án)
+        # tiêu chí → các hạng: (khoá, thứ tự thêm, chữ ký, phương án)
+        self._rank: Dict[str, List[Tuple[tuple, int, tuple, PlanView]]] = {name: [] for name in PLAN_NAMES}
         self._any: Optional[Tuple[int, tuple, PlanView]] = None
         self._n = 0
         self.added = 0          # số phương án đã thêm
         self.complete_added = 0
 
     def wants(self, plan: PlanView) -> bool:
-        """Phương án đủ kiện này (GIẢ SỬ hợp lệ) có thay được phương án đang giữ của một tiêu chí không — để bên tìm kiếm
-        chỉ chạy kiểm cuối (đắt) khi cần."""
+        """Phương án đủ kiện này (GIẢ SỬ hợp lệ) có đáng qua kiểm cuối (đắt) không: nó hơn cách tốt nhất của một tiêu chí,
+        hoặc chưa đủ ba phương án mà nó là một cách xếp mới."""
         if len(plan.boxes) != plan.n_total or plan.n_total <= 0:
             return False
         p = plan if plan.valid else PlanView(plan.boxes, True, plan.n_total, plan.inner_l, plan.vehicle_volume,
                                              plan.supports)
-        return any(name not in self._slot or _crit(p, name) < self._slot[name][1] for name in PLAN_NAMES)
+        if any(not rows or _crit(p, name) < rows[0][0] for name, rows in self._rank.items()):
+            return True
+        have = {row[2] for rows in self._rank.values() for row in rows}
+        return len(have) < len(PLAN_NAMES) and signature(p) not in have
 
     def add(self, plan: Optional[PlanView]) -> bool:
         """Thêm một phương án (hợp lệ hay không). Trả True nếu nó được giữ."""
@@ -355,17 +359,29 @@ class PlanPool:
             kept = True
         if plan.complete:
             self.complete_added += 1
-            for name in PLAN_NAMES:
+            sig = None
+            for name, rows in self._rank.items():
                 k = _crit(plan, name)
-                if name not in self._slot or k < self._slot[name][1]:
-                    self._slot[name] = (idx, k, plan)
-                    kept = True
+                if len(rows) == self.RANKS[name] and not k < rows[-1][0]:
+                    continue
+                sig = sig or signature(plan)
+                same = next((row for row in rows if row[2] == sig), None)
+                if same is not None:
+                    if not k < same[0]:
+                        continue
+                    rows.remove(same)
+                rows.append((k, idx, sig, plan))
+                rows.sort(key=lambda row: row[:2])
+                del rows[self.RANKS[name]:]
+                kept = True
         return kept
 
     def kept(self) -> List[PlanView]:
         """Các phương án đang giữ, theo thứ tự thêm (không trùng)."""
-        rows = {id(t[2]): t for t in list(self._slot.values()) + ([self._any] if self._any else [])}
-        return [t[2] for t in sorted(rows.values(), key=lambda t: t[0])]
+        held = {idx: plan for rows in self._rank.values() for _, idx, _, plan in rows}
+        if self._any:
+            held[self._any[0]] = self._any[2]
+        return [held[idx] for idx in sorted(held)]
 
     def best(self) -> Optional[PlanView]:
         """Phương án tốt nhất theo khoá so sánh (kể cả thiếu kiện / không hợp lệ)."""
@@ -785,7 +801,7 @@ def solve(problem, algo: str, deadline: Optional[float] = None, max_evals: Optio
     plans = []
     for c in chosen:
         r = c.plan.data
-        plans.append({"name": c.name, "complete": c.complete, "valid": c.plan.valid,
+        plans.append({"name": c.name, "complete": c.complete, "valid": c.plan.valid, "alternative": c.alternative,
                       "source": labels.get(id(r), label), "result": r,
                       "metrics": plan_metrics(r.problem, r.placements) if (metrics and r is not None) else None})
     best = best_view.data if best_view is not None else None

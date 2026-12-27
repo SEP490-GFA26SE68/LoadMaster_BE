@@ -332,6 +332,7 @@ public class LoadPlanReadRepository {
                 .stale(rs.getBoolean("is_stale"))
                 .planType(indicators.planType())
                 .complete(indicators.complete())
+                .alternative(indicators.alternative())
                 .planMetrics(indicators.planMetrics())
                 .unfit(indicators.unfit())
                 .build();

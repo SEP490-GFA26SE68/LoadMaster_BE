@@ -42,20 +42,24 @@ def _stop_id(value: Any) -> Optional[int]:
     return int(text) if text.isdigit() else None
 
 
-def _plan_indicators(result: EngineOptimizationResponse, complete: Optional[bool]) -> Optional[dict]:
+def _plan_indicators(result: EngineOptimizationResponse, complete: Optional[bool],
+                     alternative: Optional[bool] = None) -> Optional[dict]:
     """
     Chỉ số của phương án Review 3 để ghi load_plans.plan_score (LoadMasterService đọc đúng các khoá này). Kết quả không
     có tên phương án (engine ngoài) thì để trống.
     """
     if result.plan_name is None:
         return None
-    return {
+    indicators = {
         "schema": PLAN_INDICATORS_SCHEMA,
         "plan_name": result.plan_name,
         "complete": not result.unplaced if complete is None else bool(complete),
         "plan_metrics": None if result.plan_metrics is None else result.plan_metrics.model_dump(mode="json"),
         "unfit": None if result.unfit is None else result.unfit.model_dump(mode="json"),
     }
+    if alternative:
+        indicators["alternative"] = True     # cách kế tiếp của tiêu chí; vắng là cách tốt nhất
+    return indicators
 
 
 class OptimizationResultPersistenceService:
@@ -100,16 +104,16 @@ class OptimizationResultPersistenceService:
         candidates = list(result.candidates or [])
         if candidates and any(c.result.placements for c in candidates):
             entries = [
-                (c.result, f"{base_name}_{c.label}", c.objective, c.label, c.complete)
+                (c.result, f"{base_name}_{c.label}", c.objective, c.label, c.complete, c.alternative)
                 for c in candidates
             ]
         else:
-            entries = [(result, base_name, None, None, candidates[0].complete if candidates else None)]
+            entries = [(result, base_name, None, None, candidates[0].complete if candidates else None, None)]
 
         savepoint = db.begin_nested()
         try:
             plans: List[LoadPlan] = []
-            for index, (plan_result, name, objective, label, complete) in enumerate(entries):
+            for index, (plan_result, name, objective, label, complete, alternative) in enumerate(entries):
                 plans.append(
                     self._write_plan(
                         job,
@@ -120,6 +124,7 @@ class OptimizationResultPersistenceService:
                         candidate_label=label,
                         reuse_empty=index == 0,
                         complete=complete,
+                        alternative=alternative,
                     )
                 )
             savepoint.commit()
@@ -146,6 +151,7 @@ class OptimizationResultPersistenceService:
             candidate_label: Optional[str],
             reuse_empty: bool,
             complete: Optional[bool] = None,
+            alternative: Optional[bool] = None,
     ) -> LoadPlan:
         """Ghi một LoadPlan kèm kiện đã xếp và kiện không xếp được (trong savepoint của save)."""
         logger.info(
@@ -225,7 +231,7 @@ class OptimizationResultPersistenceService:
         plan.cog_z = cog_z
         plan.front_axle_load = front_axle_load
         plan.rear_axle_load = rear_axle_load
-        plan.plan_score = _plan_indicators(result, complete)
+        plan.plan_score = _plan_indicators(result, complete, alternative)
 
         self.load_plan_repository.update(plan, db)
 

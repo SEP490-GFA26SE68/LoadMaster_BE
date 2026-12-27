@@ -915,9 +915,11 @@ def gauss(rng):
 
 
 # ------------------------------------------------------------------ bộ nhớ của phần tìm kiếm
-# Ngăn giữ cách xếp: chỗ SA đang đứng; chi phí thấp nhất; rồi mỗi ngăn một tiêu chí của `r3_plan` (gọn, gom điểm giao, vững)
-CUR, BEST, SHORT, GROUPED, LOWEST = range(5)
-SLOTS = 5
+# Ngăn giữ cách xếp: chỗ SA đang đứng; chi phí thấp nhất; rồi các tiêu chí của `r3_plan`: gọn một ngăn, gom
+# điểm giao và vững mỗi tiêu chí `RANKS` ngăn liền nhau (hạng nhất, nhì, ba) vì cách tốt nhất của chúng có thể trùng nhau
+RANKS = 3
+CUR, BEST, SHORT, GROUPED, LOWEST = 0, 1, 2, 3, 3 + RANKS
+SLOTS = LOWEST + RANKS
 # H.num: số lượt dựng; số lượt từ lần có kỷ lục gần nhất; beam rộng nhất đã dùng; số vòng beam
 EVALS, SINCE, WIDE, ROUNDS = range(4)
 CUR_COST, BEST_COST, TALL_STEP = range(3)      # H.val: hai chi phí; bước làm tròn của khối lượng × độ cao (theo lưới)
@@ -1020,6 +1022,36 @@ def keep(P, S, H, slot, lead):
 
 
 @_jit
+def keep_ranked(P, S, H, slot, lead):
+    """Như `keep`, nhưng giữ `RANKS` hạng từ ngăn `slot`, mỗi hạng một khoá khác nhau. Khoá khác nhau thì cách xếp khác nhau."""
+    now = H.now
+    now[0] = lead
+    m = now.shape[0]
+    at = slot
+    while at < slot + RANKS:
+        j = 0
+        while j < m and now[j] == H.keys[at, j]:
+            j += 1
+        if j == m:
+            return
+        if now[j] < H.keys[at, j]:
+            break
+        at += 1
+    if at == slot + RANKS:
+        return
+    for to in range(slot + RANKS - 1, at, -1):     # đẩy các hạng sau xuống một bậc
+        for j in range(m):
+            H.keys[to, j] = H.keys[to - 1, j]
+        H.count[to] = H.count[to - 1]
+        for i in range(H.count[to]):
+            for j in range(5):
+                H.rows[to, i, j] = H.rows[to - 1, i, j]
+    for j in range(m):
+        H.keys[at, j] = now[j]
+    store(P, S, H, at)
+
+
+@_jit
 def note(P, S, H):
     """Đưa cách xếp vừa dựng qua ba tiêu chí của `r3_plan` (cùng khoá so sánh `compare_key`: nhiều kiện hơn, ngắn hơn, rồi điểm
     giao sớm gần cửa hơn). Gom điểm giao và vững nhất chỉ nhận cách xếp đủ kiện, như `PlanPool`."""
@@ -1056,8 +1088,8 @@ def note(P, S, H):
         j += 1
     keep(P, S, H, SHORT, 0.0)
     if S.cnt[NPK] == P.n:
-        keep(P, S, H, GROUPED, float(cross))
-        keep(P, S, H, LOWEST, math.floor(tall / H.val[TALL_STEP] + 0.5))
+        keep_ranked(P, S, H, GROUPED, float(cross))
+        keep_ranked(P, S, H, LOWEST, math.floor(tall / H.val[TALL_STEP] + 0.5))
 
 
 @_jit

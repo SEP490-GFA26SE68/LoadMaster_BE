@@ -62,6 +62,25 @@ def test_rong_rai_ra_hai_ba_phuong_an_khac_nhau(r3):
     assert result.plan_name == r3_plan.GON_NHAT and _sig(result) == _sig(cands[0].result)
 
 
+def test_trung_cach_xep_thi_lay_cach_ke_tiep_kem_co():
+    # Một khối 40 cm, ba cách đặt trên sàn: cách sát vách trước tốt nhất theo cả ba tiêu chí.
+    problem = ProblemRequest(
+        vehicle=xe(axles=False, inner_l=200.0, inner_w=100.0, inner_h=100.0, door_w=100.0, door_h=100.0),
+        packages=[PackageData(id="K1", l=40.0, w=40.0, h=40.0, weight=10.0, stop_index=1, allowed_rotations=[0, 1],
+                              rotation_allowed=True)],
+        stops=[StopData(id="S1", sequence=1)], time_limit_sec=20)
+    layouts = [EngineOptimizationResponse(placements=[PlacementData(
+        package_id="K1", x=x, y=0.0, z=0.0, packed_l=40.0, packed_w=40.0, packed_h=40.0, stop_id="S1")]) for x in (0.0, 10.0, 30.0)]
+
+    cands = review3_plans.candidates(problem, layouts)
+    assert [c.plan_name for c in cands] == list(r3_plan.PLAN_NAMES)
+    assert [c.result.placements[0].x for c in cands] == [0.0, 10.0, 30.0]
+    assert [c.alternative for c in cands] == [None, True, True]
+
+    assert [c.alternative for c in review3_plans.candidates(problem, layouts[:1])] == [None]     # chỉ có một cách
+    assert len(review3_plans.candidates(problem, layouts, single=True)) == 1                      # gói một phương án
+
+
 def _hop(algorithm=None, n=3, cube=60.0, weight=10.0, payload=3500.0):
     """Thùng 100 × 100 × 100 cm, n khối lập phương cạnh `cube`."""
     return ProblemRequest(

@@ -24,13 +24,14 @@ final class PlanIndicatorsJson {
 
     private static final String SCHEMA = "r3";
     private static final Set<String> PLAN_TYPES = Set.of("GON_NHAT", "GOM_DIEM_GIAO", "VUNG_NHAT");
-    private static final Indicators NONE = new Indicators(null, null, null, null);
+    private static final Indicators NONE = new Indicators(null, null, null, null, null);
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private PlanIndicatorsJson() {
     }
 
-    record Indicators(String planType, Boolean complete, PlanMetricsResponse planMetrics, PlanUnfitResponse unfit) {
+    record Indicators(String planType, Boolean complete, PlanMetricsResponse planMetrics, PlanUnfitResponse unfit,
+                      Boolean alternative) {
     }
 
     static Indicators indicators(String raw) {
@@ -40,7 +41,7 @@ final class PlanIndicatorsJson {
         }
         String planType = text(node, "plan_name");
         return new Indicators(planType != null && PLAN_TYPES.contains(planType) ? planType : null, bool(node, "complete"),
-                metrics(node.get("plan_metrics")), unfit(node.get("unfit")));
+                metrics(node.get("plan_metrics")), unfit(node.get("unfit")), bool(node, "alternative"));
     }
 
     /** JSON của bản dựng từ chỉnh tay: giữ tên phương án nguồn, không có chỉ số vì cách xếp đã khác lần tối ưu. */
