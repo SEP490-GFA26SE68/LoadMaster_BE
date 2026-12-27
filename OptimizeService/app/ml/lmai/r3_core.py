@@ -401,13 +401,17 @@ class _Job:
                     self.harvest((K.BEST,))
 
     def next_best(self) -> None:
-        """Hai tiêu chí chọn trùng một cách xếp thì đưa thêm hạng nhì, hạng ba của tiêu chí bị trùng qua trọng tài."""
+        """Hai tiêu chí chọn trùng một cách xếp thì đưa thêm hạng nhì, hạng ba của tiêu chí bị trùng qua trọng tài. Vẫn chưa đủ
+        ba phương án thì tới các cách hoà khoá ở ngăn dự phòng."""
         if self.pool is None or self.pool.complete_added == 0:
             return
         first = {R.GOM_DIEM_GIAO: K.GROUPED, R.VUNG_NHAT: K.LOWEST}
         for rank in range(1, K.RANKS):
             own = {c.name for c in self.pool.select() if not c.alternative}
             self.harvest([slot + rank for name, slot in first.items() if name not in own])
+        for slot in range(K.SPARE, K.SLOTS):
+            if len(self.pool.select()) < len(R.PLAN_NAMES):
+                self.harvest((slot,))
 
     def missing(self, placements: Sequence[Placement]) -> List[str]:
         placed = {p.package_id for p in placements}

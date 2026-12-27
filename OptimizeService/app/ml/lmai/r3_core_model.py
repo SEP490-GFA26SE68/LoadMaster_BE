@@ -233,6 +233,7 @@ def new_search(P: K.Prob, seed: int, scale: int = GRIDS[0]) -> K.Search:
         key=np.zeros(n, f8), mark=np.zeros(n, i8),
         cur=gene(), best=gene(), new=gene(),
         rows=np.zeros((K.SLOTS, n, 5), i8), count=np.zeros(K.SLOTS, i8),
+        marks=np.zeros(K.SLOTS, np.uint64),
         keys=np.full((K.SLOTS, ns + 3), K.INF, f8), now=np.zeros(ns + 3, f8), near=np.zeros(ns, i8), far=np.zeros(ns, i8),
         num=np.zeros(16, i8), val=val)
 

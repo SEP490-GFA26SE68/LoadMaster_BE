@@ -888,6 +888,7 @@ def cost(P, S):
 
 # ------------------------------------------------------------------ số ngẫu nhiên: xorshift64*, trạng thái nằm trong mảng một ô
 _S12, _S25, _S27, _S11, _MULT = (np.uint64(v) for v in (12, 25, 27, 11, 0x2545F4914F6CDD1D))
+_S32 = np.uint64(32)
 
 
 @_jit
@@ -916,10 +917,11 @@ def gauss(rng):
 
 # ------------------------------------------------------------------ bộ nhớ của phần tìm kiếm
 # Ngăn giữ cách xếp: chỗ SA đang đứng; chi phí thấp nhất; rồi các tiêu chí của `r3_plan`: gọn một ngăn, gom
-# điểm giao và vững mỗi tiêu chí `RANKS` ngăn liền nhau (hạng nhất, nhì, ba) vì cách tốt nhất của chúng có thể trùng nhau
+# điểm giao và vững mỗi tiêu chí `RANKS` ngăn liền nhau (hạng nhất, nhì, ba) vì cách tốt nhất của chúng có thể trùng nhau;
+# cuối cùng là các ngăn dự phòng cho cách xếp khác chỗ đặt mà hoà khoá với một hạng, để vẫn đủ ba phương án khi ít khoá
 RANKS = 3
-CUR, BEST, SHORT, GROUPED, LOWEST = 0, 1, 2, 3, 3 + RANKS
-SLOTS = LOWEST + RANKS
+CUR, BEST, SHORT, GROUPED, LOWEST, SPARE = 0, 1, 2, 3, 3 + RANKS, 3 + 2 * RANKS
+SLOTS = SPARE + RANKS - 1
 # H.num: số lượt dựng; số lượt từ lần có kỷ lục gần nhất; beam rộng nhất đã dùng; số vòng beam
 EVALS, SINCE, WIDE, ROUNDS = range(4)
 CUR_COST, BEST_COST, TALL_STEP = range(3)      # H.val: hai chi phí; bước làm tròn của khối lượng × độ cao (theo lưới)
@@ -932,7 +934,7 @@ Search = namedtuple("Search", (
     "rng "                     # trạng thái số ngẫu nhiên
     "base lo hi key mark "     # kiện theo điểm giao giảm dần; đầu và cuối đoạn cùng điểm giao của từng vị trí; hai mảng nháp
     "cur best new "            # ba cách dựng: SA đang đứng, chi phí thấp nhất, đang thử
-    "rows count "              # các cách xếp được giữ: (kiện, hướng, x, y, z) theo thứ tự đặt; số kiện
+    "rows count marks "        # các cách xếp được giữ: (kiện, hướng, x, y, z) theo thứ tự đặt; số kiện; dấu chỗ đặt
     "keys now near far "       # khoá so sánh của từng ngăn; nháp: khoá, mút trong, mút ngoài của từng điểm giao
     "num val"))
 
@@ -1022,8 +1024,45 @@ def keep(P, S, H, slot, lead):
 
 
 @_jit
+def look(P, S):
+    """Dấu của chỗ đặt nhìn từ ngoài, cùng nghĩa với `r3_plan.signature`: không theo thứ tự đặt, không phân biệt hai kiện giống
+    hệt nhau, toạ độ và cạnh tính tới 0,1 cm."""
+    tenth = 10.0 / P.scale
+    total = np.uint64(0)
+    for c in range(P.obs.shape[0], S.cnt[NB]):
+        pk = S.bid[c]
+        x = np.uint64(P.stop[pk]) * _MULT + np.uint64(int(P.weight[pk] * 1000.0 + 0.5))
+        for side in (X1, X2, Y1, Y2, Z1, Z2):
+            x ^= x >> _S32
+            x = x * _MULT + np.uint64(int(S.B[side, c] * tenth + 0.5))
+        x ^= x >> _S32
+        x *= _MULT
+        total += x ^ (x >> _S32)
+    return total
+
+
+@_jit
+def keep_spare(P, S, H, tied):
+    """Cách xếp hoà khoá với hạng ở ngăn `tied`: khác chỗ đặt của hạng ấy và của các ngăn dự phòng thì vào ngăn dự phòng còn
+    trống, đến trước giữ trước. Ngăn dự phòng đầy thì không tốn gì."""
+    if H.count[SLOTS - 1] > 0:
+        return
+    mark = look(P, S)
+    if mark == H.marks[tied]:
+        return
+    at = SPARE
+    while H.count[at] > 0:
+        if mark == H.marks[at]:
+            return
+        at += 1
+    H.marks[at] = mark
+    store(P, S, H, at)
+
+
+@_jit
 def keep_ranked(P, S, H, slot, lead):
-    """Như `keep`, nhưng giữ `RANKS` hạng từ ngăn `slot`, mỗi hạng một khoá khác nhau. Khoá khác nhau thì cách xếp khác nhau."""
+    """Như `keep`, nhưng giữ `RANKS` hạng từ ngăn `slot`, mỗi hạng một khoá khác nhau. Khoá khác nhau thì cách xếp khác nhau.
+    Trả ngăn của hạng hoà khoá với cách xếp này, -1 khi không hoà."""
     now = H.now
     now[0] = lead
     m = now.shape[0]
@@ -1033,22 +1072,25 @@ def keep_ranked(P, S, H, slot, lead):
         while j < m and now[j] == H.keys[at, j]:
             j += 1
         if j == m:
-            return
+            return at
         if now[j] < H.keys[at, j]:
             break
         at += 1
     if at == slot + RANKS:
-        return
+        return -1
     for to in range(slot + RANKS - 1, at, -1):     # đẩy các hạng sau xuống một bậc
         for j in range(m):
             H.keys[to, j] = H.keys[to - 1, j]
         H.count[to] = H.count[to - 1]
+        H.marks[to] = H.marks[to - 1]
         for i in range(H.count[to]):
             for j in range(5):
                 H.rows[to, i, j] = H.rows[to - 1, i, j]
     for j in range(m):
         H.keys[at, j] = now[j]
+    H.marks[at] = look(P, S)
     store(P, S, H, at)
+    return -1
 
 
 @_jit
@@ -1088,7 +1130,9 @@ def note(P, S, H):
         j += 1
     keep(P, S, H, SHORT, 0.0)
     if S.cnt[NPK] == P.n:
-        keep_ranked(P, S, H, GROUPED, float(cross))
+        tied = keep_ranked(P, S, H, GROUPED, float(cross))
+        if tied >= 0:                              # chỉ cần xét ở đây: chưa đủ hạng thì mọi cách không vào hạng đều hoà khoá
+            keep_spare(P, S, H, tied)
         keep_ranked(P, S, H, LOWEST, math.floor(tall / H.val[TALL_STEP] + 0.5))
 
 

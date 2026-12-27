@@ -287,7 +287,7 @@ class Chosen:
     name: str               # GON_NHAT | GOM_DIEM_GIAO | VUNG_NHAT
     plan: PlanView
     complete: bool          # False: phương án thiếu kiện (hay không hợp lệ) trả khi không có phương án đủ kiện
-    alternative: bool = False   # True: cách tốt nhất của tiêu chí này đã thuộc phương án khác, đây là cách kế tiếp
+    alternative: bool = False   # True: cách tốt nhất của tiêu chí này đã thuộc phương án khác, đây là cách kế tiếp, kém hơn
 
 
 def select_plans(plans: Sequence[PlanView]) -> List[Chosen]:
@@ -295,7 +295,8 @@ def select_plans(plans: Sequence[PlanView]) -> List[Chosen]:
     - chỉ xét phương án hợp lệ, đủ kiện; theo thứ tự Gọn nhất, Gom theo điểm giao, Vững nhất; mỗi tiêu chí lấy phương án
       đầu tiên có khoá tiêu chí nhỏ nhất;
     - tiêu chí có cách tốt nhất trùng chữ ký (`signature`) với phương án đứng trước thì lấy cách tốt kế tiếp của chính nó,
-      ghi `alternative=True`. Các cách kế tiếp được chọn sau cùng, để không lấy mất cách tốt nhất thật của tiêu chí khác;
+      ghi `alternative=True` khi nó kém hơn thật (hoà khoá thì nó cũng là tốt nhất). Các cách kế tiếp được chọn sau cùng, để
+      không lấy mất cách tốt nhất thật của tiêu chí khác;
     - job có dưới ba cách xếp đủ kiện khác nhau thì trả bấy nhiêu;
     - không có phương án đủ kiện: chỉ phương án tốt nhất theo khoá so sánh (`complete=False`); danh sách rỗng → []."""
     full = [(p, signature(p)) for p in plans if p.complete]
@@ -313,7 +314,7 @@ def select_plans(plans: Sequence[PlanView]) -> List[Chosen]:
             i = min(left, key=keys[name].__getitem__)
             if full[i][1] not in seen:
                 seen.add(full[i][1])
-                out[name] = Chosen(name, full[i][0], True, again)
+                out[name] = Chosen(name, full[i][0], True, min(keys[name]) < keys[name][i])
     return [out[name] for name in PLAN_NAMES if name in out]
 
 
