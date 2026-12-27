@@ -54,6 +54,11 @@ public class LoadPlanReadRepository {
     public record UnplacedRow(Long planId, UnplacedPackageResponse unplaced) {
     }
 
+    /*
+     * plan_created_at: phương án của lần chạy lấy giờ của job. Bản sao do duyệt (chỉnh tay hoặc chỉ đổi ghim: dùng chung job
+     * với bản gốc, cha của nó không phải cha của job) lấy giờ nhật ký duyệt đầu tiên của chính nó — dòng ghi cùng giao dịch
+     * tạo ra nó; các lần duyệt lại sau không tính. Truy vấn con chỉ chạy cho bản sao và đi theo chỉ mục (company_id, created_at).
+     */
     private static final String PLAN_SELECT = """
             SELECT lp.id, lp.job_id, lp.plan_name, lp.version, lp.parent_plan_id,
                    lp.packed_items_count, lp.volume_utilization, lp.weight_utilization,
@@ -65,7 +70,17 @@ public class LoadPlanReadRepository {
                    COALESCE(lp.is_stale, FALSE) AS is_stale,
                    lp.plan_score, lp.candidate_profile, lp.duplicate_of,
                    j.job_uuid, j.trip_id, j.status AS job_status, j.objective,
-                   j.algorithm_name, j.computation_ms, j.vehicle_id, t.company_id
+                   j.algorithm_name, j.computation_ms, j.vehicle_id, t.company_id,
+                   CASE WHEN COALESCE(lp.manually_edited, FALSE)
+                             OR (lp.parent_plan_id IS NOT NULL
+                                 AND lp.parent_plan_id IS DISTINCT FROM j.parent_plan_id)
+                        THEN (SELECT MIN(al.created_at) FROM audit_logs al
+                              WHERE al.company_id = t.company_id
+                                AND al.created_at >= j.created_at
+                                AND al.action_type = 'PLAN_APPROVED'
+                                AND al.entity_name = 'LOAD_PLAN'
+                                AND al.entity_id = CAST(lp.id AS VARCHAR))
+                        ELSE j.created_at END AS plan_created_at
             FROM load_plans lp
             JOIN optimization_jobs j ON j.id = lp.job_id
             JOIN trips t ON t.id = j.trip_id
@@ -140,7 +155,6 @@ public class LoadPlanReadRepository {
                         """,
                 Map.of("id", jobId),
                 (rs, i) -> {
-                    Timestamp createdAt = rs.getTimestamp("created_at", Calendar.getInstance(VIETNAM));
                     return OptimizationJobStatusResponse.builder()
                             .id(rs.getLong("id"))
                             .jobId(rs.getString("job_uuid"))
@@ -150,7 +164,7 @@ public class LoadPlanReadRepository {
                             .status(rs.getString("status"))
                             .computationMs(nullableLong(rs, "computation_ms"))
                             .runAlgorithm(rs.getString("algorithm_name"))
-                            .createdAt(createdAt == null ? null : createdAt.toInstant())
+                            .createdAt(vietnamInstant(rs, "created_at"))
                             .packedPlanCount(rs.getInt("packed_plans"))
                             .pinnedCount(rs.getInt("pinned_count"))
                             .failureCode(rs.getString("failure_code"))
@@ -281,6 +295,7 @@ public class LoadPlanReadRepository {
                 .planName(rs.getString("plan_name"))
                 .version(nullableInt(rs, "version"))
                 .parentPlanId(nullableLong(rs, "parent_plan_id"))
+                .createdAt(vietnamInstant(rs, "plan_created_at"))
                 .packedItemsCount(nullableInt(rs, "packed_items_count"))
                 .volumeUtilization(rs.getBigDecimal("volume_utilization"))
                 .weightUtilization(rs.getBigDecimal("weight_utilization"))
@@ -300,6 +315,12 @@ public class LoadPlanReadRepository {
                 .duplicateOf(rs.getString("duplicate_of"))
                 .planScore(PlanScoreJson.planScore(rs.getString("plan_score")))
                 .build();
+    }
+
+    /** Cột thời gian lưu giờ Việt Nam, không múi giờ. */
+    private static Instant vietnamInstant(ResultSet rs, String column) throws SQLException {
+        Timestamp value = rs.getTimestamp(column, Calendar.getInstance(VIETNAM));
+        return value == null ? null : value.toInstant();
     }
 
     private static Long nullableLong(ResultSet rs, String column) throws SQLException {

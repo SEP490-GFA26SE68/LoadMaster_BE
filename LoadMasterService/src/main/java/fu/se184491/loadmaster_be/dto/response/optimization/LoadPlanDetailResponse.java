@@ -7,6 +7,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 
 /**
@@ -38,6 +39,13 @@ public class LoadPlanDetailResponse {
     private String planName;
     private Integer version;
     private Long parentPlanId;
+    /**
+     * Thời điểm phương án được tạo. Phương án của lần chạy: lúc lần chạy đó được tạo ({@code optimization_jobs.created_at}).
+     * Bản sao do duyệt (dời / xoay / đổi ghim — dùng chung job với bản gốc): lúc duyệt ra bản đó, đọc ở nhật ký
+     * {@code PLAN_APPROVED} đầu tiên của chính nó. Null khi không có nguồn thật (bản sao không còn nhật ký, job cũ không ghi
+     * giờ) — không bao giờ lấy giờ của job thay cho giờ của bản sao.
+     */
+    private Instant createdAt;
     private Integer packedItemsCount;
     private BigDecimal volumeUtilization;
     private BigDecimal weightUtilization;

@@ -48,7 +48,9 @@ class PlanScoreMigrationIntegrationTest {
                         CREATE TABLE trips (id BIGINT PRIMARY KEY, company_id BIGINT);
                         CREATE TABLE optimization_jobs (id BIGINT PRIMARY KEY, job_uuid VARCHAR(64), trip_id BIGINT,
                             status VARCHAR(30), objective VARCHAR(30), algorithm_name VARCHAR(60), computation_ms BIGINT,
-                            vehicle_id BIGINT);
+                            vehicle_id BIGINT, parent_plan_id BIGINT, created_at TIMESTAMP(0));
+                        CREATE TABLE audit_logs (id BIGSERIAL PRIMARY KEY, company_id BIGINT, action_type VARCHAR(50),
+                            entity_name VARCHAR(50), entity_id VARCHAR(255), created_at TIMESTAMP(0));
                         CREATE TABLE load_plans (id BIGINT PRIMARY KEY, job_id BIGINT, plan_name VARCHAR(100),
                             version INT, parent_plan_id BIGINT, packed_items_count INT,
                             volume_utilization NUMERIC(7, 4), weight_utilization NUMERIC(7, 4), is_approved BOOLEAN,
@@ -67,7 +69,7 @@ class PlanScoreMigrationIntegrationTest {
                             packed_length NUMERIC(10, 2), packed_width NUMERIC(10, 2), packed_height NUMERIC(10, 2),
                             rotation_type INT, step_sequence INT, pinned BOOLEAN, stop_zone_id BIGINT);
                         INSERT INTO trips VALUES (10, 1);
-                        INSERT INTO optimization_jobs VALUES (100, 'job-100', 10, 'COMPLETED', 'MAX_VOLUME', 'EP_DBLF', 900, 3);
+                        INSERT INTO optimization_jobs VALUES (100, 'job-100', 10, 'COMPLETED', 'MAX_VOLUME', 'EP_DBLF', 900, 3, NULL, NULL);
                         INSERT INTO packages VALUES (1, 'PK-1', 'BC-1', 15, NULL), (2, 'PK-2', 'BC-2', 20, NULL);
                         INSERT INTO delivery_stops VALUES (70, 'Kho Biên Hoà', 1);
                         INSERT INTO load_plans (id, job_id, version, is_approved) VALUES (1, 100, 1, false);

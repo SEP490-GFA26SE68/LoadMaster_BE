@@ -5,6 +5,7 @@ import fu.se184491.loadmaster_be.constant.account.UserStatus;
 import fu.se184491.loadmaster_be.constant.cargo.PackageStatus;
 import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.constant.planning.DeliveryRequirementStatus;
+import fu.se184491.loadmaster_be.constant.optimization.LoadingExecutionStatus;
 import fu.se184491.loadmaster_be.constant.trip.DeliveryStopStatus;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.constant.vehicle.VehicleBodyStyle;
@@ -30,6 +31,7 @@ import fu.se184491.loadmaster_be.repository.account.UserRepository;
 import fu.se184491.loadmaster_be.repository.cargo.CargoPackageRepository;
 import fu.se184491.loadmaster_be.repository.company.CompanyWarehouseRepository;
 import fu.se184491.loadmaster_be.repository.optimization.LoadPlanRepository;
+import fu.se184491.loadmaster_be.repository.warehouse.LoadingExecutionRepository;
 import fu.se184491.loadmaster_be.repository.planning.DeliveryRequirementRepository;
 import fu.se184491.loadmaster_be.repository.route.RoutePlanRepository;
 import fu.se184491.loadmaster_be.repository.trip.DeliveryStopRepository;
@@ -70,6 +72,7 @@ public class TripServiceImpl implements TripService {
     private final TripStatusService tripStatusService;
     private final LoadPlanRepository loadPlanRepository;
     private final RequirementCargoPriority requirementCargoPriority;
+    private final LoadingExecutionRepository loadingExecutionRepository;
 
     @Transactional
     public TripResponse createTrip(TripCreateRequest request) {
@@ -355,7 +358,20 @@ public class TripServiceImpl implements TripService {
         return TripDetailResponse.builder()
                 .trip(toResponse(trip))
                 .stops(stops)
+                .loadingCompleted(loadingCompleted(trip))
                 .build();
+    }
+
+    /**
+     * Kho đã xếp xong: phiên xếp mới nhất của chuyến đã hoàn tất. Không hỏi "có phiên nào đã xong": chuyến quay về lập kế
+     * hoạch rồi xếp lại thì phiên cũ không nói gì về lần xếp này. Ngoài các trạng thái dưới thì không cần đọc phiên.
+     */
+    private boolean loadingCompleted(Trip trip) {
+        return switch (trip.getStatus()) {
+            case LOADING, IN_TRANSIT, DELIVERED -> loadingExecutionRepository.findLatestByTripIds(List.of(trip.getId()))
+                    .stream().anyMatch(session -> session.getStatus() == LoadingExecutionStatus.COMPLETED);
+            default -> false;
+        };
     }
 
 

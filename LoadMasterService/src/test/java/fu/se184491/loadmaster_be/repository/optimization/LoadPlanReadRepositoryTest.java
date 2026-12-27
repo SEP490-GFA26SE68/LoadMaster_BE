@@ -30,6 +30,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.Mockito.times;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
@@ -94,6 +96,21 @@ class LoadPlanReadRepositoryTest {
 
         assertThat(plan.getObjective()).isEqualTo("AXLE_BALANCE");
         assertThat(plan.getCandidateLabel()).isNull();
+    }
+
+    @Test
+    void planCarriesWhenItWasCreatedAndNullWhenUnknown() throws SQLException {
+        ResultSet known = planRow(1, "MAX_VOLUME", "A", "MAX_VOLUME");
+        when(known.getTimestamp(eq("plan_created_at"), any(Calendar.class)))
+                .thenReturn(Timestamp.from(Instant.parse("2026-12-20T01:30:00Z")));
+        rows(known, planRow(2, null, null, "MAX_VOLUME"));
+
+        List<LoadPlanDetailResponse> plans = repository.findPlansByTrip(10L);
+
+        assertThat(plans).extracting(LoadPlanDetailResponse::getCreatedAt)
+                .containsExactly(Instant.parse("2026-12-20T01:30:00Z"), null);
+        // Giờ của bản sao do duyệt đọc trong cùng câu lệnh, không thêm truy vấn theo từng phương án.
+        verify(jdbc, times(1)).query(contains("audit_logs"), anyMap(), any(RowMapper.class));
     }
 
     @Test
