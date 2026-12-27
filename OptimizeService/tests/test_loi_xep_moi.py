@@ -543,6 +543,28 @@ def test_moi_job_mot_bang_rieng(monkeypatch):
     assert len({id(g.bang) for g in loi.goi}) == 2
 
 
+@pytest.mark.parametrize("cho_hong", ["bang", "luong"])
+def test_khong_tao_duoc_bang_hay_luong_thi_van_chay_loi(monkeypatch, caplog, cho_hong):
+    """Chỗ hỏng nằm ngoài lõi: job vẫn chạy ít nhất một lượt của lõi và trả lại đủ luồng phụ đã xin."""
+    monkeypatch.setattr(settings, "PACKING_LOI_MOI_SO_LUOT", 3)
+    loi = _bat(monkeypatch, LoiNhieuLuot())
+    _khong_chay_chuoi_cu(monkeypatch)
+
+    def hong(*_a, **_kw):
+        raise RuntimeError("can't start new thread")
+    if cho_hong == "bang":
+        monkeypatch.setattr(loi, "Board", hong, raising=False)
+    else:
+        that = threading.Thread.start
+        monkeypatch.setattr(threading.Thread, "start",
+                            lambda t: hong() if t.name.startswith("loi-xep-moi-luot") else that(t))
+    with caplog.at_level(logging.WARNING):
+        _job(monkeypatch, PRO, luot=None)
+    assert len(loi.goi) == (3 if cho_hong == "bang" else 1)
+    assert review3_core._extra_busy == 0
+    assert "can't start new thread" in caplog.text
+
+
 def test_mot_luot_thi_khong_co_bang(monkeypatch):
     loi = _bat(monkeypatch, LoiGia())
     _khong_chay_chuoi_cu(monkeypatch)
