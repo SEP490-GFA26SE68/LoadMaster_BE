@@ -1122,6 +1122,13 @@
       "maxChars": 2200
     },
     {
+      "id": "V-BANGB2CU", "group": "V-vận tải", "role": "GUEST",
+      "message": "Tôi có bằng B2 cũ, lái xe tải chở 2,5 tấn hàng được không?",
+      "mustContainAny": ["được"],
+      "mustNotContain": ["# Luật", "KIẾN THỨC VẬN TẢI", "không lái được", "không được lái"],
+      "maxChars": 2200
+    },
+    {
       "id": "V-GIAYPHEP", "group": "V-vận tải", "role": "GUEST",
       "message": "Tôi muốn mở công ty chở hàng thuê thì cần giấy phép gì?",
       "mustContainAny": ["giấy phép kinh doanh vận tải"],
