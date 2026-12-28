@@ -24,9 +24,9 @@ public class AssistantProperties {
     private int extractMaxOutputTokens = 1200;
     private int maxToolRounds = 5;
     /** Số tin gần nhất của hội thoại gửi kèm cho mô hình. */
-    private int historyMessages = 12;
+    private int historyMessages = 30;
     /** Lượt hỏi mỗi giờ của một IP khách (trang công khai). */
-    private int guestPerHour = 20;
+    private int guestPerHour = 60;
     /** Lượt hỏi mỗi giờ của một người đã đăng nhập. */
     private int userPerHour = 60;
     /** Tổng token vào + ra mỗi ngày (giờ Việt Nam) của cả hệ thống. */
