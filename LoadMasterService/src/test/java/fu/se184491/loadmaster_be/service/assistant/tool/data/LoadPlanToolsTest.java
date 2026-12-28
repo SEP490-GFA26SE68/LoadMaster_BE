@@ -332,7 +332,7 @@ class LoadPlanToolsTest {
                         .weightKg(new BigDecimal("12")).build()))
                 .build();
         when(plans.getPlan(9L)).thenReturn(plan);
-        when(trips.getTripDetail(7L)).thenReturn(new TripDetailResponse(null, List.of()));
+        when(trips.getTripDetail(7L)).thenReturn(new TripDetailResponse(null, List.of(), false));
         LoadPlanTools isolated = new LoadPlanTools(mock(CurrentUserService.class), trips,
                 mock(TripLookupHelper.class), plans);
 

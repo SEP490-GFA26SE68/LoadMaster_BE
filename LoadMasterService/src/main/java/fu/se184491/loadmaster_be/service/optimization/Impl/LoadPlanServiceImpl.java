@@ -46,6 +46,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -350,6 +351,9 @@ public class LoadPlanServiceImpl implements LoadPlanService {
                 .planName(newPlan.getPlanName())
                 .version(newPlan.getVersion())
                 .parentPlanId(newPlan.getParentPlanId())
+                // Bản chạy lại có job riêng nên giờ của job là giờ của nó; job lưu giờ Việt Nam.
+                .createdAt(newJob.getCreatedAt() == null ? null
+                        : newJob.getCreatedAt().atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toInstant())
                 .packedItemsCount(newPlan.getPackedItemsCount())
                 .volumeUtilization(newPlan.getVolumeUtilization())
                 .weightUtilization(newPlan.getWeightUtilization())
