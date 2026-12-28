@@ -51,6 +51,7 @@ class TripsToolTest {
     @Autowired private TripsTool tool;
     @Autowired private TripService trips;
     private Long otherTripId;
+    private OptimizationJob plannedJob;
 
     @MockitoBean private JwtDecoder jwtDecoder;
 
@@ -71,6 +72,7 @@ class TripsToolTest {
         stop(planned, 2, "Siêu thị Thủ Đức", LocalDateTime.of(2026, 11, 21, 11, 0));
         OptimizationJob job = OptimizationJob.builder().trip(planned).jobUuid("ast-job-001").build();
         entityManager.persist(job);
+        plannedJob = job;
         entityManager.persist(LoadPlan.builder().job(job).planName("Phương án A").candidateLabel("A")
                 .objective("GON_NHAT").approved(false).stale(true).build());
         entityManager.persist(LoadPlan.builder().job(job).planName("Phương án C").candidateLabel("C")
@@ -120,6 +122,24 @@ class TripsToolTest {
         signIn("ast-dispatcher");
 
         assertThat(call(() -> tool.listTrips("lỗi thời"))).isEqualTo("{\"error\":\"INVALID_INPUT\"}");
+    }
+
+    /** Chuyến chạy lại nhiều lần: bản đã duyệt cũ hơn sáu bản mới nhất vẫn phải có mặt, nếu không Lumo nói chưa duyệt bản nào. */
+    @Test
+    void approvedPlanIsListedEvenWhenManyNewerPlansExist() {
+        signIn("ast-dispatcher");
+        for (int i = 0; i < 7; i++) {
+            entityManager.persist(LoadPlan.builder().job(plannedJob).planName("Phương án A").candidateLabel("A")
+                    .objective("MAX_VOLUME").approved(false).stale(false).build());
+        }
+        entityManager.flush();
+
+        JsonNode trip = JSON.readTree(call(() -> tool.getTrip("AST-LB-001")));
+
+        assertThat(trip.get("planCount").asInt()).isEqualTo(9);
+        assertThat(trip.get("plans")).hasSize(6);
+        assertThat(trip.get("plans").get(5).get("approved").asBoolean()).isTrue();
+        assertThat(trip.get("plans").get(5).get("label").asString()).isEqualTo("C");
     }
 
     @Test

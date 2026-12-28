@@ -95,6 +95,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.IntStream;
 
 import static fu.se184491.loadmaster_be.service.assistant.support.LinkTools.linkTool;
 import static fu.se184491.loadmaster_be.service.assistant.support.LinkTools.openPageTool;
@@ -298,7 +299,7 @@ class AssistantServiceTest {
         assertThat(reply.links()).isEmpty();
         assertThat(reply.handoff().offered()).isFalse();
         assertThat(budget.recorded).containsExactly(1230L);
-        assertThat(rateKeys).containsExactly("ip:203.0.113.7@20");
+        assertThat(rateKeys).containsExactly("ip:203.0.113.7@60");
 
         AssistantConversation conversation = conversations.findByPublicId(reply.conversationId()).orElseThrow();
         assertThat(conversation.getUserId()).isNull();
@@ -334,9 +335,9 @@ class AssistantServiceTest {
     }
 
     @Test
-    void modelSeesOnlyTheLatestTwelveMessagesAsPlainText() {
+    void modelSeesOnlyTheLatestThirtyMessagesAsPlainText() {
         AssistantConversation conversation = existingConversation(8L, null, AssistantChannel.APP);
-        for (int i = 0; i < 14; i++) {
+        for (int i = 0; i < 32; i++) {
             AssistantMessageRole role = i % 2 == 0 ? AssistantMessageRole.USER : AssistantMessageRole.ASSISTANT;
             messages.save(AssistantMessage.builder().conversationId(conversation.getId()).role(role)
                     .content("tin " + i).createdAt(T0.plusSeconds(i)).build());
@@ -346,15 +347,14 @@ class AssistantServiceTest {
         AssistantReply reply = service(model).ask(user(DISPATCHER, conversation.getPublicId(), "Câu mới"));
 
         List<Message> sent = model.prompts().getFirst().getInstructions();
-        assertThat(sent).hasSize(14);
-        List<Message> history = sent.subList(1, 13);
+        assertThat(sent).hasSize(32);
+        List<Message> history = sent.subList(1, 31);
         assertThat(history).extracting(Message::getText)
-                .containsExactly("tin 2", "tin 3", "tin 4", "tin 5", "tin 6", "tin 7", "tin 8", "tin 9", "tin 10",
-                        "tin 11", "tin 12", "tin 13");
+                .containsExactlyElementsOf(IntStream.rangeClosed(2, 31).mapToObj(i -> "tin " + i).toList());
         assertThat(history.getFirst().getMessageType()).isEqualTo(MessageType.USER);
         assertThat(history.getLast().getMessageType()).isEqualTo(MessageType.ASSISTANT);
         assertThat(reply.conversationId()).isEqualTo(conversation.getPublicId());
-        assertThat(messages.findByConversationIdOrderByIdAsc(conversation.getId())).hasSize(16);
+        assertThat(messages.findByConversationIdOrderByIdAsc(conversation.getId())).hasSize(34);
     }
 
     @Test

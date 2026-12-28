@@ -86,8 +86,8 @@ assistant:
   briefing-max-output-tokens: 800
   extract-max-output-tokens: 1200
   max-tool-rounds: 5
-  history-messages: 12
-  guest-per-hour: 20
+  history-messages: 30
+  guest-per-hour: 60
   user-per-hour: 60
   daily-token-budget: ${ASSISTANT_DAILY_TOKEN_BUDGET:10000000}
   # adaptive: mô hình tự quyết định có suy nghĩ trước khi trả lời không; disabled: tắt. effort: low, medium hoặc high.

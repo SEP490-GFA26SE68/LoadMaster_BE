@@ -25,8 +25,8 @@ class AssistantPropertiesTest {
         assertThat(p.getMaxOutputTokens()).isEqualTo(3000);
         assertThat(p.getBriefingMaxOutputTokens()).isEqualTo(800);
         assertThat(p.getMaxToolRounds()).isEqualTo(5);
-        assertThat(p.getHistoryMessages()).isEqualTo(12);
-        assertThat(p.getGuestPerHour()).isEqualTo(20);
+        assertThat(p.getHistoryMessages()).isEqualTo(30);
+        assertThat(p.getGuestPerHour()).isEqualTo(60);
         assertThat(p.getUserPerHour()).isEqualTo(60);
         assertThat(p.getDailyTokenBudget()).isEqualTo(10_000_000L);
         assertThat(p.getMaxMessageChars()).isEqualTo(1000);
