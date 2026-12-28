@@ -12,6 +12,7 @@ public final class OptimizationLifecyclePolicy {
                 case "ENGINE_EXECUTION_FAILED" -> generation > 0 && job.getExecutionStartedAt() != null;
                 case "DISPATCH_EXPIRED" -> generation == 1 && job.getExecutionStartedAt() == null;
                 case "LEASE_EXPIRED" -> generation >= 2;
+                case "STOP_ORDER_CHANGED" -> generation >= 1;
                 default -> false;
             };
             default -> false;

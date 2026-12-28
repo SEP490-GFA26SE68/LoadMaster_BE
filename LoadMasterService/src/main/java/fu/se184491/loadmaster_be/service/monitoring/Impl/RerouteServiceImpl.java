@@ -94,9 +94,11 @@ public class RerouteServiceImpl implements RerouteService {
 
         DeliveryStop nextStop = deliveryStopRepository.findByTripIdOrderByStopSequenceAsc(trip.getId()).stream()
                 .filter(stop -> EnumSet.of(DeliveryStopStatus.PENDING, DeliveryStopStatus.ARRIVED).contains(stop.getStatus()))
-                .filter(stop -> stop.getLatitude() != null && stop.getLongitude() != null)
                 .findFirst()
                 .orElseThrow(() -> new AppException(ErrorCode.NO_PENDING_DELIVERY_STOP));
+        if (nextStop.getLatitude() == null || nextStop.getLongitude() == null) {
+            throw new AppException(ErrorCode.MISSING_STOP_COORDINATES, Map.of("stopIds", List.of(nextStop.getId())));
+        }
 
         LatLng from = new LatLng(gps.getLatitude().doubleValue(), gps.getLongitude().doubleValue());
         LatLng to = new LatLng(nextStop.getLatitude().doubleValue(), nextStop.getLongitude().doubleValue());

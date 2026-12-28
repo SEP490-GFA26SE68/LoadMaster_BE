@@ -42,6 +42,70 @@ public interface LoadPlanRepository extends JpaRepository<LoadPlan, Long> {
     int markStaleByTripId(@Param("tripId") Long tripId);
 
     /**
+     * Cho lỗi thời các phương án còn hiệu lực không còn đúng với chuyến: tính cho xe khác, tập kiện (đã xếp cộng chưa xếp) khác
+     * tập kiện của chuyến, hay có kiện xếp cho điểm giao không phải của nó. Trả số phương án vừa đánh dấu.
+     *
+     * <p>Kiện của chuyến đọc như {@code TripPackageResolver}: theo yêu cầu giao, cộng đường cũ qua đơn vận chuyển. Bản chỉnh tay
+     * không chép danh sách kiện chưa xếp nên lấy của phương án nguồn cùng job. Job cũ không ghi xe thì không so xe.
+     */
+    @Modifying
+    @Query(value = """
+            WITH RECURSIVE locked_plans AS MATERIALIZED (
+                SELECT p.id, p.job_id, p.is_stale FROM load_plans p
+                WHERE p.job_id IN (SELECT j.id FROM optimization_jobs j WHERE j.trip_id = :tripId)
+                ORDER BY p.id FOR UPDATE
+            ), fresh AS (
+                SELECT id, job_id FROM locked_plans WHERE is_stale IS NOT TRUE
+            ), cargo AS (
+                SELECT p.id AS package_id, s.id AS stop_id
+                FROM delivery_requirements r
+                JOIN delivery_requirement_packages rp ON rp.delivery_requirement_id = r.id
+                JOIN packages p ON p.id = rp.package_id
+                LEFT JOIN delivery_stops s ON s.delivery_requirement_id = r.id AND s.trip_id = r.trip_id
+                    AND (s.requirement_destination_id IS NULL OR p.requirement_destination_id IS NULL
+                         OR s.requirement_destination_id = p.requirement_destination_id)
+                WHERE r.trip_id = :tripId
+                UNION
+                SELECT p.id, s.id
+                FROM packages p
+                JOIN orders o ON o.id = p.order_id
+                JOIN delivery_stops s ON s.id = o.delivery_stop_id
+                WHERE s.trip_id = :tripId
+            ), lineage AS (
+                SELECT f.id AS plan_id, f.id AS source_id, f.job_id FROM fresh f
+                UNION
+                SELECT l.plan_id, parent.id, l.job_id
+                FROM lineage l
+                JOIN load_plans child ON child.id = l.source_id
+                JOIN load_plans parent ON parent.id = child.parent_plan_id AND parent.job_id = l.job_id
+            ), planned AS (
+                SELECT f.id AS plan_id, pp.package_id
+                FROM fresh f JOIN package_placements pp ON pp.load_plan_id = f.id
+                WHERE pp.package_id IS NOT NULL
+                UNION
+                SELECT l.plan_id, up.package_id
+                FROM lineage l JOIN unplaced_packages up ON up.load_plan_id = l.source_id
+                WHERE up.package_id IS NOT NULL
+            )
+            UPDATE load_plans p SET is_stale = true, is_approved = false
+            FROM fresh f
+            JOIN optimization_jobs j ON j.id = f.job_id
+            JOIN trips t ON t.id = j.trip_id
+            WHERE p.id = f.id AND (
+                (j.vehicle_id IS NOT NULL AND j.vehicle_id IS DISTINCT FROM t.vehicle_id)
+                OR EXISTS (SELECT 1 FROM cargo c WHERE NOT EXISTS (
+                    SELECT 1 FROM planned k WHERE k.plan_id = f.id AND k.package_id = c.package_id))
+                OR EXISTS (SELECT 1 FROM planned k WHERE k.plan_id = f.id AND NOT EXISTS (
+                    SELECT 1 FROM cargo c WHERE c.package_id = k.package_id))
+                OR EXISTS (SELECT 1 FROM package_placements pp
+                    WHERE pp.load_plan_id = f.id AND pp.package_id IS NOT NULL AND pp.stop_zone_id IS NOT NULL
+                      AND NOT EXISTS (SELECT 1 FROM cargo c
+                          WHERE c.package_id = pp.package_id AND c.stop_id = pp.stop_zone_id))
+            )
+            """, nativeQuery = true)
+    int markStaleWhereTripDiffers(@Param("tripId") Long tripId);
+
+    /**
      * Số phương án còn hiệu lực (chưa lỗi thời) của chuyến thuộc một job ở một trong các trạng thái
      * {@code jobStatuses} — khác 0 là điều kiện để "Chạy lại tối ưu". Chỉ đọc.
      */

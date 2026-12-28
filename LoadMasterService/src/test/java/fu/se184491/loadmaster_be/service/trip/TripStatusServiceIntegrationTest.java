@@ -185,6 +185,7 @@ class TripStatusServiceIntegrationTest {
     @Test
     void optimizedDraftTripCanBePlannedAndRecordsAudit() {
         Trip trip = persistTrip(TripStatus.DRAFT, Map.of("orderedStops", java.util.List.of(1L)));
+        persistStop(trip);
 
         Trip transitioned = tripStatusService.transitionTo(trip.getId(), TripStatus.PLANNED, actor.getId());
 
@@ -285,7 +286,17 @@ class TripStatusServiceIntegrationTest {
     }
 
     @Test
-    void draftTripWithoutOptimizedRouteCannotBePlanned() {
+    void draftTripWithStopsCanBePlannedWithoutARoute() {
+        Trip trip = persistTrip(TripStatus.DRAFT, null);
+        persistStop(trip);
+
+        Trip transitioned = tripStatusService.transitionTo(trip.getId(), TripStatus.PLANNED, actor.getId());
+
+        assertEquals(TripStatus.PLANNED, transitioned.getStatus());
+    }
+
+    @Test
+    void draftTripWithoutAnyStopCannotBePlanned() {
         Trip trip = persistTrip(TripStatus.DRAFT, null);
 
         assertThrows(
@@ -347,6 +358,16 @@ class TripStatusServiceIntegrationTest {
         assertThrows(
                 InvalidTripStatusTransitionException.class,
                 () -> tripStatusService.transitionTo(trip.getId(), TripStatus.IN_TRANSIT, driver.getId()));
+    }
+
+    private void persistStop(Trip trip) {
+        entityManager.persist(DeliveryStop.builder()
+                .trip(trip)
+                .stopSequence(1)
+                .stopName("Only stop")
+                .status(DeliveryStopStatus.PENDING)
+                .build());
+        entityManager.flush();
     }
 
     private Trip persistTrip(TripStatus status, Map<String, Object> routePlan) {

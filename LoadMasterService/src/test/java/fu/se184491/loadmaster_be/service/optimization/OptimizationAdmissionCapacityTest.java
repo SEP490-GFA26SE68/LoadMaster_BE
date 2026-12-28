@@ -53,6 +53,7 @@ class OptimizationAdmissionCapacityTest {
         when(trips.findById(22L)).thenReturn(Optional.of(trip22.trip));
         when(jobs.findByJobUuid(anyString())).thenReturn(Optional.empty());
         when(packages.findByRequirementTripId(22L)).thenReturn(trip22.packages);
+        trip22.trip.setStatus(fu.se184491.loadmaster_be.constant.trip.TripStatus.PLANNED);
         when(profiles.findByCargoPackageIdIn(anyCollection())).thenReturn(trip22.profiles);
     }
 

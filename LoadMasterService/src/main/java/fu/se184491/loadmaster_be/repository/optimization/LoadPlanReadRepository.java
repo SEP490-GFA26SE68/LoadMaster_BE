@@ -127,7 +127,8 @@ public class LoadPlanReadRepository {
                   (j.failure_code='PACKING_PROFILE_ORIENTATION_INVALID' AND j.execution_generation=0 AND j.execution_started_at IS NULL)
                   OR (j.failure_code='ENGINE_EXECUTION_FAILED' AND j.execution_generation>0 AND j.execution_started_at IS NOT NULL)
                   OR (j.failure_code='DISPATCH_EXPIRED' AND j.execution_generation=1 AND j.execution_started_at IS NULL)
-                  OR (j.failure_code='LEASE_EXPIRED' AND j.execution_generation>=2))))
+                  OR (j.failure_code='LEASE_EXPIRED' AND j.execution_generation>=2)
+                  OR (j.failure_code='STOP_ORDER_CHANGED' AND j.execution_generation>=1))))
                                       THEN 'REFUND_PENDING' ELSE 'CHARGED' END
                                 FROM credit_transactions tx WHERE tx.reference=j.job_uuid AND tx.type='USAGE' LIMIT 1) AS credit_status,
                                (SELECT COUNT(*) FROM load_plans lp

@@ -199,6 +199,8 @@ app:
       poll-ms: 2000
     retry:
       poll-ms: 5000
+    # Chốt thứ tự điểm giao chờ bản đồ tối đa bấy nhiêu; web bỏ cuộc sau 15 giây nên phải ngắn hơn
+    confirm-budget-ms: 10000
   apibox:
     base-url: ${APIBOX_BASE_URL:https://apibox.io.vn}
     api-key: ${APIBOX_API_KEY:}
