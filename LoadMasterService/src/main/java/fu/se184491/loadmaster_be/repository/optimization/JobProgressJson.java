@@ -40,7 +40,7 @@ final class JobProgressJson {
                     integer(node, "total_packages"), integer(node, "best_placed_count"),
                     number(node, "best_volume_percent"), instant(node, "updated_at"),
                     integer(node, "layouts_planned"), number(node, "best_used_length_cm"), activity(node),
-                    search(node.path("search")), trace(node.path("trace")));
+                    search(node.path("search")), trace(node.path("trace")), integer(node, "layout_seq"));
         } catch (Exception ignored) {
             return null;
         }

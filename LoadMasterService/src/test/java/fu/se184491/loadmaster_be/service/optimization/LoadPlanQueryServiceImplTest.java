@@ -2,6 +2,7 @@ package fu.se184491.loadmaster_be.service.optimization;
 
 import fu.se184491.loadmaster_be.client.OptimizationClient;
 import fu.se184491.loadmaster_be.dto.response.optimization.LoadPlanDetailResponse;
+import fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobLayoutResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobStatusResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.PlacementDetailResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.PlanMetricsResponse;
@@ -288,6 +289,36 @@ class LoadPlanQueryServiceImplTest {
                 .extracting(LoadPlanQueryServiceImplTest::codeOf)
                 .isEqualTo(ErrorCode.OPTIMIZATION_JOB_NOT_FOUND);
         verify(readRepository, never()).findJobStatus(anyLong());
+    }
+
+    @Test
+    void bestLayoutOfOwnJobIsReadFromTheDatabase() {
+        when(readRepository.findJobOwner("job-1")).thenReturn(Optional.of(new JobOwner(7L, "job-1", 10L, COMPANY)));
+        OptimizationJobLayoutResponse layout =
+                new OptimizationJobLayoutResponse(1, List.of(List.of(0, 0, 0, 600, 470, 400, 4)));
+        when(readRepository.findBestLayout(7L)).thenReturn(Optional.of(layout));
+
+        assertThat(service.getJobBestLayout("job-1")).isSameAs(layout);
+    }
+
+    @Test
+    void jobWithoutALayoutIsNotAnError() {
+        when(readRepository.findJobOwner("job-1")).thenReturn(Optional.of(new JobOwner(7L, "job-1", 10L, COMPANY)));
+        when(readRepository.findBestLayout(7L)).thenReturn(Optional.empty());
+
+        assertThat(service.getJobBestLayout("job-1")).isNull();
+    }
+
+    @Test
+    void bestLayoutOfAnotherCompanyIsNotFound() {
+        when(readRepository.findJobOwner("job-1"))
+                .thenReturn(Optional.of(new JobOwner(7L, "job-1", 10L, OTHER_COMPANY)));
+
+        assertThatThrownBy(() -> service.getJobBestLayout("job-1"))
+                .isInstanceOf(AppException.class)
+                .extracting(LoadPlanQueryServiceImplTest::codeOf)
+                .isEqualTo(ErrorCode.OPTIMIZATION_JOB_NOT_FOUND);
+        verify(readRepository, never()).findBestLayout(anyLong());
     }
 
     @Test

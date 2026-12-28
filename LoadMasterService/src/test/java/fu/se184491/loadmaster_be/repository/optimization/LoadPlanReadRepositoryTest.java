@@ -2,6 +2,7 @@ package fu.se184491.loadmaster_be.repository.optimization;
 
 import fu.se184491.loadmaster_be.dto.response.optimization.LoadPlanDetailResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.DataWarningResponse;
+import fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobLayoutResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobProgressResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobStatusResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.PlacementDetailResponse;
@@ -240,11 +241,11 @@ class LoadPlanReadRepositoryTest {
         assertThat(repository.findJobStatus(42L)).hasValueSatisfying(job -> {
             assertThat(job.getElapsedMs()).isEqualTo(23150L);
             assertThat(job.getProgress()).isEqualTo(new OptimizationJobProgressResponse("BUILDING", "EP_DBLF", 3, 97, 87,
-                    54.5, Instant.parse("2026-11-27T01:15:02Z"), null, null, null, null, null));
+                    54.5, Instant.parse("2026-11-27T01:15:02Z"), null, null, null, null, null, null));
         });
         ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
         verify(jdbc).query(sql.capture(), eq(Map.of("id", 42L)), any(RowMapper.class));
-        assertThat(sql.getValue()).contains("j.progress")
+        assertThat(sql.getValue()).contains("j.progress - 'best_layout' AS progress")
                 .contains("CASE WHEN j.status = 'RUNNING' AND j.execution_started_at IS NOT NULL")
                 .contains("clock_timestamp() - j.execution_started_at");
     }
@@ -258,7 +259,31 @@ class LoadPlanReadRepositoryTest {
         rows(rs);
         assertThat(repository.findJobStatus(1L)).hasValueSatisfying(job -> assertThat(job.getProgress())
                 .isEqualTo(new OptimizationJobProgressResponse("SELECTING", null, 0, 4, null, null, null, null, null, null,
-                        null, null)));
+                        null, null, null)));
+    }
+
+    @Test
+    void bestLayoutIsReadOnlyWhileTheJobRuns() throws SQLException {
+        ResultSet rs = mock(ResultSet.class);
+        when(rs.getString("layout_seq")).thenReturn("2");
+        when(rs.getString("best_layout")).thenReturn("[[0, 0, 0, 600, 470, 400, 4], [0, 470, 0, 600, 470, 400, 3]]");
+        rows(rs);
+
+        assertThat(repository.findBestLayout(42L)).contains(new OptimizationJobLayoutResponse(2,
+                List.of(List.of(0, 0, 0, 600, 470, 400, 4), List.of(0, 470, 0, 600, 470, 400, 3))));
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).query(sql.capture(), eq(Map.of("id", 42L)), any(RowMapper.class));
+        assertThat(sql.getValue()).contains("j.id = :id AND j.status = 'RUNNING'");
+    }
+
+    @Test
+    void jobWithoutALayoutHasNoLayout() throws SQLException {
+        rows(mock(ResultSet.class));   // hàng có nhưng hai khoá đều chưa ghi
+        assertThat(repository.findBestLayout(42L)).isEmpty();
+
+        org.mockito.Mockito.reset(jdbc);
+        rows();                        // job không còn chạy
+        assertThat(repository.findBestLayout(42L)).isEmpty();
     }
 
     @Test
