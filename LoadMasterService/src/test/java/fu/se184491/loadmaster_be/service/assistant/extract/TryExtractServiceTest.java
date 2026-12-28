@@ -108,7 +108,7 @@ class TryExtractServiceTest {
         assertThat(result.outputTokens()).isEqualTo(180);
         assertThat(budget.recorded).containsExactly(1680L);
         // Cùng khoá và giới hạn với /public/messages
-        assertThat(rateKeys).containsExactly("ip:" + IP + "@20");
+        assertThat(rateKeys).containsExactly("ip:" + IP + "@60");
     }
 
     @Test
