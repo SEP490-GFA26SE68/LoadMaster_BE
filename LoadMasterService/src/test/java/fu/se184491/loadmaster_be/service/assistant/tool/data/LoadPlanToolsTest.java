@@ -311,7 +311,7 @@ class LoadPlanToolsTest {
                 .unfit(new PlanUnfitResponse("CANNOT_FIT", List.of(new PlanUnfitResponse.Reason(
                         "PACKAGE_CANNOT_PASS_DOOR", List.of(9107L))), List.of(9107L)))
                 .placements(List.of(placed(9101L, "PK-LOOSE"), placed(9102L, "PK-STEADY"))).unplaced(List.of()).build());
-        when(trips.getTripDetail(7L)).thenReturn(new TripDetailResponse(null, List.of()));
+        when(trips.getTripDetail(7L)).thenReturn(new TripDetailResponse(null, List.of(), false));
         return new LoadPlanTools(mock(CurrentUserService.class), trips, mock(TripLookupHelper.class), plans);
     }
 
