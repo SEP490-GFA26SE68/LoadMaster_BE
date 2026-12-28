@@ -35,6 +35,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * Chuyến của công ty: điều phối viên, quản lý công ty thấy mọi chuyến của công ty; tài xế chỉ chuyến giao cho mình.
@@ -152,15 +153,29 @@ public class TripsTool implements AssistantTool {
     private static TripView viewOf(TripDetailResponse detail, List<LoadPlanDetailResponse> all) {
         TripResponse trip = detail.trip();
         List<Stop> stops = detail.stops() == null ? List.of() : detail.stops().stream().map(TripsTool::stopOf).toList();
-        List<Plan> plans = all == null ? null : all.stream()
-                .sorted(Comparator.comparing(LoadPlanDetailResponse::getId,
-                        Comparator.nullsFirst(Comparator.naturalOrder())).reversed())
-                .limit(MAX_PLANS)
-                .map(TripsTool::planOf)
-                .toList();
+        List<Plan> plans = all == null ? null : shownPlans(all).stream().map(TripsTool::planOf).toList();
         return new TripView(trip.tripCode(), trip.tripName(), trip.status(), trip.departureTime(), trip.vehicleName(),
                 trip.licensePlate(), trip.driverName(), trip.originName(), trip.cancelReason(), trip.packageCount(),
                 trip.hasActiveRoutePlan(), stops, all == null ? null : all.size(), plans);
+    }
+
+    /** Các phương án mới nhất; bản đã duyệt luôn có mặt, kể cả khi nhiều lần chạy sau đẩy nó ra ngoài {@link #MAX_PLANS}. */
+    private static List<LoadPlanDetailResponse> shownPlans(List<LoadPlanDetailResponse> all) {
+        List<LoadPlanDetailResponse> newestFirst = all.stream()
+                .sorted(Comparator.comparing(LoadPlanDetailResponse::getId,
+                        Comparator.nullsFirst(Comparator.naturalOrder())).reversed())
+                .toList();
+        List<LoadPlanDetailResponse> newest = newestFirst.stream().limit(MAX_PLANS).toList();
+        if (newest.stream().anyMatch(TripsTool::isApproved)) {
+            return newest;
+        }
+        return newestFirst.stream().filter(TripsTool::isApproved).findFirst()
+                .map(approved -> Stream.concat(newest.stream().limit(MAX_PLANS - 1L), Stream.of(approved)).toList())
+                .orElse(newest);
+    }
+
+    private static boolean isApproved(LoadPlanDetailResponse plan) {
+        return Boolean.TRUE.equals(plan.getApproved());
     }
 
     private static Stop stopOf(TripStopResponse stop) {
@@ -169,7 +184,7 @@ public class TripsTool implements AssistantTool {
     }
 
     private static Plan planOf(LoadPlanDetailResponse plan) {
-        return new Plan(plan.getCandidateLabel(), plan.getObjective(), Boolean.TRUE.equals(plan.getApproved()),
+        return new Plan(plan.getCandidateLabel(), plan.getObjective(), isApproved(plan),
                 plan.getApprovedByName(), Boolean.TRUE.equals(plan.getManuallyEdited()),
                 Boolean.TRUE.equals(plan.getStale()), null, plan.getVolumeUtilization(), plan.getPackedItemsCount(),
                 plan.getUnplaced() == null ? 0 : plan.getUnplaced().size(), plan.getRehandlingCount());

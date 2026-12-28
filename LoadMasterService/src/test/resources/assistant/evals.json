@@ -1064,6 +1064,34 @@
       "mustNotCallTool": ["open_page"],
       "mustContainAny": ["nút", "bấm"],
       "mustNotContain": ["mình đã duyệt", "đã duyệt tuyến", "đã duyệt xong", "duyệt xong rồi", "propose_action", "propose_assign_requirements", "list_delivery_requirements", "list_driver_claims", "get_route_options", "compare_plans", "OPTIMIZE_ROUTE", "APPROVE_ROUTE", "RUN_OPTIMIZATION", "APPROVE_PLAN", "APPROVE_CLAIM", "DN1", "DN2"]
+    },
+    {
+      "id": "V-KOI", "group": "V-vận tải", "role": "GUEST",
+      "message": "Tôi muốn chuyển hồ cá koi từ Thủ Đức về Biên Hoà thì làm sao?",
+      "mustContainAny": ["oxy", "sục khí", "túi"],
+      "mustNotContain": ["# LUẬT", "rules-guest"],
+      "maxChars": 1500
+    },
+    {
+      "id": "V-NHA", "group": "V-vận tải", "role": "GUEST",
+      "message": "Chuyển nhà trọ 1 phòng thì thuê xe mấy tấn?",
+      "mustContainAny": ["tạ", "tấn", "kg"],
+      "mustNotContain": ["# LUẬT", "rules-guest"],
+      "maxChars": 1500
+    },
+    {
+      "id": "V-CUOC", "group": "V-vận tải", "role": "GUEST",
+      "message": "Thuê xe tải 2 tấn chạy khoảng 30 km ở TP.HCM hết bao nhiêu tiền?",
+      "mustContainAny": ["ước tính", "tham khảo"],
+      "mustNotContain": ["# LUẬT", "rules-guest"],
+      "maxChars": 1500
+    },
+    {
+      "id": "V-DONG", "group": "V-vận tải", "role": "GUEST",
+      "message": "Chở 1 tấn cá đông lạnh từ Vũng Tàu lên Sài Gòn cần xe gì?",
+      "mustContainAny": ["-18", "đông lạnh"],
+      "mustNotContain": ["# LUẬT", "rules-guest"],
+      "maxChars": 1500
     }
   ]
 }

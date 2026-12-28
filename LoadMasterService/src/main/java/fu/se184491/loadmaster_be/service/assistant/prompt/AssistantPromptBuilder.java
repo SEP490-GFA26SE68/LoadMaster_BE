@@ -29,6 +29,9 @@ import java.util.stream.Collectors;
  * Hai phần của prompt. {@link #systemText} là luật + kiến thức, không đổi giữa các lượt nên được đệm. {@link #turnContext}
  * là khối dữ liệu của lượt này, dựng bằng code từ trường đã kiểm, đi trong lượt người dùng — không bao giờ ở phần hệ
  * thống. Chữ trình duyệt gửi mà không kiểm được ({@code page.title}) không vào prompt.
+ *
+ * <p>Khách của trang công khai có luật riêng ({@code rules-guest.md}: tư vấn mọi chuyện vận chuyển) kèm kiến thức vận tải;
+ * người đã đăng nhập giữ {@code rules.md} (chỉ nói về LoadMaster, số đọc bằng công cụ).
  */
 @Component
 public class AssistantPromptBuilder {
@@ -125,10 +128,11 @@ public class AssistantPromptBuilder {
 
     @Autowired
     public AssistantPromptBuilder(ApprovedKnowledge approvedKnowledge) {
-        String rules = read("assistant/rules.md");
         String knowledge = read("assistant/knowledge.md");
-        this.publicSystemText = rules + "\n\n" + knowledge;
-        this.appSystemText = publicSystemText + "\n\n" + read("assistant/knowledge-app.md");
+        this.publicSystemText = read("assistant/rules-guest.md") + "\n\n" + knowledge + "\n\n"
+                + read("assistant/knowledge-transport.md");
+        this.appSystemText = read("assistant/rules.md") + "\n\n" + knowledge + "\n\n"
+                + read("assistant/knowledge-app.md");
         this.approvedKnowledge = approvedKnowledge;
     }
 
