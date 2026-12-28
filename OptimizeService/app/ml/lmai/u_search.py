@@ -9,6 +9,10 @@
 3. Không gian lời giải rộng hơn (`Sol2`): thêm thứ tự xét kiện trong vùng (`PackConfig.order`, `onoise`, `oseed`).
 
 Không dùng 3 (order="vol", onoise=0) và cùng số lần giải mã thì cho đúng phương án của `sa.anneal` (tests/test_u_search.py).
+
+Review 3 (`Problem.review3`): khoá là `r3_plan.R3Key` (như `sa.py`), `profile` bị bỏ qua, không cột J. Dừng sớm chắc
+chắn vẫn đúng: thiếu một kiện là +1000 năng lượng. Phương án đã kiểm cuối vào `r3_plan.PlanPool` (`st.plans`); lượt đủ kiện
+bị từ chối mà chưa kiểm cuối thì chỉ kiểm khi nó có thể thay một phương án đang giữ (`PlanPool.wants`) — không đụng rng.
 """
 from __future__ import annotations
 
@@ -20,13 +24,13 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from . import profiles as PF
-from .env import DJ_CLIP, _JPotential
-from .packer import ORDERS, PackConfig, Packer
+from .env import DJ_CLIP, F_CONTACT, R3_TERMS, _JPotential, place_terms, stop_cargo
+from .packer import ORDERS, PackConfig, Packer, orders_for  # noqa: F401
 from .plan_score import score
 from .problem import Placement, Problem
 from .result import PlanResult, finish
 from .sa import (ADDABLE, BUFS, F_DJ, F_PEN, F_Y, NO_KEY, PRESET_DBLF, PRESET_J, ROTS, T0, T_END, SAStats, Sol)
-from .teacher import F_CX, F_CY, F_OZ, F_SUP, F_TOP, F_VOL, F_WALL, F_XZ0, F_Z, PRESETS
+from .teacher import F_CX, F_CY, F_OZ, F_SUP, F_TOP, F_VOL, F_WALL, F_XZ0, F_Z, PRESETS, presets
 
 COUNT_GAP = 1000.0
 F_PI = 100        # cột chính sách học (u_model.Policy); chỉ có khi truyền policy
@@ -77,7 +81,7 @@ class Draft:
         pls = packer.state.placements() if not aborted else []
         if pls and packer.two_pass:
             from .load_order import loading_order
-            pls = loading_order(pls)
+            pls = loading_order(pls, {p.id: p.stop_index for p in problem.packages} if problem.review3 else None)
         self.pls = pls
 
     def j(self, profile) -> float:
@@ -89,6 +93,9 @@ class Draft:
     def optimistic_key(self, profile) -> float:
         if self.aborted or not self.pls:
             return NO_KEY
+        if self.problem.review3:
+            from .r3_plan import search_key
+            return search_key(self.problem, self.pls, True)
         if profile is None:
             frac = sum(p.packed_l * p.packed_w * p.packed_h for p in self.pls) / max(1e-9, self.problem.cargo_volume)
             return 1000.0 + 100.0 * frac + 0.1 * frac
@@ -118,10 +125,9 @@ class Scorer:
         self.ratio = max(1e-6, v.max_cog_offset_ratio)
         self.v_cont = max(1e-9, float(v.inner_l * v.inner_w * v.inner_h))
         self.n_total = max(1, len(problem.packages))
-        self.zone_cargo: Dict[int, float] = {}
-        for q in problem.packages:
-            self.zone_cargo[q.stop_index] = self.zone_cargo.get(q.stop_index, 0.0) + q.volume
+        self.zone_cargo: Dict[int, float] = stop_cargo(problem)   # Review 3: thể tích cả chuyến (như env)
         self.weights = np.array([q.weight for q in problem.packages], float)
+        self.wscale = max(1.0, max((q.weight for q in problem.packages), default=1.0))   # như PackingEnv.reset
         self.pot = _JPotential(problem) if need_dj else None
         self.prof = PF.with_w_n(profile, 3.0) if need_dj else None   # env: profile_train; w_n không vào dj / pen
         self._X = None
@@ -132,6 +138,7 @@ class Scorer:
         cands = self.pk.candidates
         self._X = np.array([(c.x, c.y, c.z, c.l, c.w, c.h, c.support_ratio, c.pkg_idx) for c in cands], float)
         self._dj = None
+        self._terms = None
         return len(cands)
 
     def col(self, k: int) -> np.ndarray:
@@ -171,6 +178,10 @@ class Scorer:
                 dj = self.prof.w_vol * (X[:, 3] * X[:, 4] * X[:, 5]) / self.v_cont * n + pen
                 self._dj = (np.clip(dj, -DJ_CLIP, DJ_CLIP), np.clip(pen, -DJ_CLIP, DJ_CLIP))
             f = self._dj[0] if k == F_DJ else self._dj[1]
+        elif k in R3_TERMS:   # Review 3 bước 4.3: cùng phép tính với PackingEnv.place_terms
+            if self._terms is None:
+                self._terms = place_terms(self.st, self.pk.candidates, self.wscale)
+            f = self._terms[:, k - F_CONTACT]
         elif k == F_PI:
             if self.policy is None:
                 return np.zeros(len(X), np.float32)
@@ -215,7 +226,7 @@ def build(problem: Problem, sol, profile, min_count: int = 0, must_abort: bool =
         if len(pk.unplaced) > seen:
             if min_count and n_total - len(pk.unplaced) < min_count:
                 return Draft(problem, pk, True, time.perf_counter() - t0, steps)
-            if must_abort and any(problem.packages[i].must_load for i in pk.unplaced[seen:]):
+            if must_abort and not problem.review3 and any(problem.packages[i].must_load for i in pk.unplaced[seen:]):
                 return Draft(problem, pk, True, time.perf_counter() - t0, steps)
             seen = len(pk.unplaced)
         n = sc.begin()
@@ -230,6 +241,16 @@ def build(problem: Problem, sol, profile, min_count: int = 0, must_abort: bool =
     if min_count and n_total - len(pk.unplaced) < min_count:
         return Draft(problem, pk, True, time.perf_counter() - t0, steps)
     return Draft(problem, pk, False, time.perf_counter() - t0, steps)
+
+
+def offer(pool, d: "Draft") -> None:
+    """Review 3: đưa một lượt giải mã chưa kiểm cuối vào bộ giữ phương án nếu nó đủ kiện và có thể thay một phương án đang
+    giữ — chỉ khi đó mới chạy kiểm cuối (`Draft.result`)."""
+    if pool is None or d.aborted or len(d.pls) != len(d.problem.packages):
+        return
+    from .r3_plan import pool_add_result, view_of
+    if pool.wants(view_of(d.problem, d.pls, True)):
+        pool_add_result(pool, d.result())
 
 
 def neighbour(sol: Sol2, rng: np.random.Generator, orders: Sequence[str] = (), addable: Dict = ADDABLE) -> Sol2:
@@ -268,8 +289,9 @@ def neighbour(sol: Sol2, rng: np.random.Generator, orders: Sequence[str] = (), a
     return Sol2.of(w, noise, seed, buf, rot, order, onoise, oseed)
 
 
-def default_starts() -> List[Sol2]:
-    return [Sol2.of(w) for w in list(PRESETS) + [PRESET_J]] + [Sol2.of(PRESET_DBLF, buf=1, rot=21)]
+def default_starts(problem: Optional[Problem] = None) -> List[Sol2]:
+    """4 bộ Heuristic-4 (`teacher.presets(problem)`) + PRESET_J + PRESET_DBLF."""
+    return [Sol2.of(w) for w in list(presets(problem)) + [PRESET_J]] + [Sol2.of(PRESET_DBLF, buf=1, rot=21)]
 
 
 @dataclass
@@ -280,19 +302,28 @@ class UStats(SAStats):
 
 def anneal(problem: Problem, profile, deadline: float, starts: Sequence = (), seed: int = 0,
            max_evals: Optional[int] = None, t0: float = T0, t_end: float = T_END, orders: Sequence[str] = (),
-           bound: bool = True, hook: Optional[Callable] = None, log: Optional[list] = None):
+           bound: bool = True, hook: Optional[Callable] = None, log: Optional[list] = None, plan_pool=None):
     """Như `sa.anneal`. `starts`: Sol / Sol2 hoặc (Sol, PlanResult | Draft | None). `bound`: dừng sớm chắc chắn + hoãn kiểm
-    cuối. `log`: nếu có, ghi (Sol2, khoá) của mọi lượt đã biết khoá thật."""
-    prof = PF.get(profile) if isinstance(profile, str) else profile
+    cuối. `log`: nếu có, ghi (Sol2, khoá) của mọi lượt đã biết khoá thật. Review 3: `profile` bị bỏ qua; `plan_pool`
+    (None → tạo mới) giữ phương án, trả ở `st.plans`."""
+    r3 = bool(problem.review3)
+    prof = None if r3 else (PF.get(profile) if isinstance(profile, str) else profile)
+    from .sa import ADDABLE_R3
+    addable = ADDABLE_R3 if r3 else ADDABLE
+    orders = orders_for(problem, orders)   # Review 3: chỉ xáo cấp 2–3; đường cũ: đúng các thứ tự như trước
     rng = np.random.default_rng([int(problem.seed or 0), int(seed), 11])
     st = UStats()
+    pool = None
+    if r3:
+        from .r3_plan import PlanPool, pool_add_result
+        pool = st.plans = plan_pool if plan_pool is not None else PlanPool()
     t_start = time.monotonic()
-    starts = list(starts) or default_starts()
+    starts = list(starts) or default_starts(problem)
 
     def budget_left() -> bool:
         return time.monotonic() < deadline and (max_evals is None or st.evaluations < max_evals)
 
-    cut = bound and prof is not None and PF.pack_count_first()
+    cut = bound and (r3 or (prof is not None and PF.pack_count_first()))
     best = cur = None            # (sol, kết quả)
     best_key = cur_key = NO_KEY
     cur_n = 0
@@ -310,10 +341,13 @@ def anneal(problem: Problem, profile, deadline: float, starts: Sequence = (), se
                 continue
             if ok and d.optimistic_key(prof) <= best_key:
                 st.unchecked += 1
+                offer(pool, d)
                 continue
             k, res = d.key(prof), d.result()
         else:
             k = _key_of(res, prof)
+        if pool is not None:
+            pool_add_result(pool, res)
         if log is not None:
             log.append((sol, k))
         if best is None or k > best_key:
@@ -330,7 +364,7 @@ def anneal(problem: Problem, profile, deadline: float, starts: Sequence = (), se
     while budget_left() and stale < 200:
         frac = min(1.0, (time.monotonic() - t_first) / span)
         temp = t0 * (t_end / t0) ** frac
-        cand = neighbour(cur[0], rng, orders)
+        cand = neighbour(cur[0], rng, orders, addable)
         if cand in seen:
             stale += 1
             continue
@@ -349,8 +383,11 @@ def anneal(problem: Problem, profile, deadline: float, starts: Sequence = (), se
             drew = True
             if rng.random() >= math.exp(max(-700.0, (opt - cur_key) / temp)):
                 st.unchecked += 1
+                offer(pool, d)
                 continue
         k = d.key(prof)
+        if pool is not None:
+            pool_add_result(pool, d.result())
         if log is not None:
             log.append((cand, k))
         if k >= cur_key or (drew and k > NO_KEY) or (not drew and rng.random() < math.exp(max(-700.0, (k - cur_key) / temp))):

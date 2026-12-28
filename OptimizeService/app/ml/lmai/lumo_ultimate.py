@@ -11,6 +11,10 @@ trong file; `p_pool` phần lượt thử lấy lời giải từ kho. Chọn nh
 
 Không phải mạng nơ-ron: file chỉ đóng góp kho 72 lời giải (`kho`) và thứ tự tĩnh (`meta["tinh"]`). Trọng số bộ chọn
 (Ranker) có trong file nhưng không dùng (âm tính ở E3). Cấu hình và số đo: `models/Lumo-Ultimate.md`.
+
+Review 3 (`Problem.review3`, KE-HOACH-CODE-LAI-REVIEW3 mục 4, 9): KHÔNG dùng kho (kho học trên luật cũ và mục tiêu J) —
+`search` xuất phát từ lời giải M9 tốt nhất theo khoá `r3_plan` + bộ xuất phát mặc định (`u_search.default_starts`), không
+lấy lời giải từ kho (`p_pool` = 0), `profile` bị bỏ qua; một chuỗi mỗi job (`solve` chạy một chuỗi, khoá "R3").
 """
 from __future__ import annotations
 
@@ -63,16 +67,27 @@ class LumoUltimate:
             fh.write("\n")
 
     def m9(self, problem: Problem):
-        from .teacher import PRESETS
+        from .teacher import presets
         env = sa.env_config()
-        sols = [sa.Sol.of(w) for w in PRESETS] + [sa.Sol.of(sa.PRESET_DBLF, buf=1, rot=21)]
+        sols = [sa.Sol.of(w) for w in presets(problem)] + [sa.Sol.of(sa.PRESET_DBLF, buf=1, rot=21)]
         return [(s, sa.decode(problem, s, None, env)) for s in sols]
 
     def search(self, problem: Problem, profile, deadline: float, m9_starts: Sequence = (), seed: int = 1,
-               max_evals: Optional[int] = None):
+               max_evals: Optional[int] = None, plan_pool=None, tick=None):
         """Một chuỗi tìm kiếm cho một hồ sơ (mã hoặc PlanProfile). `m9_starts`: [(sa.Sol, PlanResult)] đã dựng — lấy
-        cái tốt nhất theo hồ sơ làm điểm xuất phát đầu. Trả (PlanResult tốt nhất của chuỗi, LStats)."""
+        cái tốt nhất theo hồ sơ làm điểm xuất phát đầu. Trả (PlanResult tốt nhất của chuỗi, LStats).
+        Review 3: không kho (xem đầu file); `plan_pool` / `st.plans` như `u_lns.anneal`."""
         c = self.config
+        if problem.review3:
+            from .u_search import default_starts
+            first = [max(m9_starts, key=lambda x: sa.key_of(x[1], None))[0]] if c["m9"] and m9_starts else []
+            if c.get("r3_kho") and self.order:   # công tắc đo "có kho / không kho" (bước 4.7); mặc định tắt
+                pool, p_pool, more = self.order, c["p_pool"], self.order[: c["k"]]
+            else:
+                pool, p_pool, more = (), 0.0, default_starts(problem)
+            r, _, st = L.anneal(problem, None, deadline, seed=seed, orders=tuple(ORDERS), pool=pool, p_pool=p_pool,
+                                starts=first + more, max_evals=max_evals, plan_pool=plan_pool, tick=tick)
+            return r, st
         prof = PF.get(profile) if isinstance(profile, str) else profile
         first = [max(m9_starts, key=lambda x: sa.key_of(x[1], prof))[0]] if c["m9"] and m9_starts else []
         r, _, st = L.anneal(problem, prof, deadline, seed=seed, orders=tuple(ORDERS), pool=self.order,
@@ -85,6 +100,12 @@ class LumoUltimate:
         c = self.config
         sec = c["seconds"] if seconds is None else seconds
         starts = self.m9(problem)
+        if problem.review3:   # một chuỗi, thời gian của cả ba hồ sơ
+            deadline = time.monotonic() + (1e9 if max_evals else sec * len(profiles))
+            r, _ = self.search(problem, None, deadline, starts, seed=seed + 1, max_evals=max_evals)
+            best = max([x for _, x in starts] + [r], key=lambda x: sa.key_of(x, None))
+            best.algorithm = self.name
+            return {"R3": best}
         out = {}
         for i, code in enumerate(profiles, 1):
             prof = PF.get(code)

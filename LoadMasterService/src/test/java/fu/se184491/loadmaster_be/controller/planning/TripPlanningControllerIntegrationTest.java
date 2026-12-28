@@ -6,6 +6,7 @@ import fu.se184491.loadmaster_be.constant.account.UserStatus;
 import fu.se184491.loadmaster_be.constant.cargo.HandlingClass;
 import fu.se184491.loadmaster_be.constant.cargo.PackageStatus;
 import fu.se184491.loadmaster_be.constant.company.CompanyStatus;
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.constant.order.OrderStatus;
 import fu.se184491.loadmaster_be.constant.planning.DeliveryRequirementPriority;
 import fu.se184491.loadmaster_be.constant.planning.DeliveryRequirementStatus;
@@ -153,6 +154,7 @@ class TripPlanningControllerIntegrationTest {
                 .company(company)
                 .warehouseName("Planning Depot")
                 .address("Thu Duc, Ho Chi Minh City")
+                .region(Region.I)
                 .latitude(new BigDecimal("10.8500000"))
                 .longitude(new BigDecimal("106.7700000"))
                 .createdAt(Instant.now())
@@ -172,13 +174,15 @@ class TripPlanningControllerIntegrationTest {
                 .vehicleType(vehicleType)
                 .name("Planning Truck 01")
                 .licensePlate("51C-PLAN-01")
+                .region(Region.I)
                 .build();
         entityManager.persist(vehicle);
         entityManager.flush();
         when(presenceStore.warehouse(warehouse.getId(), company.getId())).thenReturn(true);
         when(presenceStore.lockWarehouse(warehouse.getId(), company.getId())).thenReturn(true);
         when(presenceStore.lockVehicle(vehicle.getId(), company.getId()))
-                .thenReturn(Map.of("id", vehicle.getId(), "status", "AVAILABLE"));
+                .thenReturn(Map.of("id", vehicle.getId(), "status", "AVAILABLE", "region", Region.I.name()));
+        when(presenceStore.warehouseInRegion(warehouse.getId(), company.getId(), Region.I)).thenReturn(true);
         // Explicit independent physical observation; AVAILABLE alone must never imply presence.
         when(presenceStore.presence(vehicle.getId(), company.getId())).thenReturn(
                 new fu.se184491.loadmaster_be.service.vehicle.VehiclePresenceStore.Presence(
@@ -410,9 +414,10 @@ class TripPlanningControllerIntegrationTest {
                   "vehicleId": %d,
                   "driverId": %d,
                   "departureTime": "2099-10-03T08:00:00",
-                  "originWarehouseId": %d
+                  "originWarehouseId": %d,
+                  "destinationWarehouseId": %d
                 }
-                """.formatted(vehicle.getId(), driver.getId(), warehouse.getId());
+                """.formatted(vehicle.getId(), driver.getId(), warehouse.getId(), warehouse.getId());
     }
 
     private Trip persistDraftTrip(String code) {
@@ -421,6 +426,7 @@ class TripPlanningControllerIntegrationTest {
                 .vehicle(vehicle)
                 .createdByDispatcher(dispatcher)
                 .tripCode(code)
+                .region(Region.I)
                 .departureTime(LocalDateTime.of(2099, 10, 3, 8, 0))
                 .status(TripStatus.DRAFT)
                 .build();
@@ -460,6 +466,7 @@ class TripPlanningControllerIntegrationTest {
                 .priority(DeliveryRequirementPriority.NORMAL)
                 .status(DeliveryRequirementStatus.PENDING)
                 .createdBy(dispatcher)
+                .region(Region.I)
                 .expectedPackageCount(1)
                 .packages(new LinkedHashSet<>(java.util.List.of(cargoPackage)))
                 .build();
@@ -476,6 +483,7 @@ class TripPlanningControllerIntegrationTest {
                 .fullName(role.name())
                 .userRoleType(role)
                 .status(UserStatus.ACTIVE)
+                .region(Region.I)
                 .build();
         entityManager.persist(user);
         return user;

@@ -104,7 +104,6 @@ public class EtaCalculationServiceImpl implements EtaCalculationService {
         Set<DeliveryStopStatus> remaining = EnumSet.of(DeliveryStopStatus.PENDING, DeliveryStopStatus.ARRIVED);
         List<DeliveryStop> pendingStops = allStops.stream()
                 .filter(stop -> remaining.contains(stop.getStatus()))
-                .filter(stop -> stop.getLatitude() != null && stop.getLongitude() != null)
                 .toList();
 
         if (pendingStops.isEmpty() || currentLocation == null) {
@@ -121,22 +120,27 @@ public class EtaCalculationServiceImpl implements EtaCalculationService {
 
         List<TripLiveStopResponse> liveStops = new ArrayList<>();
         for (DeliveryStop stop : pendingStops) {
+            if (stop.getLatitude() == null || stop.getLongitude() == null) {
+                liveStops.add(withoutEta(stop));
+                continue;
+            }
             LatLng to = new LatLng(stop.getLatitude().doubleValue(), stop.getLongitude().doubleValue());
             long durationSeconds = estimateDurationSeconds(from, to);
             clock = clock.plusSeconds(durationSeconds);
 
             DeadlineStatus deadlineStatus = null;
             String deadlineIso = null;
-            if (stop.getPlannedArrival() != null) {
-                deadlineStatus = resolveDeadlineStatus(clock, stop.getPlannedArrival());
-                deadlineIso = MonitoringTime.toIso(stop.getPlannedArrival());
+            LocalDateTime deadline = stop.monitoredDeadline();
+            if (deadline != null) {
+                deadlineStatus = resolveDeadlineStatus(clock, deadline);
+                deadlineIso = MonitoringTime.toIso(deadline);
                 if (deadlineStatus == DeadlineStatus.AT_RISK || deadlineStatus == DeadlineStatus.MISSED) {
                     upsertAlert(
                             trip,
                             stop,
                             deadlineStatus,
                             clock,
-                            stop.getPlannedArrival(),
+                            deadline,
                             existingAlertKeys
                     );
                 }
@@ -158,6 +162,22 @@ public class EtaCalculationServiceImpl implements EtaCalculationService {
         }
 
         return liveStops;
+    }
+
+    /**
+     * Điểm chưa có toạ độ: không tính được giờ đến nên cũng không ghi cảnh báo (dòng cảnh báo phải có giờ đến).
+     * Hạn đã qua thì chắc chắn trễ; hạn chưa qua thì chưa biết kịp hay không nên để trống.
+     */
+    private TripLiveStopResponse withoutEta(DeliveryStop stop) {
+        LocalDateTime deadline = stop.monitoredDeadline();
+        boolean late = deadline != null && MonitoringTime.now().isAfter(deadline);
+        return TripLiveStopResponse.builder()
+                .stopId(String.valueOf(stop.getId()))
+                .number(stop.getStopSequence())
+                .deadline(deadline == null ? null : MonitoringTime.toIso(deadline))
+                .deadlineStatus(late ? DeadlineStatus.MISSED.name() : null)
+                .arrived(stop.getStatus() == DeliveryStopStatus.ARRIVED ? true : null)
+                .build();
     }
 
     private long estimateDurationSeconds(LatLng from, LatLng to) {

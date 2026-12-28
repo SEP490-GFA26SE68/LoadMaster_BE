@@ -6,6 +6,7 @@ import fu.se184491.loadmaster_be.entity.order.TransportOrder;
 import fu.se184491.loadmaster_be.constant.cargo.HandlingClass;
 import fu.se184491.loadmaster_be.constant.cargo.PackageFlag;
 import fu.se184491.loadmaster_be.constant.cargo.PackageStatus;
+import fu.se184491.loadmaster_be.constant.cargo.PackagingKind;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.Positive;
 import lombok.*;
@@ -61,6 +62,11 @@ public class CargoPackage {
     @Column(name = "handling_class", length = 20, nullable = false)
     @Builder.Default
     private HandlingClass handlingClass = HandlingClass.STANDARD;
+
+    /** Bao bì ngoài, khai tuỳ chọn để khung 3D vẽ mặt kiện (V79); null là chưa khai. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "packaging_kind", length = 20)
+    private PackagingKind packagingKind;
 
     @Positive
     @Column(name = "actual_length", precision = 10, scale = 2)

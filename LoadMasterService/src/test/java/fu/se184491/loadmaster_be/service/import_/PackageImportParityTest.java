@@ -77,10 +77,13 @@ class PackageImportParityTest {
         }
     }
 
-    private BigDecimal sigma(PackageImportRow row) throws Exception {
-        // Reflection keeps RED runnable on the old DTO instead of a compilation
-        // failure.
-        return (BigDecimal) PackageImportRow.class.getMethod("topLoadCapacityKgM2").invoke(row);
+    /** Review 3 bỏ các luật này: file cũ còn cột thì vẫn nhập được, giá trị không đi đâu cả. */
+    private static void assertRetiredFieldsIgnored(PackageImportRow row) {
+        assertNull(row.maxLayers());
+        assertNull(row.priority());
+        assertNull(row.mustLoad());
+        assertNull(row.packingGroup());
+        assertNull(row.topLoadCapacityKgM2());
     }
 
     @Test
@@ -92,14 +95,10 @@ class PackageImportParityTest {
         assertEquals("LWH,WLH", csv.orientation());
         assertEquals(false, csv.uprightOnly());
         assertEquals(true, csv.stackable());
-        assertEquals(false, csv.mustLoad());
         assertEquals(3, csv.fragilityLevel());
-        assertEquals(0, csv.priority());
-        assertEquals(2, csv.maxLayers());
         assertEquals(BigDecimal.ZERO, csv.maxTopLoadKg());
         assertEquals(BigDecimal.ZERO, csv.minSupportRatio());
-        assertEquals("group-a", csv.packingGroup());
-        assertEquals(new BigDecimal("12.34"), sigma(csv));
+        assertRetiredFieldsIgnored(csv);
         assertFalse(validator.validate(List.of(csv), null).hasErrors());
     }
 
@@ -115,11 +114,9 @@ class PackageImportParityTest {
         assertEquals(1, row.quantity());
         assertNull(row.uprightOnly());
         assertNull(row.stackable());
-        assertNull(row.mustLoad());
         assertNull(row.fragilityLevel());
-        assertNull(row.priority());
         assertNull(row.maxTopLoadKg());
-        assertNull(sigma(row));
+        assertRetiredFieldsIgnored(row);
         assertFalse(validator.validate(List.of(row), null).hasErrors());
     }
 
@@ -136,13 +133,16 @@ class PackageImportParityTest {
     }
 
     @Test
-    void shippedTemplateAppendsSigmaWithoutMovingOldColumns() throws Exception {
+    void shippedTemplateHasNoRetiredColumns() throws Exception {
         try (var in = getClass().getResourceAsStream("/templates/mau-nhap-kien-chung.xlsx");
                 var wb = new XSSFWorkbook(in)) {
             var h = wb.getSheetAt(0).getRow(0);
-            assertEquals(16, h.getLastCellNum());
-            assertEquals("Mã loại kiện", h.getCell(14).getStringCellValue());
-            assertEquals("Ghi chú", h.getCell(15).getStringCellValue());
+            assertEquals(14, h.getLastCellNum());
+            assertEquals("Mã loại kiện", h.getCell(12).getStringCellValue());
+            assertEquals("Ghi chú", h.getCell(13).getStringCellValue());
+            for (var cell : h) {
+                assertFalse(Set.of("Độ ưu tiên", "Nhóm").contains(cell.getStringCellValue()));
+            }
         }
     }
 
@@ -151,7 +151,7 @@ class PackageImportParityTest {
         var v = fields();
         v.remove("topLoadCapacityKgM2");
         var row = parser.parse(file(v, true)).getFirst();
-        assertNull(sigma(row));
+        assertRetiredFieldsIgnored(row);
         assertEquals(3, row.fragilityLevel());
         assertEquals(2, row.quantity());
     }
@@ -168,53 +168,7 @@ class PackageImportParityTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "0", "50000", "50000.00", "12.30" })
-    void sigmaValidBoundaries(String value) throws Exception {
-        for (boolean excel : new boolean[] { false, true }) {
-            var v = fields();
-            v.put("topLoadCapacityKgM2", value);
-            var row = parser.parse(file(v, excel)).getFirst();
-            assertEquals(0, new BigDecimal(value).compareTo(sigma(row)));
-            assertFalse(validator.validate(List.of(row), null).hasErrors());
-        }
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = { "50000.01", "9999999999.99" })
-    void parserRetainsSigmaBeforeBusinessValidation(String value)
-            throws Exception {
-        for (boolean excel : new boolean[] { false, true }) {
-            var v = fields();
-            v.put("topLoadCapacityKgM2", value);
-
-            var row = parser.parse(file(v, excel)).getFirst();
-
-            assertEquals(
-                    0,
-                    new BigDecimal(value).compareTo(sigma(row)));
-        }
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-            "-1", "50000.01", "9999999999.99", "10000000000",
-            "0.001", "12.340", "0.000"
-    })
-    void invalidSigmaReportsExactRowAndField(String value) throws Exception {
-        for (boolean excel : new boolean[] { false, true }) {
-            var v = fields();
-            v.put("topLoadCapacityKgM2", value);
-            var row = parser.parse(file(v, excel)).getFirst();
-            var result = validator.validate(List.of(row), null);
-            assertTrue(result.hasErrors());
-            assertTrue(result.errors().stream()
-                    .anyMatch(e -> e.rowIndex() == 2 && e.field().equals("topLoadCapacityKgM2")));
-            assertEquals(0, result.validCount());
-        }
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = { "fragilityLevel", "priority" })
+    @ValueSource(strings = { "fragilityLevel" })
     void invalidLegacyLevelRejected(String field) throws Exception {
         for (boolean excel : new boolean[] { false, true }) {
             var v = fields();
@@ -225,7 +179,7 @@ class PackageImportParityTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "quantity", "maxLayers", "fragilityLevel", "priority" })
+    @ValueSource(strings = { "quantity", "fragilityLevel" })
     void fractionalIntegerRejected(String field) throws Exception {
         for (boolean excel : new boolean[] { false, true }) {
             var v = fields();
@@ -235,23 +189,18 @@ class PackageImportParityTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "group", "packingGroup", "packing_group", "nhom" })
-    void groupAliases(String header) throws Exception {
+    @CsvSource({ "maxLayers,1.5", "Số tầng tối đa,2222", "priority,1.5", "Độ ưu tiên,2222", "mustLoad,maybe",
+            "Bắt buộc xếp,2222", "packing_group,group-b", "Nhóm,R3B-03", "topLoadCapacityKgM2,-1",
+            "sigma,not-a-number", "Sức chịu nén mặt trên,50000.01" })
+    void retiredColumnsAreIgnoredEvenWhenTheirValueIsInvalid(String header, String value) throws Exception {
         var v = fields();
-        v.remove("packingGroup");
-        v.put(header, "group-b");
-        for (boolean excel : new boolean[] { false, true })
-            assertEquals("group-b", parser.parse(file(v, excel)).getFirst().packingGroup());
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = { "topLoadCapacityKgM2", "top_load_capacity_kg_m2", "sigma" })
-    void sigmaAliases(String header) throws Exception {
-        var v = fields();
-        v.remove("topLoadCapacityKgM2");
-        v.put(header, "0");
-        for (boolean excel : new boolean[] { false, true })
-            assertEquals(BigDecimal.ZERO, sigma(parser.parse(file(v, excel)).getFirst()));
+        v.keySet().removeAll(List.of("maxLayers", "priority", "mustLoad", "packingGroup", "topLoadCapacityKgM2"));
+        v.put(header, value);
+        for (boolean excel : new boolean[] { false, true }) {
+            var row = parser.parse(file(v, excel)).getFirst();
+            assertRetiredFieldsIgnored(row);
+            assertFalse(validator.validate(List.of(row), null).hasErrors());
+        }
     }
 
     @Test
@@ -319,18 +268,15 @@ class PackageImportParityTest {
             assertEquals("LWH,WLH", saved.getOrientation());
             assertEquals(false, saved.getUprightOnly());
             assertEquals(true, saved.getStackable());
-            assertEquals(false, saved.getMustLoad());
             assertEquals(3, saved.getFragilityLevel());
-            assertEquals(0, saved.getPriority());
-            assertEquals(2, saved.getMaxLayers());
+            assertNull(saved.getMustLoad());
+            assertNull(saved.getPriority());
+            assertNull(saved.getMaxLayers());
+            assertNull(saved.getPackingGroup());
             assertEquals(BigDecimal.ZERO, saved.getMaxTopLoadKg());
             assertEquals(BigDecimal.ZERO, saved.getMinSupportRatio());
-            assertEquals("group-a", saved.getPackingGroup());
-            if (capacity == null)
-                assertNull(saved.getTopLoadCapacityKgM2(),
-                        "Import must not persist type fallback as a profile override");
-            else
-                assertEquals(new BigDecimal(capacity), saved.getTopLoadCapacityKgM2());
+            assertNull(saved.getTopLoadCapacityKgM2(),
+                    "Neither the retired column nor the type fallback becomes a profile override");
         }
         assertEquals(2, requirement.getPackages().size());
         verify(audit).save(any());
@@ -352,15 +298,13 @@ class PackageImportParityTest {
     @ValueSource(booleans = { false, true })
     void booleansAndZeroAreNotBlank(boolean value) throws Exception {
         var v = fields();
-        for (String field : List.of("uprightOnly", "stackable", "mustLoad"))
+        for (String field : List.of("uprightOnly", "stackable"))
             v.put(field, String.valueOf(value));
-        v.put("topLoadCapacityKgM2", "0");
         for (boolean excel : new boolean[] { false, true }) {
             var row = parser.parse(file(v, excel)).getFirst();
             assertEquals(value, row.stackable());
             assertEquals(value, row.uprightOnly());
-            assertEquals(value, row.mustLoad());
-            assertEquals(BigDecimal.ZERO, sigma(row));
+            assertEquals(BigDecimal.ZERO, row.maxTopLoadKg());
         }
     }
 
@@ -413,22 +357,11 @@ class PackageImportParityTest {
             assertEquals("30 Bờ Bao Tân Thắng, phường Sơn Kỳ, quận Tân Phú, TP.HCM", parsed.destination());
             assertEquals("0,1,2,3,4,5", parsed.orientation());
             assertEquals(false, parsed.uprightOnly());
-            assertEquals(2, parsed.priority());
-            assertEquals("R3B-03", parsed.packingGroup());
+            assertRetiredFieldsIgnored(parsed);
             assertEquals("STANDARD", parsed.handlingClass());
             assertEquals("TGD-604040", parsed.packageTypeCode());
             when(packageTypeRepository.existsByCompanyIdAndTypeCodeIgnoreCase(1L, "TGD-604040")).thenReturn(true);
             assertFalse(validator.validate(List.of(parsed), 1L).hasErrors());
         }
-    }
-
-    @ParameterizedTest
-    @ValueSource(booleans = { false, true })
-    void malformedSigmaReportsFieldInsteadOfBeingDropped(boolean excel) throws Exception {
-        var v = fields();
-        v.put("topLoadCapacityKgM2", "not-a-number");
-        var result = validator.validate(parser.parse(file(v, excel)), null);
-        assertEquals(0, result.validCount());
-        assertTrue(result.errors().stream().anyMatch(e -> e.field().equals("topLoadCapacityKgM2")));
     }
 }

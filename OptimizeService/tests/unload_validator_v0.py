@@ -239,8 +239,7 @@ class UnloadFeasibilityValidatorV0:
 
             if not ConstraintEngine.check_support_area(
                     p, others, obstacles=vehicle.obstacles,
-                    required_ratio=ConstraintEngine.support_ratio_for(
-                        packages_map.get(str(p.package_id))),
+                    required_ratio=ConstraintEngine.DEFAULT_SUPPORT_RATIO,
             ).passed:
                 return False
 
@@ -560,7 +559,7 @@ class UnloadFeasibilityValidatorV0:
 
             return fail(
                 # H12: luật mới ghi mã mới; mã cũ là bí danh (violation_codes.canonical).
-                LIFO_BLOCKED if ConstraintEngine.physics_v2() else "MULTI_DROP_LIFO_VIOLATION",
+                LIFO_BLOCKED,
                 (
                     "No feasible straight-X unloading sequence "
                     "exists for the delivery stop order"

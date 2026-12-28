@@ -38,7 +38,7 @@ class RequirementAssignmentPostgresTest {
     @EnableJpaRepositories(basePackages="fu.se184491.loadmaster_be.repository",
       excludeFilters=@ComponentScan.Filter(type=FilterType.REGEX,
         pattern="^(?!.*(?:TripRepository|CargoPackageRepository|DeliveryRequirementRepository|DeliveryStopRepository|CompanyWarehouseRepository|VehicleRepository|UserRepository|RoutePlanRepository|LoadPlanRepository)$).*$"))
-    @Import({TripServiceImpl.class, fu.se184491.loadmaster_be.service.vehicle.VehicleDepartureEligibility.class,
+    @Import({TripServiceImpl.class, TripPackageResolver.class, fu.se184491.loadmaster_be.service.vehicle.VehicleDepartureEligibility.class,
         fu.se184491.loadmaster_be.service.vehicle.VehiclePresenceStore.class})
     static class Config {
         @Bean JdbcTemplate presenceJdbc(DataSource ds) { return new JdbcTemplate(ds); }
@@ -61,6 +61,7 @@ class RequirementAssignmentPostgresTest {
         @Bean PlatformTransactionManager transactionManager(EntityManagerFactory f){return new JpaTransactionManager(f);}
         @Bean CurrentUserService principal(){return mock(CurrentUserService.class);}
         @Bean TripStatusService transitions(){return mock(TripStatusService.class);}
+        @Bean fu.se184491.loadmaster_be.repository.warehouse.LoadingExecutionRepository loadingExecutions(){return mock(fu.se184491.loadmaster_be.repository.warehouse.LoadingExecutionRepository.class);}
         @Bean fu.se184491.loadmaster_be.service.planning.RequirementCargoPriority cargoPriority(){return mock(fu.se184491.loadmaster_be.service.planning.RequirementCargoPriority.class);}
         @Bean fu.se184491.loadmaster_be.service.qr.AesQrTokenService qr(){return mock(fu.se184491.loadmaster_be.service.qr.AesQrTokenService.class);}
     }

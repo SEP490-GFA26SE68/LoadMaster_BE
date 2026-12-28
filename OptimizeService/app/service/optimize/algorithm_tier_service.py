@@ -126,32 +126,17 @@ class AlgorithmTierService:
         Các thuật toán sinh phương án mà job được chạy, theo thứ tự (mã của PlanAlgorithm):
           BASIC    → EP_DBLF
           PRO      → EP_DBLF, SA
-          ULTIMATE → EP_DBLF, SA, LUMO_R1, LUMO_R1_1 (+ LUMO_ULTIMATE khi lumo_ultimate_on(): chạy trước, có kết quả
-                     thì thay Lumo-R1 / R1.1 + SA; không có thì các bước đó chạy như cũ)
-        Mã AI chỉ là "được phép": thiếu torch hoặc trọng số thì bước đó bị bỏ qua.
-
-        D2 (chủ dự án chốt 26/11/2026): gỡ GA, EP_LUMO_R1_1, LUMO_R2 khỏi gói đang bán — đo M7: trong 60 s chúng
-        không lần nào được chạy, và mô hình một lượt không hơn Heuristic-4. Code giữ cho thí nghiệm R9:
-        TIER_LEGACY_ALGORITHMS_ENABLED = true trả lại danh sách cũ (PRO + GA; ULTIMATE + GA, EP_LUMO_R1_1, LUMO_R2).
+          ULTIMATE → EP_DBLF, SA (+ LUMO_ULTIMATE khi OPTIMIZATION_LUMO_ULTIMATE_ENABLED)
+        Review 3 (KE-HOACH-CODE-LAI-REVIEW3 mục 4, 9): chung một bộ dựng, khác thời gian tìm kiếm. BASIC không tìm kiếm
+        (một phương án); PRO một chuỗi SA; ULTIMATE một chuỗi Lumo Ultimate (không kho), lỗi thì lùi về SA.
         """
         from app.config.settings import settings
         from app.constant.optimization.plan_algorithm import PlanAlgorithm as P
 
         family = cls.family_of(algorithm_name)
-        legacy = bool(settings.TIER_LEGACY_ALGORITHMS_ENABLED)
         codes = [P.EP_DBLF.value]
         if family in (SubscriptionTier.PRO.value, SubscriptionTier.ULTIMATE.value):
-            codes += [P.GA.value, P.SA.value] if legacy else [P.SA.value]
-        if family == SubscriptionTier.ULTIMATE.value:
-            codes += ([P.EP_LUMO_R1_1.value, P.LUMO_R1.value, P.LUMO_R1_1.value, P.LUMO_R2.value] if legacy
-                      else [P.LUMO_R1.value, P.LUMO_R1_1.value])
-            if not legacy and lumo_ultimate_on():
-                codes.append(P.LUMO_ULTIMATE.value)
+            codes.append(P.SA.value)
+        if family == SubscriptionTier.ULTIMATE.value and settings.OPTIMIZATION_LUMO_ULTIMATE_ENABLED:
+            codes.append(P.LUMO_ULTIMATE.value)
         return codes
-
-
-def lumo_ultimate_on() -> bool:
-    """Lumo Ultimate được chạy trong gói ULTIMATE: cờ của nó + luật mới + J (điều kiện đã đo, LoadMaster_AI U8)."""
-    from app.config.settings import settings
-
-    return bool(settings.OPTIMIZATION_LUMO_ULTIMATE_ENABLED and settings.PHYSICS_RULES_V2 and settings.PLAN_SCORE_J)

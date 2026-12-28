@@ -9,16 +9,20 @@
   (`Problem.physics_v2`), có σ, `must_load`, `priority`, `packing_group`, q_sàn, đuôi mật độ; xe Van khai trục.
   Phần v3 dùng bộ số ngẫu nhiên RIÊNG (seed, 3): cùng seed thì kích thước, số kiện, điểm giao, xe… y hệt bài cũ; chỉ
   khối lượng đổi (đuôi mật độ) và thêm trường mới.
+- GenConfig(v3=True, v4=True) — sinh bài v4 cho Lumo-U (01/12/2026, PROMPT-LUMO-U mục 3): ưu tiên 1–4 theo ĐIỂM GIAO
+  (backend D-93: LOW 1, NORMAL 2, HIGH 3, URGENT 4; mỗi điểm một yêu cầu giao), URGENT ⇔ must_load; kiện chưa có loại
+  kiện (cấm xoay, không nhận tải); biến thể tuyến (cùng kiện, 3 thứ tự điểm). Phần v4 dùng bộ số ngẫu nhiên RIÊNG
+  (seed, 4); v4 tắt thì bài y hệt trước.
 """
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from .problem import Package, Problem, Stop, Vehicle
+from .problem import Obstacle, Package, Problem, Stop, Vehicle
 
 FRONT_AXLE_X = -100.0
 # tên, dài, rộng, cao, tải trọng, cửa rộng, cửa cao, x trục sau, (rỗng, tối đa) trục trước, (rỗng, tối đa) trục sau
@@ -86,6 +90,8 @@ class GenConfig:
     vehicle_pool: str = "van"                   # chỉ "van" (đơn BED-BPP ~1 m³ — quá nhỏ cho xe tải 20–40 m³)
     # --- v3: luật vật lý mới (M5). Các số dưới đây là GIẢ ĐỊNH để mô hình gặp đủ trường hợp, không phải số xe / hàng thật.
     v3: bool = False
+    # Luật cứng Review 3 (`Problem.review3`); chỉ đổi luật khi xếp / chấm, không đổi bài sinh ra (cùng seed → cùng bài)
+    review3: bool = False
     p_sigma_missing: float = 0.05               # mã hàng không khai σ lẫn tải chồng → không nhận tải (như backend)
     p_must_load: float = 0.10                   # chỉ khi fill ≤ must_load_max_fill
     must_load_max_fill: float = 0.85
@@ -98,6 +104,44 @@ class GenConfig:
     floor_range: Tuple[float, float] = (300.0, 900.0)
     p_dense_sku: float = 0.05                   # mã hàng có mật độ × dense_factor (để H7 / H10 thật sự chặn)
     dense_factor: float = 3.0
+    # --- v4 (Lumo-U): ưu tiên theo điểm giao, kiện không loại, biến thể tuyến. GIẢ ĐỊNH phân bố, không phải số thật.
+    v4: bool = False
+    p_prio: Tuple[float, float, float, float] = (0.15, 0.60, 0.18, 0.07)   # LOW, NORMAL, HIGH, URGENT của một điểm giao
+    p_no_type: float = 0.08     # mã hàng chưa có loại kiện (67 / 810 kiện thật, DB 28/11): cấm xoay, không nhận tải
+    route_variants: int = 1     # > 1: seed chia nhóm; các seed cùng nhóm có cùng kiện, khác thứ tự điểm giao
+    # --- vật cản (R4, 03/12/2026): tỉ lệ bài có vật cản cố định trong thùng (add_obstacles). 0 = như trước (seed cũ không đổi).
+    p_obstacle: float = 0.0
+    # --- Review 3 (16/12/2026, giai đoạn 0.3): độ đa dạng kích thước / khối lượng. Mặc định = số cũ → bài y hệt trước.
+    # Số mã hàng mỗi điểm giao vẫn là `skus_per_stop`; đặt cận trên ≥ số kiện của điểm (vd. (10**6, 10**6)) = mỗi kiện một mã.
+    size_spread: float = 0.25     # độ lệch chuẩn của log(cỡ) giữa các mã hàng (cạnh trung bình × e^{N(0; size_spread)})
+    aspect_spread: float = 0.3    # độ lệch chuẩn của log(tỉ lệ ba cạnh) của một mã hàng
+    density_spread: float = 0.45  # độ lệch chuẩn của log(mật độ) giữa các mã hàng
+    p_round5: float = 0.6         # xác suất một mã hàng có cạnh làm tròn bội 5 cm (còn lại: làm tròn 1 cm)
+    # True: mỗi kiện phải lọt thùng + cửa ở ít nhất một hướng xoay ĐƯỢC PHÉP của nó; hướng được phép (rút theo p_norot /
+    # p_upright) không có hướng nào lọt thì kiện được mở đủ 6 hướng. False = như cũ (chỉ kiểm cả 6 hướng khi rút cỡ).
+    fit_allowed: bool = False
+
+
+# Vật cản theo dữ liệu thật (`vehicle_type_obstacles` của LoadMaster, đọc chỉ đọc 03/12/2026, 9 dòng): hốc bánh dài 90–110,
+# rộng 22–25, cao 28–32 cm, bắt đầu ở x ≈ 0,63 × dài thùng, hai bên vách, chịu tải; dàn lạnh ở đầu thùng (x = 0), sát nóc,
+# dài 30, cao 40, rộng hết thùng, không chịu tải. GIẢ ĐỊNH thêm: xe Van (DB không có số) hốc bánh tỉ lệ theo thùng (dài
+# 0,2 L, rộng 15, cao 20); 20 % bài hốc bánh không chịu tải — để mạng gặp cả hai loại.
+OBSTACLE_X_RATIO = 0.63
+
+
+def add_obstacles(veh: Vehicle, rng: np.random.Generator) -> None:
+    """Thêm vật cản cố định cho `veh` (xe lạnh → dàn lạnh; xe Van / xe tải → hai hốc bánh)."""
+    L, W, H = veh.inner_l, veh.inner_w, veh.inner_h
+    if "lanh" in veh.name.lower():
+        veh.obstacles = [Obstacle(0.0, 0.0, float(H - 40), 30.0, float(W), 40.0, False)]
+        return
+    if veh.name.startswith("Van"):
+        l, w, h = round(0.2 * L), 15.0, 20.0
+    else:
+        l, w, h = float(rng.integers(90, 111)), float(rng.integers(22, 26)), float(rng.integers(28, 33))
+    bear = bool(rng.random() >= 0.2)
+    x = float(min(round(OBSTACLE_X_RATIO * L), L - l))
+    veh.obstacles = [Obstacle(x, 0.0, 0.0, l, w, h, bear), Obstacle(x, float(W - w), 0.0, l, w, h, bear)]
 
 
 def _fit_door(dims: List[float], veh: Vehicle) -> bool:
@@ -109,7 +153,21 @@ def _fit_door(dims: List[float], veh: Vehicle) -> bool:
     return False
 
 
+def fits_vehicle(pkg: Package, veh: Vehicle) -> bool:
+    """Kiện lọt thùng và lọt cửa ở ít nhất một hướng xoay được phép (`Package.rotations()`): dài ≤ dài thùng, rộng ≤
+    min(rộng thùng, rộng cửa), cao ≤ min(cao thùng, cao cửa) — như kiểm `PACKAGE_CANNOT_PASS_DOOR` + `BOUNDARY`."""
+    wmax = min(veh.inner_w, veh.door_w)
+    hmax = min(veh.inner_h, veh.door_h)
+    return any(a <= veh.inner_l and b <= wmax and c <= hmax for a, b, c in (pkg.dims(r) for r in pkg.rotations()))
+
+
 def generate(seed: int, cfg: GenConfig = GenConfig()) -> Problem:
+    if cfg.v4:
+        return _generate_v4(int(seed), cfg)
+    return _generate(seed, cfg)
+
+
+def _generate(seed: int, cfg: GenConfig) -> Problem:
     if cfg.kind == "real":
         return generate_real(seed, cfg)
     if cfg.kind != "synthetic":
@@ -144,11 +202,11 @@ def generate(seed: int, cfg: GenConfig = GenConfig()) -> Problem:
             if c <= 0:
                 continue
             for _ in range(20):
-                a = np.exp(rng.normal(0, 0.3, size=3))
+                a = np.exp(rng.normal(0, cfg.aspect_spread, size=3))
                 a = a / np.prod(a) ** (1 / 3)
-                scale = edge * float(np.exp(rng.normal(0, 0.25)))
+                scale = edge * float(np.exp(rng.normal(0, cfg.size_spread)))
                 dims = [max(cfg.min_edge, float(t)) for t in a * scale]
-                if rng.random() < 0.6:
+                if rng.random() < cfg.p_round5:
                     dims = [max(cfg.min_edge, 5 * round(t / 5)) for t in dims]
                 else:
                     dims = [float(round(t)) for t in dims]
@@ -177,7 +235,7 @@ def generate(seed: int, cfg: GenConfig = GenConfig()) -> Problem:
         scaled[sku] = d if _fit_door(d, veh) else r[0]
     raw = [(scaled[r[2]],) + tuple(r[1:]) for r in raw]
     vols = np.array([d[0] * d[1] * d[2] for d, *_ in raw])
-    dens = {sku: float(np.exp(rng.normal(0, 0.45))) for sku in sorted({r[2] for r in raw})}
+    dens = {sku: float(np.exp(rng.normal(0, cfg.density_spread))) for sku in sorted({r[2] for r in raw})}
     rng3 = np.random.default_rng([int(seed), 3]) if cfg.v3 else None
     if cfg.v3:   # đuôi mật độ: vài mã hàng nặng gấp dense_factor
         for sku in sorted(dens):
@@ -195,6 +253,9 @@ def generate(seed: int, cfg: GenConfig = GenConfig()) -> Problem:
             rot_allowed, allowed = True, [0, 1]
         else:
             rot_allowed, allowed = True, [0, 1, 2, 3, 4, 5]
+        if cfg.fit_allowed and not fits_vehicle(Package("", *dims, 0.0, rotation_allowed=rot_allowed,
+                                                        allowed_rotations=allowed), veh):
+            rot_allowed, allowed = True, [0, 1, 2, 3, 4, 5]
         w = round(float(wts[i]), 1)
         stack = 0.0 if nonstack else round(float(np.clip(w * rng.uniform(3, 10), 20, 1500)), 1)
         pkgs.append(Package(id=f"P{i + 1:04d}", l=dims[0], w=dims[1], h=dims[2], weight=w, stop_index=stop,
@@ -206,7 +267,7 @@ def generate(seed: int, cfg: GenConfig = GenConfig()) -> Problem:
     order = rng.permutation(len(pkgs))
     pkgs = [pkgs[i] for i in order]
     stops = [Stop(id=str(s + 1), sequence=s + 1) for s in range(s_count)]
-    return Problem(veh, pkgs, stops, seed=int(seed), physics_v2=cfg.v3)
+    return Problem(veh, pkgs, stops, seed=int(seed), physics_v2=cfg.v3, review3=cfg.review3)
 
 
 def _apply_v3(pkgs: List[Package], skus: Sequence, veh: Vehicle, fill: float, cfg: GenConfig,
@@ -245,6 +306,76 @@ def _apply_v3(pkgs: List[Package], skus: Sequence, veh: Vehicle, fill: float, cf
     for p in pkgs:
         if rng.random() < cfg.p_priority:
             p.priority = int(rng.integers(1, 4))
+
+
+NORMAL, HIGH, URGENT = 2, 3, 4   # hạng ưu tiên của backend (DeliveryRequirementPriority.packingRank); LOW = 1
+
+
+def _orders(n_stops: int, variants: int, rng: np.random.Generator) -> List[List[int]]:
+    """`variants` thứ tự điểm giao: thứ tự gốc trước, sau đó các hoán vị khác nhau (2 điểm chỉ có 2 thứ tự → lặp lại)."""
+    out = [list(range(1, n_stops + 1))]
+    for _ in range(200):
+        if len(out) >= min(variants, math.factorial(n_stops)):
+            break
+        o = [int(x) + 1 for x in rng.permutation(n_stops)]
+        if o not in out:
+            out.append(o)
+    distinct = len(out)
+    while len(out) < variants:
+        out.append(out[len(out) % distinct])
+    return out
+
+
+def _reorder(prob: Problem, order: Sequence[int]) -> Problem:
+    """Cùng kiện, điểm giao cũ s thành điểm thứ order[s − 1]."""
+    pkgs = [replace(p, stop_index=order[p.stop_index - 1]) for p in prob.packages]
+    return replace(prob, packages=pkgs, stops=[Stop(id=str(s + 1), sequence=s + 1) for s in range(len(order))])
+
+
+def _generate_v4(seed: int, cfg: GenConfig) -> Problem:
+    if not cfg.v3:
+        raise ValueError("GenConfig.v4 cần v3 (luật vật lý mới)")
+    from .heuristics import ep_dblf   # tránh import vòng
+
+    k = max(1, int(cfg.route_variants))
+    base_seed = seed - seed % k
+    prob = _generate(base_seed, replace(cfg, v4=False, p_must_load=0.0, p_priority=0.0))
+    if cfg.p_obstacle > 0:   # bộ số riêng (seed, 7): bài không vật cản giữ nguyên mọi thứ khác
+        ro = np.random.default_rng([base_seed, 7])
+        if ro.random() < cfg.p_obstacle:
+            add_obstacles(prob.vehicle, ro)
+    rng = np.random.default_rng([base_seed, 4])
+    if cfg.kind != "real":   # đơn thật giữ nguyên thuộc tính mã hàng
+        no_type = {g: rng.random() < cfg.p_no_type for g in sorted({p.packing_group for p in prob.packages})}
+        for p in prob.packages:
+            if no_type[p.packing_group]:
+                p.rotation_allowed, p.allowed_rotations = False, [0]
+                p.top_load_capacity_kg_m2 = p.max_stack_weight_kg = None
+                p.fragile = False
+    n_stops = len(prob.stops)
+    draw = rng.choice(4, size=n_stops, p=np.asarray(cfg.p_prio, float)) + 1
+    orders = _orders(n_stops, k, rng)
+    by_stop = {s: [p for p in prob.packages if p.stop_index == s] for s in range(1, n_stops + 1)}
+
+    def put(stop: int, rank: int) -> None:
+        for p in by_stop[stop]:
+            p.priority, p.must_load = rank, rank == URGENT
+
+    for s in range(1, n_stops + 1):
+        put(s, min(int(draw[s - 1]), HIGH))
+    # URGENT: chỉ giữ khi xếp thử ra phương án hợp lệ chứa đủ kiện bắt buộc ở MỌI thứ tự điểm → bài luôn có lời giải
+    budget = cfg.must_load_max_vol * prob.vehicle.volume
+    for s in range(1, n_stops + 1):
+        if draw[s - 1] != URGENT or sum(p.volume for p in by_stop[s]) > budget:
+            continue
+        put(s, URGENT)
+        if all(ep_dblf(_reorder(prob, o)).verdict.valid for o in orders):
+            budget -= sum(p.volume for p in by_stop[s])
+        else:
+            put(s, HIGH)
+    out = _reorder(prob, orders[seed % k])
+    out.seed = seed
+    return out
 
 
 def generate_real(seed: int, cfg: GenConfig = GenConfig(kind="real")) -> Problem:
@@ -301,7 +432,7 @@ def generate_real(seed: int, cfg: GenConfig = GenConfig(kind="real")) -> Problem
     stops = [Stop(id=str(s + 1), sequence=s + 1) for s in range(len(chosen))]
     return Problem(veh, pkgs, stops, seed=int(seed),
                    source={"dataset": "bed-bpp", "split": cfg.split, "orders": [o.id for o in chosen]},
-                   physics_v2=cfg.v3)
+                   physics_v2=cfg.v3, review3=cfg.review3)
 
 
 def dataset(seeds: Sequence[int], cfg: GenConfig = GenConfig()) -> List[Problem]:

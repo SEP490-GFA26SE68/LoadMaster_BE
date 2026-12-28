@@ -1,4 +1,4 @@
-# Chép từ LoadMaster_AI/lmai/validate.py (E:/SEP490/LoadMaster_AI). Riêng `unload_check` đã sửa TẠI ĐÂY ngày 04/12/2026 (tăng tốc, cùng kết luận — PR #172) và chưa chép ngược về dự án gốc: chép lại file này từ LoadMaster_AI thì phải mang phần sửa đó theo.
+# Chép từ LoadMaster_AI/lmai/validate.py (E:/SEP490/LoadMaster_AI) để OptimizeService chạy suy luận Lumo — không sửa nội dung, sửa ở dự án gốc rồi chép lại.
 """Chấm một phương án hoàn chỉnh theo đúng luật của OptimizeService (đối chiếu `develop b0f79a4`, 25/11/2026).
 
 - Kiểm đầu vào: xe thiếu / sai cửa hoặc 6 thông số trục → mọi phương án bị chặn (như `LoadBalanceSearch.input_violations`
@@ -17,7 +17,12 @@ from __future__ import annotations
 
 from .deadline import check, current, scan
 
-from app.service.optimize.support_layers import support_layer_counts, package_contacts
+# Tính tầng đỡ: ở bản chép trong OptimizeService (gói `app.ml.lmai`) dùng đúng module của service; ở bản gốc
+# LoadMaster_AI (gói `lmai`, chạy không có backend) dùng bản sao `lmai/support_layers.py` — giữ trùng nội dung.
+if __package__.startswith("app."):
+    from app.service.optimize.support_layers import support_layer_counts, package_contacts
+else:
+    from .support_layers import support_layer_counts, package_contacts
 
 import sys
 from dataclasses import dataclass, field
@@ -44,12 +49,13 @@ class Verdict:
     input_violations: List[str] = field(default_factory=list)  # thiếu / sai cấu hình xe hay dữ liệu kiện
     unload_code: Optional[str] = None  # mã lý do khi unload_ok = False (như violation_code của backend)
     must_load_missing: List[str] = field(default_factory=list)  # H13 (luật mới): kiện must_load chưa xếp
+    balance_hard: bool = True   # False dưới Review 3: cog_ok / axle_ok chỉ là số tham khảo, không phải lý do hỏng
 
     def reasons(self) -> List[str]:
         r = list(self.input_violations) + list(self.placement_violations[:5])
-        if not self.cog_ok:
+        if self.balance_hard and not self.cog_ok:
             r.append("CENTER_OF_GRAVITY_OUT_OF_RANGE")
-        if not self.axle_ok:
+        if self.balance_hard and not self.axle_ok:
             r.append("AXLE_LOAD_EXCEEDED")
         if not self.unload_ok:
             r.append(self.unload_code or "MULTI_DROP_LIFO_VIOLATION")
@@ -133,6 +139,8 @@ def input_violations(problem: Problem) -> List[str]:
         return ["DOOR_CONFIG_MISSING"]
     if not (_finite_pos(v.door_w) and _finite_pos(v.door_h)):
         return ["DOOR_CONFIG_INVALID"]
+    if problem.review3:   # Review 3: tải trục chỉ là số tham khảo → xe không khai (hay khai sai) trục vẫn xếp được
+        return _package_input_violations(problem)
     for f in _AXLE_FIELDS:
         x = getattr(v, f)
         if x is None:
@@ -145,6 +153,10 @@ def input_violations(problem: Problem) -> List[str]:
     if (v.rear_axle_x - v.front_axle_x <= 0 or v.front_axle_limit_kg <= 0 or v.rear_axle_limit_kg <= 0
             or v.empty_front_axle_load_kg < 0 or v.empty_rear_axle_load_kg < 0):
         return ["AXLE_CONFIG_INVALID"]
+    return _package_input_violations(problem)
+
+
+def _package_input_violations(problem: Problem) -> List[str]:
     for p in problem.packages:
         if not all(_finite_pos(x) for x in (p.l, p.w, p.h, p.weight)):
             return ["INVALID_PACKAGE_DATA"]
@@ -156,12 +168,13 @@ def final_checks(problem: Problem, pls: List[Placement], deadline=None) -> Verdi
     check(deadline)
     v = problem.vehicle
     pk = {p.id: p for p in problem.packages}
-    ver = Verdict(valid=True)
+    ver = Verdict(valid=True, balance_hard=not problem.review3)
     if not pls:
         return ver
     # Backend chặn ngay ở kiểm đầu vào, không xếp gì → phương án nào cũng không hợp lệ. Các mục dưới vẫn tính để chẩn đoán.
     ver.input_violations = input_violations(problem)
-    ver.placement_violations = _package_stacking(pls, pk, list(v.obstacles or []), deadline=deadline)
+    ver.placement_violations = _package_stacking(pls, pk, list(v.obstacles or []), deadline=deadline,
+                                                 layers=not problem.review3)
     check(deadline)
     tw = sum(pk[p.package_id].weight for p in pls)
     mx = sum(pk[p.package_id].weight * (p.x + p.packed_l / 2) for p in pls)
@@ -172,7 +185,7 @@ def final_checks(problem: Problem, pls: List[Placement], deadline=None) -> Verdi
         ver.cog_ok = ver.cog_y <= v.cog_limit_y + EPS
     else:
         ver.cog_ok = ver.cog_x <= v.max_cog_offset_ratio + EPS and ver.cog_y <= v.max_cog_offset_ratio + EPS
-    if v.has_axles:
+    if v.axles_usable:
         wb = v.rear_axle_x - v.front_axle_x
         rear = (mx - tw * v.front_axle_x) / wb
         front = tw - rear
@@ -182,10 +195,12 @@ def final_checks(problem: Problem, pls: List[Placement], deadline=None) -> Verdi
                        and ver.front_axle >= -EPS and ver.rear_axle >= -EPS)
     ver.unload_code = unload_check(problem, pls, deadline=deadline)
     ver.unload_ok = ver.unload_code is None
-    if problem.physics_v2:   # H13
+    if problem.v2_rules:   # H13 (Review 3 bỏ kiện bắt buộc)
         placed = {p.package_id for p in pls}
         ver.must_load_missing = [p.id for p in problem.packages if p.must_load and p.id not in placed]
-    ver.valid = (not ver.input_violations and not ver.placement_violations and ver.cog_ok and ver.axle_ok and ver.unload_ok
+    # Review 3: trọng tâm và tải trục vẫn tính, vẫn trả ra, nhưng không còn là điều kiện hợp lệ
+    balance_ok = (ver.cog_ok and ver.axle_ok) if ver.balance_hard else True
+    ver.valid = (not ver.input_violations and not ver.placement_violations and balance_ok and ver.unload_ok
                  and not ver.must_load_missing)
     check(deadline)
     return ver
@@ -195,8 +210,11 @@ def unload_feasible(problem: Problem, pls: List[Placement]) -> bool:
     return unload_check(problem, pls) is None
 
 
-def unload_check(problem: Problem, pls: List[Placement], deadline=None) -> Optional[str]:
+def unload_check(problem: Problem, pls: List[Placement], deadline=None, order: Optional[List[int]] = None) -> Optional[str]:
     """HC-09 cả phương án, cùng thuật toán `UnloadFeasibilityValidator` của backend (`b0f79a4`). None = dỡ được.
+
+    `order` (Review 3 giai đoạn 3, chỉ ĐỌC RA, không đổi kết luận): danh sách rỗng → khi dỡ được, được điền chỉ số kiện
+    (trong `pls`) theo đúng trình tự dỡ mà phép tìm này tìm ra.
 
     - Dỡ theo thứ tự điểm giao (stop nhỏ trước); trong một điểm giao thử kiện gần cửa trước: tham lam không quay lui
       trước, bế tắc thì DFS + ghi nhớ trạng thái không thể, tối đa MAX_SEARCH_STATES trạng thái.
@@ -223,7 +241,7 @@ def unload_check(problem: Problem, pls: List[Placement], deadline=None) -> Optio
     door_y_min = (inner_w - door_w) / 2.0
     door_y_max = door_y_min + door_w
     pk = {p.id: p for p in problem.packages}
-    v2 = problem.physics_v2
+    v2 = problem.v2_rules
     n = len(pls)
     stops: List[int] = []
     for p in pls:
@@ -409,6 +427,7 @@ def unload_check(problem: Problem, pls: List[Placement], deadline=None) -> Optio
         cũng trả dỡ được sau đúng n trạng thái). Bế tắc → False, chạy DFS như cũ."""
         check(deadline)
         remaining = frozenset(range(n))
+        seq: List[int] = []
         while remaining:
             check(deadline)
             mask = mask_of(remaining)
@@ -416,9 +435,12 @@ def unload_check(problem: Problem, pls: List[Placement], deadline=None) -> Optio
                 check(deadline)
                 if can_extract(i, mask) and stable_after_removal(i, remaining):
                     remaining = remaining - {i}
+                    seq.append(i)
                     break
             else:
                 return False
+        if order is not None:
+            order[:] = seq
         return True
 
     if n <= MAX_SEARCH_STATES and greedy():
@@ -447,13 +469,17 @@ def unload_check(problem: Problem, pls: List[Placement], deadline=None) -> Optio
             if not stable_after_removal(i, remaining):
                 continue
             if search(remaining - {i}):
+                path.append(i)
                 return True
             if limit_hit[0]:
                 return False
         impossible.add(remaining)
         return False
 
+    path: List[int] = []   # trình tự dỡ, ghi ngược (từ kiện dỡ cuối)
     if search(frozenset(range(n))):
+        if order is not None:
+            order[:] = path[::-1]
         return None
     return "UNLOAD_SEARCH_LIMIT_REACHED" if limit_hit[0] else lifo_code
 
@@ -489,18 +515,18 @@ def placement_violations(problem: Problem, pls: List[Placement]) -> List[str]:
         code = obstacle_violation(p, obstacles)
         if code:
             out.append(tag + code)
-        if not supported(p, placed, pkg.support_ratio(problem.physics_v2), obstacles):
+        if not supported(p, placed, pkg.support_ratio(problem.v2_rules), obstacles):
             out.append(tag + "INSUFFICIENT_SUPPORT_OR_STABILITY")
         # HC-09 từng cặp: backend đã bỏ khỏi check_all (chỉ còn bước dỡ cả phương án, xem unload_check)
         placed.append(p)
     # HC-07 + HC-08 (luật mới: H7 + H10): tải chỉ tăng khi thêm kiện, nên kiểm một lần trên phương án cuối là đủ
     obstacles = list(v.obstacles or [])
-    out.extend("PLAN:" + c for c in _package_stacking(placed, pk, obstacles))
-    if problem.physics_v2:
+    out.extend("PLAN:" + c for c in _package_stacking(placed, pk, obstacles, layers=not problem.review3))
+    if problem.v2_rules:
         q = v.floor_load_capacity_kg_m2
         out.extend("PLAN:" + c for c in _pressure_and_floor(placed, pk, None if q is None else float(q), obstacles))
     else:
-        out.extend("PLAN:" + c for c in _stack_and_fragile(placed, pk, obstacles))
+        out.extend("PLAN:" + c for c in _stack_and_fragile(placed, pk, obstacles, problem.review3))
     return out
 
 
@@ -531,7 +557,8 @@ def _transfer(placed: List[Placement], pk: Dict, obstacles: Sequence = (), deadl
     return recv, area, None
 
 
-def _package_stacking(placed: List[Placement], pk: Dict, obstacles: Sequence = (), deadline=None) -> List[str]:
+def _package_stacking(placed: List[Placement], pk: Dict, obstacles: Sequence = (), deadline=None,
+                      layers: bool = True) -> List[str]:
     recv, area, err = _transfer(placed, pk, obstacles, deadline=deadline)
     if err:
         return [err]
@@ -541,7 +568,7 @@ def _package_stacking(placed: List[Placement], pk: Dict, obstacles: Sequence = (
             return ["PACKAGE_NOT_STACKABLE"]
         if pkg.max_top_load_kg is not None and recv[i] > pkg.max_top_load_kg + EPS:
             return ["PACKAGE_TOP_LOAD_EXCEEDED"]
-    if any(pkg.max_layers is not None for pkg in pk.values()):
+    if layers and any(pkg.max_layers is not None for pkg in pk.values()):   # Review 3 bỏ luật số tầng
         boxes = [(p.x, p.y, p.z, p.packed_l, p.packed_w, p.packed_h) for p in placed]
         graph = [[(j, a) for j, a in package_contacts(box, boxes, EPS) if j != i]
                  for i, box in enumerate(boxes)]
@@ -573,7 +600,9 @@ def _pressure_and_floor(placed: List[Placement], pk: Dict, q: Optional[float], o
     return []
 
 
-def _stack_and_fragile(placed: List[Placement], pk: Dict, obstacles: Sequence = ()) -> List[str]:
+def _stack_and_fragile(placed: List[Placement], pk: Dict, obstacles: Sequence = (), review3: bool = False) -> List[str]:
+    """Luật kg: không truyền tải xuống kiện dễ vỡ, tải nhận được không quá tải khai. Review 3: `r3_fragile`,
+    `r3_stack_limit` (không khai = không giới hạn); đường cũ: không khai = 0."""
     n = len(placed)
     sups: List[List[tuple]] = []
     for i, p in enumerate(placed):
@@ -588,7 +617,8 @@ def _stack_and_fragile(placed: List[Placement], pk: Dict, obstacles: Sequence = 
             if j in seen:
                 continue
             seen.add(j)
-            if pk[placed[j].package_id].fragile:
+            under = pk[placed[j].package_id]
+            if under.r3_fragile if review3 else under.fragile:
                 errs.append("FRAGILITY_VIOLATION")
                 st = []
                 break
@@ -608,8 +638,8 @@ def _stack_and_fragile(placed: List[Placement], pk: Dict, obstacles: Sequence = 
         for j, a in sups[i]:
             recv[j] += load * a / tot
     for i in range(n):
-        lim = pk[placed[i].package_id].max_stack_weight_kg
-        lim = 0.0 if lim is None else float(lim)
+        pkg = pk[placed[i].package_id]
+        lim = pkg.r3_stack_limit if review3 else float(pkg.max_stack_weight_kg or 0.0)
         if recv[i] > lim + EPS:
             errs.append("STACKING_WEIGHT_EXCEEDED")
             break

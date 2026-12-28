@@ -4,7 +4,8 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import fu.se184491.loadmaster_be.constant.account.UserRole;
 import fu.se184491.loadmaster_be.dto.response.optimization.LoadPlanDetailResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.PlacementDetailResponse;
-import fu.se184491.loadmaster_be.dto.response.optimization.StopZoneResponse;
+import fu.se184491.loadmaster_be.dto.response.optimization.PlanMetricsResponse;
+import fu.se184491.loadmaster_be.dto.response.optimization.PlanUnfitResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.UnplacedPackageResponse;
 import fu.se184491.loadmaster_be.dto.response.trip.TripDetailResponse;
 import fu.se184491.loadmaster_be.dto.response.trip.TripVehicleConfigResponse;
@@ -38,10 +39,11 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * Phương án xếp hàng 3D (kỹ năng C): số của một phương án, dữ kiện của một kiện, lọc kiện, so ba phương án của lần chạy
- * mới nhất. Đọc qua {@link LoadPlanQueryService} (lọc theo công ty của phiên: phương án công ty khác là
+ * Phương án xếp hàng 3D (kỹ năng C): số của một phương án, dữ kiện của một kiện, lọc kiện, so các phương án của lần chạy
+ * mới nhất (một lần chạy ra 1 đến 3 phương án). Đọc qua {@link LoadPlanQueryService} (lọc theo công ty của phiên: phương án công ty khác là
  * {@code LOAD_PLAN_NOT_FOUND}). Mọi dữ kiện vị trí do {@link PackageFactsCalculator} tính; mô hình không tự suy. Số theo
- * xe hiện tại của chuyến (giới hạn trục, khoảng cách tới cửa) bị bỏ khi phương án lỗi thời, vì xe có thể đã đổi.
+ * xe hiện tại của chuyến (giới hạn trục, khoảng cách tới cửa) bị bỏ khi phương án lỗi thời, vì xe có thể đã đổi. Phương án của bản tối ưu cũ và bản đã chỉnh tay không có
+ * bảng chỉ số: các trường đó vắng, không thay bằng 0.
  */
 @Component
 @RequiredArgsConstructor
@@ -49,8 +51,8 @@ public class LoadPlanTools implements AssistantTool {
 
     /** Mã lỗi riêng của công cụ (không thuộc {@link ErrorCode}): kiện không có trong phương án. */
     public static final String PACKAGE_NOT_IN_PLAN = "PACKAGE_NOT_IN_PLAN";
-    /** Phương án không dựng lại được vùng điểm giao nên không biết kiện nào nằm ngoài vùng. */
-    public static final String ZONES_NOT_AVAILABLE = "ZONES_NOT_AVAILABLE";
+    /** Phương án không có bảng chỉ số (phương án cũ, bản đã chỉnh tay) nên không biết kiện nào cần chằng. */
+    public static final String METRICS_NOT_AVAILABLE = "METRICS_NOT_AVAILABLE";
     /** Mã mẫu của mỗi lý do chưa xếp trong {@code get_load_plan}; đủ danh sách thì gọi {@code find_packages}. */
     static final int REASON_SAMPLES = 5;
 
@@ -59,16 +61,25 @@ public class LoadPlanTools implements AssistantTool {
     private final TripLookupHelper lookup;
     private final LoadPlanQueryService loadPlans;
 
-    public enum PackageFilter { HEAVIEST, OUT_OF_ZONE, BY_STOP, UNPLACED, PINNED }
+    public enum PackageFilter { HEAVIEST, NEEDS_RESTRAINT, BY_STOP, UNPLACED, PINNED }
 
     /** Số của một phương án. Trường vắng là không có số (không phải 0). Phần trăm là 0…100. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record PlanSummary(Long loadPlanId, String tripCode, String label, String objective, String planName,
+    public record PlanSummary(Long loadPlanId, String tripCode, String label, String planType, String planName,
                               boolean approved, String approvedBy, boolean manuallyEdited, boolean stale,
-                              Double volumePercent, Double weightPercent, Double frontAxleLoadKg,
+                              Boolean complete, Double volumePercent, Double weightPercent, Double usedLengthCm,
+                              Double stopOverlapCm, Double minSupportPercent, Integer needsRestraintCount,
+                              Integer mayTipCount, Integer maySlideCount, Double frontAxleLoadKg,
                               Double rearAxleLoadKg, Double frontAxleLimitKg, Double rearAxleLimitKg,
-                              Integer rehandlingCount, int placedCount, int unplacedCount, int pinnedCount,
-                              List<ReasonGroup> unplacedByReason) {
+                              int placedCount, int unplacedCount, int pinnedCount,
+                              List<ReasonGroup> unplacedByReason, String unfitKind, List<String> unfitReasons,
+                              List<StopCargo> stops) {
+    }
+
+    /** Hàng của một điểm giao trên thùng: chiếm đoạn nào (cách vách trước) và kiện xa cửa sau nhất cách cửa bao nhiêu. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record StopCargo(Integer stopSequence, String stopName, Integer packageCount, Double startXCm,
+                            Double endXCm, Double farthestFromDoorCm) {
     }
 
     /** Kiện chưa xếp cùng một lý do; {@code reason} là mã thô dịch vụ tối ưu ghi, có thể ngoài enum của Java. */
@@ -79,7 +90,7 @@ public class LoadPlanTools implements AssistantTool {
     /** Dữ kiện tính được của một kiện. Kiện chưa xếp chỉ có {@code reason} và số đo của kiện. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record PackageFacts(String packageCode, boolean placed, String reason, Integer stopSequence,
-                               String stopName, Integer totalStops, Integer zoneOfStopSequence, Boolean outOfZone,
+                               String stopName, Integer totalStops, Boolean needsRestraint,
                                Double fromFrontWallCm, Double distanceToDoorCm, Boolean onFloor, List<String> restsOn,
                                List<String> restingOnIt, Double weightKg, Double lengthCm, Double widthCm,
                                Double heightCm, Integer loadingStep, Integer totalSteps, Integer unloadRank,
@@ -89,11 +100,11 @@ public class LoadPlanTools implements AssistantTool {
     /** Một dòng của {@code find_packages}. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record PackageRow(String packageCode, Double weightKg, Integer stopSequence, String stopName,
-                             Integer loadingStep, Boolean outOfZone, Boolean pinned, String reason, Double lengthCm,
+                             Integer loadingStep, Boolean needsRestraint, Boolean pinned, String reason, Double lengthCm,
                              Double widthCm, Double heightCm) {
     }
 
-    /** Ba phương án (cộng bản duyệt, bản chỉnh tay) của lần chạy tối ưu mới nhất của chuyến. */
+    /** Các phương án (1 đến 3, cộng bản duyệt, bản chỉnh tay) của lần chạy tối ưu mới nhất của chuyến. */
     public record PlanComparison(String tripCode, int runCount, List<PlanSummary> plans) {
     }
 
@@ -103,11 +114,17 @@ public class LoadPlanTools implements AssistantTool {
     }
 
     @Tool(name = "get_load_plan", description = """
-            Số của một phương án xếp hàng 3D theo mã phương án (loadPlanId, số): nhãn A/B/C, mục tiêu (MAX_VOLUME \
-            tối đa thể tích, AXLE_BALANCE cân bằng tải trục, MIN_REHANDLING ít dỡ-xếp lại), % thể tích và % tải \
-            trọng, tải trục trước/sau và giới hạn của xe (chỉ khi xe khai), số lần dỡ-xếp lại, số kiện đã xếp / chưa \
-            xếp / đã ghim, kiện chưa xếp gom theo lý do (mã thô). Trường vắng là hệ thống không có số đó; phương án \
-            lỗi thời thì không có số theo xe hiện tại.""")
+            Số của một phương án xếp hàng 3D theo mã phương án (loadPlanId, số): nhãn A/B/C, loại (planType: \
+            GON_NHAT Gọn nhất, GOM_DIEM_GIAO Gom theo điểm giao, VUNG_NHAT Vững nhất), đã xếp đủ kiện chưa \
+            (complete; false thì chưa duyệt được), % thể tích và % tải trọng, chiều dài thùng đã dùng (usedLengthCm), \
+            đoạn thùng mà hàng của các điểm giao lẫn vào nhau (stopOverlapCm, 0 là tách hẳn), tỷ lệ đáy được đỡ thấp \
+            nhất (minSupportPercent), số kiện cần chằng (needsRestraintCount), trong đó dễ đổ (mayTipCount) và dễ trượt \
+            (maySlideCount) khi phanh hay vào cua — cảnh báo theo hệ số ma sát giả định, không phải lỗi —, tải trục \
+            trước/sau và giới hạn của xe (chỉ khi xe khai; chỉ tham khảo, không chặn duyệt), số kiện đã xếp / chưa \
+            xếp / đã ghim, kiện chưa xếp gom theo lý do (mã thô), vì sao không chứa hết (unfitKind: CANNOT_FIT không \
+            cách nào chứa hết, NOT_FOUND_IN_TIME chưa tìm ra trong thời gian cho phép), hàng của từng điểm giao nằm ở \
+            đoạn nào của thùng (stops). Trường vắng là hệ thống không có số đó; phương án lỗi thời thì không có số theo \
+            xe hiện tại; phương án cũ và bản đã chỉnh tay không có bảng chỉ số.""")
     public PlanSummary getLoadPlan(@ToolParam(description = "Mã phương án (số), ví dụ mã phương án đang xem")
                                    Long loadPlanId) {
         LoadPlanDetailResponse plan = plan(loadPlanId);
@@ -116,8 +133,8 @@ public class LoadPlanTools implements AssistantTool {
     }
 
     @Tool(name = "get_package_facts", description = """
-            Dữ kiện tính bằng code của một kiện trong một phương án: điểm giao thứ mấy / tổng số điểm, vùng điểm giao \
-            chứa kiện và có nằm ngoài vùng của điểm mình không, cách vách trước và cách cửa sau bao nhiêu cm, nằm \
+            Dữ kiện tính bằng code của một kiện trong một phương án: điểm giao thứ mấy / tổng số điểm, có cần chằng \
+            vì dễ đổ hay dễ trượt không (needsRestraint), cách vách trước và cách cửa sau bao nhiêu cm, nằm \
             trên sàn hay tựa lên kiện nào, kiện nào tựa lên nó, khối lượng, kích thước khi xếp, bước xếp (loadingStep, \
             dùng cho set_step), thứ tự dỡ, đã ghim chưa. Kiện chưa xếp: lý do (mã thô). Lỗi PACKAGE_NOT_IN_PLAN: \
             kiện không có trong phương án này.""")
@@ -141,12 +158,13 @@ public class LoadPlanTools implements AssistantTool {
 
     @Tool(name = "find_packages", description = """
             Lọc kiện của một phương án, tối đa 20 dòng kèm tổng số (total): HEAVIEST kiện đã xếp nặng nhất trước; \
-            OUT_OF_ZONE kiện nằm ngoài vùng điểm giao của mình (lỗi ZONES_NOT_AVAILABLE: phương án không có vùng); \
+            NEEDS_RESTRAINT kiện cần chằng vì dễ đổ hay dễ trượt khi phanh, vào cua (lỗi METRICS_NOT_AVAILABLE: phương \
+            án không có bảng chỉ số); \
             BY_STOP kiện của một điểm giao theo thứ tự dỡ (cần stopSequence); UNPLACED kiện chưa xếp kèm lý do; \
             PINNED kiện đã ghim.""")
     public Object findPackages(
             @ToolParam(description = "Mã phương án (số)") Long loadPlanId,
-            @ToolParam(description = "HEAVIEST, OUT_OF_ZONE, BY_STOP, UNPLACED hoặc PINNED") PackageFilter filter,
+            @ToolParam(description = "HEAVIEST, NEEDS_RESTRAINT, BY_STOP, UNPLACED hoặc PINNED") PackageFilter filter,
             @ToolParam(required = false, description = "Thứ tự điểm giao (1 là điểm đầu), chỉ dùng với BY_STOP")
             Integer stopSequence) {
         if (filter == null) {
@@ -159,13 +177,9 @@ public class LoadPlanTools implements AssistantTool {
                     .sorted(Comparator.comparing(PlacementDetailResponse::getWeightKg,
                             Comparator.nullsLast(Comparator.reverseOrder())))
                     .map(placement -> rowOf(placement, null)).toList();
-            case OUT_OF_ZONE -> {
-                if (placed.stream().allMatch(placement -> PackageFactsCalculator.outOfZone(placement) == null)) {
-                    yield null;
-                }
-                yield placed.stream().filter(placement -> Boolean.TRUE.equals(PackageFactsCalculator.outOfZone(placement)))
-                        .map(placement -> rowOf(placement, true)).toList();
-            }
+            case NEEDS_RESTRAINT -> restraintOf(plan) == null ? null : placed.stream()
+                    .filter(placement -> Boolean.TRUE.equals(needsRestraint(plan, placement)))
+                    .map(placement -> rowOf(placement, true)).toList();
             case BY_STOP -> {
                 if (stopSequence == null) {
                     throw new AppException(ErrorCode.INVALID_INPUT);
@@ -178,13 +192,13 @@ public class LoadPlanTools implements AssistantTool {
             case PINNED -> placed.stream().filter(placement -> Boolean.TRUE.equals(placement.getPinned()))
                     .map(placement -> rowOf(placement, null)).toList();
         };
-        return rows == null ? ToolResults.error(ZONES_NOT_AVAILABLE) : ToolResults.page(rows, ToolResults.MAX_ROWS);
+        return rows == null ? ToolResults.error(METRICS_NOT_AVAILABLE) : ToolResults.page(rows, ToolResults.MAX_ROWS);
     }
 
     @Tool(name = "compare_plans", description = """
-            So các phương án của lần chạy tối ưu mới nhất của một chuyến (thường là A, B, C; có thể thêm bản duyệt \
-            hay bản chỉnh tay cùng lần chạy): mỗi phương án kèm loadPlanId và các số như get_load_plan (không có \
-            kiện mẫu). runCount là số lần chạy của chuyến.""")
+            So các phương án của lần chạy tối ưu mới nhất của một chuyến (1 đến 3 phương án, nhãn A, B, C theo thứ \
+            tự — trùng cách xếp thì không lặp lại nên có thể không có B hay C; có thể thêm bản duyệt hay bản chỉnh tay \
+            cùng lần chạy): mỗi phương án kèm loadPlanId và các số như get_load_plan (không có kiện mẫu, không có stops). runCount là số lần chạy của chuyến.""")
     public PlanComparison comparePlans(@ToolParam(description = "Mã chuyến, ví dụ TRIP-2026-0914") String tripCode) {
         if (!StringUtils.hasText(tripCode)) {
             throw new AppException(ErrorCode.TRIP_NOT_FOUND);
@@ -237,14 +251,54 @@ public class LoadPlanTools implements AssistantTool {
         List<PlacementDetailResponse> placed = placements(plan);
         List<UnplacedPackageResponse> unplaced = unplaced(plan);
         int pinned = (int) placed.stream().filter(placement -> Boolean.TRUE.equals(placement.getPinned())).count();
-        return new PlanSummary(plan.getId(), tripCode, plan.getCandidateLabel(), plan.getObjective(),
+        PlanMetricsResponse metrics = plan.getPlanMetrics();
+        PlanMetricsResponse.Restraint restraint = restraintOf(plan);
+        PlanUnfitResponse unfit = plan.getUnfit();
+        return new PlanSummary(plan.getId(), tripCode, plan.getCandidateLabel(), plan.getPlanType(),
                 plan.getPlanName(), Boolean.TRUE.equals(plan.getApproved()), plan.getApprovedByName(),
-                Boolean.TRUE.equals(plan.getManuallyEdited()), stale, percent(plan.getVolumeUtilization()),
-                percent(plan.getWeightUtilization()), tenth(plan.getFrontAxleLoad()), tenth(plan.getRearAxleLoad()),
+                Boolean.TRUE.equals(plan.getManuallyEdited()), stale, plan.getComplete(),
+                percent(plan.getVolumeUtilization()), percent(plan.getWeightUtilization()),
+                metrics == null ? null : tenth(metrics.usedLengthCm()),
+                metrics == null ? null : tenth(metrics.stopOverlapCm()),
+                metrics == null ? null : percent(metrics.minSupportRatio()),
+                restraint == null ? null : restraint.looseCount(), restraint == null ? null : restraint.tipCount(),
+                restraint == null ? null : restraint.slideCount(),
+                tenth(plan.getFrontAxleLoad()), tenth(plan.getRearAxleLoad()),
                 current.map(TripVehicleConfigResponse::frontAxleLimitKg).map(LoadPlanTools::tenth).orElse(null),
                 current.map(TripVehicleConfigResponse::rearAxleLimitKg).map(LoadPlanTools::tenth).orElse(null),
-                plan.getRehandlingCount(), placed.size(), unplaced.size(), pinned,
-                reasonGroups(unplaced, withSamples ? REASON_SAMPLES : 0));
+                placed.size(), unplaced.size(), pinned, reasonGroups(unplaced, withSamples ? REASON_SAMPLES : 0),
+                unfit == null ? null : unfit.kind(), unfitReasons(unfit), withSamples ? stopsOf(metrics) : null);
+    }
+
+    /** Mã lý do không chứa hết kiện, không kèm mã số nội bộ của kiện; không có lý do nào thì {@code null}. */
+    private static List<String> unfitReasons(PlanUnfitResponse unfit) {
+        if (unfit == null || unfit.reasons() == null || unfit.reasons().isEmpty()) {
+            return null;
+        }
+        return unfit.reasons().stream().map(PlanUnfitResponse.Reason::code).filter(Objects::nonNull).distinct().toList();
+    }
+
+    private static List<StopCargo> stopsOf(PlanMetricsResponse metrics) {
+        if (metrics == null || metrics.stops() == null) {
+            return null;
+        }
+        return metrics.stops().stream().map(stop -> new StopCargo(stop.stopSequence(), stop.stopName(),
+                stop.packageCount(), tenth(stop.startXCm()), tenth(stop.endXCm()), tenth(stop.farthestFromDoorCm())))
+                .toList();
+    }
+
+    private static PlanMetricsResponse.Restraint restraintOf(LoadPlanDetailResponse plan) {
+        return plan.getPlanMetrics() == null ? null : plan.getPlanMetrics().restraint();
+    }
+
+    /** Kiện dễ đổ hay dễ trượt; {@code null} khi phương án không có phần kiểm này hay kiện không có mã. */
+    private static Boolean needsRestraint(LoadPlanDetailResponse plan, PlacementDetailResponse placement) {
+        PlanMetricsResponse.Restraint restraint = restraintOf(plan);
+        if (restraint == null || placement.getPackageId() == null) {
+            return null;
+        }
+        return restraint.packages() != null && restraint.packages().stream()
+                .anyMatch(item -> placement.getPackageId().equals(item.packageId()));
     }
 
     private static List<ReasonGroup> reasonGroups(List<UnplacedPackageResponse> unplaced, int samples) {
@@ -270,8 +324,8 @@ public class LoadPlanTools implements AssistantTool {
                 .max(Comparator.naturalOrder()).orElse(null);
         Integer totalStops = trip == null || trip.stops() == null ? null : trip.stops().size();
         return new PackageFacts(codeOf(target.getPackageCode(), target.getTrackingBarcode()), true, null,
-                target.getStopSequence(), target.getStopName(), totalStops, zoneStopSequence(plan, target),
-                PackageFactsCalculator.outOfZone(target), tenth(target.getPosX()),
+                target.getStopSequence(), target.getStopName(), totalStops, needsRestraint(plan, target),
+                tenth(target.getPosX()),
                 PackageFactsCalculator.distanceToDoorCm(target, innerLength),
                 PackageFactsCalculator.onFloor(target, all), PackageFactsCalculator.restsOn(target, all),
                 PackageFactsCalculator.restingOnIt(target, all), tenth(target.getWeightKg()),
@@ -282,24 +336,15 @@ public class LoadPlanTools implements AssistantTool {
 
     private static PackageFacts factsOf(UnplacedPackageResponse item) {
         return new PackageFacts(codeOf(item.getPackageCode(), item.getTrackingBarcode()), false,
-                Objects.requireNonNullElse(item.getReason(), "UNKNOWN"), null, null, null, null, null, null, null,
+                Objects.requireNonNullElse(item.getReason(), "UNKNOWN"), null, null, null, null, null, null,
                 null, null, null, tenth(item.getWeightKg()), tenth(item.getLengthCm()), tenth(item.getWidthCm()),
                 tenth(item.getHeightCm()), null, null, null, null, null);
     }
 
-    /** Thứ tự điểm giao của vùng chứa kiện; {@code null} khi phương án không có vùng. */
-    private static Integer zoneStopSequence(LoadPlanDetailResponse plan, PlacementDetailResponse target) {
-        if (target.getStopZoneId() == null || plan.getStopZones() == null) {
-            return null;
-        }
-        return plan.getStopZones().stream().filter(zone -> target.getStopZoneId().equals(zone.getId()))
-                .map(StopZoneResponse::getStopSequence).filter(Objects::nonNull).findFirst().orElse(null);
-    }
-
-    private static PackageRow rowOf(PlacementDetailResponse placement, Boolean outOfZone) {
+    private static PackageRow rowOf(PlacementDetailResponse placement, Boolean needsRestraint) {
         return new PackageRow(codeOf(placement.getPackageCode(), placement.getTrackingBarcode()),
                 tenth(placement.getWeightKg()), placement.getStopSequence(), placement.getStopName(),
-                placement.getStepSequence(), outOfZone, Boolean.TRUE.equals(placement.getPinned()) ? true : null,
+                placement.getStepSequence(), needsRestraint, Boolean.TRUE.equals(placement.getPinned()) ? true : null,
                 null, null, null, null);
     }
 
@@ -342,7 +387,15 @@ public class LoadPlanTools implements AssistantTool {
         return ratio == null ? null : Math.round(ratio.doubleValue() * 1000) / 10.0;
     }
 
+    private static Double percent(Double ratio) {
+        return ratio == null ? null : Math.round(ratio * 1000) / 10.0;
+    }
+
     private static Double tenth(BigDecimal value) {
-        return value == null ? null : Math.round(value.doubleValue() * 10) / 10.0;
+        return value == null ? null : tenth(value.doubleValue());
+    }
+
+    private static Double tenth(Double value) {
+        return value == null ? null : Math.round(value * 10) / 10.0;
     }
 }

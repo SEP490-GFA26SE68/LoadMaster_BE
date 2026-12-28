@@ -75,8 +75,8 @@ class AssistantPublicControllerTest extends AssistantWebTestBase {
     }
 
     @Test
-    void twentyFirstCallFromOneIpIsRateLimited() throws Exception {
-        for (int call = 1; call <= 20; call++) {
+    void sixtyFirstCallFromOneIpIsRateLimited() throws Exception {
+        for (int call = 1; call <= 60; call++) {
             mockMvc.perform(post(URL).with(from("203.0.113.21"))
                             .contentType(MediaType.APPLICATION_JSON).content(question(GUEST_KEY)))
                     .andExpect(status().isOk());

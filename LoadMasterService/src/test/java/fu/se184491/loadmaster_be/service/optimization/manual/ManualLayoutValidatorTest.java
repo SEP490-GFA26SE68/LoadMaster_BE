@@ -123,6 +123,43 @@ class ManualLayoutValidatorTest {
     }
 
     @Test
+    void review3AxleOverloadNoLongerBlocksButLoadsAreStillComputed() {
+        AxleConfig axles = new AxleConfig(0.0, 400.0, 3000.0, 2000.0, 1000.0, 1500.0);
+        Box front = new Box(1L, 0, 0, 0, 100, 100, 100, 1000);
+        Box rear = new Box(1L, 450, 0, 0, 100, 100, 100, 1000);
+
+        assertThat(ManualLayoutValidator.firstViolation(TRUCK, List.of(front), List.of(rear), Set.of(1L), axles, true))
+                .isEqualTo(ErrorCode.MANUAL_EDIT_AXLE_OVERLOAD);
+        assertThat(ManualLayoutValidator.firstViolation(TRUCK, List.of(front), List.of(rear), Set.of(1L), axles, false))
+                .isNull();
+        // Tải trục sau vẫn tính được và vẫn vượt giới hạn 2.000 kg: chỉ còn là số tham khảo.
+        assertThat(ManualLayoutValidator.axleLoads(List.of(rear), axles).rearKg()).isGreaterThan(2000);
+    }
+
+    @Test
+    void review3StillRejectsGeometricViolations() {
+        AxleConfig axles = new AxleConfig(0.0, 400.0, 3000.0, 2000.0, 1000.0, 1500.0);
+        List<Box> before = List.of(box(1, 0, 0, 0));
+
+        assertThat(ManualLayoutValidator.firstViolation(TRUCK, before, List.of(box(1, 500.5, 0, 0)), Set.of(1L),
+                axles, false)).isEqualTo(ErrorCode.MANUAL_EDIT_OUT_OF_BOUNDS);
+        assertThat(ManualLayoutValidator.firstViolation(TRUCK, before, List.of(box(1, 0, 0, 50)), Set.of(1L),
+                axles, false)).isEqualTo(ErrorCode.MANUAL_EDIT_UNSUPPORTED);
+    }
+
+    @Test
+    void vehicleWithoutAxlesIsNeverBlockedByAxleLoadInEitherMode() {
+        Box heavy = new Box(1L, 450, 0, 0, 100, 100, 100, 50000);
+        List<Box> before = List.of(new Box(1L, 0, 0, 0, 100, 100, 100, 50000));
+
+        assertThat(ManualLayoutValidator.firstViolation(TRUCK, before, List.of(heavy), Set.of(1L), NO_AXLES, true))
+                .isNull();
+        assertThat(ManualLayoutValidator.firstViolation(TRUCK, before, List.of(heavy), Set.of(1L), NO_AXLES, false))
+                .isNull();
+        assertThat(ManualLayoutValidator.axleLoads(List.of(heavy), NO_AXLES)).isNull();
+    }
+
+    @Test
     void orientationCodesMatchTheOptimizer() {
         double[] base = {120, 80, 60};
 

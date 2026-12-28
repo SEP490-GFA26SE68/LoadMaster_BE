@@ -122,10 +122,9 @@ class CardLabelsTest {
     @Test
     void whatTheUserSeesOnAPlanOrClaimCard() {
         assertThat(CardLabels.onCard(card("APPROVE_PLAN", "NO_UNDO", null, null, detail("OPTION", "C"),
-                detail("VOLUME_PERCENT", "78.5"), detail("PLACED", "12"), detail("UNPLACED", "1"),
-                detail("REHANDLING", "2"))))
-                .containsExactly("phương án C", "thể tích sử dụng 78.5%", "12 kiện đã xếp", "1 kiện chưa xếp",
-                        "2 lần dỡ-xếp lại", "cảnh báo: duyệt xong không hoàn tác được");
+                detail("VOLUME_PERCENT", "78.5"), detail("PLACED", "12"), detail("UNPLACED", "0"))))
+                .containsExactly("phương án C", "thể tích sử dụng 78.5%", "12 kiện đã xếp", "0 kiện chưa xếp",
+                        "cảnh báo: duyệt xong không hoàn tác được");
         assertThat(CardLabels.onCard(card("APPROVE_CLAIM", null, null, null, detail("DRIVER", "Nguyễn Văn An"),
                 detail("STOPS", "4")))).containsExactly("tài xế \"Nguyễn Văn An\"", "4 điểm giao");
     }

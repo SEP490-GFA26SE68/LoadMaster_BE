@@ -40,9 +40,9 @@ def test_builder_stops_inside_the_reserve(monkeypatch):
     built = []
     real = LoadBalanceSearch.improve
 
-    def spy(self, initial, zones):
+    def spy(self, initial):
         built.append(len(initial))
-        return real(self, initial, zones)
+        return real(self, initial)
 
     monkeypatch.setattr(LoadBalanceSearch, "improve", spy)
     request = problem([package("A"), package("B")], time_limit_sec=60)

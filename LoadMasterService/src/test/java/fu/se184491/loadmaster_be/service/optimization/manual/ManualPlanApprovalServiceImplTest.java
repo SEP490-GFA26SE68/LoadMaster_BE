@@ -5,7 +5,6 @@ import fu.se184491.loadmaster_be.dto.request.optimization.ApproveEditsRequest;
 import fu.se184491.loadmaster_be.dto.request.optimization.ApproveEditsRequest.EditedPlacement;
 import fu.se184491.loadmaster_be.dto.response.optimization.LoadPlanDetailResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.PlacementDetailResponse;
-import fu.se184491.loadmaster_be.dto.response.optimization.PlanScoreResponse;
 import fu.se184491.loadmaster_be.entity.account.User;
 import fu.se184491.loadmaster_be.entity.cargo.CargoPackage;
 import fu.se184491.loadmaster_be.entity.cargo.CargoPackagePackingProfile;
@@ -14,7 +13,6 @@ import fu.se184491.loadmaster_be.entity.common.AuditLog;
 import fu.se184491.loadmaster_be.entity.optimization.LoadPlan;
 import fu.se184491.loadmaster_be.entity.optimization.OptimizationJob;
 import fu.se184491.loadmaster_be.dto.response.optimization.UnplacedPackageResponse;
-import fu.se184491.loadmaster_be.entity.trip.DeliveryStop;
 import fu.se184491.loadmaster_be.entity.trip.Trip;
 import fu.se184491.loadmaster_be.entity.vehicle.Vehicle;
 import fu.se184491.loadmaster_be.entity.vehicle.VehicleType;
@@ -27,7 +25,6 @@ import fu.se184491.loadmaster_be.repository.common.AuditLogRepository;
 import fu.se184491.loadmaster_be.repository.optimization.LoadPlanRepository;
 import fu.se184491.loadmaster_be.repository.optimization.LoadPlanWriteRepository;
 import fu.se184491.loadmaster_be.repository.optimization.LoadPlanWriteRepository.NewPlacement;
-import fu.se184491.loadmaster_be.repository.trip.DeliveryStopRepository;
 import fu.se184491.loadmaster_be.repository.trip.TripRepository;
 import fu.se184491.loadmaster_be.service.optimization.LoadPlanQueryService;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,6 +35,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.lang.reflect.RecordComponent;
 import java.math.BigDecimal;
@@ -49,6 +47,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
@@ -64,7 +63,6 @@ class ManualPlanApprovalServiceImplTest {
     @Mock LoadPlanRepository loadPlanRepository;
     @Mock LoadPlanWriteRepository writeRepository;
     @Mock TripRepository tripRepository;
-    @Mock DeliveryStopRepository deliveryStopRepository;
     @Mock CargoPackageRepository cargoPackageRepository;
     @Mock AuditLogRepository auditLogRepository;
     @Mock CurrentUserService currentUserService;
@@ -78,10 +76,9 @@ class ManualPlanApprovalServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        // Vùng dựng bằng bộ dựng thật trên hai kho giả: cùng một chỗ với lối đọc phương án.
         service = new ManualPlanApprovalServiceImpl(loadPlanQueryService, loadPlanRepository, writeRepository,
                 tripRepository, cargoPackageRepository, auditLogRepository, currentUserService,
-                new StopZoneResolver(deliveryStopRepository, cargoPackageRepository), packingProfileRepository);
+                packingProfileRepository);
         VehicleType type = VehicleType.builder().innerLength(600).innerWidth(240).innerHeight(240)
                 .obstacles(new ArrayList<>()).build();
         trip = Trip.builder().id(10L).status(TripStatus.PLANNED)
@@ -106,16 +103,6 @@ class ManualPlanApprovalServiceImplTest {
         when(cargoPackageRepository.findAllById(anyList())).thenReturn(List.of(
                 CargoPackage.builder().id(1L).packageType(rotatable).build(),
                 CargoPackage.builder().id(2L).build()));
-        when(deliveryStopRepository.findByTripIdOrderByStopSequenceAsc(10L))
-                .thenReturn(List.of(DeliveryStop.builder().id(70L).trip(trip).stopSequence(1).build()));
-    }
-
-    /** Hai điểm giao cùng thể tích hàng trong thùng 600 cm: điểm 71 (giao sau) ở [0, 295], điểm 70 (giao trước) ở [305, 600]. */
-    private void twoStops() {
-        when(deliveryStopRepository.findByTripIdOrderByStopSequenceAsc(10L)).thenReturn(List.of(
-                DeliveryStop.builder().id(70L).trip(trip).stopSequence(1).build(),
-                DeliveryStop.builder().id(71L).trip(trip).stopSequence(2).build()));
-        source.getPlacements().get(0).setStopId(71L);
     }
 
     private LoadPlan savedPlan() {
@@ -165,7 +152,6 @@ class ManualPlanApprovalServiceImplTest {
         assertThat(moved.posX()).isEqualByComparingTo("300");
         assertThat(moved.posY()).isEqualByComparingTo("100.5");
         assertThat(moved.stepSequence()).isEqualTo(2);
-        verify(writeRepository).copyUnplaced(5L, 6L);
         ArgumentCaptor<AuditLog> audit = ArgumentCaptor.forClass(AuditLog.class);
         verify(auditLogRepository).save(audit.capture());
         assertThat(audit.getValue().getActionType()).isEqualTo("PLAN_APPROVED");
@@ -265,88 +251,30 @@ class ManualPlanApprovalServiceImplTest {
     }
 
     @Test
-    void movingAPackageIntoItsOwnStopZoneRecountsRehandling() {
-        twoStops();
-
-        // 102 (điểm 70) đang có tâm x = 150 trong vùng của điểm 71; dời tới x = 400 là về đúng vùng của mình.
-        service.approveEdits(5L, move(102L, 400, 0, null));
-
-        assertThat(savedPlan().getRehandlingCount()).isZero();
-    }
-
-    @Test
-    void movingAPackageOutOfItsZoneAddsRehandling() {
-        twoStops();
-
-        // 101 (điểm 71) sang x = 450: ngoài vùng của mình; 102 vẫn ở vùng của điểm 71.
-        service.approveEdits(5L, move(101L, 450, 0, null));
-
-        assertThat(savedPlan().getRehandlingCount()).isEqualTo(2);
-    }
-
-    @Test
-    void rehandlingCountsTheVolumeOfUnplacedPackagesWhenSizingZones() {
-        twoStops();
-        // Một kiện điểm 70 không xếp được, 2 400 000 cm³: vùng điểm 71 còn [0; 84,3], vùng điểm 70 là [94,3; 600].
-        source.setUnplaced(new ArrayList<>(List.of(UnplacedPackageResponse.builder().packageId(3L)
-                .lengthCm(BigDecimal.valueOf(100)).widthCm(BigDecimal.valueOf(100)).heightCm(BigDecimal.valueOf(240)).build())));
-        when(deliveryStopRepository.findRequirementStopsByPackageId(3L))
-                .thenReturn(List.of(DeliveryStop.builder().id(70L).trip(trip).stopSequence(1).build()));
-
-        // 102 ở x = 100 (tâm 150) nay nằm trong vùng của điểm 70; 101 ở x = 0 trong vùng điểm 71.
-        service.approveEdits(5L, move(102L, 100, 100, null));
-
-        assertThat(savedPlan().getRehandlingCount()).isZero();
-    }
-
-    @Test
-    void rehandlingStaysUnknownWhenAnUnplacedPackageHasNoStopOnTheTrip() {
-        twoStops();
-        source.setUnplaced(new ArrayList<>(List.of(UnplacedPackageResponse.builder().packageId(3L)
-                .lengthCm(BigDecimal.TEN).widthCm(BigDecimal.TEN).heightCm(BigDecimal.TEN).build())));
-        when(deliveryStopRepository.findRequirementStopsByPackageId(3L)).thenReturn(List.of());
-
-        service.approveEdits(5L, move(102L, 400, 0, null));
-
-        assertThat(savedPlan().getRehandlingCount()).isNull();
-    }
-
-    @Test
-    void pinOnlyChangeKeepsTheOptimizerRehandlingCount() {
-        when(loadPlanRepository.findById(5L)).thenReturn(Optional.of(LoadPlan.builder().id(5L).version(1).rehandlingCount(3)
-                .job(OptimizationJob.builder().id(9L).trip(trip).build()).objective("MAX_VOLUME").algorithmName("GA").build()));
+    void pinOnlyChangeCopiesTheIndicatorsBecauseTheLayoutIsTheSame() {
         ApproveEditsRequest pinOnly = ApproveEditsRequest.builder().placements(List.of()).pinnedPlacementIds(List.of(101L)).build();
 
         service.approveEdits(5L, pinOnly);
 
-        assertThat(savedPlan().getRehandlingCount()).isEqualTo(3);
+        assertThat(savedPlan().getManuallyEdited()).isNotEqualTo(Boolean.TRUE);
+        verify(writeRepository).copyIndicators(5L, 6L);
+        verify(writeRepository, never()).saveIndicatorsOfEditedPlan(any(), any(), anyBoolean());
         ArgumentCaptor<AuditLog> audit = ArgumentCaptor.forClass(AuditLog.class);
         verify(auditLogRepository).save(audit.capture());
         assertThat(audit.getValue().getUser().getId()).isEqualTo(42L);
         assertThat(audit.getValue().getNewValues()).containsEntry("movedCount", 0).containsEntry("pinnedCount", 1);
     }
 
-    /** Nguồn có điểm J, hồ sơ, nhãn trùng (V57) và kiện có lý do đặt. */
-    private void sourceWithScoreAndReasons() {
-        when(loadPlanRepository.findById(5L)).thenReturn(Optional.of(LoadPlan.builder().id(5L).version(1)
-                .job(OptimizationJob.builder().id(9L).trip(trip).build()).objective("AXLE_BALANCE").algorithmName("GA")
-                .planScore("{\"profile\": \"B\", \"j\": 61.2}").candidateProfile("B").duplicateOf("A").build()));
-        source.setCandidateProfile("B");
-        source.setDuplicateOf("A");
-        source.setPlanScore(new PlanScoreResponse("B", "Cân trục", true, 61.2, 0.4, 1.0, 1.0, 0.5, List.of()));
-        source.getPlacements().forEach(placement -> {
-            placement.setReasonCodes(List.of("ZONE_STOP_1", "HEAVY_LOW"));
-            placement.setStackPressureKgM2(BigDecimal.TEN);
-            placement.setSupportRatio(BigDecimal.ONE);
-        });
-    }
-
+    /** Chỉ số tính trên cách xếp cũ: bản chỉnh tay giữ tên phương án nguồn, bỏ bảng chỉ số, đủ kiện chưa thì tính lại. */
     @Test
-    void editedCopyDropsTheJScoreProfileDuplicateAndPlacementReasons() {
-        sourceWithScoreAndReasons();
+    void editedCopyKeepsThePlanTypeButDropsTheMetricsAndPlacementReasons() {
+        source.setPlanType("GOM_DIEM_GIAO");
+        source.setComplete(true);
 
         service.approveEdits(5L, move(102L, 300, 100.5, null));
 
+        verify(writeRepository).saveIndicatorsOfEditedPlan(6L, "GOM_DIEM_GIAO", true);
+        verify(writeRepository, never()).copyIndicators(any(), any());
         LoadPlan plan = savedPlan();
         assertThat(plan.getPlanScore()).isNull();
         assertThat(plan.getCandidateProfile()).isNull();
@@ -358,16 +286,31 @@ class ManualPlanApprovalServiceImplTest {
     }
 
     @Test
-    void pinOnlyCopyAlsoDropsTheJScoreProfileAndDuplicate() {
-        sourceWithScoreAndReasons();
-        ApproveEditsRequest pinOnly = ApproveEditsRequest.builder().placements(List.of()).pinnedPlacementIds(List.of(101L)).build();
+    void editedCopyOfAnOldPlanHasNoPlanType() {
+        service.approveEdits(5L, move(102L, 300, 100.5, null));
 
-        service.approveEdits(5L, pinOnly);
+        verify(writeRepository).saveIndicatorsOfEditedPlan(6L, null, true);
+    }
 
-        LoadPlan plan = savedPlan();
-        assertThat(plan.getPlanScore()).isNull();
-        assertThat(plan.getCandidateProfile()).isNull();
-        assertThat(plan.getDuplicateOf()).isNull();
+    @Test
+    void editsOfAnIncompletePlanCannotBeApproved() {
+        source.setComplete(false);
+        assertIncomplete();
+    }
+
+    /** Phương án của bản tối ưu cũ không ghi đủ kiện hay chưa: kiện chưa xếp trong danh sách vẫn chặn. */
+    @Test
+    void editsOfAPlanWithUnplacedPackagesCannotBeApproved() {
+        source.setUnplaced(new ArrayList<>(List.of(UnplacedPackageResponse.builder().packageId(3L).build())));
+        assertIncomplete();
+    }
+
+    private void assertIncomplete() {
+        assertThatThrownBy(() -> service.approveEdits(5L, move(102L, 300, 100.5, null)))
+                .extracting(ManualPlanApprovalServiceImplTest::codeOf)
+                .isEqualTo(ErrorCode.PLAN_INCOMPLETE);
+        verify(loadPlanRepository, never()).saveAndFlush(any());
+        verify(loadPlanRepository, never()).unapproveAllByTripId(any());
     }
 
     @Test
@@ -388,6 +331,53 @@ class ManualPlanApprovalServiceImplTest {
         assertThat(plan.getCogZ()).isEqualByComparingTo("30");
         assertThat(plan.getFrontAxleLoad()).isEqualByComparingTo("1040");
         assertThat(plan.getRearAxleLoad()).isEqualByComparingTo("1060");
+    }
+
+    /** Cùng xe với ca trên nhưng trục sau chỉ nhận 1.050 kg: dời kiện 102 làm trục sau thành 1.060 kg. */
+    private void rearAxleLimitedTo1050() {
+        VehicleType type = trip.getVehicle().getVehicleType();
+        type.setFrontAxleX(BigDecimal.valueOf(-100));
+        type.setRearAxleX(BigDecimal.valueOf(400));
+        type.setFrontAxleLimitKg(BigDecimal.valueOf(5000));
+        type.setRearAxleLimitKg(BigDecimal.valueOf(1050));
+        type.setEmptyFrontAxleLoadKg(BigDecimal.valueOf(1000));
+        type.setEmptyRearAxleLoadKg(BigDecimal.valueOf(1000));
+    }
+
+    @Test
+    void axleOverloadRejectsTheEditWhenReview3FlagIsOff() {
+        rearAxleLimitedTo1050();
+
+        assertThatThrownBy(() -> service.approveEdits(5L, move(102L, 300, 100.5, null)))
+                .extracting(ManualPlanApprovalServiceImplTest::codeOf)
+                .isEqualTo(ErrorCode.MANUAL_EDIT_AXLE_OVERLOAD);
+        verify(loadPlanRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void axleOverloadIsOnlyReportedWhenReview3FlagIsOn() {
+        ReflectionTestUtils.setField(service, "packingReview3", true);
+        rearAxleLimitedTo1050();
+
+        service.approveEdits(5L, move(102L, 300, 100.5, null));
+
+        // Vẫn lưu trọng tâm và tải trục (vượt giới hạn) làm số tham khảo.
+        LoadPlan plan = savedPlan();
+        assertThat(plan.getCogX()).isEqualByComparingTo("200");
+        assertThat(plan.getFrontAxleLoad()).isEqualByComparingTo("1040");
+        assertThat(plan.getRearAxleLoad()).isEqualByComparingTo("1060");
+    }
+
+    @Test
+    void vehicleWithoutAxlesIsApprovedWhenReview3FlagIsOn() {
+        ReflectionTestUtils.setField(service, "packingReview3", true);
+
+        service.approveEdits(5L, move(102L, 300, 100.5, null));
+
+        LoadPlan plan = savedPlan();
+        assertThat(plan.getCogX()).isEqualByComparingTo("200");
+        assertThat(plan.getFrontAxleLoad()).isNull();
+        assertThat(plan.getRearAxleLoad()).isNull();
     }
 
     @Test

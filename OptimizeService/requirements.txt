@@ -16,5 +16,8 @@ websockets==17.4
 # Bộ dựng chung LoadMaster_AI của bước EP (M9, OPTIMIZATION_LMAI_BUILDER_ENABLED, bật mặc định): cần ở mọi bản build,
 # kể cả INSTALL_AI=false (trước 27/11 numpy chỉ có trong requirements-ai.txt).
 numpy==2.4.6
+# Lõi xếp mới (app/ml/lmai/r3_core*.py, cờ PACKING_LOI_MOI, mặc định tắt) biên dịch bằng numba. Cờ tắt thì dịch vụ không nạp
+# gói này; bật cờ mà thiếu gói thì job chạy chuỗi cũ kèm cảnh báo.
+numba==0.68.1
 pytest==9.2.0
 pytest-asyncio==1.4.1.post1

@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.service.trip;
 
+import fu.se184491.loadmaster_be.constant.optimization.PackingReview3;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.constant.vehicle.VehicleStatus;
 import fu.se184491.loadmaster_be.dto.response.trip.TripVehicleChoicesResponse;
@@ -18,6 +19,7 @@ import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.repository.trip.TripRepository;
 import fu.se184491.loadmaster_be.repository.vehicle.VehicleRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,6 +48,10 @@ public class TripVehicleChoiceService {
     private final TripPackageResolver tripPackageResolver;
     private final CurrentUserService currentUserService;
 
+    /** Cờ Review 3: tải trục chỉ còn là số tham khảo, không loại xe. */
+    @Value(PackingReview3.FLAG)
+    private boolean packingReview3;
+
     @Transactional(readOnly = true)
     public TripVehicleChoicesResponse choices(Long tripId) {
         Long companyId = currentUserService.getCurrentCompanyId();
@@ -71,7 +77,7 @@ public class TripVehicleChoiceService {
             }
             boolean current = Objects.equals(vehicle.getId(), currentId);
             String busy = busyTrip.get(vehicle.getId());
-            List<Issue> issues = VehicleCargoFit.issues(vehicle.getVehicleType(), packages).stream()
+            List<Issue> issues = VehicleCargoFit.issues(vehicle.getVehicleType(), packages, !packingReview3).stream()
                     .map(issue -> new Issue(issue.code(), issue.severity(), issue.params()))
                     .toList();
             boolean selectable = !current && busy == null && vehicleEligibility.eligible(vehicle, trip.getOriginWarehouse() == null ? null : trip.getOriginWarehouse().getId(), tripId)

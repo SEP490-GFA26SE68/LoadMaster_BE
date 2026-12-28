@@ -418,8 +418,6 @@ class PackageImportServiceImplTest {
                 "\u0110\u1ecba ch\u1ec9 \u0111i\u1ec3m giao",
                 "H\u01b0\u1edbng \u0111\u1eb7t",
                 "Gi\u1eef th\u1eb3ng \u0111\u1ee9ng",
-                "\u0110\u1ed9 \u01b0u ti\u00ean",
-                "Nh\u00f3m",
                 "Lo\u1ea1i h\u00e0ng",
                 "M\u00e3 lo\u1ea1i ki\u1ec7n",
                 "Ghi ch\u00fa"
@@ -429,12 +427,12 @@ class PackageImportServiceImplTest {
             Sheet sheet = wb.getSheetAt(0);
             Row headerRow = sheet.getRow(0);
             assertNotNull(headerRow);
-            assertEquals(16, headerRow.getLastCellNum());
+            assertEquals(14, headerRow.getLastCellNum());
             assertEquals(2, sheet.getLastRowNum(), "Only the two sample packages belong in the data sheet");
             Sheet guide = wb.getSheetAt(1);
             assertFalse(guide.getRow(4).getCell(1).getStringCellValue().isBlank());
             assertTrue(guide.getRow(11).getCell(1).getStringCellValue().contains("LWH"));
-            assertTrue(guide.getRow(16).getCell(1).getStringCellValue().contains("16"));
+            assertTrue(guide.getRow(16).getCell(1).getStringCellValue().contains("14"));
             for (int i = 0; i < expectedHeaders.size(); i++) {
                 assertNotNull(headerRow.getCell(i), "Header cell " + i + " should not be null");
                 assertEquals(expectedHeaders.get(i), headerRow.getCell(i).getStringCellValue());

@@ -1,5 +1,7 @@
 package fu.se184491.loadmaster_be.service.driver;
 
+import fu.se184491.loadmaster_be.constant.cargo.HandlingClass;
+import fu.se184491.loadmaster_be.constant.cargo.PackagingKind;
 import fu.se184491.loadmaster_be.constant.cargo.PackageStatus;
 import fu.se184491.loadmaster_be.constant.driver.DeliveryIssueKind;
 import fu.se184491.loadmaster_be.constant.driver.ManualConfirmReason;
@@ -45,6 +47,7 @@ import fu.se184491.loadmaster_be.repository.driver.ManualUnloadConfirmationRepos
 import fu.se184491.loadmaster_be.repository.driver.UnloadConfirmationRepository;
 import fu.se184491.loadmaster_be.repository.monitoring.GpsTrackingRepository;
 import fu.se184491.loadmaster_be.repository.optimization.PackagePlacementRepository;
+import fu.se184491.loadmaster_be.repository.optimization.PlacementMarksFixture;
 import fu.se184491.loadmaster_be.repository.trip.DeliveryStopRepository;
 import fu.se184491.loadmaster_be.entity.route.RoutePlan;
 import fu.se184491.loadmaster_be.repository.route.RoutePlanRepository;
@@ -167,7 +170,11 @@ class DriverDeliveryServiceImplTest {
         when(deliveryStopRepository.findByTripIdOrderByStopSequenceAsc(10L)).thenReturn(List.of(stop1, stop2));
         when(tripPackageResolver.packagesOfStop(30L)).thenReturn(List.of(a, b));
         when(tripPackageResolver.packagesOfStop(31L)).thenReturn(List.of(c, leftBehind));
-        when(packagePlacementRepository.findByLoadPlanIdOrderByStepSequenceAsc(70L)).thenReturn(List.of(pa, pb, pc, pd));
+        when(packagePlacementRepository.findWithMarksByLoadPlanId(70L)).thenReturn(List.of(
+                new PlacementMarksFixture(pa, HandlingClass.FRAGILE, false, null, true, PackagingKind.CARTON_5PLY),
+                new PlacementMarksFixture(pb, HandlingClass.STANDARD, false, null, null),
+                new PlacementMarksFixture(pc, HandlingClass.REFRIGERATED, true, null, false, PackagingKind.FOAM_BOX),
+                new PlacementMarksFixture(pd, HandlingClass.STANDARD, null, null, null)));
 
         DriverLoadPlanResponse response = service.getLoadPlan("10");
 
@@ -190,6 +197,20 @@ class DriverDeliveryServiceImplTest {
         assertTrue(moved.getDeviated());
         assertEquals(3, moved.getUnloadOrder());
         assertEquals(2, moved.getStopSequence());
+        // Dấu hàng của từng kiện: chỉ dấu đúng mới có giá trị
+        assertEquals("FRAGILE", first.getHandlingClass());
+        assertEquals(true, first.getFragile());
+        assertEquals(true, first.getKeepUpright());
+        assertEquals("CARTON_5PLY", first.getPackagingKind());
+        DriverLoadPlanResponse.Placement plain = response.getPlacements().get(1);
+        assertEquals("STANDARD", plain.getHandlingClass());
+        assertNull(plain.getFragile());
+        assertNull(plain.getKeepUpright());
+        assertNull(plain.getPackagingKind());
+        assertEquals("REFRIGERATED", moved.getHandlingClass());
+        assertEquals(true, moved.getFragile());
+        assertNull(moved.getKeepUpright());
+        assertEquals("FOAM_BOX", moved.getPackagingKind());
     }
 
     @Test

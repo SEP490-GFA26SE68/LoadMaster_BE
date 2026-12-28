@@ -52,22 +52,6 @@ class PackageFactsCalculatorTest {
     }
 
     @Test
-    void outOfZoneNeedsAZone() {
-        PlacementDetailResponse noZone = box("Z0", 0, 0, 0, 10, 10, 10);
-        noZone.setStopId(7L);
-        PlacementDetailResponse inZone = box("Z1", 0, 0, 0, 10, 10, 10);
-        inZone.setStopId(7L);
-        inZone.setStopZoneId("ZONE-7");
-        PlacementDetailResponse outside = box("Z2", 0, 0, 0, 10, 10, 10);
-        outside.setStopId(7L);
-        outside.setStopZoneId("ZONE-8");
-
-        assertThat(PackageFactsCalculator.outOfZone(noZone)).isNull();
-        assertThat(PackageFactsCalculator.outOfZone(inZone)).isFalse();
-        assertThat(PackageFactsCalculator.outOfZone(outside)).isTrue();
-    }
-
-    @Test
     void unloadOrderIsEarlierStopFirstThenLastLoadedFirst() {
         PlacementDetailResponse deepForStop2 = step("P1", 2, 1);
         PlacementDetailResponse middleForStop1 = step("P2", 1, 2);

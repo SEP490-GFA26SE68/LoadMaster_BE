@@ -1,9 +1,11 @@
 package fu.se184491.loadmaster_be.dto.request.packagetype;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.validation.constraints.*;
 import lombok.*;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 @Getter
 @Setter
@@ -11,6 +13,8 @@ import java.math.BigDecimal;
 @AllArgsConstructor
 @Builder
 public class PackageTypeRequest {
+
+    public static final String MAX_STACKING_WEIGHT_KG = "maxStackingWeightKg";
 
     @NotBlank(message = "Tên loại kiện không được để trống")
     private String name;
@@ -34,7 +38,8 @@ public class PackageTypeRequest {
     @Positive(message = "Trọng lượng phải lớn hơn 0")
     private BigDecimal weightKg;
 
-    @NotNull(message = "Tải trọng chồng tối đa không được để trống")
+    // Tải đặt lên trên tối đa. Tuỳ chọn: trống = không giới hạn, 0 = không đặt gì lên trên.
+    // Cập nhật mà không gửi trường này thì giữ giá trị cũ; xoá bằng clearFields.
     @DecimalMin(
             value = "0.0",
             inclusive = true,
@@ -66,4 +71,27 @@ public class PackageTypeRequest {
 
     @Builder.Default
     private Boolean allowRotateZ = true;
+
+    // Trường cần xoá khi cập nhật (vắng / null là giữ giá trị cũ, nên xoá phải nói rõ). Chỉ nhận "maxStackingWeightKg".
+    @Size(max = 1)
+    private List<String> clearFields;
+
+    @AssertTrue(message = "INVALID_INPUT")
+    @JsonIgnore
+    public boolean isPackingClearValid() {
+        return clearFields == null || clearFields.isEmpty()
+                || clearFields.size() == 1 && MAX_STACKING_WEIGHT_KG.equals(clearFields.get(0))
+                        && maxStackingWeightKg == null;
+    }
+
+    /** Cho lối gọi không qua kiểm của controller. */
+    public void validatePackingClearFields() {
+        if (!isPackingClearValid()) {
+            throw new IllegalArgumentException("INVALID_INPUT");
+        }
+    }
+
+    public boolean clears(String field) {
+        return clearFields != null && clearFields.contains(field);
+    }
 }

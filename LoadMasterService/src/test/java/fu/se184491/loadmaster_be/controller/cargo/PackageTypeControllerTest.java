@@ -26,6 +26,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.math.BigDecimal;
 import java.util.Collections;
+import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -152,6 +153,44 @@ public class PackageTypeControllerTest {
                     .andExpect(status().isBadRequest());
         }
         verify(packageTypeService, never()).createPackageType(any(), any());
+    }
+
+    @Test
+    @DisplayName("Tải trên tối đa để trống là không giới hạn: tạo được, không bắt buộc")
+    @WithMockUser(authorities = "PACKAGE_TYPE_MANAGE")
+    void createPackageType_acceptsMissingStackLimit() throws Exception {
+        when(packageTypeService.createPackageType(eq(1L), any(PackageTypeRequest.class))).thenReturn(response);
+
+        mockMvc.perform(post("/api/package-types")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Thùng\",\"length\":40,\"width\":30,\"height\":30,\"weightKg\":10}"))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("clearFields: chỉ nhận maxStackingWeightKg, và không kèm giá trị mới")
+    @WithMockUser(authorities = "PACKAGE_TYPE_MANAGE")
+    void updatePackageType_clearFieldsContract() throws Exception {
+        when(packageTypeService.updatePackageType(eq(1L), eq(100L), any(PackageTypeRequest.class))).thenReturn(response);
+
+        updateWith(validRequestBuilder().maxStackingWeightKg(null).clearFields(List.of("maxStackingWeightKg")), 200);
+        updateWith(validRequestBuilder().maxStackingWeightKg(null).clearFields(List.of()), 200);
+        verify(packageTypeService, times(2)).updatePackageType(any(), any(), any());
+
+        updateWith(validRequestBuilder().clearFields(List.of("maxStackingWeightKg")), 400);
+        updateWith(validRequestBuilder().maxStackingWeightKg(null).clearFields(List.of("weightKg")), 400);
+        updateWith(validRequestBuilder().maxStackingWeightKg(null)
+                .clearFields(List.of("maxStackingWeightKg", "maxStackingWeightKg")), 400);
+        verify(packageTypeService, times(2)).updatePackageType(any(), any(), any());
+    }
+
+    private void updateWith(PackageTypeRequest.PackageTypeRequestBuilder body, int expected) throws Exception {
+        mockMvc.perform(put("/api/package-types/100")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(body.build())))
+                .andExpect(status().is(expected));
     }
 
     private static PackageTypeRequest.PackageTypeRequestBuilder validRequestBuilder() {

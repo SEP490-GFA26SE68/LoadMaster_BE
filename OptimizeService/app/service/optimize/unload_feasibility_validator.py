@@ -249,8 +249,6 @@ class UnloadFeasibilityValidator:
 
             if not ConstraintEngine.check_support_area(
                     p, others, obstacles=vehicle.obstacles,
-                    required_ratio=ConstraintEngine.support_ratio_for(
-                        packages_map.get(str(p.package_id))),
             ).passed:
                 return False
 
@@ -513,7 +511,7 @@ class UnloadFeasibilityValidator:
                     return True
             return False
 
-        lifo_code = LIFO_BLOCKED if ConstraintEngine.physics_v2() else "MULTI_DROP_LIFO_VIOLATION"
+        lifo_code = LIFO_BLOCKED
 
         # Loại sớm kiện bị chặn vĩnh viễn (04/12/2026): thử lấy từng kiện ra khi trong xe chỉ còn chính nó (vật cản cố
         # định và khung cửa vẫn còn). can_extract chỉ có thể đúng hơn khi bớt kiện: cửa và vật cản không đổi, mọi đoạn

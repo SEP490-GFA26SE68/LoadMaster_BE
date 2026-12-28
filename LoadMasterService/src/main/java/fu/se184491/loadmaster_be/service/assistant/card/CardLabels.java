@@ -74,6 +74,8 @@ public final class CardLabels {
             Map.entry(CardDraft.RUNNING, "chuyến đang có một lần tối ưu chạy, chờ nó xong"),
             Map.entry(CardDraft.NO_CREDIT, "công ty không đủ credit để chạy tối ưu"),
             Map.entry(CardDraft.STALE, "phương án đã lỗi thời (hàng, xe hay điểm giao đã đổi sau khi tối ưu), cần tối ưu lại"),
+            Map.entry(CardDraft.INCOMPLETE, "phương án còn kiện chưa xếp nên chưa duyệt được; chọn phương án xếp đủ, đổi xe "
+                    + "lớn hơn hoặc bớt hàng rồi tối ưu lại"),
             Map.entry(CardDraft.UNKNOWN_REF, "ký hiệu đơn nhận chuyến này không còn đúng; đọc lại danh sách đơn nhận chuyến"),
             Map.entry(CardDraft.TRIP_HAS_DRIVER, "chuyến đã có tài xế"));
 
@@ -196,7 +198,6 @@ public final class CardLabels {
                     ? "thể tích sử dụng " + value + "%" : null;
             case ActionProposal.Detail.PLACED -> counted(value, "", " kiện đã xếp");
             case ActionProposal.Detail.UNPLACED -> counted(value, "", " kiện chưa xếp");
-            case ActionProposal.Detail.REHANDLING -> counted(value, "", " lần dỡ-xếp lại");
             case ActionProposal.Detail.DRIVER -> named("tài xế ", value);
             case ActionProposal.Detail.DEPARTURE -> departureText(value);
             default -> null;

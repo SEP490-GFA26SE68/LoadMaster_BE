@@ -1267,9 +1267,9 @@ class AssistantEvalTest {
                 LocalDateTime.of(2026, 12, 1, 9, 0), 10.8387, 106.6653);
         OptimizationJob job = OptimizationJob.builder().trip(unapproved).jobUuid("eval-job-3103").build();
         entityManager.persist(job);
-        workflowPlan(job, "A", "MAX_VOLUME", "0.7850", 14, false);
-        workflowPlan(job, "B", "AXLE_BALANCE", "0.7120", 13, false);
-        workflowPlan(job, "C", "MIN_REHANDLING", "0.6400", 12, false);
+        workflowPlan(job, "A", "GON_NHAT", "0.7850", 14, false);
+        workflowPlan(job, "B", "GOM_DIEM_GIAO", "0.7120", 13, false);
+        workflowPlan(job, "C", "VUNG_NHAT", "0.6400", 12, false);
 
         Trip replacing = workflowTrip(hk, dispatcher, "TRIP-2026-3104", "Tân Bình — Phú Nhuận", TripStatus.PLANNED,
                 "50H-311.04");
@@ -1277,8 +1277,8 @@ class AssistantEvalTest {
                 LocalDateTime.of(2026, 12, 1, 9, 0), 10.7996, 106.6830);
         OptimizationJob earlier = OptimizationJob.builder().trip(replacing).jobUuid("eval-job-3104").build();
         entityManager.persist(earlier);
-        workflowPlan(earlier, "A", "MAX_VOLUME", "0.7600", 15, true);
-        workflowPlan(earlier, "B", "AXLE_BALANCE", "0.7300", 14, false);
+        workflowPlan(earlier, "A", "GON_NHAT", "0.7600", 15, true);
+        workflowPlan(earlier, "B", "GOM_DIEM_GIAO", "0.7300", 14, false);
 
         Trip draft = workflowTrip(hk, dispatcher, "TRIP-2026-3105", "Quận 2 — Quận 9", TripStatus.DRAFT, "50H-311.05");
         stopAt(draft, 1, "Cửa hàng Quận 9", "Lê Văn Việt, Quận 9, TP. Hồ Chí Minh", LocalDateTime.of(2026, 12, 2, 9, 0),
@@ -1423,7 +1423,7 @@ class AssistantEvalTest {
         OptimizationJob job = OptimizationJob.builder().trip(trip).jobUuid("eval-job-1106").build();
         entityManager.persist(job);
         entityManager.persist(LoadPlan.builder().job(job).planName("Phương án C").candidateLabel("C")
-                .objective("MIN_REHANDLING").approved(true).stale(false).manuallyEdited(false).packedItemsCount(24)
+                .objective("VUNG_NHAT").approved(true).stale(false).manuallyEdited(false).packedItemsCount(24)
                 .volumeUtilization(new BigDecimal("0.4100")).weightUtilization(new BigDecimal("0.3800")).build());
     }
 
@@ -1547,9 +1547,9 @@ class AssistantEvalTest {
         entityManager.persist(job);
 
         Map<String, Long> plans = new HashMap<>();
-        plans.put("A", loadPlan(job, "A", "MAX_VOLUME").getId());
-        plans.put("B", loadPlan(job, "B", "AXLE_BALANCE").getId());
-        LoadPlan c = loadPlan(job, "C", "MIN_REHANDLING");
+        plans.put("A", loadPlan(job, "A", "GON_NHAT").getId());
+        plans.put("B", loadPlan(job, "B", "GOM_DIEM_GIAO").getId());
+        LoadPlan c = loadPlan(job, "C", "VUNG_NHAT");
         plans.put("C", c.getId());
         CargoPackage first01 = cargo(company, "PK-C01", 40);
         TransportOrder order = TransportOrder.builder().company(company).deliveryStop(second).orderCode("ORD-EV-1104")

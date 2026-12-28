@@ -61,137 +61,71 @@ class PackingProfileRulesTest {
             "null, true, true",
             "null, false, false",
             "2, true, true",
-            "3, false, false",
-            "5, false, false",
+            "2, false, false",
+            "3, false, true",
+            "5, false, true",
             "0, true, true"
     })
-    void profileFragilityPreservesTypeHardConstraint(Integer level, boolean typeFragile, boolean expected) {
+    void fragileIsYesOrNoAndOldLevelsFromThreeCount(Integer level, boolean typeFragile, boolean expected) {
         PackageType type = PackageType.builder().isFragile(typeFragile).build();
         assertEquals(expected, PackingProfileRules.fragile(type, profile().fragilityLevel(level).build()));
     }
 
     @Test
-    void maxStackPrecedenceAndLayers() {
+    void maxStackPrecedenceIgnoresLayers() {
         PackageType forty = PackageType.builder()
                 .maxStackingWeightKg(new BigDecimal("40"))
                 .build();
 
         assertEquals(40.0, PackingProfileRules.maxStackKg(
-                forty, null, 10));
+                forty, null));
 
         assertNull(PackingProfileRules.maxStackKg(
-                null, profile().build(), 10));
+                null, profile().build()));
 
         assertEquals(0.0, PackingProfileRules.maxStackKg(
                 forty,
                 profile().stackable(false)
-                        .maxTopLoadKg(new BigDecimal("99")).build(),
-                10));
+                        .maxTopLoadKg(new BigDecimal("99")).build()));
 
         assertEquals(15.0, PackingProfileRules.maxStackKg(
                 forty,
                 profile().stackable(true)
-                        .maxTopLoadKg(new BigDecimal("15")).build(),
-                10));
+                        .maxTopLoadKg(new BigDecimal("15")).build()));
 
         assertEquals(40.0, PackingProfileRules.maxStackKg(
-                forty, profile().maxLayers(3).build(), 10));
+                forty, profile().maxLayers(3).build()));
 
         assertEquals(40.0, PackingProfileRules.maxStackKg(
-                forty, profile().maxLayers(1).build(), 10));
+                forty, profile().maxLayers(1).build()));
 
         assertNull(PackingProfileRules.maxStackKg(
-                null, profile().maxLayers(3).build(), 10));
+                null, profile().maxLayers(3).build()));
     }
 
+    /** Luật chốt 22/12: null là không giới hạn, 0 là không đặt gì lên trên; σ và số tầng không còn đọc. */
     @Test
-    void sigmaPrecedenceAndLayers() {
-        PackageType fiveHundred = PackageType.builder()
-                .topLoadCapacityKgM2(new BigDecimal("500"))
+    void nonStackableMeansNothingMayBePutOnTop() {
+        PackageType type = PackageType.builder()
+                .isFragile(false)
+                .maxStackingWeightKg(new BigDecimal("40"))
+                .topLoadCapacityKgM2(BigDecimal.ZERO)
                 .build();
 
-        assertEquals(500.0, PackingProfileRules.sigma(
-                fiveHundred, null, 50, 40, 10));
+        assertTrue(PackingProfileRules.nonStackable(type, profile().stackable(false).build()));
+        assertTrue(PackingProfileRules.nonStackable(type, profile().maxTopLoadKg(BigDecimal.ZERO).build()));
+        assertTrue(PackingProfileRules.nonStackable(type, profile().fragilityLevel(3).build()));
+        assertTrue(PackingProfileRules.nonStackable(
+                PackageType.builder().maxStackingWeightKg(BigDecimal.ZERO).build(), null));
+        // Dễ vỡ thắng tải trên đã khai.
+        assertTrue(PackingProfileRules.nonStackable(PackageType.builder().isFragile(true)
+                .maxStackingWeightKg(new BigDecimal("40")).build(), null));
 
-        assertEquals(800.0, PackingProfileRules.sigma(
-                fiveHundred,
-                profile()
-                        .topLoadCapacityKgM2(new BigDecimal("800"))
-                        .build(),
-                50, 40, 10));
-
-        assertEquals(0.0, PackingProfileRules.sigma(
-                fiveHundred,
-                profile()
-                        .topLoadCapacityKgM2(new BigDecimal("800"))
-                        .stackable(false)
-                        .build(),
-                50, 40, 10));
-
-        assertEquals(0.0, PackingProfileRules.sigma(
-                fiveHundred,
-                profile().stackable(false).build(),
-                50, 40, 10));
-
-        assertEquals(500.0, PackingProfileRules.sigma(
-                fiveHundred,
-                profile().fragilityLevel(4)
-                        .maxTopLoadKg(new BigDecimal("20"))
-                        .build(),
-                50, 40, 10));
-
-        assertEquals(500.0, PackingProfileRules.sigma(
-                fiveHundred,
-                profile().maxTopLoadKg(new BigDecimal("20")).build(),
-                50, 40, 10));
-
-        assertEquals(500.0, PackingProfileRules.sigma(
-                fiveHundred,
-                profile().maxLayers(2).build(),
-                50, 40, 10));
-
-        assertNull(PackingProfileRules.sigma(
-                null,
-                profile().maxLayers(2).build(),
-                50, 40, 10));
+        assertFalse(PackingProfileRules.nonStackable(null, null));
+        assertFalse(PackingProfileRules.nonStackable(type, null));
+        assertFalse(PackingProfileRules.nonStackable(type, profile().fragilityLevel(2).build()));
+        assertFalse(PackingProfileRules.nonStackable(type, profile().maxLayers(1).build()));
+        assertFalse(PackingProfileRules.nonStackable(type,
+                profile().topLoadCapacityKgM2(BigDecimal.ZERO).build()));
     }
-
-    @Test
-void nonStackablePreservesIndependentHardConstraints() {
-    PackageType type = PackageType.builder()
-            .isFragile(false)
-            .maxStackingWeightKg(new BigDecimal("40"))
-            .topLoadCapacityKgM2(new BigDecimal("500"))
-            .build();
-
-    assertTrue(PackingProfileRules.nonStackable(
-            type,
-            profile().maxLayers(1).build(),
-            50, 40, 10));
-
-    assertTrue(PackingProfileRules.nonStackable(
-            type,
-            profile().stackable(false).build(),
-            50, 40, 10));
-
-    assertTrue(PackingProfileRules.nonStackable(
-            type,
-            profile().maxTopLoadKg(BigDecimal.ZERO).build(),
-            50, 40, 10));
-
-    assertTrue(PackingProfileRules.nonStackable(
-            type,
-            profile().topLoadCapacityKgM2(BigDecimal.ZERO).build(),
-            50, 40, 10));
-
-    assertFalse(PackingProfileRules.nonStackable(
-            type,
-            profile().fragilityLevel(5).build(),
-            50, 40, 10));
-
-    assertFalse(PackingProfileRules.nonStackable(
-            type,
-            profile().maxLayers(3).build(),
-            50, 40, 10));
-}
 }

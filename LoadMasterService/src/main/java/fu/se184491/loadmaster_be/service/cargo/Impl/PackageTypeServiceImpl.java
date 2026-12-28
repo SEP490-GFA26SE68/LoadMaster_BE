@@ -33,6 +33,7 @@ public class PackageTypeServiceImpl implements PackageTypeService {
             Long companyId,
             PackageTypeRequest request
     ) {
+        request.validatePackingClearFields();
         User currentUser = currentUserService.getCurrentUser();
 
         Long currentCompanyId = getCurrentCompanyId();
@@ -74,6 +75,7 @@ public class PackageTypeServiceImpl implements PackageTypeService {
             Long id,
             PackageTypeRequest request
     ) {
+        request.validatePackingClearFields();
         Long currentCompanyId = getCurrentCompanyId();
 
         PackageType packageType = packageTypeRepository
@@ -96,8 +98,12 @@ public class PackageTypeServiceImpl implements PackageTypeService {
         packageType.setWidth(request.getWidth());
         packageType.setHeight(request.getHeight());
         packageType.setWeightKg(request.getWeightKg());
-        packageType.setMaxStackWeightKg(request.getMaxStackingWeightKg());
-        // Trường mới (spec 8.1): FE cũ không gửi → giữ giá trị đang có, không xoá.
+        // Trường tuỳ chọn: không gửi → giữ giá trị đang có; xoá tải trên tối đa bằng clearFields.
+        if (request.clears(PackageTypeRequest.MAX_STACKING_WEIGHT_KG)) {
+            packageType.setMaxStackWeightKg(null);
+        } else if (request.getMaxStackingWeightKg() != null) {
+            packageType.setMaxStackWeightKg(request.getMaxStackingWeightKg());
+        }
         if (request.getTopLoadCapacityKgM2() != null) {
             packageType.setTopLoadCapacityKgM2(request.getTopLoadCapacityKgM2());
         }

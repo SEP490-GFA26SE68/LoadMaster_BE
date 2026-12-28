@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from typing import Callable, Dict
 
 from .deadline import check, current
@@ -17,14 +18,25 @@ from .result import PlanResult, finish
 BASELINE_PACK = PackConfig(buffer_k=1, per_rot=200, max_candidates=100000)
 
 
+def strict_retry(problem: Problem, res: PlanResult) -> bool:
+    """Review 3: phương án đầu không qua mô phỏng dỡ → dựng lại một lần với luật cặp cùng điểm giao chặt
+    (`PackConfig.strict_shift`). Đường cũ không bao giờ dựng lại."""
+    return bool(problem.review3) and res.placements is not None and not res.verdict.unload_ok
+
+
 def _run(problem: Problem, pick: Callable[[Packer], int], name: str, deadline=None) -> PlanResult:
     deadline = current(deadline)
     check(deadline)
     t0 = time.perf_counter()
-    pk = Packer(problem, BASELINE_PACK, deadline=deadline)
-    while not pk.done and pk.candidates:
-        pk.apply(pick(pk))
-    return finish(problem, pk, name, time.perf_counter() - t0, deadline=deadline)
+    cfg = BASELINE_PACK
+    while True:
+        pk = Packer(problem, cfg, deadline=deadline)
+        while not pk.done and pk.candidates:
+            pk.apply(pick(pk))
+        res = finish(problem, pk, name, time.perf_counter() - t0, deadline=deadline)
+        if cfg.strict_shift or not strict_retry(problem, res):
+            return res
+        cfg = replace(cfg, strict_shift=True)
 
 
 def _dblf(pk: Packer) -> int:

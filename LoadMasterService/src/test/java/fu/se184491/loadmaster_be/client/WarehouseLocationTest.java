@@ -5,6 +5,7 @@ import fu.se184491.loadmaster_be.entity.company.Company;
 import fu.se184491.loadmaster_be.entity.company.CompanyWarehouse;
 import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
+import fu.se184491.loadmaster_be.helpers.VietnamTime;
 import fu.se184491.loadmaster_be.repository.company.CompanyRepository;
 import fu.se184491.loadmaster_be.repository.company.CompanyWarehouseRepository;
 import fu.se184491.loadmaster_be.service.company.Impl.CompanyWarehouseServiceImpl;
@@ -15,6 +16,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.client.RestTemplate;
 
+import java.time.LocalDate;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -50,16 +52,18 @@ class WarehouseLocationTest {
 
     @Test void coordinatesAloneResolvePreviewCreateAndEditWithoutRepeatingProviderRequests() throws Exception {
         var mvc = mvc();
+        // Tra vùng theo ngày hôm nay (giờ Việt Nam), không còn cố định 2027-01-01.
+        String today = LocalDate.now(VietnamTime.ZONE).toString();
         server.expect(requestTo(GEO)).andRespond(withSuccess("""
                 {"found":true,"inside":true,"approximate":true,
                  "province":{"code":"56","full_name":"Tỉnh Khánh Hòa"},
                  "ward":{"code":"22366","full_name":"Phường Nha Trang"}}
                 """, MediaType.APPLICATION_JSON));
-        server.expect(requestTo("https://apibox.io.vn/v1/vn-min-wage?province=56&ward=22366&date=2027-01-01"))
+        server.expect(requestTo("https://apibox.io.vn/v1/vn-min-wage?province=56&ward=22366&date=" + today))
                 .andRespond(withSuccess("""
-                        {"date":"2027-01-01","effective_from":"2027-01-01",
+                        {"date":"%s","effective_from":"2027-01-01",
                          "results":[{"region":"II","monthly":5080000,"ward_code":"22366"}]}
-                        """, MediaType.APPLICATION_JSON));
+                        """.formatted(today), MediaType.APPLICATION_JSON));
         mvc.perform(post(BASE + "/region-lookup").contentType(MediaType.APPLICATION_JSON).content(POINT))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.region").value("II"))
                 .andExpect(jsonPath("$.data.monthly").value(5080000))

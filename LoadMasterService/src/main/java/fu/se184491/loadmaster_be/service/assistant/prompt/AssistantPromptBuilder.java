@@ -29,6 +29,9 @@ import java.util.stream.Collectors;
  * Hai phần của prompt. {@link #systemText} là luật + kiến thức, không đổi giữa các lượt nên được đệm. {@link #turnContext}
  * là khối dữ liệu của lượt này, dựng bằng code từ trường đã kiểm, đi trong lượt người dùng — không bao giờ ở phần hệ
  * thống. Chữ trình duyệt gửi mà không kiểm được ({@code page.title}) không vào prompt.
+ *
+ * <p>Khách của trang công khai có luật riêng ({@code rules-guest.md}: tư vấn mọi chuyện vận chuyển) kèm kiến thức vận tải;
+ * người đã đăng nhập giữ {@code rules.md} (chỉ nói về LoadMaster, số đọc bằng công cụ).
  */
 @Component
 public class AssistantPromptBuilder {
@@ -89,6 +92,7 @@ public class AssistantPromptBuilder {
             Map.entry("ROUTE_PLAN_ALREADY_APPROVED", "phương án tuyến này đã được duyệt"),
             Map.entry("PLAN_ALREADY_APPROVED", "phương án xếp hàng này đã được duyệt"),
             Map.entry("PLAN_STALE", "phương án xếp hàng đã lỗi thời"),
+            Map.entry("PLAN_INCOMPLETE", "phương án xếp hàng còn kiện chưa xếp"),
             Map.entry("PLAN_TRIP_NOT_PLANNED", "chuyến không còn ở trạng thái Đã lập kế hoạch"),
             Map.entry("TRIP_CLAIM_ALREADY_DECIDED", "đơn nhận chuyến đã được xử lý"),
             Map.entry("TRIP_CLAIM_TRIP_TAKEN", "chuyến đã có tài xế"),
@@ -125,10 +129,11 @@ public class AssistantPromptBuilder {
 
     @Autowired
     public AssistantPromptBuilder(ApprovedKnowledge approvedKnowledge) {
-        String rules = read("assistant/rules.md");
         String knowledge = read("assistant/knowledge.md");
-        this.publicSystemText = rules + "\n\n" + knowledge;
-        this.appSystemText = publicSystemText + "\n\n" + read("assistant/knowledge-app.md");
+        this.publicSystemText = read("assistant/rules-guest.md") + "\n\n" + knowledge + "\n\n"
+                + read("assistant/knowledge-transport.md");
+        this.appSystemText = read("assistant/rules.md") + "\n\n" + knowledge + "\n\n"
+                + read("assistant/knowledge-app.md");
         this.approvedKnowledge = approvedKnowledge;
     }
 

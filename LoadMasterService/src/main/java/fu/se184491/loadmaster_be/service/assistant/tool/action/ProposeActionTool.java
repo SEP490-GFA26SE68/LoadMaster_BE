@@ -68,15 +68,15 @@ public class ProposeActionTool implements AssistantTool {
             và ứng dụng làm việc đó bằng quyền của họ. action: OPTIMIZE_ROUTE tối ưu tuyến của chuyến; APPROVE_ROUTE duyệt \
             phương án tuyến A/B/C của lần tối ưu tuyến mới nhất (cần option; duyệt xong các phương án xếp hàng của chuyến \
             thành lỗi thời); RUN_OPTIMIZATION chạy tối ưu xếp hàng 3D (tốn credit; chuyến phải Đã lập kế hoạch, có kiện và \
-            xe); APPROVE_PLAN duyệt phương án xếp hàng A/B/C của lần chạy mới nhất (cần option; duyệt xong không hoàn tác \
-            được); APPROVE_CLAIM duyệt đơn nhận chuyến của tài xế (cần claimRef, ký hiệu DN… do công cụ đọc đơn nhận \
+            xe); APPROVE_PLAN duyệt phương án xếp hàng A/B/C của lần chạy mới nhất (cần option; phương án phải xếp đủ kiện; \
+            duyệt xong không hoàn tác được); APPROVE_CLAIM duyệt đơn nhận chuyến của tài xế (cần claimRef, ký hiệu DN… do công cụ đọc đơn nhận \
             chuyến cấp trong lượt này; chuyến lấy từ ký hiệu DN, tripCode bị bỏ qua). Chuyến bỏ trống là chuyến đang xem. Mỗi lượt chỉ một thẻ: việc tiếp theo của một \
             kế hoạch nhiều bước để lượt sau, và ghi các việc đó vào nextSteps. PROPOSED: thẻ đã soạn, summary nói thẻ gì \
             và onCard là những gì người dùng thấy trên thẻ; hãy nói đúng với đó và nhắc người dùng bấm Xác nhận, đừng nói \
             việc đã xong. Trạng thái khác: không có thẻ, summary nói lý do (NO_STOPS chuyến chưa có điểm giao, \
             MISSING_COORDINATES điểm giao thiếu toạ độ, NO_OPTION không có phương án đó, ALREADY_APPROVED đã duyệt, \
             NOT_PLANNED chuyến chưa Đã lập kế hoạch, NO_PACKAGES chưa có kiện, NO_VEHICLE chưa có xe, RUNNING đang có lần \
-            tối ưu chạy, NO_CREDIT thiếu credit, STALE phương án lỗi thời, UNKNOWN_REF ký hiệu đơn không đúng, \
+            tối ưu chạy, NO_CREDIT thiếu credit, STALE phương án lỗi thời, INCOMPLETE phương án còn kiện chưa xếp, UNKNOWN_REF ký hiệu đơn không đúng, \
             TRIP_HAS_DRIVER chuyến đã có tài xế, TRIP_NOT_EDITABLE chuyến không còn sửa được, TRIP_NOT_FOUND, \
             LIMIT_REACHED lượt này đã có một thẻ).""")
     public Result propose(

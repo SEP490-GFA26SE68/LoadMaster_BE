@@ -66,11 +66,10 @@ def test_basic_job_uses_lmai_builder(monkeypatch, lmai_on):
 
 
 @pytest.mark.parametrize("seed", range(10))
-@pytest.mark.parametrize("v2", [False, True])
+@pytest.mark.parametrize("v2", [True])
 def test_every_lmai_plan_passes_service_rules(monkeypatch, seed, v2):
     """Parity: phương án lmai cho là hợp lệ thì luật của service (ConstraintEngine từng chỗ đặt, HC-11 / HC-12,
     kiểm dỡ hàng, H13) cũng nhận — cách xếp chỉ bị bỏ vì hết giờ, không vì vi phạm."""
-    monkeypatch.setattr(settings, "PHYSICS_RULES_V2", v2)
     request = _random_problem(100 + seed)
     out = LB.build_layouts(request, OptimizationClient(), time.monotonic() + 120)
     assert out.skipped is None

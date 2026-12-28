@@ -26,7 +26,6 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -78,10 +77,10 @@ class CommitmentSmTripStatusTest {
     }
 
     @Test
-    @DisplayName("TC-SM13 – Trip: DRAFT -> PLANNED once an optimized route is stored on the trip")
-    void tcSm13_draftWithRouteBecomesPlanned() {
+    @DisplayName("TC-SM13 – Trip: DRAFT -> PLANNED once the stop order is settled; an optimized route is optional")
+    void tcSm13_draftWithStopsBecomesPlannedWithoutARoute() {
         Trip draft = trip(TripStatus.DRAFT);
-        draft.setRoutePlan(Map.of("orderedStops", java.util.List.of(31, 32)));
+        when(deliveryStopRepository.countByTripId(10L)).thenReturn(2L);
         saves();
 
         service.transitionTo(10L, TripStatus.PLANNED, null);
@@ -91,8 +90,8 @@ class CommitmentSmTripStatusTest {
     }
 
     @Test
-    @DisplayName("TC-SM14 – Trip: DRAFT -> PLANNED without a route plan is an invalid transition")
-    void tcSm14_draftWithoutRouteCannotBePlanned() {
+    @DisplayName("TC-SM14 – Trip: DRAFT -> PLANNED without any delivery stop is an invalid transition")
+    void tcSm14_draftWithoutStopsCannotBePlanned() {
         Trip draft = trip(TripStatus.DRAFT);
 
         assertThrows(InvalidTripStatusTransitionException.class, () -> service.transitionTo(10L, TripStatus.PLANNED, null));

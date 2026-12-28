@@ -30,6 +30,8 @@ public record CardDraft(String status, ActionProposal proposal, List<String> not
     public static final String RUNNING = "RUNNING";
     public static final String NO_CREDIT = "NO_CREDIT";
     public static final String STALE = "STALE";
+    /** Phương án xếp hàng còn kiện chưa xếp: API duyệt từ chối {@code PLAN_INCOMPLETE}. */
+    public static final String INCOMPLETE = "INCOMPLETE";
     public static final String UNKNOWN_REF = "UNKNOWN_REF";
     public static final String TRIP_HAS_DRIVER = "TRIP_HAS_DRIVER";
 

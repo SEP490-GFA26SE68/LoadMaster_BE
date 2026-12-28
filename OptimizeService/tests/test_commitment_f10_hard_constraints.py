@@ -6,14 +6,13 @@ Units: cm, kg, kg/m² (contact area m² = cm² / 10⁴). Hand-computed numbers a
 TC-F10-01 box inside bounds        check_boundary        BOUNDARY_VIOLATION
 TC-F10-02 no overlap               check_non_overlap     NON_OVERLAP_VIOLATION
 TC-F10-03 payload kg               check_payload         PAYLOAD_EXCEEDED
-TC-F10-04 front / rear axle kg     check_axle_load       AXLE_LOAD_EXCEEDED
-TC-F10-05 top-face load kg/m²      check_stacking (H7)   STACK_PRESSURE_EXCEEDED (only with PHYSICS_RULES_V2)
+TC-F10-04 front / rear axle kg     (gỡ ở giai đoạn 7 Review 3: đường Review 3 không kiểm tải trục)
+TC-F10-05 top-face load            check_stacking        STACKING_WEIGHT_EXCEEDED (giới hạn kg; luật kg/m² đã gỡ)
 TC-F10-06 base support >= 70 %     check_support_area    INSUFFICIENT_SUPPORT_AREA
 TC-F10-07 allowed orientations     check_rotation_allowed ORIENTATION_NOT_ALLOWED
 """
 import pytest
 
-from app.config.settings import settings
 from app.constant.optimization import violation_codes as VC
 from app.dto.optimization.engine.engine_response import PlacementData
 from app.dto.optimization.engine.problem_request import PackageData, VehicleData
@@ -90,68 +89,19 @@ def test_tc_f10_03_total_weight_above_payload_is_rejected(third_kg, ok):
 
 # --------------------------------------------------------------------------------------------- TC-F10-04 axle
 
-@pytest.mark.parametrize("x,weight,ok,side,load", [
-    # Axles at X 100 / 350 cm (wheelbase 250), empty loads 1,500 / 1,800 kg, limits 2,200 / 3,300 kg.
-    # rear cargo = m·(x̄ − 100)/250, front cargo = m − rear cargo.
-    (175, 500, True, None, None),       # x̄ 225: rear 250, front 250 → 1,750 / 2,050 kg
-    (50, 1000, False, "Front", "2500.00"),  # x̄ 100: rear 0, front 1,000 → front 2,500 > 2,200
-    (550, 1000, False, "Rear", "3800.00"),  # x̄ 600: rear 2,000, front −1,000 → rear 3,800 > 3,300
-])
-def test_tc_f10_04_front_or_rear_axle_overload_is_rejected(x, weight, ok, side, load):
-    """TC-F10-04: static two-axle lever model; each axle load (empty + cargo share) must stay within its kg limit."""
-    box = pkg("A", weight=weight)
-    result = CE.check_axle_load([at(box, x=x)], vehicle(max_payload_kg=5000), {"A": box})
-    assert result.passed is ok
-    if not ok:
-        assert result.violation_code == "AXLE_LOAD_EXCEEDED"
-        assert f"{side} axle load {load} kg" in result.detail
-
-
-def test_tc_f10_04_axle_check_refuses_vehicle_without_axle_data():
-    """TC-F10-04: a vehicle with no axle configuration is not silently accepted (AXLE_CONFIG_MISSING)."""
-    box = pkg("A")
-    bare = VehicleData(inner_l=620, inner_w=240, inner_h=250, max_payload_kg=1000)
-    result = CE.check_axle_load([at(box)], bare, {"A": box})
-    assert result.passed is False
-    assert result.violation_code == "AXLE_CONFIG_MISSING"
-
-
 # ---------------------------------------------------------------------------------------- TC-F10-05 top load
 
-@pytest.fixture
-def physics_v2(monkeypatch):
-    monkeypatch.setattr(settings, "PHYSICS_RULES_V2", True)
+def test_tc_f10_05_top_face_limit_is_kg_not_kg_per_m2():
+    """TC-F10-05: the top-face rule is the kg limit (Review 3 path; the kg/m² rule was removed in phase 7).
 
-
-@pytest.mark.parametrize("top_w,top_kg,ok", [
-    (100, 30.0, True),    # full contact 1.00 m²: p = 30 / 1.00 = 30 kg/m² = σ
-    (100, 30.1, False),   # p = 30.1 kg/m² > 30
-    (50, 15.0, True),     # half contact 0.50 m²: p = 15 / 0.50 = 30 kg/m²
-    (50, 16.0, False),    # p = 16 / 0.50 = 32 kg/m² > 30 (same kg rule would have passed)
-])
-def test_tc_f10_05_top_face_pressure_above_kg_per_m2_limit_is_rejected(physics_v2, top_w, top_kg, ok):
-    """TC-F10-05: bottom box 100 x 100 cm with σ = 30 kg/m²; pressure = load on top / contact area must be <= σ."""
-    bottom = pkg("A", top_load_capacity_kg_m2=30)
-    top = pkg("B", w=top_w, weight=top_kg)
-    result = CE.check_stacking(at(top, z=50), [at(bottom)], {"A": bottom, "B": top})
-    assert result.passed is ok
-    if not ok:
-        assert result.violation_code == VC.STACK_PRESSURE_EXCEEDED
-
-
-def test_tc_f10_05_without_physics_v2_flag_the_limit_is_kg_not_kg_per_m2():
-    """TC-F10-05 (default config): PHYSICS_RULES_V2 is off, so the top-face rule is the legacy kg limit.
-
-    Same 16 kg on half the face that fails in kg/m² above passes here (16 kg <= max_stack_weight 30 kg),
-    and σ given in kg/m² alone is ignored: a box with no kg limit accepts no load at all.
+    16 kg on half the face passes (16 kg <= max_stack_weight 30 kg),
+    and σ given in kg/m² alone is ignored: a box with no kg limit carries any load, however small its σ (22/12/2026).
     """
-    assert settings.PHYSICS_RULES_V2 is False
     bottom = pkg("A", max_stack_weight_kg=30)
     top = pkg("B", w=50, weight=16)
     assert CE.check_stacking(at(top, z=50), [at(bottom)], {"A": bottom, "B": top}).passed is True
-    only_sigma = pkg("A", top_load_capacity_kg_m2=1000)
-    result = CE.check_stacking(at(top, z=50), [at(only_sigma)], {"A": only_sigma, "B": top})
-    assert result.violation_code == "STACKING_WEIGHT_EXCEEDED"
+    only_sigma = pkg("A", top_load_capacity_kg_m2=1)
+    assert CE.check_stacking(at(top, z=50), [at(only_sigma)], {"A": only_sigma, "B": top}).passed is True
 
 
 # ----------------------------------------------------------------------------------------- TC-F10-06 support
@@ -159,7 +109,6 @@ def test_tc_f10_05_without_physics_v2_flag_the_limit_is_kg_not_kg_per_m2():
 def test_tc_f10_06_default_support_threshold_in_code_is_70_percent():
     """TC-F10-06: the code's default base-support ratio is 0.70 (BM04 commits >= 70 %)."""
     assert CE.DEFAULT_SUPPORT_RATIO == 0.70
-    assert CE.support_ratio_for(None) == 0.70
 
 
 @pytest.mark.parametrize("support_w,ok", [

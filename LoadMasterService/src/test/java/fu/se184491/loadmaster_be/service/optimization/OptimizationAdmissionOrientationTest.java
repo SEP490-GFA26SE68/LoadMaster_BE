@@ -46,7 +46,8 @@ class OptimizationAdmissionOrientationTest {
             user, companies, trips, plans, jobs, entitlements, credits, preflight, capacity);
 
     private final Company company = Company.builder().id(1L).status(CompanyStatus.ACTIVE).build();
-    private final Trip trip = Trip.builder().id(7L).company(company).build();
+    private final Trip trip = Trip.builder().id(7L).company(company)
+            .status(fu.se184491.loadmaster_be.constant.trip.TripStatus.PLANNED).build();
     private final AppException invalid = new AppException(ErrorCode.PACKAGE_ORIENTATION_INVALID, Map.of(
             "tripId", 7L, "packageIds", List.of(4L), "packageCodes", List.of("PKG-4"), "invalidCount", 1));
 

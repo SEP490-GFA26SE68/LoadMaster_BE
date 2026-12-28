@@ -25,6 +25,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -96,6 +97,39 @@ class TripVehicleChoiceServiceTest {
                 .containsExactly("CARGO_WEIGHT_EXCEEDED");
         assertThat(choices.get(4).status()).isEqualTo("MAINTENANCE");
         assertThat(choices.subList(1, 5)).noneMatch(Choice::selectable);
+    }
+
+    /** Xe chở 5.000 kg nhưng hai nhóm trục chỉ còn nhận 500 kg: 800 kg hàng của chuyến vượt trục. */
+    private Choice choiceOfVehicleWithTightAxles() {
+        Vehicle tight = vehicle(9L, "Xe F", 5000, VehicleStatus.AVAILABLE);
+        VehicleType type = tight.getVehicleType();
+        type.setFrontAxleX(BigDecimal.valueOf(-100));
+        type.setRearAxleX(BigDecimal.valueOf(400));
+        type.setFrontAxleLimitKg(BigDecimal.valueOf(1500));
+        type.setRearAxleLimitKg(BigDecimal.valueOf(1000));
+        type.setEmptyFrontAxleLoadKg(BigDecimal.valueOf(1200));
+        type.setEmptyRearAxleLoadKg(BigDecimal.valueOf(800));
+        when(vehicleRepository.findByCompanyId(eq(1L), any(Pageable.class))).thenReturn(new PageImpl<>(List.of(tight)));
+        return service.choices(10L).choices().get(0);
+    }
+
+    @Test
+    void axleCapacityExcludesTheVehicleWhenReview3FlagIsOff() {
+        Choice choice = choiceOfVehicleWithTightAxles();
+
+        assertThat(choice.selectable()).isFalse();
+        assertThat(choice.issues()).extracting(TripVehicleChoicesResponse.Issue::code)
+                .containsExactly("AXLE_CAPACITY_EXCEEDED");
+    }
+
+    @Test
+    void axleCapacityNoLongerExcludesTheVehicleWhenReview3FlagIsOn() {
+        ReflectionTestUtils.setField(service, "packingReview3", true);
+
+        Choice choice = choiceOfVehicleWithTightAxles();
+
+        assertThat(choice.selectable()).isTrue();
+        assertThat(choice.issues()).isEmpty();
     }
 
     @Test

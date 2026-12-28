@@ -110,7 +110,7 @@ class AssistantTryExtractControllerTest extends AssistantWebTestBase {
     @Test
     void sharesTheHourlyGuestLimitWithPublicMessages() throws Exception {
         String ip = "203.0.113.36";
-        for (int call = 1; call <= 20; call++) {
+        for (int call = 1; call <= 60; call++) {
             mockMvc.perform(post("/api/assistant/public/messages").with(from(ip))
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"message\":\"LoadMaster là gì?\",\"locale\":\"vi\",\"guestKey\":\"" + GUEST_KEY + "\"}"))

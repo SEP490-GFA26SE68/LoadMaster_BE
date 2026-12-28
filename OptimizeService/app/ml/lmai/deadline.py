@@ -1,3 +1,4 @@
+# Chép từ LoadMaster_AI/lmai/deadline.py (E:/SEP490/LoadMaster_AI) để OptimizeService chạy suy luận Lumo — không sửa nội dung, sửa ở dự án gốc rồi chép lại.
 """Per-invocation cooperative monotonic budget; no worker killing or RNG.
 
 A check can stop only between units of work (e.g. one NumPy kernel). Timeout

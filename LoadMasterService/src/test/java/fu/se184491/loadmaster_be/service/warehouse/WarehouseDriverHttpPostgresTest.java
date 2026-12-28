@@ -17,7 +17,6 @@ import fu.se184491.loadmaster_be.service.trip.*;
 import fu.se184491.loadmaster_be.service.monitoring.*;
 import fu.se184491.loadmaster_be.service.optimization.*;
 import fu.se184491.loadmaster_be.service.optimization.Impl.LoadPlanQueryServiceImpl;
-import fu.se184491.loadmaster_be.service.optimization.manual.StopZoneResolver;
 import fu.se184491.loadmaster_be.security.TestJwtSupport;
 import jakarta.persistence.EntityManagerFactory;
 import org.apache.catalina.startup.Tomcat;
@@ -78,7 +77,7 @@ class WarehouseDriverHttpPostgresTest {
       WarehouseStagingServiceImpl.class, WarehouseIncidentServiceImpl.class, StagingRecorder.class,
       DriverServiceImpl.class, DriverDeliveryServiceImpl.class, TripDepartureReadiness.class, TripStatusService.class,
       TripLookupHelper.class, TripPackageResolver.class, LoadPlanQueryServiceImpl.class, LoadPlanReadRepository.class,
-      StopZoneResolver.class,fu.se184491.loadmaster_be.service.vehicle.VehiclePresenceStore.class,
+      fu.se184491.loadmaster_be.service.vehicle.VehiclePresenceStore.class,
       fu.se184491.loadmaster_be.service.vehicle.VehiclePresenceService.class,
       fu.se184491.loadmaster_be.service.vehicle.VehicleDepartureEligibility.class})
     static class Config {
@@ -119,6 +118,7 @@ class WarehouseDriverHttpPostgresTest {
         @Bean OptimizationAccess optimizationAccess(){return mock(OptimizationAccess.class);}
         @Bean fu.se184491.loadmaster_be.service.optimization.Impl.InterruptedOptimizationJobService unusedLegacyRecovery(){return mock(fu.se184491.loadmaster_be.service.optimization.Impl.InterruptedOptimizationJobService.class);}
         @Bean LoadPlanService unusedPlanMutations(){return mock(LoadPlanService.class);}
+        @Bean fu.se184491.loadmaster_be.service.optimization.manual.ManualPlanApprovalService unusedManualApproval(){return mock(fu.se184491.loadmaster_be.service.optimization.manual.ManualPlanApprovalService.class);}
         @Bean OptimizationClient optimizationClient() {
             var tokens=mock(fu.se184491.loadmaster_be.service.security.ServiceTokenProvider.class);
             when(tokens.getOptimizationServiceToken()).thenReturn("local-approval-fixture-only");
@@ -211,6 +211,7 @@ class WarehouseDriverHttpPostgresTest {
         sql.update("INSERT INTO optimization_jobs(id,trip_id,job_uuid,status,algorithm_name) VALUES(40,10,'60000000-0000-0000-0000-000000000040','COMPLETED','EP_DBLF'),(42,20,'60000000-0000-0000-0000-000000000042','COMPLETED','EP_DBLF')");
         sql.update("INSERT INTO load_plans(id,job_id,is_approved,is_stale,version,packed_items_count,cog_x,cog_y,cog_z) VALUES(50,40,false,false,1,2,200,100,10),(52,42,true,false,1,1,200,100,10)");
         sql.update("INSERT INTO delivery_requirements(id,company_id,trip_id,destination,deadline,priority,status,created_at) VALUES(70,1,10,'Fixture A',localtimestamp+'1 day'::interval,'NORMAL','ASSIGNED',localtimestamp),(80,2,20,'Fixture B',localtimestamp+'1 day'::interval,'NORMAL','ASSIGNED',localtimestamp)");
+        fu.se184491.loadmaster_be.support.RegionFixture.assignMissing(sql);
         sql.update("INSERT INTO delivery_stops(id,trip_id,delivery_requirement_id,stop_sequence,stop_name,status) VALUES(30,10,70,1,'Fixture A','PENDING'),(40,20,80,1,'Fixture B','PENDING')");
         for(var pkg:data.path("packages")){
             int id=pkg.path("id").asInt();
@@ -324,6 +325,52 @@ class WarehouseDriverHttpPostgresTest {
         assertEquals(Set.of(10),trips.apply(listed));
         assertTrue(listed.get(0).path("awaitingReplan").asBoolean());
         assertEquals("STAGING_SHORTAGE",listed.get(0).path("replanReason").asText());
+    }
+    /** Kiện 1 khai đủ: hàng nguy hiểm, mức dễ vỡ 3, giữ thẳng đứng. Kiện 2 không khai gì. */
+    static void declareCargoMarks(){
+        sql.update("UPDATE packages SET handling_class='HAZARDOUS',packaging_kind='WOOD_CRATE' WHERE id=1");
+        sql.update("INSERT INTO cargo_package_packing_profiles(package_id,upright_only,fragility_level) VALUES(1,true,3)");
+    }
+    static void assertCargoMarks(JsonNode placements){
+        assertEquals(2,placements.size());var declared=placements.get(0);var plain=placements.get(1);
+        assertEquals(1,declared.path("packageId").asInt());assertEquals(2,plain.path("packageId").asInt());
+        assertEquals("HAZARDOUS",declared.path("handlingClass").asText());
+        assertTrue(declared.path("fragile").asBoolean());assertTrue(declared.path("keepUpright").asBoolean());
+        assertEquals("WOOD_CRATE",declared.path("packagingKind").asText());
+        assertEquals("STANDARD",plain.path("handlingClass").asText());
+        // Không có dấu thì vắng khoá, không gửi false: phản hồi nhân theo số kiện.
+        assertFalse(plain.has("fragile"));assertFalse(plain.has("keepUpright"));assertFalse(plain.has("packagingKind"));
+    }
+    @Test void plannerWarehouseAndDriverPlacementsCarryCargoMarks()throws Exception{
+        declareCargoMarks();
+        when(context.getBean(OptimizationAccess.class).requireCompanyId(org.mockito.ArgumentMatchers.<Long>any())).thenReturn(1L);
+        assertCargoMarks(ok(call("GET","/api/load-plans/50",7,"DISPATCHER",null)).path("placements"));
+        start();
+        assertCargoMarks(ok(warehouse("GET","/tasks/10/plan",null)).path("placements"));
+        assertCargoMarks(ok(warehouse("GET","/tasks/10",null)).path("placements"));
+        stage();handled();
+        assertCargoMarks(ok(call("GET","/api/driver/trips/10/load-plan",8,"DRIVER",null)).path("placements"));
+    }
+    static long statements(Callable<Reply> request)throws Exception{
+        var statistics=context.getBean(EntityManagerFactory.class).unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        statistics.setStatisticsEnabled(true);
+        try{statistics.clear();ok(request.call());return statistics.getPrepareStatementCount();}
+        finally{statistics.setStatisticsEnabled(false);}
+    }
+    /** Dấu hàng đọc trong chính câu đọc chỗ xếp: hồ sơ xếp và loại kiện của từng kiện không thành câu lệnh riêng. */
+    @Test void cargoMarksAddNoStatementToWarehouseOrDriverPlan()throws Exception{
+        sql.update("INSERT INTO package_types(id,company_id,name,is_fragile) VALUES(1,1,'Fixture type A',true),(2,1,'Fixture type B',false)");
+        sql.update("UPDATE packages SET package_name='Fixture '||id WHERE id IN(1,2)");
+        start();stage();handled();
+        Callable<Reply> session=()->warehouse("GET","/tasks/10",null);
+        Callable<Reply> loadPlan=()->call("GET","/api/driver/trips/10/load-plan",8,"DRIVER",null);
+        long driver=statements(loadPlan);
+        // Phiên kho luôn đọc tên loại kiện, nên mốc của kho lấy khi loại đã gắn.
+        sql.update("UPDATE packages SET package_type_id=id WHERE id IN(1,2)");
+        long warehouse=statements(session);
+        sql.update("INSERT INTO cargo_package_packing_profiles(package_id,upright_only,fragility_level) VALUES(1,true,3),(2,true,0)");
+        assertEquals(driver,statements(loadPlan));assertEquals(warehouse,statements(session));
+        System.out.println("CARGO MARKS statements: warehouse="+warehouse+" driver="+driver);
     }
     @ParameterizedTest @ValueSource(strings={"COMPLETED","ABORTED"})
     void closedExecutionCannotConfirm(String state)throws Exception{

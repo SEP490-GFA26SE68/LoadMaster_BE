@@ -137,10 +137,9 @@ def test_unload_path_is_blocked_by_an_obstacle():
 
 @pytest.mark.parametrize("seed", range(6))
 @pytest.mark.parametrize("load_bearing", [True, False])
-@pytest.mark.parametrize("v2", [False, True])
+@pytest.mark.parametrize("v2", [True])
 def test_lmai_builds_obstacle_problems_that_pass_service_rules(monkeypatch, seed, load_bearing, v2):
     """Bài có vật cản không còn bị bỏ qua; cách xếp lmai cho là hợp lệ thì luật của service cũng nhận."""
-    monkeypatch.setattr(settings, "PHYSICS_RULES_V2", v2)
     request = _obstacle_problem(200 + seed, load_bearing)
     out = LB.build_layouts(request, OptimizationClient(), time.monotonic() + 120)
     assert out.skipped is None

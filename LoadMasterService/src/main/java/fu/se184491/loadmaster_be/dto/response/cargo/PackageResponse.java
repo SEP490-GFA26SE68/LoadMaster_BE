@@ -3,6 +3,7 @@ package fu.se184491.loadmaster_be.dto.response.cargo;
 import fu.se184491.loadmaster_be.constant.cargo.HandlingClass;
 import fu.se184491.loadmaster_be.constant.cargo.PackageFlag;
 import fu.se184491.loadmaster_be.constant.cargo.PackageStatus;
+import fu.se184491.loadmaster_be.constant.cargo.PackagingKind;
 import lombok.*;
 
 import java.math.BigDecimal;
@@ -39,6 +40,8 @@ public class PackageResponse {
 
     // Thông tin giao hàng
     private HandlingClass handlingClass;
+    /** Bao bì ngoài đã khai; null là chưa khai. */
+    private PackagingKind packagingKind;
     private String destination;
     private String note;
     private PackageStatus status;

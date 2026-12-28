@@ -117,8 +117,8 @@ public class VehicleTypeServiceImpl implements VehicleTypeService {
     }
 
     /**
-     * Thông số trục cho HC-12: đủ cả sáu số hoặc không số nào (OptimizeService bỏ qua HC-12 khi không có số nào, còn khai
-     * một phần thì mọi kiện bị từ chối với AXLE_CONFIG_MISSING); trục sau phải nằm sau trục trước.
+     * Thông số trục cho HC-12: đủ cả sáu số hoặc không số nào (OptimizeService bỏ qua HC-12 khi không có số nào,
+     * khi khai thiếu hay khai vô lý — chuyến vẫn chạy nhưng không có số tải trục); trục sau phải nằm sau trục trước.
      */
     static void validateAxle(CreateVehicleTypeRequest request) {
         List<BigDecimal> values = java.util.Arrays.asList(

@@ -3,6 +3,7 @@ package fu.se184491.loadmaster_be.service.trip;
 import fu.se184491.loadmaster_be.constant.account.UserRole;
 import fu.se184491.loadmaster_be.constant.account.UserStatus;
 import fu.se184491.loadmaster_be.constant.company.CompanyStatus;
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.constant.optimization.LoadingExecutionStatus;
 import fu.se184491.loadmaster_be.constant.trip.DeliveryStopStatus;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
@@ -124,7 +125,8 @@ class TripStatusServiceIntegrationTest {
 
     @BeforeEach
     void setUpActor() {
-        // Chuyến cần công ty, xe và người lập (các cột NOT NULL của trips và vehicles).
+        // Chuyến cần công ty, xe và người lập (các cột NOT NULL của trips và vehicles); mọi thứ cùng vùng I, vì code từ chối việc
+        // chéo vùng và tài khoản chưa có vùng.
         company = Company.builder()
                 .companyCode("TRIP-STATUS")
                 .companyName("Trip Status Logistics")
@@ -141,6 +143,7 @@ class TripStatusServiceIntegrationTest {
                 .fullName("Trip Status Actor")
                 .userRoleType(UserRole.DISPATCHER)
                 .status(UserStatus.ACTIVE)
+                .region(Region.I)
                 .build();
         entityManager.persist(actor);
         VehicleType vehicleType = VehicleType.builder()
@@ -157,18 +160,19 @@ class TripStatusServiceIntegrationTest {
                 .vehicleType(vehicleType)
                 .name("Status Truck 01")
                 .licensePlate("51C-STATUS-01")
+                .region(Region.I)
                 .build();
         entityManager.persist(vehicle);
         warehouse = CompanyWarehouse.builder().company(company).warehouseName("Status warehouse")
-                .address("Synthetic test address").build();
+                .address("Synthetic test address").region(Region.I).build();
         entityManager.persist(warehouse);
         User worker = User.builder().keycloakId("status-worker").company(company)
                 .email("worker@status.test").fullName("Status Worker")
-                .userRoleType(UserRole.WAREHOUSE_WORKER).status(UserStatus.ACTIVE).build();
+                .userRoleType(UserRole.WAREHOUSE_WORKER).status(UserStatus.ACTIVE).region(Region.I).build();
         entityManager.persist(worker);
         driver = User.builder().keycloakId("status-driver").company(company)
                 .email("driver@status.test").fullName("Status Driver")
-                .userRoleType(UserRole.DRIVER).status(UserStatus.ACTIVE).build();
+                .userRoleType(UserRole.DRIVER).status(UserStatus.ACTIVE).region(Region.I).build();
         entityManager.persist(driver);
         entityManager.flush();
         sql.update("INSERT INTO warehouse_staff_assignments(user_id,company_id,warehouse_id,active) VALUES(?,?,?,true)",
@@ -181,6 +185,7 @@ class TripStatusServiceIntegrationTest {
     @Test
     void optimizedDraftTripCanBePlannedAndRecordsAudit() {
         Trip trip = persistTrip(TripStatus.DRAFT, Map.of("orderedStops", java.util.List.of(1L)));
+        persistStop(trip);
 
         Trip transitioned = tripStatusService.transitionTo(trip.getId(), TripStatus.PLANNED, actor.getId());
 
@@ -281,7 +286,17 @@ class TripStatusServiceIntegrationTest {
     }
 
     @Test
-    void draftTripWithoutOptimizedRouteCannotBePlanned() {
+    void draftTripWithStopsCanBePlannedWithoutARoute() {
+        Trip trip = persistTrip(TripStatus.DRAFT, null);
+        persistStop(trip);
+
+        Trip transitioned = tripStatusService.transitionTo(trip.getId(), TripStatus.PLANNED, actor.getId());
+
+        assertEquals(TripStatus.PLANNED, transitioned.getStatus());
+    }
+
+    @Test
+    void draftTripWithoutAnyStopCannotBePlanned() {
         Trip trip = persistTrip(TripStatus.DRAFT, null);
 
         assertThrows(
@@ -345,6 +360,16 @@ class TripStatusServiceIntegrationTest {
                 () -> tripStatusService.transitionTo(trip.getId(), TripStatus.IN_TRANSIT, driver.getId()));
     }
 
+    private void persistStop(Trip trip) {
+        entityManager.persist(DeliveryStop.builder()
+                .trip(trip)
+                .stopSequence(1)
+                .stopName("Only stop")
+                .status(DeliveryStopStatus.PENDING)
+                .build());
+        entityManager.flush();
+    }
+
     private Trip persistTrip(TripStatus status, Map<String, Object> routePlan) {
         Trip trip = Trip.builder()
                 .company(company)
@@ -353,6 +378,7 @@ class TripStatusServiceIntegrationTest {
                 .driver(status == TripStatus.LOADING ? driver : null)
                 .createdByDispatcher(actor)
                 .tripCode("STATUS-" + status)
+                .region(Region.I)
                 .status(status)
                 .routePlan(routePlan)
                 .build();

@@ -1,13 +1,10 @@
-"""Cờ OPTIMIZATION_PARALLEL_WORKERS: các việc độc lập của một job tối ưu (chuỗi Lumo Ultimate A/B/C, chuỗi SA lmai A/B/C,
-các lượt dựng M9) chạy ở nhóm tiến trình dùng chung (app/service/optimize/parallel_pool.py) mà kết quả giống hệt chạy lần
-lượt; cờ 0 không tạo tiến trình nào; hết chỗ thì chạy tại chỗ; tiến trình phụ chết thì chạy lại tại chỗ và nhóm được tạo
-lại; không vượt hạn của bước.
+"""Cờ OPTIMIZATION_PARALLEL_WORKERS: các lượt dựng M9 của một job tối ưu chạy ở nhóm tiến trình dùng chung
+(app/service/optimize/parallel_pool.py) mà kết quả giống hệt chạy lần lượt; cờ 0 không tạo tiến trình nào; tiến trình phụ
+chết thì chạy lại tại chỗ và nhóm được tạo lại. (Review 3: chuỗi SA / Lumo Ultimate một chuỗi mỗi job chạy tại chỗ, không
+qua nhóm — các test so chuỗi song song của đường cũ ở _to_delete/tests/test_toi_uu_song_song.py.)
 
-Tương đương so ở chế độ max_evals (mỗi chuỗi dừng theo số lượt, không theo giờ — như LumoUltimate.solve) để bỏ yếu tố thời
-gian. Cả module dùng chung một nhóm tiến trình (spawn tốn 1–2 s mỗi tiến trình trên Windows); test cần nhóm sạch thì tự
-đóng nó."""
+Cả module dùng chung một nhóm tiến trình (spawn tốn 1–2 s mỗi tiến trình trên Windows); test cần nhóm sạch thì tự đóng nó."""
 import asyncio
-import functools
 import multiprocessing
 import pathlib
 import random
@@ -22,17 +19,13 @@ from app.constant.optimization.plan_algorithm import PlanAlgorithm as P
 from app.dto.optimization.engine.problem_request import PinnedData
 from app.ml import lmai_worker
 from app.service.optimize import lmai_builder as LB
-from app.service.optimize import lmai_sa as LS
-from app.service.optimize import lmai_ultimate as LU
-from app.service.optimize import parallel_pool, plan_score
+from app.service.optimize import parallel_pool
 from app.service.optimize.optimization_client import OptimizationClient
 from tests.test_lmai_builder import _random_problem
 from tests.test_lmai_obstacles import _obstacle_problem
-from tests.song_song_helpers import die, hang
+from tests.song_song_helpers import die
 
 N = 3
-U_EVALS = 10    # Lumo Ultimate: 6 điểm xuất phát (cách M9 tốt nhất + 5 lời giải đầu của kho) + 4 lượt tìm kiếm
-SA_EVALS = 6    # SA lmai: 1 lần dựng PRESET_J + 5 lượt tìm kiếm
 
 
 # ------------------------------------------------------------------ fixture
@@ -47,11 +40,9 @@ def _close_pool_after_module():
 def flags(monkeypatch):
     for name, value in {
         "OPTIMIZATION_LMAI_BUILDER_ENABLED": True, "OPTIMIZATION_LMAI_SA_ENABLED": True,
-        "OPTIMIZATION_LUMO_ULTIMATE_ENABLED": True, "PHYSICS_RULES_V2": True, "PLAN_SCORE_J": True,
-        "LUMO_ULTIMATE_SEC_PER_PROFILE": 10.0, "OPTIMIZATION_PARALLEL_WORKERS": 0,
+        "OPTIMIZATION_LUMO_ULTIMATE_ENABLED": True, "OPTIMIZATION_PARALLEL_WORKERS": 0,
     }.items():
         monkeypatch.setattr(settings, name, value)
-    monkeypatch.setattr(LU, "_model", None)
     return monkeypatch
 
 
@@ -105,29 +96,8 @@ def _problem(kind, s):
 _built_cache = {}
 
 
-def _built(kind, s):
-    """M9 dựng lần lượt (cờ 0), dùng chung cho test Lumo Ultimate và SA của cùng bài."""
-    key = (kind, s)
-    if key not in _built_cache:
-        request = _problem(kind, s)
-        _built_cache[key] = (request, LB.build_layouts(request, OptimizationClient(), time.monotonic() + 120))
-    return _built_cache[key]
-
-
 def _dump(layouts):
     return [layout.model_dump(mode="json", exclude={"metrics": {"computation_ms"}}) for layout in layouts]
-
-
-def _j(request, layouts):
-    return [[plan_score.selection_scalar(request, layout.placements, plan_score.profiles()[code])
-             for code in plan_score.CANDIDATE_PROFILES] for layout in layouts]
-
-
-def _same_meta(request, seq, par):
-    assert par.tried == seq.tried
-    assert par.evaluations == seq.evaluations
-    assert _dump(par.layouts) == _dump(seq.layouts)
-    assert _j(request, par.layouts) == _j(request, seq.layouts)
 
 
 # ------------------------------------------------------------------ cờ
@@ -142,8 +112,8 @@ def test_flag_zero_creates_no_process(monkeypatch, flags, submits):
     """Cờ 0: job PRO và ULTIMATE chạy đúng đường lần lượt, không tạo nhóm, không tiến trình phụ nào."""
     created = []
     monkeypatch.setattr(parallel_pool, "ProcessPoolExecutor", lambda *a, **k: created.append((a, k)))
-    monkeypatch.setattr(settings, "LMAI_SA_BUDGET_SEC", 1.8)   # 3 chuỗi × 0,6 s
-    monkeypatch.setattr(settings, "LUMO_ULTIMATE_SEC_PER_PROFILE", 0.6)
+    monkeypatch.setattr(settings, "R3_PRO_SEARCH_SEC", 0.6)
+    monkeypatch.setattr(settings, "R3_ULTIMATE_SEARCH_SEC", 0.6)
     before = {p.pid for p in multiprocessing.active_children()}
     for tier in ("PRO", "ULTIMATE"):
         request = _random_problem(41, n=12, stops=2).model_copy(update={"algorithm_name": tier})
@@ -156,7 +126,7 @@ def test_flag_zero_creates_no_process(monkeypatch, flags, submits):
     assert {p.pid for p in multiprocessing.active_children()} == before
 
 
-# ------------------------------------------------------------------ tương đương (chế độ max_evals)
+# ------------------------------------------------------------------ tương đương
 
 @pytest.mark.parametrize("kind,s", PROBLEMS)
 def test_m9_builds_same_in_parallel(monkeypatch, flags, submits, kind, s):
@@ -175,137 +145,30 @@ def test_m9_builds_same_in_parallel(monkeypatch, flags, submits, kind, s):
         assert _pooled(submits, "build_timed")      # có lượt dựng ở tiến trình phụ
 
 
-@pytest.mark.parametrize("kind,s", PROBLEMS)
-def test_lumo_ultimate_same_in_parallel(monkeypatch, flags, submits, kind, s):
-    request, built = _built(kind, s)
-    client = OptimizationClient()
-    seq = LU.run_lumo_ultimate(request, client, built, time.monotonic() + 600, max_evals=U_EVALS)
-    _workers(monkeypatch, N)
-    _settle()
-    par = LU.run_lumo_ultimate(request, client, built, time.monotonic() + 600, max_evals=U_EVALS)
-    _same_meta(request, seq, par)
-    if built.lm_problem is not None:
-        assert seq.tried == [P.LUMO_ULTIMATE.value]
-        assert len(_pooled(submits, "ultimate_chain")) == len(plan_score.CANDIDATE_PROFILES)
-
-
-@pytest.mark.parametrize("kind,s,j", [(k, s, True) for k, s in PROBLEMS]
-                         + [("ngau-nhien", 0, False), ("ngau-nhien", 3, False), ("vat-can", 1, False)])
-def test_lmai_sa_same_in_parallel(monkeypatch, flags, submits, kind, s, j):
-    monkeypatch.setattr(settings, "PLAN_SCORE_J", j)
-    request, built = _built(kind, s)
-    client = OptimizationClient()
-    seq = LS.run_lmai_sa(request, client, built, time.monotonic() + 600, max_evals=SA_EVALS)
-    _workers(monkeypatch, N)
-    _settle()
-    par = LS.run_lmai_sa(request, client, built, time.monotonic() + 600, max_evals=SA_EVALS)
-    _same_meta(request, seq, par)
-    if built.lm_problem is not None:
-        assert seq.tried == [P.SA.value]
-        assert len(_pooled(submits, "sa_chain")) == (len(plan_score.CANDIDATE_PROFILES) if j else 1)
-
-
-@pytest.mark.parametrize("tier,kind,s", [
-    ("PRO", "ngau-nhien", 0), ("PRO", "vat-can", 1), ("PRO", "ngau-nhien", 5),
-    ("ULTIMATE", "ngau-nhien", 1), ("ULTIMATE", "vat-can", 2), ("ULTIMATE", "ngau-nhien", 6),
-])
-def test_job_same_in_parallel(monkeypatch, flags, submits, tier, kind, s):
-    """Cả job (M9 → SA hoặc Lumo Ultimate → chọn A / B / C): cùng phương án, cùng J, cùng mã thuật toán."""
-    monkeypatch.setattr(LU, "run_lumo_ultimate", functools.partial(LU.run_lumo_ultimate, max_evals=U_EVALS))
-    monkeypatch.setattr(LS, "run_lmai_sa", functools.partial(LS.run_lmai_sa, max_evals=SA_EVALS))
-    request = _problem(kind, s).model_copy(update={"algorithm_name": tier, "time_limit_sec": 120})
-    seq = OptimizationClient().solve_candidates(request)
-    _workers(monkeypatch, N)
-    _settle()
-    par = OptimizationClient().solve_candidates(request)
-    assert par.algorithms_tried == seq.algorithms_tried
-    assert (P.LUMO_ULTIMATE.value if tier == "ULTIMATE" else P.SA.value) in seq.algorithms_tried
-    assert len(par.candidates) == len(seq.candidates) == 3
-    for a, b in zip(seq.candidates, par.candidates):
-        assert (b.label, b.profile, b.duplicate_of, b.result.algorithm_name) == (
-            a.label, a.profile, a.duplicate_of, a.result.algorithm_name)
-        assert b.result.plan_score.j == a.result.plan_score.j
-        assert _dump([b.result]) == _dump([a.result])
-    chain = "ultimate_chain" if tier == "ULTIMATE" else "sa_chain"
-    assert _pooled(submits, chain) and _pooled(submits, "build_timed")
-
-
-# ------------------------------------------------------------------ hết chỗ, tiến trình phụ chết, hạn chót
-
-@pytest.mark.parametrize("taken", [N, N - 1])
-def test_no_free_slot_runs_chains_inline(monkeypatch, flags, submits, taken):
-    """Job khác đang giữ chỗ: chuỗi không xin được chỗ chạy tại chỗ ngay (không chờ), kết quả vẫn như lần lượt."""
-    request, built = _built("ngau-nhien", 2)
-    client = OptimizationClient()
-    seq = LU.run_lumo_ultimate(request, client, built, time.monotonic() + 600, max_evals=U_EVALS)
-    _workers(monkeypatch, N)
-    _settle()
-    _, slots = parallel_pool._state()
-    held = [slots.take() for _ in range(taken)]
-    try:
-        assert all(held) and parallel_pool.busy() == taken
-        par = LU.run_lumo_ultimate(request, client, built, time.monotonic() + 600, max_evals=U_EVALS)
-    finally:
-        for _ in held:
-            slots.give()
-    _same_meta(request, seq, par)
-    assert len(_pooled(submits, "ultimate_chain")) == N - taken
-    _settle()
-
-
-@pytest.mark.parametrize("worker", ["ultimate_chain", "sa_chain", "build_timed"])
-def test_dead_worker_reruns_inline_and_pool_is_recreated(monkeypatch, flags, submits, worker):
-    request, built = _built("vat-can", 3)
+def test_dead_worker_reruns_inline_and_pool_is_recreated(monkeypatch, flags, submits):
+    request = _problem("vat-can", 3)
     client = OptimizationClient()
 
     def run():
-        if worker == "ultimate_chain":
-            return LU.run_lumo_ultimate(request, client, built, time.monotonic() + 600, max_evals=U_EVALS)
-        if worker == "sa_chain":
-            return LS.run_lmai_sa(request, client, built, time.monotonic() + 600, max_evals=SA_EVALS)
         return LB.build_layouts(request, client, time.monotonic() + 120)
 
     seq = run()
     _workers(monkeypatch, N)
     _settle()
     old_pool, _ = parallel_pool._state()
-    real = getattr(lmai_worker, worker)
-    monkeypatch.setattr(lmai_worker, worker, die)
+    real = lmai_worker.build_timed
+    monkeypatch.setattr(lmai_worker, "build_timed", die)
     crashed = run()
-    monkeypatch.setattr(lmai_worker, worker, real)
+    monkeypatch.setattr(lmai_worker, "build_timed", real)
     assert _pooled(submits, "die")                      # đã gửi thật vào nhóm rồi tiến trình phụ chết
-    if worker == "build_timed":
-        assert _dump(crashed.layouts) == _dump(seq.layouts) and list(crashed.lm_results) == list(seq.lm_results)
-    else:
-        _same_meta(request, seq, crashed)
+    assert _dump(crashed.layouts) == _dump(seq.layouts) and list(crashed.lm_results) == list(seq.lm_results)
     _settle()
     submits.clear()
-    again = run()                                        # job sau: nhóm mới, chạy song song bình thường
+    run()                                                # job sau: nhóm mới, chạy song song bình thường
     new_pool, _ = parallel_pool._state()
     assert new_pool is not old_pool
-    done = _pooled(submits, worker)
+    done = _pooled(submits, "build_timed")
     assert done and all(f.exception() is None for f in done)
-    if worker != "build_timed":
-        _same_meta(request, seq, again)
-
-
-def test_parallel_chains_respect_step_deadline(monkeypatch, flags):
-    """Ngân sách mỗi chuỗi lớn hơn hạn: chuỗi ở tiến trình phụ dừng theo số giây còn lại, bước không vượt hạn."""
-    monkeypatch.setattr(settings, "LUMO_ULTIMATE_SEC_PER_PROFILE", 60.0)
-    monkeypatch.setattr(settings, "LMAI_SA_BUDGET_SEC", 60.0)
-    request = _random_problem(9, n=25)
-    client = OptimizationClient()
-    built = LB.build_layouts(request, client, time.monotonic() + 60)
-    _workers(monkeypatch, N)
-    _settle()
-    t0 = time.monotonic()
-    out = LU.run_lumo_ultimate(request, client, built, t0 + 3.0)
-    assert time.monotonic() - t0 < 3.0 + 1.0
-    assert out.tried == [P.LUMO_ULTIMATE.value]
-    _settle()
-    t0 = time.monotonic()
-    LS.run_lmai_sa(request, client, built, t0 + 2.5)
-    assert time.monotonic() - t0 < 2.5 + 1.0
 
 
 def test_child_deadline_counts_time_waiting_to_start():
@@ -351,21 +214,3 @@ def test_warm_up_starts_workers_and_shutdown_stops_them(monkeypatch):
     while set(pids) & {p.pid for p in multiprocessing.active_children()} and time.monotonic() < end:
         time.sleep(0.05)
     assert not set(pids) & {p.pid for p in multiprocessing.active_children()}
-
-
-def test_hung_worker_is_abandoned_at_step_deadline(monkeypatch, flags, submits):
-    """Tiến trình phụ treo: bước trả về ở hạn của nó (không chờ), chuỗi muộn bị bỏ; đóng nhóm giết tiến trình treo."""
-    request, built = _built("ngau-nhien", 4)
-    client = OptimizationClient()
-    _workers(monkeypatch, N)
-    _settle()
-    monkeypatch.setattr(lmai_worker, "ultimate_chain", hang)
-    try:
-        t0 = time.monotonic()
-        out = LU.run_lumo_ultimate(request, client, built, t0 + 4.0)
-        assert time.monotonic() - t0 < 4.0 + 0.5
-        assert len(_pooled(submits, "hang")) == len(plan_score.CANDIDATE_PROFILES)
-        assert out.tried == [P.LUMO_ULTIMATE.value] and out.layouts == []
-        assert parallel_pool.busy() == len(plan_score.CANDIDATE_PROFILES)   # chỗ chỉ trả khi việc treo thật sự dừng
-    finally:
-        parallel_pool.shutdown()

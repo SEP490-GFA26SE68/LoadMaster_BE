@@ -66,6 +66,9 @@ public class OptimizationAdmissionService {
         }
         Long companyId = currentUser.getCurrentCompanyId();
         if (companyId == null) throw new AccessDeniedException("Company is required");
+        // Khoá chuyến trước khi khoá công ty, cùng thứ tự với lệnh đổi thứ tự điểm giao: lần chạy mới hoặc được lệnh đó thấy và kết
+        // thúc, hoặc nhận việc sau và xếp theo thứ tự mới. Chuyến không có hay của công ty khác thì các phép kiểm bên dưới trả lời.
+        trips.findByIdAndCompanyIdForUpdate(tripId, companyId).ifPresent(entityManager::refresh);
         var company = companies.findByIdForUpdate(companyId)
                 .orElseThrow(() -> new AppException(ErrorCode.COMPANY_NOT_FOUND));
         // A user lookup may already have loaded Company into the first-level cache before this lock.
@@ -114,6 +117,10 @@ public class OptimizationAdmissionService {
                 throw new AppException(ErrorCode.OPTIMIZATION_RERUN_NOT_AVAILABLE);
             }
             seed = newRerunSeed();
+        } else if (trip.getStatus() == fu.se184491.loadmaster_be.constant.trip.TripStatus.DRAFT) {
+            // Thứ tự dỡ (LIFO) lấy từ thứ tự điểm giao, nên chỉ cần chuyến đã chốt thứ tự; không đòi chuyến có tuyến.
+            throw new AppException(ErrorCode.PLAN_TRIP_NOT_PLANNED,
+                    "Chuyến chưa chốt thứ tự điểm giao nên chưa chạy tối ưu xếp hàng được");
         }
         // Hành động mới: kiện có hướng đặt sai định dạng thì OptimizeService từ chối cả lần chạy. Báo ngay, kèm mã
         // kiện, trước khi tạo job hay trừ credit. Lặp lại một hành động đã giữ chỗ (nhánh trên) không kiểm lại.

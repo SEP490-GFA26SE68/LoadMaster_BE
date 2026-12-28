@@ -666,6 +666,19 @@ public class TripMonitoringServiceImpl implements TripMonitoringService {
             }
         }
 
+        // Chuyến không có tuyến: kho xuất phát của chính chuyến.
+        if (trip.getOriginLatitude() != null && trip.getOriginLongitude() != null) {
+            String originName = trip.getOriginName();
+            if (originName == null && trip.getOriginWarehouse() != null) {
+                originName = trip.getOriginWarehouse().getWarehouseName();
+            }
+            return MonitoringBoardResponse.DepotResponse.builder()
+                    .name(originName != null ? originName : "Kho")
+                    .lat(trip.getOriginLatitude().doubleValue())
+                    .lng(trip.getOriginLongitude().doubleValue())
+                    .build();
+        }
+
         // Fallback: start stop of first active RoutePlan leg (when JSON cache missing).
         OptionalActiveRoute activeRoute = loadActiveRoute(trip.getId());
         if (activeRoute != null && !activeRoute.legs().isEmpty()) {
