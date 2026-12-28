@@ -10,7 +10,7 @@ Tải trọng · lòng thùng dài × rộng × cao · thể tích:
 - 2 – 2,5 tấn: khoảng 4,3 × 1,8 × 1,8 m, 14 m³. Phòng trọ nhiều đồ, căn hộ một phòng ngủ.
 - 3,5 tấn: khoảng 5,2 × 2 × 2 m, 20 m³. Căn hộ hai phòng ngủ, văn phòng nhỏ.
 - 5 tấn: khoảng 6,2 × 2,2 × 2,2 m, 30 m³. Nhà ba phòng ngủ, hàng pallet.
-- 8 tấn: khoảng 7,5–9,5 × 2,35 × 2,4 m, 42–53 m³.
+- 8 – 10 tấn: khoảng 7,5–9,5 × 2,35 × 2,4 m, 42–53 m³. Hàng 8–10 tấn thì hỏi nhà xe đúng tải trọng ghi trên giấy đăng kiểm; không có xe đủ tải thì mới lên 15 tấn.
 - 15 tấn (ba trục): khoảng 9,5 × 2,35 × 2,5 m, 55 m³.
 - Container 20 feet: 5,9 × 2,35 × 2,39 m, 33 m³. Container 40 feet: 12,03 × 2,35 × 2,39 m, 67 m³.
 
@@ -30,9 +30,9 @@ Nguyên xe hay ghép hàng: ghép rẻ hơn khi hàng dưới khoảng một ph�
 - Cá cảnh, cá koi: ngừng cho ăn trước 2–3 ngày với cá nhỏ, tới một tuần với cá lớn, để nước không bẩn. Đóng túi nylon hai lớp, khoảng một phần ba nước sạch của hồ và hai phần ba oxy nguyên chất, ít cá mỗi túi (cá lớn mỗi con một túi), buộc chặt, đặt nằm trong thùng xốp kín sáng, chèn cho khỏi lăn. Đi sáng sớm hay ban đêm, giữ nước mát khoảng 20–25 °C, trời nóng thì đặt túi đá bọc giấy ngoài túi cá. Đóng đúng cách chịu được chừng một ngày, đường xa hơn thì nên có xe chuyên chở cá sống có bồn và sục khí. Tới nơi: thả nguyên túi chưa mở vào hồ 20–30 phút cho cân nhiệt, mở ra pha dần nước hồ, vớt cá sang chứ không đổ nước túi vào hồ, một hai ngày sau mới cho ăn. Hỏi thêm: số con, cỡ cá, quãng đường.
 - Vật nuôi, gia súc, gia cầm: xe thoáng có rọ hay vách ngăn, không nhồi, tránh giữa trưa, cho uống nước, không cho ăn no trước khi đi; đi ra khỏi tỉnh thường cần giấy kiểm dịch — hỏi cơ quan thú y địa phương trước.
 - Hàng đông lạnh khoảng −18 °C, hàng mát 0–5 °C (thịt, sữa, rau) hay cao hơn tuỳ loại quả: xe thùng lạnh, hạ nhiệt thùng trước khi xếp, hàng phải đủ lạnh từ kho vì xe chỉ giữ nhiệt, chừa khe cho gió lạnh đi, không chắn dàn lạnh, có thiết bị ghi nhiệt độ. Không chung hàng đông với hàng mát nếu xe không có vách ngăn.
-- Trái cây, sầu riêng: sọt hay thùng có lỗ thoáng, lót giữa các lớp, không chất quá cao; sầu riêng nặng mùi nên đi riêng xe; đi đêm hay xe mát khoảng 13–15 °C khi đường dài.
+- Trái cây, sầu riêng: sọt hay thùng có lỗ thoáng, lót giữa các lớp, không chất quá cao; sầu riêng nặng mùi nên đi riêng xe; đi đêm hay xe mát khoảng 13–15 °C khi đường dài. Đi Bắc Nam: nguyên xe mát 2–3 ngày, hái đúng độ chín thì thường ổn; ghép hàng 3–5 ngày hay xe không mát thì dễ chín quá, nứt, thối cuống.
 - Đàn piano: đàn đứng nặng khoảng 200–300 kg, đàn cánh nặng hơn. Khoá nắp phím, bọc chăn dày và màng co, luôn dựng đứng, dùng xe đẩy và ít nhất ba bốn người có dây đai; đo cầu thang, chỗ quay và thang máy trước. Lầu cao mà thang hẹp thì cần đội cẩu hay thang nâng. Nên thuê đội chuyên chuyển đàn; để đàn nghỉ một hai tuần rồi lên dây.
-- Tủ lạnh, tủ đông: rút điện và xả đá trước một ngày, dán cửa, chở đứng. Lỡ phải đặt nằm thì sau khi dựng lên chờ ít nhất bằng thời gian đã nằm, chắc nhất là 24 giờ, rồi mới cắm điện, để dầu máy nén chảy về. Máy giặt cửa ngang: vặn lại bu lông khoá lồng.
+- Tủ lạnh, tủ đông: rút điện và xả đá trước một ngày, dán cửa, chở đứng, không nghiêng quá khoảng 45°. Chở đứng cả đường thì để yên vài giờ rồi cắm điện. Lỡ phải đặt nằm thì sau khi dựng lên chờ ít nhất bằng thời gian đã nằm, chắc nhất là 24 giờ, rồi mới cắm điện, để dầu máy nén chảy về. Máy giặt cửa ngang: vặn lại bu lông khoá lồng.
 - Xe máy: gửi tàu, xe khách hay chành xe; rút gần hết xăng, chụp ảnh hiện trạng, bọc yếm và gương, giữ chìa hay giao theo biên nhận; mang giấy đăng ký xe và căn cước.
 - Chuyển nhà, phòng trọ: lập danh sách, bỏ bớt đồ trước, đóng thùng từ một tuần trước theo từng phòng và ghi nhãn, thùng sách nhỏ kẻo nặng, tháo giường tủ và bỏ ốc vào túi dán theo món, giấy tờ và đồ quý tự mang, một túi đồ dùng cho đêm đầu. Báo trước ban quản lý chung cư để đặt thang máy, hỏi chỗ đậu xe.
 - Chuyển văn phòng: làm cuối tuần, sao lưu dữ liệu trước, đánh số bàn ghế theo sơ đồ chỗ mới, máy tính và máy chủ đi riêng có chèn chống sốc, xong mạng và điện ở nơi mới trước ngày chuyển.
