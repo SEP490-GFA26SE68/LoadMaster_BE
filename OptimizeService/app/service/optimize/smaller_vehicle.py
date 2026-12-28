@@ -22,6 +22,7 @@ from pydantic import BaseModel
 
 from app.config.settings import settings
 from app.dto.optimization.engine.problem_request import ProblemRequest, VehicleData
+from app.service.optimize import job_progress
 
 logger = logging.getLogger(__name__)
 
@@ -117,7 +118,12 @@ def check(problem: ProblemRequest, smaller: Optional[SmallerVehicleData], client
             logger.info("Lớp 3 job=%s: bỏ qua, còn %.1fs < %.1fs", job_uuid, remaining, need)
             return None
         t0 = time.monotonic()
-        found = try_smaller(problem, smaller, client, now + need, max_evals=MAX_EVALS)
+        # Chỉ báo việc đang làm: số của lượt thử thuộc xe khác nên không vào tiến độ của lần chạy.
+        job_progress.activity(job_progress.SMALLER_VEHICLE)
+        try:
+            found = try_smaller(problem, smaller, client, now + need, max_evals=MAX_EVALS)
+        finally:
+            job_progress.activity(None)
         logger.info("Lớp 3 job=%s xe=%s: %d/%d kiện, %.1fs", job_uuid, smaller.vehicle_id, found["placed"],
                     found["total"], time.monotonic() - t0)
         if not found["fits"]:

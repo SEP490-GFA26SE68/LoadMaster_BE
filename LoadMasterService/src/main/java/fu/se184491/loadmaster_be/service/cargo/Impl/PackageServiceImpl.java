@@ -2,6 +2,7 @@ package fu.se184491.loadmaster_be.service.cargo.Impl;
 
 import fu.se184491.loadmaster_be.constant.cargo.PackageFlag;
 import fu.se184491.loadmaster_be.constant.cargo.PackageStatus;
+import fu.se184491.loadmaster_be.constant.cargo.PackagingKind;
 import fu.se184491.loadmaster_be.constant.planning.DeliveryRequirementStatus;
 import fu.se184491.loadmaster_be.dto.request.cargo.PackageRequest;
 import fu.se184491.loadmaster_be.dto.response.cargo.PackageResponse;
@@ -109,6 +110,7 @@ public class PackageServiceImpl implements PackageService {
                         .actualHeight(entity.getActualHeight())
                         .actualWeightKg(entity.getActualWeightKg())
                         .handlingClass(entity.getHandlingClass())
+                        .packagingKind(entity.getPackagingKind())
                         .destination(entity.getDestination())
                         .note(entity.getNote())
                         .status(entity.getStatus())
@@ -285,6 +287,12 @@ public class PackageServiceImpl implements PackageService {
         cargoPackage.setActualWeightKg(request.getActualWeightKg());
         cargoPackage.setHandlingClass(request.getHandlingClass());
 
+        if (request.getPackagingKind() != null) {
+            cargoPackage.setPackagingKind(PackagingKind.of(request.getPackagingKind()));
+        } else if (request.getClearFields() != null && request.getClearFields().contains("packagingKind")) {
+            cargoPackage.setPackagingKind(null);
+        }
+
         if (request.getDestination() != null) {
             cargoPackage.setDestination(request.getDestination().trim());
         }
@@ -373,6 +381,8 @@ public class PackageServiceImpl implements PackageService {
                     case "priority" -> profile.setPriority(null);
                     case "mustLoad" -> profile.setMustLoad(null);
                     case "packingGroup" -> profile.setPackingGroup(null);
+                    // Cột của kiện, không phải của hồ sơ xếp: applySpecFields đã xoá.
+                    case "packagingKind" -> { }
                     default -> throw new IllegalArgumentException("INVALID_INPUT");
                 }
             }
@@ -456,6 +466,7 @@ public class PackageServiceImpl implements PackageService {
 
         // Hướng đặt sai định dạng làm cả lần tối ưu của chuyến bị từ chối: chặn ngay khi ghi.
         PackageOrientation.requireValid(request.getOrientation());
+        PackagingKind packagingKind = PackagingKind.of(request.getPackagingKind());
 
         // API hiện tại chỉ trả về một PackageResponse.
 // Chưa hỗ trợ tạo nhiều kiện trong một request.
@@ -497,6 +508,7 @@ public class PackageServiceImpl implements PackageService {
                 )
                 .actualWeightKg(request.getActualWeightKg())
                 .handlingClass(request.getHandlingClass())
+                .packagingKind(packagingKind)
                 .destination(request.getDestination() != null ? request.getDestination().trim() : null)
                 .isPinned(
                         Boolean.TRUE.equals(request.getIsPinned())
@@ -554,6 +566,7 @@ public class PackageServiceImpl implements PackageService {
     ) {
         request.validatePackingClearFields();
         PackageOrientation.requireValid(request.getOrientation());
+        PackagingKind packagingKind = PackagingKind.of(request.getPackagingKind());
         Integer quantity = request.getQuantity();
 
         if (quantity == null || quantity < 1 || quantity > 1000) {
@@ -631,6 +644,7 @@ public class PackageServiceImpl implements PackageService {
                     .note(request.getNote())
                     .actualWeightKg(request.getActualWeightKg())
                     .handlingClass(request.getHandlingClass())
+                    .packagingKind(packagingKind)
                     .destination(request.getDestination().trim())
                     .isPinned(Boolean.TRUE.equals(request.getIsPinned()))
                     .status(PackageStatus.PENDING)
@@ -708,6 +722,7 @@ public class PackageServiceImpl implements PackageService {
             PackageRequest request
     ) {        request.validatePackingClearFields();
         PackageOrientation.requireValid(request.getOrientation());
+        PackagingKind.of(request.getPackagingKind());
         CargoPackage cargoPackage = getOwnedPackage(
                 companyId,
                 id
@@ -774,6 +789,7 @@ public class PackageServiceImpl implements PackageService {
     ) {
         request.validatePackingClearFields();
         PackageOrientation.requireValid(request.getOrientation());
+        PackagingKind.of(request.getPackagingKind());
 
         String source = normalizeOptionalCode(sourcePackageCode);
         if (source == null) {

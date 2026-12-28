@@ -137,17 +137,16 @@ class OptimizationClient:
         built = None
         if settings.OPTIMIZATION_LMAI_BUILDER_ENABLED:
             # M9 (D1): bộ dựng chung của LoadMaster_AI; không ra cách xếp nào qua kiểm thì chạy bộ dựng cũ bên dưới.
-            from app.service.optimize.lmai_builder import build_layouts
+            from app.service.optimize.lmai_builder import BUILDS, build_layouts
 
+            job_progress.layouts_planned(len(BUILDS))
             try:
-                built = build_layouts(problem, self, deadline - reserve)
+                built = build_layouts(problem, self, deadline - reserve, on_layout=job_progress.layout_done)
             except Exception as exc:  # bộ dựng mới hỏng không được làm hỏng job
                 logger.warning("lmai builder failed, falling back to EP: %s", exc)
                 built = None
             if built is not None and built.layouts:
                 layouts += built.layouts
-                for layout in built.layouts:
-                    job_progress.layout_done(layout)
                 ep_runs += built.ep_runs
                 lmai_built = True
             elif built is not None:
@@ -160,9 +159,11 @@ class OptimizationClient:
                         job_progress.layout_done(layout)
                 except Exception as exc:  # bước cải thiện hỏng không được làm hỏng job
                     logger.warning("Review 3 improve step failed: %s", exc)
-        for strategy in layout_strategies_for(problem.vehicle):
-            if lmai_built:   # M9: đã có cách xếp từ bộ dựng lmai
-                break
+        # M9: đã có cách xếp từ bộ dựng lmai thì không chạy bộ dựng cũ.
+        strategies = [] if lmai_built else layout_strategies_for(problem.vehicle)
+        if strategies:
+            job_progress.layouts_planned(len(strategies))
+        for strategy in strategies:
             # M8: không mở lượt mới khi phần còn lại chỉ đủ cho bước kiểm của lượt đó.
             if layouts and time.monotonic() >= deadline - reserve:
                 break

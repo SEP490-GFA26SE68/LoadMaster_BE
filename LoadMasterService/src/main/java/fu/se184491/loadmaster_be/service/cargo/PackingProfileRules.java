@@ -55,9 +55,12 @@ public final class PackingProfileRules {
      * trở lên (form mới gửi 3 / 0; dữ liệu cũ thang 0–5 đọc cùng luật).
      */
     public static boolean fragile(PackageType type, CargoPackagePackingProfile profile) {
-        return type != null && Boolean.TRUE.equals(type.getIsFragile())
-                || profile != null && profile.getFragilityLevel() != null
-                        && profile.getFragilityLevel() >= FRAGILE_FROM_LEVEL;
+        return fragile(type == null ? null : type.getIsFragile(), profile == null ? null : profile.getFragilityLevel());
+    }
+
+    /** Cùng luật, từ giá trị đọc thẳng ở bảng: cờ của loại kiện, mức của hồ sơ. */
+    public static boolean fragile(Boolean typeFragile, Integer fragilityLevel) {
+        return Boolean.TRUE.equals(typeFragile) || fragilityLevel != null && fragilityLevel >= FRAGILE_FROM_LEVEL;
     }
 
     /**

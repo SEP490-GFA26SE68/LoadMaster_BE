@@ -3,6 +3,8 @@ package fu.se184491.loadmaster_be.service.warehouse;
 import fu.se184491.loadmaster_be.constant.warehouse.ExecutionAbortReason;
 import fu.se184491.loadmaster_be.dto.response.warehouse.WarehouseTaskResponse;
 import fu.se184491.loadmaster_be.repository.warehouse.LoadingDamageRepository;
+import fu.se184491.loadmaster_be.constant.cargo.HandlingClass;
+import fu.se184491.loadmaster_be.constant.cargo.PackagingKind;
 import fu.se184491.loadmaster_be.constant.cargo.LabelMethod;
 import fu.se184491.loadmaster_be.constant.cargo.PackageStatus;
 import fu.se184491.loadmaster_be.constant.optimization.LoadingExecutionStatus;
@@ -31,6 +33,7 @@ import fu.se184491.loadmaster_be.repository.account.UserRepository;
 import fu.se184491.loadmaster_be.repository.common.AuditLogRepository;
 import fu.se184491.loadmaster_be.repository.optimization.LoadPlanRepository;
 import fu.se184491.loadmaster_be.repository.optimization.PackagePlacementRepository;
+import fu.se184491.loadmaster_be.repository.optimization.PlacementMarksFixture;
 import fu.se184491.loadmaster_be.repository.trip.TripRepository;
 import fu.se184491.loadmaster_be.repository.warehouse.DeviationRepository;
 import fu.se184491.loadmaster_be.repository.warehouse.LoadingExecutionRepository;
@@ -69,6 +72,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -171,7 +175,7 @@ class WarehouseServiceImplTest {
         @Test
         void approvedPlanPreviewRejectsMissingApproval() {
                 assertThrows(AppException.class, () -> service.getApprovedPlan(10L));
-                verify(packagePlacementRepository, never()).findByLoadPlanIdOrderByStepSequenceAsc(any());
+                verifyNoInteractions(packagePlacementRepository);
         }
 
         @Test
@@ -194,7 +198,7 @@ class WarehouseServiceImplTest {
                 when(loadingExecutionRepository.findByLoadPlanId(50L)).thenReturn(Optional.of(
                                 LoadingExecution.builder().id(60L).status(LoadingExecutionStatus.ABORTED).build()));
                 assertThrows(AppException.class, () -> service.getApprovedPlan(10L));
-                verify(packagePlacementRepository, never()).findByLoadPlanIdOrderByStepSequenceAsc(any());
+                verifyNoInteractions(packagePlacementRepository);
         }
 
         @Test
@@ -203,7 +207,7 @@ class WarehouseServiceImplTest {
                                 .thenReturn(Optional.of(plan));
                 when(loadingExecutionRepository.findByLoadPlanId(50L)).thenReturn(Optional.empty());
                 when(loadingExecutionRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
-                when(packagePlacementRepository.findByLoadPlanIdOrderByStepSequenceAsc(50L)).thenReturn(List.of());
+                when(packagePlacementRepository.findWithMarksByLoadPlanId(50L)).thenReturn(List.of());
                 StartLoadingRequest request = new StartLoadingRequest();
                 request.setStaging(true);
 
@@ -224,7 +228,7 @@ class WarehouseServiceImplTest {
                                 .thenReturn(Optional.of(plan));
                 when(loadingExecutionRepository.findByLoadPlanId(50L)).thenReturn(Optional.of(aborted));
                 when(loadingExecutionRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
-                when(packagePlacementRepository.findByLoadPlanIdOrderByStepSequenceAsc(50L)).thenReturn(List.of());
+                when(packagePlacementRepository.findWithMarksByLoadPlanId(50L)).thenReturn(List.of());
                 when(placementConfirmationRepository.findByPlacementLoadPlanId(50L)).thenReturn(List.of(oldConfirm));
 
                 StartLoadingResponse session = service.startLoading(10L, null);
@@ -310,8 +314,8 @@ class WarehouseServiceImplTest {
                 when(loadPlanRepository.findFirstByJobTripIdAndApprovedTrueOrderByIdDesc(10L))
                                 .thenReturn(Optional.of(plan));
                 when(loadingExecutionRepository.findByLoadPlanId(50L)).thenReturn(Optional.of(execution));
-                when(packagePlacementRepository.findByLoadPlanIdOrderByStepSequenceAsc(50L))
-                                .thenReturn(List.of(p1, p2));
+                when(packagePlacementRepository.findWithMarksByLoadPlanId(50L))
+                                .thenReturn(PlacementMarksFixture.plain(p1, p2));
                 when(placementConfirmationRepository.findByPlacementLoadPlanId(50L)).thenReturn(List.of());
                 when(deviationRepository.findByPlacementLoadPlanId(50L)).thenReturn(List.of());
                 when(deliveryStopRepository.findByTripIdOrderByStopSequenceAsc(10L)).thenReturn(List.of());
@@ -494,7 +498,7 @@ class WarehouseServiceImplTest {
                         saved.setId(60L);
                         return saved;
                 });
-                when(packagePlacementRepository.findByLoadPlanIdOrderByStepSequenceAsc(50L)).thenReturn(List.of());
+                when(packagePlacementRepository.findWithMarksByLoadPlanId(50L)).thenReturn(List.of());
 
                 service.startLoading(10L, null);
 
@@ -575,8 +579,10 @@ class WarehouseServiceImplTest {
                 when(loadPlanRepository.findFirstByJobTripIdAndApprovedTrueOrderByIdDesc(10L))
                                 .thenReturn(Optional.of(plan));
                 when(loadingExecutionRepository.findByLoadPlanId(50L)).thenReturn(Optional.of(execution));
-                when(packagePlacementRepository.findByLoadPlanIdOrderByStepSequenceAsc(50L))
-                                .thenReturn(List.of(p1, p2, p3));
+                when(packagePlacementRepository.findWithMarksByLoadPlanId(50L)).thenReturn(List.of(
+                                new PlacementMarksFixture(p1, HandlingClass.STANDARD, false, null, null),
+                                new PlacementMarksFixture(p2, HandlingClass.HAZARDOUS, false, 3, true, PackagingKind.PALLET),
+                                new PlacementMarksFixture(p3, HandlingClass.STANDARD, null, null, null)));
                 when(placementConfirmationRepository.findByPlacementLoadPlanId(50L))
                                 .thenReturn(List.of(PlacementConfirmation.builder().placement(p1).build()));
                 when(deviationRepository.findByPlacementLoadPlanId(50L))
@@ -623,6 +629,15 @@ class WarehouseServiceImplTest {
                 assertEquals(false, obstacle.loadBearing());
                 assertEquals(new BigDecimal("12.5"), steps.get(0).getWeightKg());
                 assertEquals(new BigDecimal("7"), steps.get(1).getWeightKg());
+                // Dấu hàng của từng kiện: chỉ dấu đúng mới có giá trị
+                assertEquals("STANDARD", steps.get(0).getHandlingClass());
+                assertNull(steps.get(0).getFragile());
+                assertNull(steps.get(0).getKeepUpright());
+                assertNull(steps.get(0).getPackagingKind());
+                assertEquals("HAZARDOUS", steps.get(1).getHandlingClass());
+                assertEquals(true, steps.get(1).getFragile());
+                assertEquals(true, steps.get(1).getKeepUpright());
+                assertEquals("PALLET", steps.get(1).getPackagingKind());
                 assertEquals(null, steps.get(2).getWeightKg());
         }
 

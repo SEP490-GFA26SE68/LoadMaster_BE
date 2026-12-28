@@ -240,7 +240,7 @@ class LoadPlanReadRepositoryTest {
         assertThat(repository.findJobStatus(42L)).hasValueSatisfying(job -> {
             assertThat(job.getElapsedMs()).isEqualTo(23150L);
             assertThat(job.getProgress()).isEqualTo(new OptimizationJobProgressResponse("BUILDING", "EP_DBLF", 3, 97, 87,
-                    54.5, Instant.parse("2026-11-27T01:15:02Z")));
+                    54.5, Instant.parse("2026-11-27T01:15:02Z"), null, null, null, null, null));
         });
         ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
         verify(jdbc).query(sql.capture(), eq(Map.of("id", 42L)), any(RowMapper.class));
@@ -257,7 +257,8 @@ class LoadPlanReadRepositoryTest {
                  "best_placed_count": null, "best_volume_percent": null, "updated_at": "not a time"}""");
         rows(rs);
         assertThat(repository.findJobStatus(1L)).hasValueSatisfying(job -> assertThat(job.getProgress())
-                .isEqualTo(new OptimizationJobProgressResponse("SELECTING", null, 0, 4, null, null, null)));
+                .isEqualTo(new OptimizationJobProgressResponse("SELECTING", null, 0, 4, null, null, null, null, null, null,
+                        null, null)));
     }
 
     @Test
@@ -394,6 +395,57 @@ class LoadPlanReadRepositoryTest {
         verify(jdbc).query(sql.capture(), anyMap(), any(RowMapper.class));
         assertThat(sql.getValue()).contains("pp.reason_codes", "pp.stack_pressure_kg_m2", "pp.top_load_capacity_kg_m2",
                 "pp.support_ratio", "pp.distance_to_door_cm");
+    }
+
+    /** Dấu hàng của kiện đi ngay trong câu đọc chỗ xếp, không thêm bảng nào ngoài bốn bảng đã nối sẵn. */
+    @Test
+    void placementsCarryTheMarksOfTheirPackage() throws SQLException {
+        ResultSet byLevel = placementRow(3L, true, false, false, true, 0);
+        when(byLevel.getString("handling_class")).thenReturn("HAZARDOUS");
+        when(byLevel.getInt("fragility_level")).thenReturn(3);
+        when(byLevel.getBoolean("upright_only")).thenReturn(true);
+        when(byLevel.getString("packaging_kind")).thenReturn("WOOD_CRATE");
+        ResultSet byType = placementRow(3L, true, false, false, true, 0);
+        when(byType.getString("handling_class")).thenReturn("STANDARD");
+        when(byType.getBoolean("is_fragile")).thenReturn(true);
+        ResultSet plain = placementRow(3L, true, false, false, true, 0);
+        when(plain.getString("handling_class")).thenReturn("STANDARD");
+        ResultSet withoutPackage = placementRow(null, false, false, false, false, 0);
+        rows(byLevel, byType, plain, withoutPackage);
+
+        List<LoadPlanReadRepository.PlacementRow> placements = repository.findPlacements(List.of(5L));
+
+        assertThat(placements).extracting(row -> row.placement().getHandlingClass())
+                .containsExactly("HAZARDOUS", "STANDARD", "STANDARD", null);
+        assertThat(placements).extracting(row -> row.placement().getFragile()).containsExactly(true, true, null, null);
+        assertThat(placements).extracting(row -> row.placement().getKeepUpright())
+                .containsExactly(true, null, null, null);
+        assertThat(placements).extracting(row -> row.placement().getPackagingKind())
+                .containsExactly("WOOD_CRATE", null, null, null);
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).query(sql.capture(), anyMap(), any(RowMapper.class));
+        assertThat(sql.getValue()).contains("p.handling_class", "p.packaging_kind", "pt.is_fragile", "cpp.fragility_level");
+        assertThat(sql.getValue().split("LEFT JOIN", -1)).hasSize(5);
+    }
+
+    /** Dấu không có thì bỏ hẳn khoá: chuyến 1.000 kiện không chở theo hàng nghìn chữ "false". */
+    @Test
+    void marksThatDoNotApplyAreLeftOutOfTheJson() {
+        JsonMapper mapper = JsonMapper.builder().build();
+
+        JsonNode marked = mapper.readTree(mapper.writeValueAsString(PlacementDetailResponse.builder()
+                .handlingClass("FRAGILE").fragile(true).keepUpright(true).packagingKind("PALLET").build()));
+        JsonNode plain = mapper.readTree(mapper.writeValueAsString(PlacementDetailResponse.builder()
+                .handlingClass("STANDARD").build()));
+        JsonNode undeclared = mapper.readTree(mapper.writeValueAsString(PlacementDetailResponse.builder().build()));
+
+        assertThat(marked.get("handlingClass").asString()).isEqualTo("FRAGILE");
+        assertThat(marked.get("fragile").asBoolean()).isTrue();
+        assertThat(marked.get("keepUpright").asBoolean()).isTrue();
+        assertThat(marked.get("packagingKind").asString()).isEqualTo("PALLET");
+        assertThat(plain.get("handlingClass").asString()).isEqualTo("STANDARD");
+        assertThat(fieldNames(plain)).doesNotContain("fragile", "keepUpright", "packagingKind");
+        assertThat(fieldNames(undeclared)).doesNotContain("handlingClass", "fragile", "keepUpright", "packagingKind");
     }
 
     /** Web đọc đúng các tên này: đổi tên là vỡ hợp đồng. */

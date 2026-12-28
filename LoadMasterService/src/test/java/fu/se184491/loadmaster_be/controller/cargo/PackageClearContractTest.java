@@ -51,6 +51,7 @@ class PackageClearContractTest {
             ",\"clearFields\":[null]", ",\"clearFields\":[\"stackable\",\"stackable\"]",
             ",\"clearFields\":[\"stackable\"],\"stackable\":false",
             ",\"clearFields\":[\"maxTopLoadKg\"],\"maxTopLoadKg\":0",
+            ",\"clearFields\":[\"packagingKind\"],\"packagingKind\":\"PALLET\"",
             ",\"clearFields\":\"stackable\"", ",\"clearFields\":[1]",
             ",\"clearFields\":[{}]")) {
             mvc.perform(request(endpoint,extra)).andExpect(status().isBadRequest());
@@ -63,7 +64,7 @@ class PackageClearContractTest {
         for (String extra : java.util.List.of(
             "", ",\"clearFields\":null", ",\"clearFields\":[]",
             ",\"stackable\":null,\"maxTopLoadKg\":null",
-            ",\"clearFields\":[\"orientation\",\"uprightOnly\",\"fragilityLevel\",\"stackable\",\"maxTopLoadKg\",\"topLoadCapacityKgM2\",\"maxLayers\",\"minSupportRatio\",\"priority\",\"mustLoad\",\"packingGroup\"]")) {
+            ",\"clearFields\":[\"orientation\",\"uprightOnly\",\"fragilityLevel\",\"stackable\",\"maxTopLoadKg\",\"topLoadCapacityKgM2\",\"maxLayers\",\"minSupportRatio\",\"priority\",\"mustLoad\",\"packingGroup\",\"packagingKind\"]")) {
             mvc.perform(request(endpoint,extra)).andExpect(status().is2xxSuccessful());
         }
     }

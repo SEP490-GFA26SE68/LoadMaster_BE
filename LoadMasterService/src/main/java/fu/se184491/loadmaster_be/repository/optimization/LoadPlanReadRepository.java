@@ -4,11 +4,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import fu.se184491.loadmaster_be.dto.response.optimization.LoadPlanDetailResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.DataWarningResponse;
-import fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobProgressResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobStatusResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.PlacementDetailResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.SmallerVehicleResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.UnplacedPackageResponse;
+import fu.se184491.loadmaster_be.service.cargo.CargoMarks;
 import fu.se184491.loadmaster_be.service.optimization.manual.ManualLayoutValidator;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.RowMapper;
@@ -18,7 +18,6 @@ import org.springframework.stereotype.Repository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collection;
@@ -161,7 +160,7 @@ public class LoadPlanReadRepository {
                             .dataWarnings(dataWarnings(rs.getString("data_warnings")))
                             .smallerVehicle(smallerVehicle(rs.getString("data_warnings")))
                             .elapsedMs(nullableLong(rs, "elapsed_ms"))
-                            .progress(progress(rs))
+                            .progress(JobProgressJson.read(rs.getString("progress")))
                             .rerun(rs.getBoolean("rerun"))
                             .build();
                 });
@@ -200,14 +199,15 @@ public class LoadPlanReadRepository {
         }
         return jdbc.query("""
                         SELECT pp.id, pp.load_plan_id, pp.package_id, p.package_code, p.tracking_barcode,
-                               p.actual_weight_kg, pp.pos_x, pp.pos_y, pp.pos_z,
+                               p.actual_weight_kg, p.handling_class, p.packaging_kind, pp.pos_x, pp.pos_y, pp.pos_z,
                                pp.packed_length, pp.packed_width, pp.packed_height,
                                pp.rotation_type, pp.step_sequence, pp.pinned,
                                pp.stop_zone_id, ds.stop_name, ds.stop_sequence,
                                pp.reason_codes, pp.stack_pressure_kg_m2, pp.top_load_capacity_kg_m2,
                                pp.support_ratio, pp.distance_to_door_cm,
-                               pt.id AS package_type_id, pt.rotation_allowed,
-                               pt.allow_rotate_x, pt.allow_rotate_y, pt.allow_rotate_z, cpp.upright_only
+                               pt.id AS package_type_id, pt.rotation_allowed, pt.is_fragile,
+                               pt.allow_rotate_x, pt.allow_rotate_y, pt.allow_rotate_z,
+                               cpp.upright_only, cpp.fragility_level
                         FROM package_placements pp
                         LEFT JOIN packages p ON p.id = pp.package_id
                         LEFT JOIN package_types pt ON pt.id = p.package_type_id
@@ -217,7 +217,7 @@ public class LoadPlanReadRepository {
                         ORDER BY pp.load_plan_id, pp.step_sequence, pp.id
                         """,
                 Map.of("ids", planIds),
-                (rs, i) -> new PlacementRow(rs.getLong("load_plan_id"), PlacementDetailResponse.builder()
+                (rs, i) -> new PlacementRow(rs.getLong("load_plan_id"), withMarks(rs)
                         .id(rs.getLong("id"))
                         .packageId(nullableLong(rs, "package_id"))
                         .packageCode(rs.getString("package_code"))
@@ -243,6 +243,17 @@ public class LoadPlanReadRepository {
                         .supportRatio(rs.getBigDecimal("support_ratio"))
                         .distanceToDoorCm(rs.getBigDecimal("distance_to_door_cm"))
                         .build()));
+    }
+
+    /** Chỗ xếp đã có dấu hàng của kiện. */
+    private static PlacementDetailResponse.PlacementDetailResponseBuilder withMarks(ResultSet rs) throws SQLException {
+        CargoMarks marks = CargoMarks.of(rs.getString("handling_class"), rs.getBoolean("is_fragile"),
+                nullableInt(rs, "fragility_level"), rs.getBoolean("upright_only"), rs.getString("packaging_kind"));
+        return PlacementDetailResponse.builder()
+                .handlingClass(marks.handlingClass())
+                .fragile(marks.fragile())
+                .keepUpright(marks.keepUpright())
+                .packagingKind(marks.packagingKind());
     }
 
     /**
@@ -408,53 +419,6 @@ public class LoadPlanReadRepository {
     private static Integer count(JsonNode item, String key) {
         JsonNode value = item.get(key);
         return value != null && value.canConvertToInt() && value.isIntegralNumber() ? value.asInt() : null;
-    }
-
-    private static final Set<String> PROGRESS_STAGES = Set.of("BUILDING", "IMPROVING", "SELECTING", "SAVING");
-
-    /**
-     * Tiến độ sống do OptimizeService ghi (V58, khoá snake_case). Cột trống, JSON hỏng hay giai đoạn lạ → null;
-     * khoá nào thiếu hoặc sai kiểu thì riêng trường đó null — không bịa số.
-     */
-    private static OptimizationJobProgressResponse progress(ResultSet rs) throws SQLException {
-        String raw = rs.getString("progress");
-        if (raw == null || raw.isBlank()) {
-            return null;
-        }
-        try {
-            JsonNode node = JSON.readTree(raw);
-            if (node == null || !node.isObject() || !node.path("stage").isTextual()
-                    || !PROGRESS_STAGES.contains(node.get("stage").asText())) {
-                return null;
-            }
-            return new OptimizationJobProgressResponse(
-                    node.get("stage").asText(),
-                    node.path("algorithm").isTextual() ? node.get("algorithm").asText() : null,
-                    jsonInt(node, "layouts_tried"),
-                    jsonInt(node, "total_packages"),
-                    jsonInt(node, "best_placed_count"),
-                    node.path("best_volume_percent").isNumber() ? node.get("best_volume_percent").asDouble() : null,
-                    jsonInstant(node, "updated_at"));
-        } catch (Exception ignored) {
-            return null;
-        }
-    }
-
-    private static Integer jsonInt(JsonNode node, String key) {
-        JsonNode value = node.path(key);
-        return value.isIntegralNumber() && value.canConvertToInt() ? value.asInt() : null;
-    }
-
-    private static Instant jsonInstant(JsonNode node, String key) {
-        JsonNode value = node.path(key);
-        if (!value.isTextual()) {
-            return null;
-        }
-        try {
-            return Instant.parse(value.asText());
-        } catch (Exception ignored) {
-            return null;
-        }
     }
 
     /** JSON array do OptimizeService ghi; cột trống hoặc JSON hỏng thì không bịa mã. */
