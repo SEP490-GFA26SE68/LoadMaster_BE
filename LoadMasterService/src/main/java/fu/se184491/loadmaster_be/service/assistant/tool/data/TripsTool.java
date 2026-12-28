@@ -114,7 +114,7 @@ public class TripsTool implements AssistantTool {
     @Tool(name = "get_trip", description = """
             Chi tiết một chuyến theo mã chuyến (ví dụ TRIP-2026-0914): trạng thái, xe, tài xế, các điểm theo thứ tự \
             đi (hạn giao, giờ đến kế hoạch và giờ đến thật), và với điều phối viên, quản lý: các phương án xếp hàng \
-            gần nhất (nhãn A/B/C, đã duyệt, đã chỉnh tay, lỗi thời). Tài xế chỉ xem được chuyến của mình.""")
+            gần nhất, luôn gồm bản đã duyệt nếu có (nhãn A/B/C, đã duyệt, đã chỉnh tay, lỗi thời). Tài xế chỉ xem được chuyến của mình.""")
     public TripView getTrip(@ToolParam(description = "Mã chuyến, ví dụ TRIP-2026-0914") String tripCode) {
         if (!StringUtils.hasText(tripCode)) {
             throw new AppException(ErrorCode.TRIP_NOT_FOUND);
