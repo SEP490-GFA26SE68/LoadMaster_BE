@@ -18,8 +18,20 @@ public class WarehouseTaskResponse {
 
     private Long tripId;
     private String tripCode;
+    /** Tên chuyến; null khi chuyến chưa đặt tên. */
+    private String tripName;
     private String vehicleInfo;
     private Integer totalPackages;
+    /**
+     * Số kiện của phương án đã vào khu chờ, đếm như {@code stagedCount} của phiên xếp; phiên không có bước soạn thì bằng
+     * {@code totalPackages}. Null khi chuyến chưa có phiên xếp.
+     */
+    private Integer stagedPackages;
+    /**
+     * Số kiện đã lên xe, bằng {@code confirmedCount + deviationCount} của phiên xếp (không tính kiện hỏng bỏ lại kho).
+     * Null khi chuyến chưa có phiên xếp.
+     */
+    private Integer loadedPackages;
     private Long loadPlanId;
     private LocalDateTime departureTime;
     /** Trạng thái chuyến: {@code PLANNED} (chờ soạn) hoặc {@code LOADING} (đang xếp / xếp xong). */

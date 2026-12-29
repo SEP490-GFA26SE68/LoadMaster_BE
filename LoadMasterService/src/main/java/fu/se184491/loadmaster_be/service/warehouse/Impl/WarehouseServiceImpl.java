@@ -208,6 +208,7 @@ public class WarehouseServiceImpl implements WarehouseService {
             tasks.add(withVehicle(trip, WarehouseTaskResponse.builder()
                     .tripId(trip.getId())
                     .tripCode(trip.getTripCode())
+                    .tripName(blankToNull(trip.getTripName()))
                     .vehicleInfo(formatVehicleInfo(trip.getVehicle()))
                     .totalPackages(approvedPlan.getPackedItemsCount())
                     .loadPlanId(approvedPlan.getId())
@@ -218,6 +219,9 @@ public class WarehouseServiceImpl implements WarehouseService {
         }
 
         // 7. LOADING trips
+        Map<Long, PackagePlacementRepository.LoadingProgressRow> progressByPlan =
+                loadingProgress(loadingTrips, approvedPlanByTrip, executionByPlan);
+
         for (Trip trip : loadingTrips) {
             LoadPlan approvedPlan = approvedPlanByTrip.get(trip.getId());
 
@@ -232,9 +236,13 @@ public class WarehouseServiceImpl implements WarehouseService {
                 continue;
             }
 
+            PackagePlacementRepository.LoadingProgressRow progress =
+                    progressByPlan.get(approvedPlan.getId());
+
             tasks.add(withVehicle(trip, WarehouseTaskResponse.builder()
                     .tripId(trip.getId())
                     .tripCode(trip.getTripCode())
+                    .tripName(blankToNull(trip.getTripName()))
                     .vehicleInfo(formatVehicleInfo(trip.getVehicle()))
                     .totalPackages(approvedPlan.getPackedItemsCount())
                     .loadPlanId(approvedPlan.getId())
@@ -243,6 +251,8 @@ public class WarehouseServiceImpl implements WarehouseService {
                     .executionId(execution.getId())
                     .executionStatus(execution.getStatus() != null
                             ? execution.getStatus().name() : null)
+                    .stagedPackages(stagedPackages(execution, approvedPlan, progress))
+                    .loadedPackages(progress == null ? 0 : progress.getLoaded().intValue())
                     .build()));
         }
 
@@ -262,6 +272,47 @@ public class WarehouseServiceImpl implements WarehouseService {
         return tasks;
     }
 
+    /** Tiến độ soạn / xếp của mọi chuyến đang có phiên, đọc bằng đúng một truy vấn. */
+    private Map<Long, PackagePlacementRepository.LoadingProgressRow> loadingProgress(
+            List<Trip> loadingTrips,
+            Map<Long, LoadPlan> approvedPlanByTrip,
+            Map<Long, LoadingExecution> executionByPlan
+    ) {
+        Set<Long> planIds = loadingTrips.stream()
+                .map(trip -> approvedPlanByTrip.get(trip.getId()))
+                .filter(plan -> plan != null && executionByPlan.containsKey(plan.getId()))
+                .map(LoadPlan::getId)
+                .collect(Collectors.toSet());
+
+        return planIds.isEmpty()
+                ? Map.of()
+                : packagePlacementRepository.countLoadingProgress(planIds)
+                .stream()
+                .collect(Collectors.toMap(
+                        PackagePlacementRepository.LoadingProgressRow::getLoadPlanId,
+                        Function.identity()
+                ));
+    }
+
+    /** Phiên không có bước soạn (client cũ) coi như đã soạn đủ, như {@code stagingComplete} của phiên chi tiết. */
+    private static Integer stagedPackages(
+            LoadingExecution execution,
+            LoadPlan plan,
+            PackagePlacementRepository.LoadingProgressRow progress
+    ) {
+        if (Boolean.TRUE.equals(execution.getStagingRequired())) {
+            return progress == null ? 0 : progress.getStaged().intValue();
+        }
+        if (plan.getPackedItemsCount() != null) {
+            return plan.getPackedItemsCount();
+        }
+        return progress == null ? 0 : progress.getTotal().intValue();
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value;
+    }
+
     /** Chuyến chưa có phương án đã duyệt mà phiên xếp gần nhất dừng vì kiện thiếu / hỏng: chờ điều phối viên tối ưu lại. */
     private Optional<WarehouseTaskResponse> awaitingReplan(
             Trip trip,
@@ -276,6 +327,7 @@ public class WarehouseServiceImpl implements WarehouseService {
                         WarehouseTaskResponse.builder()
                                 .tripId(trip.getId())
                                 .tripCode(trip.getTripCode())
+                                .tripName(blankToNull(trip.getTripName()))
                                 .vehicleInfo(formatVehicleInfo(trip.getVehicle()))
                                 .departureTime(trip.getDepartureTime())
                                 .status(trip.getStatus() != null

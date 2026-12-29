@@ -257,6 +257,7 @@ class WarehouseServiceImplTest {
         @Test
         void tripsWaitingForANewPlanAfterADropAreListedOnlyOnRequest() {
                 Trip draft = Trip.builder().id(11L).company(trip.getCompany()).tripCode("TRIP-11")
+                                .tripName("Chuyến nháp")
                                 .status(TripStatus.DRAFT).build();
                 LoadPlan stalePlan = LoadPlan.builder().id(40L)
                                 .job(OptimizationJob.builder().trip(trip).build()).build();
@@ -285,6 +286,10 @@ class WarehouseServiceImplTest {
                 assertEquals("STAGING_SHORTAGE", tasks.get(0).getReplanReason());
                 assertEquals("DRAFT", tasks.get(1).getStatus());
                 assertEquals("DAMAGED_PACKAGE", tasks.get(1).getReplanReason());
+                assertEquals("Chuyến nháp", tasks.get(1).getTripName());
+                assertNull(tasks.get(1).getStagedPackages());
+                assertNull(tasks.get(1).getLoadedPackages());
+                verifyNoInteractions(packagePlacementRepository);
         }
 
         @Test
@@ -741,5 +746,54 @@ class WarehouseServiceImplTest {
                 assertNull(task.getVehiclePresence());
                 verify(presenceStore, never()).presence(org.mockito.ArgumentMatchers.anyLong(),
                                 org.mockito.ArgumentMatchers.anyLong());
+        }
+
+        @Test
+        void progressOfEveryLoadingTripComesFromOneQuery() {
+                Trip second = Trip.builder().id(11L).company(trip.getCompany()).tripCode("TRIP-11").tripName("  ")
+                                .status(TripStatus.LOADING).build();
+                LoadPlan secondPlan = LoadPlan.builder().id(51L).packedItemsCount(7)
+                                .job(OptimizationJob.builder().trip(second).build()).build();
+                Trip waiting = Trip.builder().id(12L).company(trip.getCompany()).tripCode("TRIP-12")
+                                .status(TripStatus.PLANNED).build();
+                LoadPlan waitingPlan = LoadPlan.builder().id(52L).packedItemsCount(4)
+                                .job(OptimizationJob.builder().trip(waiting).build()).build();
+                trip.setStatus(TripStatus.LOADING);
+                trip.setTripName("Biên Hoà — Thủ Đức");
+                plan.setPackedItemsCount(5);
+                when(tripRepository.findByCompanyIdAndStatus(1L, TripStatus.PLANNED)).thenReturn(List.of(waiting));
+                when(tripRepository.findByCompanyIdAndStatus(1L, TripStatus.LOADING))
+                                .thenReturn(List.of(trip, second));
+                when(loadPlanRepository.findLatestApprovedByTripIds(Set.of(10L, 11L, 12L)))
+                                .thenReturn(List.of(plan, secondPlan, waitingPlan));
+                when(loadingExecutionRepository.findAllByLoadPlanIds(Set.of(50L, 51L, 52L))).thenReturn(List.of(
+                                LoadingExecution.builder().id(60L).loadPlan(plan).stagingRequired(true)
+                                                .status(LoadingExecutionStatus.IN_PROGRESS).build(),
+                                LoadingExecution.builder().id(61L).loadPlan(secondPlan).stagingRequired(true)
+                                                .status(LoadingExecutionStatus.IN_PROGRESS).build()));
+                PackagePlacementRepository.LoadingProgressRow row = org.mockito.Mockito
+                                .mock(PackagePlacementRepository.LoadingProgressRow.class);
+                lenient().when(row.getLoadPlanId()).thenReturn(50L);
+                lenient().when(row.getTotal()).thenReturn(5L);
+                lenient().when(row.getStaged()).thenReturn(4L);
+                lenient().when(row.getLoaded()).thenReturn(3L);
+                lenient().when(packagePlacementRepository.countLoadingProgress(Set.of(50L, 51L)))
+                                .thenReturn(List.of(row));
+
+                List<WarehouseTaskResponse> tasks = service.getTasks(null, null);
+
+                assertEquals(List.of("TRIP-12", "TRIP-10", "TRIP-11"),
+                                tasks.stream().map(WarehouseTaskResponse::getTripCode).toList());
+                assertNull(tasks.get(0).getStagedPackages());
+                assertNull(tasks.get(0).getLoadedPackages());
+                assertEquals("Biên Hoà — Thủ Đức", tasks.get(1).getTripName());
+                assertEquals(4, tasks.get(1).getStagedPackages());
+                assertEquals(3, tasks.get(1).getLoadedPackages());
+                assertNull(tasks.get(2).getTripName());
+                assertEquals(0, tasks.get(2).getStagedPackages());
+                assertEquals(0, tasks.get(2).getLoadedPackages());
+                verify(packagePlacementRepository, org.mockito.Mockito.times(1)).countLoadingProgress(any());
+                org.mockito.Mockito.verifyNoMoreInteractions(packagePlacementRepository);
+                verifyNoInteractions(warehouseProgress, placementConfirmationRepository, deviationRepository);
         }
 }
