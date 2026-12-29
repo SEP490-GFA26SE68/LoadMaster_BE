@@ -47,18 +47,15 @@ public class PaymentWebhookController {
     @GetMapping("/webhook/vnpay-return")
     public ResponseEntity<Void> handleVnPayReturn(@RequestParam Map<String, String> allParams) {
         log.info("Received VNPay Return redirect: {}", LogMasks.vnpayParams(allParams));
-        Map<String, String> callbackResult = paymentCallbackHandler.handleVnPayCallback(allParams);
-
         String txnRef = allParams.get("vnp_TxnRef");
-        String responseCode = allParams.get("vnp_ResponseCode");
-        boolean isSuccess = "00".equals(responseCode) && "00".equals(callbackResult.get("RspCode"));
+        String status = isPaidOnReturn(allParams) ? "success" : "failed";
 
         String redirectUrl;
         if (txnRef != null && txnRef.startsWith("REG_")) {
             redirectUrl = FrontendUrls.join(frontendUrl, "/dang-ky-thanh-cong?orderCode="
-                    + java.net.URLEncoder.encode(txnRef, java.nio.charset.StandardCharsets.UTF_8));
+                    + java.net.URLEncoder.encode(txnRef, java.nio.charset.StandardCharsets.UTF_8)
+                    + "&paymentStatus=" + status);
         } else {
-            String status = isSuccess ? "success" : "failed";
             redirectUrl = FrontendUrls.join(frontendUrl, "/goi-cuoc?paymentStatus=" + status
                     + (txnRef != null ? "&txnRef=" + java.net.URLEncoder.encode(txnRef, java.nio.charset.StandardCharsets.UTF_8) : ""));
         }
@@ -66,6 +63,37 @@ public class PaymentWebhookController {
         return ResponseEntity.status(HttpStatus.FOUND)
                 .location(URI.create(redirectUrl))
                 .build();
+    }
+
+    /**
+     * Khách quay về từ VNPay đã trả tiền chưa. Chữ ký sai là chưa; chữ ký đúng thì là đã trả khi VNPay báo mã 00
+     * hoặc máy chủ đã ghi giao dịch là đã trả (IPN tới trước). VNPay báo đã trả mà máy chủ chưa ghi nhận được
+     * (không tìm thấy đơn, lệch số tiền, lỗi xử lý) vẫn là đã trả: khách đã mất tiền nên không được báo thất bại
+     * — lỗi đó nằm ở log để đội hỗ trợ đối soát.
+     */
+    private boolean isPaidOnReturn(Map<String, String> params) {
+        String txnRef = params.get("vnp_TxnRef");
+        String recorded;
+        try {
+            recorded = paymentCallbackHandler.handleVnPayCallback(params).get("RspCode");
+            if ("97".equals(recorded)) {
+                return false;
+            }
+        } catch (RuntimeException e) {
+            log.error("VNPay return could not be processed for txnRef: {}", txnRef, e);
+            if (!paymentCallbackHandler.isSignatureTrusted(params)) {
+                return false;
+            }
+            recorded = null;
+        }
+
+        if ("00".equals(params.get("vnp_ResponseCode"))) {
+            if (!"00".equals(recorded)) {
+                log.error("VNPay reports txnRef {} as paid but it was not recorded (RspCode {})", txnRef, recorded);
+            }
+            return true;
+        }
+        return paymentCallbackHandler.isPaid(txnRef);
     }
 
     /**
