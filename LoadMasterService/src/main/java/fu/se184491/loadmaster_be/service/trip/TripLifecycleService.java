@@ -215,6 +215,8 @@ public class TripLifecycleService {
         TripStatus previousStatus = trip.getStatus();
         trip.setCancelReason(trimmedReason);
         trip.setCancelledFromStatus(previousStatus);
+        // Khoá lần xếp hàng đang chờ trước khi ghi gì (xem SupersededLoadJobs).
+        supersededLoadJobs.lockFenced(tripId);
         if (inTransit) {
             cancelInTransit(trip, actor, trimmedReason);
             return;
@@ -249,6 +251,7 @@ public class TripLifecycleService {
             }
         }
 
+        supersededLoadJobs.end(trip, SupersededLoadJobs.TRIP_INPUT_CHANGED);
         tripStatusService.transitionTo(tripId, TripStatus.CANCELLED, actor.getId());
 
         Map<String, Object> after = new HashMap<>();
@@ -284,6 +287,7 @@ public class TripLifecycleService {
         }
         trip.setCancelReturnedCount(returnedIds.size());
 
+        supersededLoadJobs.end(trip, SupersededLoadJobs.TRIP_INPUT_CHANGED);
         tripStatusService.transitionTo(tripId, TripStatus.CANCELLED, actor.getId());
 
         Map<String, Object> after = new HashMap<>();

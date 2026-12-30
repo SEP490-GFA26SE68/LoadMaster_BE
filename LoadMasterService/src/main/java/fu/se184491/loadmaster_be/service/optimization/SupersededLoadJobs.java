@@ -17,10 +17,10 @@ import java.util.List;
 
 /**
  * Kết thúc các lần tối ưu xếp hàng chưa xong khi đầu vào của chúng vừa đổi: thứ tự điểm giao (kể cả khi chốt thứ tự cho chuyến Nháp),
- * hàng của chuyến, xe hay thông số xe. Lần chạy đó nhận việc theo dữ liệu cũ: để nó chạy tiếp thì phương án về sau không mang dấu lỗi
- * thời nên vẫn duyệt được, dù xếp theo thứ tự dỡ không còn dùng, thiếu kiện vừa thêm hay cho chiếc xe khác. Job thành FAILED với mã
- * {@link #STOP_ORDER_CHANGED} hoặc {@link #TRIP_INPUT_CHANGED} và credit được hoàn; dịch vụ tối ưu chỉ ghi kết quả khi job chưa kết
- * thúc và còn đúng lượt của nó, nên kết quả về muộn bị bỏ.
+ * hàng của chuyến, kiện hay loại kiện, xe hay thông số xe, hoặc chuyến bị huỷ. Lần chạy đó nhận việc theo dữ liệu cũ: để nó chạy
+ * tiếp thì phương án về sau không mang dấu lỗi thời nên vẫn duyệt được, dù xếp theo thứ tự dỡ không còn dùng, thiếu kiện vừa
+ * thêm hay cho chiếc xe khác. Job thành FAILED với mã {@link #STOP_ORDER_CHANGED} hoặc {@link #TRIP_INPUT_CHANGED} và credit được
+ * hoàn; dịch vụ tối ưu chỉ ghi kết quả khi job chưa kết thúc và còn đúng lượt của nó, nên kết quả về muộn bị bỏ.
  *
  * <p>Nơi gọi phải đang giữ khoá dòng chuyến (nhận lần chạy mới cũng lấy khoá đó, nên không lần nào lọt qua). Nơi nào ghi điểm giao thì
  * gọi {@link #lockFenced} trước khi ghi, {@code end} sau đó. Phải tách hai bước vì hai kiểu job ghi kết quả theo thứ tự khoá ngược
@@ -34,7 +34,7 @@ public class SupersededLoadJobs {
 
     /** Thứ tự điểm giao đổi, hoặc vừa được chốt. */
     public static final String STOP_ORDER_CHANGED = "STOP_ORDER_CHANGED";
-    /** Hàng, xe hoặc thông số xe của chuyến đổi. */
+    /** Hàng, kiện, loại kiện, xe hoặc thông số xe của chuyến đổi, hoặc chuyến bị huỷ. */
     public static final String TRIP_INPUT_CHANGED = "TRIP_INPUT_CHANGED";
 
     private static final List<OptimizationJobStatus> UNFINISHED =
@@ -57,8 +57,8 @@ public class SupersededLoadJobs {
     }
 
     /**
-     * Như {@link #end(Trip, String)} cho nhiều chuyến cùng dùng một xe hay một loại xe. Hoàn credit sau cùng: ai cũng khoá job trước
-     * tài khoản credit, nên không khoá thêm job nào khi đã giữ tài khoản.
+     * Như {@link #end(Trip, String)} cho nhiều chuyến cùng dùng một xe, một loại xe, một loại kiện hay một nhóm kiện.
+     * Hoàn credit sau cùng: ai cũng khoá job trước tài khoản credit, nên không khoá thêm job nào khi đã giữ tài khoản.
      */
     public void end(Collection<Trip> trips, String reason) {
         List<Runnable> refunds = new ArrayList<>();

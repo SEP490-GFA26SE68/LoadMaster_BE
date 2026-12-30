@@ -126,6 +126,65 @@ public interface TripRepository extends
             @Param("statuses") Collection<TripStatus> statuses
     );
 
+    /** Khoá các chuyến theo mã tăng dần. Không flush trước khi khoá (như trên). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints(@QueryHint(name = "org.hibernate.flushMode", value = "COMMIT"))
+    @Query("SELECT t FROM Trip t WHERE t.id IN :tripIds ORDER BY t.id")
+    List<Trip> findAllByIdForUpdate(@Param("tripIds") Collection<Long> tripIds);
+
+    /** Như trên, cho mọi chuyến có kiện thuộc một loại kiện (kiện của yêu cầu giao, hoặc của đơn hàng ở điểm giao). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints(@QueryHint(name = "org.hibernate.flushMode", value = "COMMIT"))
+    @Query("""
+        SELECT t
+        FROM Trip t
+        WHERE t.company.id = :companyId
+          AND t.status IN :statuses
+          AND (t.id IN (SELECT rt.id FROM DeliveryRequirement r JOIN r.trip rt JOIN r.packages rp
+                        WHERE rp.packageType.id = :packageTypeId)
+               OR t.id IN (SELECT st.id FROM CargoPackage p JOIN p.order o JOIN o.deliveryStop s JOIN s.trip st
+                           WHERE p.packageType.id = :packageTypeId))
+        ORDER BY t.id
+        """)
+    List<Trip> findByPackageTypeIdForUpdate(
+            @Param("companyId") Long companyId,
+            @Param("packageTypeId") Long packageTypeId,
+            @Param("statuses") Collection<TripStatus> statuses
+    );
+
+    /** Mã các chuyến mà {@link #findByPackageTypeIdForUpdate} khoá; không khoá gì. */
+    @Query("""
+        SELECT t.id
+        FROM Trip t
+        WHERE t.company.id = :companyId
+          AND t.status IN :statuses
+          AND (t.id IN (SELECT rt.id FROM DeliveryRequirement r JOIN r.trip rt JOIN r.packages rp
+                        WHERE rp.packageType.id = :packageTypeId)
+               OR t.id IN (SELECT st.id FROM CargoPackage p JOIN p.order o JOIN o.deliveryStop s JOIN s.trip st
+                           WHERE p.packageType.id = :packageTypeId))
+        """)
+    List<Long> findIdsByPackageType(
+            @Param("companyId") Long companyId,
+            @Param("packageTypeId") Long packageTypeId,
+            @Param("statuses") Collection<TripStatus> statuses
+    );
+
+    /** Mã chuyến của điểm giao mà một đơn hàng thuộc về (không có, hoặc một). */
+    @Query("""
+        SELECT t.id
+        FROM TransportOrder o
+        JOIN o.deliveryStop s
+        JOIN s.trip t
+        WHERE o.id = :orderId
+          AND t.company.id = :companyId
+          AND t.status IN :statuses
+        """)
+    List<Long> findIdsByOrder(
+            @Param("companyId") Long companyId,
+            @Param("orderId") Long orderId,
+            @Param("statuses") Collection<TripStatus> statuses
+    );
+
     /**
      * Khóa chuyến trong transaction khi gán yêu cầu giao.
      * Giúp các request gán cùng một chuyến được xử lý tuần tự.

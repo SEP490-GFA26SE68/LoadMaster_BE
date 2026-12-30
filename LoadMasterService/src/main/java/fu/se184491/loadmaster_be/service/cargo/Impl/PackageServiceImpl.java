@@ -27,6 +27,7 @@ import fu.se184491.loadmaster_be.repository.order.OrderRepository;
 import fu.se184491.loadmaster_be.repository.planning.DeliveryRequirementRepository;
 import fu.se184491.loadmaster_be.service.cargo.PackageOrientation;
 import fu.se184491.loadmaster_be.service.cargo.PackageService;
+import fu.se184491.loadmaster_be.service.cargo.PackedCargoTrips;
 import fu.se184491.loadmaster_be.service.cargo.SystemPackageCodeAllocator;
 import fu.se184491.loadmaster_be.service.cargo.TrackingBarcodeAllocator;
 
@@ -60,6 +61,7 @@ public class PackageServiceImpl implements PackageService {
     private final DeliveryRequirementRepository deliveryRequirementRepository;
     private final AuditLogRepository auditLogRepository;
     private final CurrentUserService currentUserService;
+    private final PackedCargoTrips packedCargoTrips;
 
     // =====================================================
     // MAPPING
@@ -304,18 +306,47 @@ public class PackageServiceImpl implements PackageService {
         applyDimensions(cargoPackage, request, packageType);
     }
 
-    private void applyPackingProfile(
+    private CargoPackagePackingProfile findPackingProfile(CargoPackage cargoPackage) {
+        return packingProfileRepository == null
+                ? null
+                : packingProfileRepository.findByCargoPackageId(cargoPackage.getId()).orElse(null);
+    }
+
+    /**
+     * Những gì bộ tối ưu xếp hàng đọc của một kiện, để so trước và sau khi ghi. Tên, ghi chú, điểm đến, loại hàng, mức ưu tiên, bắt buộc
+     * xếp, số tầng, tỷ lệ đỡ, sức chịu nén, nhóm kiện không có ở đây vì bộ tối ưu không đọc. Kiện chưa có hồ sơ xếp là mọi quy tắc null.
+     */
+    private static List<Object> packingInputOf(CargoPackage cargoPackage, CargoPackagePackingProfile profile) {
+        CargoPackagePackingProfile rules = profile == null ? new CargoPackagePackingProfile() : profile;
+        return Arrays.<Object>asList(
+                cargoPackage.getOrder() == null ? null : cargoPackage.getOrder().getId(),
+                cargoPackage.getPackageType() == null ? null : cargoPackage.getPackageType().getId(),
+                plain(cargoPackage.getActualLength()),
+                plain(cargoPackage.getActualWidth()),
+                plain(cargoPackage.getActualHeight()),
+                plain(cargoPackage.getActualWeightKg()),
+                rules.getOrientation(),
+                rules.getUprightOnly(),
+                rules.getFragilityLevel(),
+                rules.getStackable(),
+                plain(rules.getMaxTopLoadKg())
+        );
+    }
+
+    /** 10, 10.0 và 10.00 là một. */
+    private static String plain(BigDecimal value) {
+        return value == null ? null : value.stripTrailingZeros().toPlainString();
+    }
+
+    private CargoPackagePackingProfile applyPackingProfile(
             CargoPackage cargoPackage,
             PackageRequest request
     ) {
         if (packingProfileRepository == null) {
-            return;
+            return null;
         }
 
-        CargoPackagePackingProfile profile =
-                packingProfileRepository
-                        .findByCargoPackageId(cargoPackage.getId())
-                        .orElse(null);
+        CargoPackagePackingProfile profile = findPackingProfile(cargoPackage);
 
         if (profile == null) {
             profile = CargoPackagePackingProfile.builder()
@@ -389,6 +420,7 @@ public class PackageServiceImpl implements PackageService {
         }
 
         packingProfileRepository.save(profile);
+        return profile;
     }
 
     private void fillSourceGroupSize(Long companyId, List<PackageResponse> responses) {
@@ -723,6 +755,8 @@ public class PackageServiceImpl implements PackageService {
     ) {        request.validatePackingClearFields();
         PackageOrientation.requireValid(request.getOrientation());
         PackagingKind.of(request.getPackagingKind());
+        // Khoá chuyến rồi khoá kiện trước khi nạp kiện: số dùng để so trước và sau là số mới nhất.
+        Set<Long> tripIds = packedCargoTrips.lock(companyId, id, request.getOrderId());
         CargoPackage cargoPackage = getOwnedPackage(
                 companyId,
                 id
@@ -753,6 +787,9 @@ public class PackageServiceImpl implements PackageService {
             throw new AppException(ErrorCode.PACKAGE_FLAGGED);
         }
 
+        List<Object> before = tripIds.isEmpty()
+                ? null : packingInputOf(cargoPackage, findPackingProfile(cargoPackage));
+
         cargoPackage.setOrder(newOrder);
         cargoPackage.setCustomerPackageCode(
                 normalizeOptionalCode(request.getPackageCode())
@@ -760,7 +797,7 @@ public class PackageServiceImpl implements PackageService {
         applySpecFields(cargoPackage, request, packageType);
 
         cargoPackage = packageRepository.save(cargoPackage);
-        applyPackingProfile(cargoPackage, request);
+        CargoPackagePackingProfile profile = applyPackingProfile(cargoPackage, request);
 
         // Đơn cũ và đơn mới giống nhau:
         // vẫn phải tính lại vì khối lượng kiện có thể thay đổi.
@@ -775,6 +812,10 @@ public class PackageServiceImpl implements PackageService {
                 newOrder.getId()
         ))) {
             recalculateOrderTotalWeight(oldOrder);
+        }
+
+        if (before != null && !before.equals(packingInputOf(cargoPackage, profile))) {
+            packedCargoTrips.changed(tripIds);
         }
 
         return mapToResponse(cargoPackage);
@@ -796,6 +837,7 @@ public class PackageServiceImpl implements PackageService {
             throw new AppException(ErrorCode.INVALID_INPUT);
         }
 
+        Map<Long, Set<Long>> tripIdsByPackage = packedCargoTrips.lockSourceGroup(companyId, source);
         List<CargoPackage> group = packageRepository
                 .findByCompany_IdAndSourcePackageCodeIgnoreCase(companyId, source);
         if (group.isEmpty()) {
@@ -810,6 +852,7 @@ public class PackageServiceImpl implements PackageService {
         List<CargoPackage> updated = new ArrayList<>();
         int skipped = 0;
         Map<Long, TransportOrder> orders = new LinkedHashMap<>();
+        Set<Long> changedTripIds = new TreeSet<>();
 
         for (CargoPackage cargoPackage : group) {
             if (isPackageLocked(cargoPackage.getStatus())) {
@@ -817,10 +860,17 @@ public class PackageServiceImpl implements PackageService {
                 continue;
             }
 
+            Set<Long> tripIds = tripIdsByPackage.getOrDefault(cargoPackage.getId(), Set.of());
+            List<Object> before = tripIds.isEmpty()
+                    ? null : packingInputOf(cargoPackage, findPackingProfile(cargoPackage));
+
             applySpecFields(cargoPackage, request, packageType);
             packageRepository.save(cargoPackage);
-            applyPackingProfile(cargoPackage, request);
+            CargoPackagePackingProfile profile = applyPackingProfile(cargoPackage, request);
             updated.add(cargoPackage);
+            if (before != null && !before.equals(packingInputOf(cargoPackage, profile))) {
+                changedTripIds.addAll(tripIds);
+            }
 
             TransportOrder order = cargoPackage.getOrder();
             if (order != null && order.getId() != null) {
@@ -833,6 +883,7 @@ public class PackageServiceImpl implements PackageService {
         }
 
         orders.values().forEach(this::recalculateOrderTotalWeight);
+        packedCargoTrips.changed(changedTripIds);
 
         List<PackageResponse> updatedResponses = updated.stream()
                 .map(this::mapToResponse)
@@ -927,6 +978,7 @@ public class PackageServiceImpl implements PackageService {
             Long companyId,
             Long id
     ) {
+        Set<Long> tripIds = packedCargoTrips.lock(companyId, id, null);
         CargoPackage cargoPackage = getOwnedPackage(
                 companyId,
                 id
@@ -943,6 +995,7 @@ public class PackageServiceImpl implements PackageService {
 
 
         TransportOrder order = cargoPackage.getOrder();
+        packedCargoTrips.lockRuns(tripIds);
 
 // Xóa packing profile trước để tránh vi phạm khóa ngoại.
         if (packingProfileRepository != null) {
@@ -962,6 +1015,8 @@ public class PackageServiceImpl implements PackageService {
 // Cập nhật lại tổng khối lượng đơn hàng nếu có.
         recalculateOrderTotalWeight(order);
 
+        // Bớt một kiện khỏi chuyến là đầu vào xếp hàng đã đổi.
+        packedCargoTrips.changed(tripIds);
     }
 
 

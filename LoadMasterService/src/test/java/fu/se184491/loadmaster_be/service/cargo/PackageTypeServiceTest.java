@@ -39,6 +39,9 @@ public class PackageTypeServiceTest {
     @Mock
     private CurrentUserService currentUserService;
 
+    @Mock
+    private PackedCargoTrips packedCargoTrips;
+
     @InjectMocks
     private PackageTypeServiceImpl packageTypeService;
 

@@ -64,6 +64,7 @@ class PackagePackagingKindTest {
     @Mock private DeliveryRequirementRepository requirements;
     @Mock private CargoPackagePackingProfileRepository profiles;
     @Mock private EntityManager entityManager;
+    @Mock private PackedCargoTrips packedCargoTrips;
     @InjectMocks private PackageServiceImpl service;
 
     private final Company company = Company.builder().id(1L).companyCode("LM").build();
