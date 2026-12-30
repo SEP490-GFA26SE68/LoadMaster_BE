@@ -1,7 +1,13 @@
 import pytest
 
+from app.config.settings import settings
 from app.service.auth import auth_dependency
 from tests.keycloak_tokens import FakeJwksClient
+
+
+# Lõi xếp mới bật mặc định nhưng cả bộ test chạy với cờ tắt: lõi biên dịch ở luồng nền nên job trong test lúc thì chạy lõi mới, lúc
+# thì chạy chuỗi cũ, không tất định. Lõi mới có bộ test riêng, tự bật cờ: test_loi_xep_moi.py (cả lõi thật lẫn giá trị mặc định).
+settings.PACKING_LOI_MOI = False
 
 
 @pytest.fixture
