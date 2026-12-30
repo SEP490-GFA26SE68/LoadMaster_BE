@@ -80,6 +80,7 @@ class TripCreateWithRequirementsTest {
     @Mock LoadPlanRepository plans;
     @Mock RequirementCargoPriority priority;
     @Mock TripPackageResolver resolver;
+    @Mock private fu.se184491.loadmaster_be.service.optimization.SupersededLoadJobs supersededLoadJobs;
     @InjectMocks TripServiceImpl service;
 
     private final Company company = Company.builder().id(1L).build();

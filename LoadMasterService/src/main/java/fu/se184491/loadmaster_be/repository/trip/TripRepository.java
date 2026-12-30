@@ -91,6 +91,42 @@ public interface TripRepository extends
     Optional<Trip> findByIdForUpdate(@Param("tripId") Long tripId);
 
     /**
+     * Khoá mọi chuyến dùng một xe, ở một trong các trạng thái đó, theo mã tăng dần. Không flush trước khi khoá (như trên).
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints(@QueryHint(name = "org.hibernate.flushMode", value = "COMMIT"))
+    @Query("""
+        SELECT t
+        FROM Trip t
+        WHERE t.company.id = :companyId
+          AND t.vehicle.id = :vehicleId
+          AND t.status IN :statuses
+        ORDER BY t.id
+        """)
+    List<Trip> findByVehicleIdForUpdate(
+            @Param("companyId") Long companyId,
+            @Param("vehicleId") Long vehicleId,
+            @Param("statuses") Collection<TripStatus> statuses
+    );
+
+    /** Như trên, cho mọi chuyến dùng xe thuộc một loại xe. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints(@QueryHint(name = "org.hibernate.flushMode", value = "COMMIT"))
+    @Query("""
+        SELECT t
+        FROM Trip t
+        WHERE t.company.id = :companyId
+          AND t.vehicle.id IN (SELECT v.id FROM Vehicle v WHERE v.vehicleType.id = :vehicleTypeId)
+          AND t.status IN :statuses
+        ORDER BY t.id
+        """)
+    List<Trip> findByVehicleTypeIdForUpdate(
+            @Param("companyId") Long companyId,
+            @Param("vehicleTypeId") Long vehicleTypeId,
+            @Param("statuses") Collection<TripStatus> statuses
+    );
+
+    /**
      * Khóa chuyến trong transaction khi gán yêu cầu giao.
      * Giúp các request gán cùng một chuyến được xử lý tuần tự.
      */

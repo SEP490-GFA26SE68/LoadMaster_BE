@@ -23,6 +23,7 @@ import fu.se184491.loadmaster_be.entity.vehicle.Vehicle;
 import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
+import fu.se184491.loadmaster_be.service.optimization.SupersededLoadJobs;
 import fu.se184491.loadmaster_be.service.vehicle.VehicleDepartureEligibility;
 import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.repository.account.UserRepository;
@@ -79,6 +80,7 @@ public class TripLifecycleService {
     private final LoadPlanRepository loadPlanRepository;
     private final TripPackageResolver tripPackageResolver;
     private final TripExceptionRepository tripExceptionRepository;
+    private final SupersededLoadJobs supersededLoadJobs;
 
     /** Cờ Review 3: tải trục chỉ còn là số tham khảo, không loại xe khi đổi xe. */
     @Value(PackingReview3.FLAG)
@@ -179,6 +181,8 @@ public class TripLifecycleService {
         after.put("tripStatus", trip.getStatus().name());
         audit("TRIP_UPDATED", trip, actor, before, after);
         if (vehicleChanged) {
+            // Lần tối ưu đang chạy tính cho xe cũ: dừng nó và hoàn credit.
+            supersededLoadJobs.end(trip, SupersededLoadJobs.TRIP_INPUT_CHANGED);
             // Phương án tính cho xe cũ: lỗi thời và thôi là bản duyệt; điều phối tối ưu lại rồi duyệt.
             loadPlanRepository.markStaleByTripId(trip.getId());
         }
@@ -339,6 +343,8 @@ public class TripLifecycleService {
     public void releaseRequirement(Trip trip, DeliveryRequirement requirement, User actor, String reason) {
         Long tripId = trip.getId();
         Long requirementId = requirement.getId();
+        // Trước khi xoá điểm giao (thứ tự khoá: xem SupersededLoadJobs).
+        supersededLoadJobs.lockFenced(tripId);
         List<DeliveryStop> removedStops =
                 deliveryStopRepository.findByTripIdAndDeliveryRequirementId(tripId, requirementId);
         for (DeliveryStop stop : removedStops) {
@@ -366,7 +372,8 @@ public class TripLifecycleService {
             after.put("reason", reason);
         }
         audit("TRIP_REQUIREMENT_REMOVED", trip, actor, Map.of(), after);
-        // Hàng của chuyến vừa bớt: phương án xếp đã có thành lỗi thời.
+        // Hàng của chuyến vừa bớt: lần tối ưu đang chạy dừng lại, phương án xếp đã có thành lỗi thời.
+        supersededLoadJobs.end(trip, SupersededLoadJobs.TRIP_INPUT_CHANGED);
         loadPlanRepository.markStaleByTripId(tripId);
 
         tripStatusService.invalidateRoute(trip, actor != null ? actor.getId() : null);

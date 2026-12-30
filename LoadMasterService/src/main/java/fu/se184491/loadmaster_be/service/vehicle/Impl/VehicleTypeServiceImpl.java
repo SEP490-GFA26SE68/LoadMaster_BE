@@ -8,6 +8,7 @@ import fu.se184491.loadmaster_be.dto.response.vehicle.VehicleTypeObstacleRespons
 import fu.se184491.loadmaster_be.dto.response.vehicle.VehicleTypeResponse;
 import fu.se184491.loadmaster_be.entity.account.User;
 import fu.se184491.loadmaster_be.entity.company.Company;
+import fu.se184491.loadmaster_be.entity.trip.Trip;
 import fu.se184491.loadmaster_be.entity.vehicle.VehicleType;
 import fu.se184491.loadmaster_be.entity.vehicle.VehicleTypeObstacle;
 import fu.se184491.loadmaster_be.exception.AppException;
@@ -18,6 +19,7 @@ import fu.se184491.loadmaster_be.constant.vehicle.VehicleBodyStyle;
 import fu.se184491.loadmaster_be.repository.optimization.LoadPlanRepository;
 import fu.se184491.loadmaster_be.repository.trip.TripRepository;
 import fu.se184491.loadmaster_be.repository.vehicle.VehicleTypeRepository;
+import fu.se184491.loadmaster_be.service.optimization.SupersededLoadJobs;
 import fu.se184491.loadmaster_be.service.vehicle.VehicleTypeService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -31,6 +33,8 @@ import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -44,6 +48,7 @@ public class VehicleTypeServiceImpl implements VehicleTypeService {
     private final fu.se184491.loadmaster_be.repository.vehicle.VehicleRepository vehicleRepository;
     private final TripRepository tripRepository;
     private final LoadPlanRepository loadPlanRepository;
+    private final SupersededLoadJobs supersededLoadJobs;
 
 
     @Transactional
@@ -264,10 +269,28 @@ public class VehicleTypeServiceImpl implements VehicleTypeService {
         }
 
         if (!before.equals(specOf(type))) {
-            tripRepository.findByVehicle_VehicleType_IdAndStatusIn(id, List.of(TripStatus.DRAFT, TripStatus.PLANNED))
-                    .forEach(trip -> loadPlanRepository.markStaleByTripId(trip.getId()));
+            List<Trip> trips = lockPlanningTripsOf(id, companyId);
+            supersededLoadJobs.end(trips, SupersededLoadJobs.TRIP_INPUT_CHANGED);
+            trips.forEach(trip -> loadPlanRepository.markStaleByTripId(trip.getId()));
         }
         return toResponse(vehicleTypeRepository.save(type));
+    }
+
+    /**
+     * Khoá các chuyến chưa rời kho dùng loại xe này rồi khoá các xe của loại: chuyến trước, xe sau, cùng thứ tự với lệnh đổi xe của chuyến
+     * và lệnh nhận lần tối ưu. Chuyến vừa nhận xe thuộc loại này giữa hai lần khoá thì chưa được khoá; khoá thêm lúc này là ngược thứ tự
+     * nên từ chối để người dùng làm lại.
+     */
+    private List<Trip> lockPlanningTripsOf(Long typeId, Long companyId) {
+        List<TripStatus> planning = List.of(TripStatus.DRAFT, TripStatus.PLANNED);
+        List<Trip> locked = tripRepository.findByVehicleTypeIdForUpdate(companyId, typeId, planning);
+        vehicleRepository.findByVehicleTypeIdForUpdate(typeId);
+        Set<Long> ids = locked.stream().map(Trip::getId).collect(Collectors.toSet());
+        if (!tripRepository.findByVehicle_VehicleType_IdAndStatusIn(typeId, planning).stream()
+                .allMatch(trip -> ids.contains(trip.getId()))) {
+            throw new AppException(ErrorCode.REQUEST_IN_PROGRESS);
+        }
+        return locked;
     }
 
     /** Mọi số của loại xe mà phương án xếp hàng dùng (không gồm tên), để biết lần sửa có đổi đầu vào tối ưu không. */

@@ -121,6 +121,7 @@ class CommitmentSmWf02RequirementPackageTest {
         @Mock private TripStatusService tripStatusService;
         @Mock private LoadPlanRepository loadPlanRepository;
         @Mock private RequirementCargoPriority requirementCargoPriority;
+        @Mock private fu.se184491.loadmaster_be.service.optimization.SupersededLoadJobs supersededLoadJobs;
         @InjectMocks private TripServiceImpl service;
 
         @Test

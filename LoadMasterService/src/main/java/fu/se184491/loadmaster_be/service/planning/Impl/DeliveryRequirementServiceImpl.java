@@ -13,6 +13,7 @@ import fu.se184491.loadmaster_be.dto.response.planning.DeliveryRequirementRespon
 import fu.se184491.loadmaster_be.dto.response.planning.RequirementExcelPreview;
 import fu.se184491.loadmaster_be.entity.Customer;
 import fu.se184491.loadmaster_be.entity.account.User;
+import fu.se184491.loadmaster_be.entity.cargo.CargoPackage;
 import fu.se184491.loadmaster_be.entity.common.AuditLog;
 import fu.se184491.loadmaster_be.entity.company.Company;
 import fu.se184491.loadmaster_be.entity.company.CompanyWarehouse;
@@ -32,6 +33,7 @@ import fu.se184491.loadmaster_be.repository.planning.DeliveryRequirementReposito
 import fu.se184491.loadmaster_be.repository.trip.DeliveryStopRepository;
 import fu.se184491.loadmaster_be.service.planning.DeliveryRequirementService;
 import fu.se184491.loadmaster_be.service.planning.RequirementListQuery;
+import fu.se184491.loadmaster_be.service.planning.PackageDestinations;
 import fu.se184491.loadmaster_be.service.planning.RequirementPackageResolver;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -117,6 +119,8 @@ public class DeliveryRequirementServiceImpl implements DeliveryRequirementServic
 
         DeliveryRequirement saved =
                 deliveryRequirementRepository.save(requirement);
+        // Kiện có thể còn mang điểm đến của yêu cầu giữ nó trước đây.
+        requirement.getPackages().forEach(pkg -> PackageDestinations.join(requirement, pkg));
 
         return toResponse(saved);
     }
@@ -379,9 +383,15 @@ public class DeliveryRequirementServiceImpl implements DeliveryRequirementServic
         // Thay cả tập kiện của yêu cầu còn chờ xếp chuyến; kiện bỏ ra quay về kho kiện.
         if (request.getPackageIds() != null) {
             var packages = requirementPackageResolver.resolve(companyId, requirement.getId(), request.getPackageIds());
+            Set<Long> before = requirement.getPackages().stream().map(CargoPackage::getId).collect(Collectors.toSet());
+            Set<Long> after = packages.stream().map(CargoPackage::getId).collect(Collectors.toSet());
+            requirement.getPackages().stream().filter(pkg -> !after.contains(pkg.getId())).forEach(PackageDestinations::leave);
             requirement.getPackages().clear();
             requirement.getPackages().addAll(packages);
+            packages.stream().filter(pkg -> !before.contains(pkg.getId()))
+                    .forEach(pkg -> PackageDestinations.join(requirement, pkg));
         }
+        PackageDestinations.repair(requirement);
 
         return toResponse(requirement);
     }

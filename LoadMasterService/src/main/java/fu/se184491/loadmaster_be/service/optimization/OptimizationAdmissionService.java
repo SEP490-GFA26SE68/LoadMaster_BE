@@ -121,6 +121,10 @@ public class OptimizationAdmissionService {
             // Thứ tự dỡ (LIFO) lấy từ thứ tự điểm giao, nên chỉ cần chuyến đã chốt thứ tự; không đòi chuyến có tuyến.
             throw new AppException(ErrorCode.PLAN_TRIP_NOT_PLANNED,
                     "Chuyến chưa chốt thứ tự điểm giao nên chưa chạy tối ưu xếp hàng được");
+        } else if (trip.getStatus() != fu.se184491.loadmaster_be.constant.trip.TripStatus.PLANNED) {
+            // Kho đã bắt đầu xếp, xe đã chạy hay chuyến đã đóng: phương án mới không duyệt được nữa, không nhận và không trừ credit.
+            throw new AppException(ErrorCode.TRIP_LOCKED,
+                    "Chuyến không ở trạng thái Đã lập kế hoạch nên không chạy tối ưu xếp hàng được");
         }
         // Hành động mới: kiện có hướng đặt sai định dạng thì OptimizeService từ chối cả lần chạy. Báo ngay, kèm mã
         // kiện, trước khi tạo job hay trừ credit. Lặp lại một hành động đã giữ chỗ (nhánh trên) không kiểm lại.

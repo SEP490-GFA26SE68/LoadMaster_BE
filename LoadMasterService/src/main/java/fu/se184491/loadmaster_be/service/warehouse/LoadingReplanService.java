@@ -17,6 +17,8 @@ import fu.se184491.loadmaster_be.repository.driver.ManualUnloadConfirmationRepos
 import fu.se184491.loadmaster_be.repository.optimization.LoadPlanRepository;
 import fu.se184491.loadmaster_be.repository.planning.DeliveryRequirementRepository;
 import fu.se184491.loadmaster_be.repository.warehouse.LoadingExecutionRepository;
+import fu.se184491.loadmaster_be.service.optimization.SupersededLoadJobs;
+import fu.se184491.loadmaster_be.service.planning.PackageDestinations;
 import fu.se184491.loadmaster_be.service.trip.TripPackageResolver;
 import fu.se184491.loadmaster_be.service.trip.TripLifecycleService;
 import fu.se184491.loadmaster_be.service.trip.TripStatusService;
@@ -43,6 +45,7 @@ public class LoadingReplanService {
     private final TripPackageResolver tripPackageResolver;
     private final TripStatusService tripStatusService;
     private final TripLifecycleService tripLifecycleService;
+    private final SupersededLoadJobs supersededLoadJobs;
 
     /**
      * Kiện rời chuyến (rời yêu cầu giao của chuyến), về kho kiện mang cờ {@code flag} và nhớ yêu cầu đã giữ nó (yêu cầu đó đọc là giao
@@ -59,6 +62,7 @@ public class LoadingReplanService {
                 }
             }
         }
+        PackageDestinations.leave(pkg);
         pkg.setStatus(PackageStatus.PENDING);
         pkg.setFlag(flag);
         cargoPackageRepository.save(pkg);
@@ -70,6 +74,8 @@ public class LoadingReplanService {
      * hết kiện rời chuyến luôn (điểm giao của nó bị xoá, chuyến về Nháp) để lần tối ưu sau không nhận điểm giao không có kiện.
      */
     public void returnToPlanning(Trip trip, LoadingExecution execution, CargoPackage pkg, PackageFlag flag, User actor) {
+        // Điểm giao có thể bị xoá ở dưới: khoá job trước khi ghi (xem SupersededLoadJobs).
+        supersededLoadJobs.lockFenced(trip.getId());
         List<DeliveryRequirement> emptied = pkg != null ? leaveOut(trip, pkg, flag) : List.of();
         execution.setStatus(LoadingExecutionStatus.ABORTED);
         execution.setAbortReason(flag == PackageFlag.NOT_FOUND
@@ -86,6 +92,7 @@ public class LoadingReplanService {
                 cargoPackageRepository.save(other);
             }
         }
+        supersededLoadJobs.end(trip, SupersededLoadJobs.TRIP_INPUT_CHANGED);
         loadPlanRepository.markStaleByTripId(trip.getId());
         tripStatusService.transitionTo(trip.getId(), TripStatus.PLANNED, actor != null ? actor.getId() : null);
         for (DeliveryRequirement requirement : emptied) {

@@ -38,6 +38,8 @@ import fu.se184491.loadmaster_be.repository.trip.DeliveryStopRepository;
 import fu.se184491.loadmaster_be.repository.trip.TripRepository;
 import fu.se184491.loadmaster_be.repository.vehicle.VehicleRepository;
 import fu.se184491.loadmaster_be.service.company.RegionalRules;
+import fu.se184491.loadmaster_be.service.optimization.SupersededLoadJobs;
+import fu.se184491.loadmaster_be.service.planning.PackageDestinations;
 import fu.se184491.loadmaster_be.service.planning.RequirementCargoPriority;
 import fu.se184491.loadmaster_be.constant.optimization.PackingReview3;
 import fu.se184491.loadmaster_be.service.trip.DriverAssignment;
@@ -79,6 +81,7 @@ public class TripServiceImpl implements TripService {
     private final RequirementCargoPriority requirementCargoPriority;
     private final TripPackageResolver tripPackageResolver;
     private final LoadingExecutionRepository loadingExecutionRepository;
+    private final SupersededLoadJobs supersededLoadJobs;
 
     /** Cờ Review 3: thêm yêu cầu vào chuyến làm xe trượt lớp 1 thì từ chối (giai đoạn 5, G8). */
     @Value(PackingReview3.FLAG)
@@ -473,6 +476,12 @@ public class TripServiceImpl implements TripService {
             throw new AppException(ErrorCode.INVALID_DELIVERY_REQUIREMENT_TRANSITION);
         }
 
+        // Kiện còn mang điểm đến của yêu cầu giữ nó trước đây thì không ghép được với điểm giao nào.
+        PackageDestinations.repair(requirement);
+
+        // Trước khi ghi điểm giao (thứ tự khoá: xem SupersededLoadJobs).
+        supersededLoadJobs.lockFenced(tripId);
+
         // 7. Tạo một điểm giao cho mỗi địa chỉ của yêu cầu (Excel nhiều điểm).
         int nextSequence =
                 deliveryStopRepository.findMaxStopSequenceByTripId(
@@ -533,7 +542,8 @@ public class TripServiceImpl implements TripService {
         }
         requirementCargoPriority.apply(packages, requirement.getPriority());
 
-        // Hàng của chuyến vừa thêm: phương án xếp đã có tính cho hàng cũ, thành lỗi thời.
+        // Hàng của chuyến vừa thêm: lần tối ưu đang chạy dừng lại, phương án xếp đã có tính cho hàng cũ, thành lỗi thời.
+        supersededLoadJobs.end(trip, SupersededLoadJobs.TRIP_INPUT_CHANGED);
         loadPlanRepository.markStaleByTripId(tripId);
 
         // 10. Thêm điểm giao làm tuyến đã tối ưu không còn đúng: bỏ tuyến, chuyến về Nháp.

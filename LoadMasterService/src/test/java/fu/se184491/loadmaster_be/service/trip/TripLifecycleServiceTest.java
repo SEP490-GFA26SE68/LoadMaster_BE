@@ -77,6 +77,7 @@ class TripLifecycleServiceTest {
 
     @Mock private fu.se184491.loadmaster_be.service.vehicle.VehicleDepartureEligibility vehicleEligibility;
 
+    @Mock private fu.se184491.loadmaster_be.service.optimization.SupersededLoadJobs supersededLoadJobs;
     @InjectMocks
     private TripLifecycleService service;
 
