@@ -237,6 +237,19 @@ class PackageChangedLoadRunPostgresTest extends StopOrderPostgresTestBase {
 
     // ---------- loại kiện ----------
 
+    @Test
+    void givingAPackageAnotherTypeEndsTheRun() throws Exception {
+        Fixture fixture = tripWithCargo(TripStatus.PLANNED);
+        Long packageId = packageAt(fixture, 0);
+        Long type = typeOfPackage(fixture, packageAt(fixture, 1));
+        String run = unfinishedRun(fixture, Unfinished.V2_RUNNING);
+
+        editPackage(fixture, packageId, cargo("1000", "100", inOrder(packageId) + ",\"packageTypeId\":" + type))
+                .andExpect(status().isOk());
+
+        assertRunEnded(fixture, run, Unfinished.V2_RUNNING, CODE);
+    }
+
     @ParameterizedTest
     @EnumSource(Unfinished.class)
     void resizingAPackageTypeEndsTheRun(Unfinished kind) throws Exception {
@@ -332,10 +345,31 @@ class PackageChangedLoadRunPostgresTest extends StopOrderPostgresTestBase {
             jdbc.queryForObject("select id from trips where id = ? for no key update", Long.class, fixture.tripId());
             editing.set(elsewhere(() -> editPackage(fixture, packageId, body).andReturn().getResponse()));
             waitUntilBlocked(1);
+            // Chuyến khoá trước kiện: lệnh đang chờ chuyến thì chưa giữ kiện nào.
+            return jdbc.queryForObject("select id from packages where id = ? for update nowait", Long.class, packageId);
+        });
+
+        assertThat(answer(editing).getStatus()).isEqualTo(HttpStatus.OK.value());
+        assertRunEnded(fixture, run, Unfinished.V2_RUNNING, CODE);
+    }
+
+    /** Hai người cùng sửa một loại kiện: người sau so với số người trước vừa ghi, không so với số đã đọc từ trước đó. */
+    @Test
+    void editingAPackageTypeComparesWithTheLatestSize() throws Exception {
+        Fixture fixture = tripWithCargo(TripStatus.PLANNED);
+        Long type = typeOfPackage(fixture, packageAt(fixture, 0));
+        String run = unfinishedRun(fixture, Unfinished.V2_RUNNING);
+        AtomicReference<CompletableFuture<MockHttpServletResponse>> editing = new AtomicReference<>();
+
+        inTransaction(() -> {
+            jdbc.update("update package_types set length = 900 where id = ?", type);
+            editing.set(elsewhere(() -> editPackageType(fixture, type, "Thùng lớn", 1000, "").andReturn().getResponse()));
+            waitUntilBlocked(1);
             return null;
         });
 
         assertThat(answer(editing).getStatus()).isEqualTo(HttpStatus.OK.value());
+        assertThat(jdbc.queryForObject("select length from package_types where id = ?", Integer.class, type)).isEqualTo(1000);
         assertRunEnded(fixture, run, Unfinished.V2_RUNNING, CODE);
     }
 
@@ -469,7 +503,7 @@ class PackageChangedLoadRunPostgresTest extends StopOrderPostgresTestBase {
     /** Thân yêu cầu sửa kiện: rộng, cao giữ 1000; {@code more} là các trường thêm, bắt đầu bằng dấu phẩy. */
     private static String cargo(String length, String weight, String more) {
         return "{\"actualLength\":" + length + ",\"actualWidth\":1000,\"actualHeight\":1000,\"actualWeightKg\":" + weight
-                + ",\"handlingClass\":\"STANDARD\",\"destination\":\"Kho Biên Hoà\"" + more + "}";
+                + ",\"quantity\":1,\"handlingClass\":\"STANDARD\",\"destination\":\"Kho Biên Hoà\"" + more + "}";
     }
 
     private ResultActions editPackage(Fixture fixture, Long packageId, String body) throws Exception {
