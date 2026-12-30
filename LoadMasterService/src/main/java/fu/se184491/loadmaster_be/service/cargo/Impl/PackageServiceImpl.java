@@ -28,6 +28,7 @@ import fu.se184491.loadmaster_be.repository.planning.DeliveryRequirementReposito
 import fu.se184491.loadmaster_be.service.cargo.PackageOrientation;
 import fu.se184491.loadmaster_be.service.cargo.PackageService;
 import fu.se184491.loadmaster_be.service.cargo.PackedCargoTrips;
+import fu.se184491.loadmaster_be.service.cargo.PackingProfileRules;
 import fu.se184491.loadmaster_be.service.cargo.SystemPackageCodeAllocator;
 import fu.se184491.loadmaster_be.service.cargo.TrackingBarcodeAllocator;
 
@@ -314,7 +315,9 @@ public class PackageServiceImpl implements PackageService {
 
     /**
      * Những gì bộ tối ưu xếp hàng đọc của một kiện, để so trước và sau khi ghi. Tên, ghi chú, điểm đến, loại hàng, mức ưu tiên, bắt buộc
-     * xếp, số tầng, tỷ lệ đỡ, sức chịu nén, nhóm kiện không có ở đây vì bộ tối ưu không đọc. Kiện chưa có hồ sơ xếp là mọi quy tắc null.
+     * xếp, số tầng, tỷ lệ đỡ, sức chịu nén, nhóm kiện không có ở đây vì bộ tối ưu không đọc. Quy tắc bỏ trống so theo nghĩa bộ tối ưu
+     * hiểu ({@link PackingProfileRules}): xếp chồng được, không buộc đứng, không dễ vỡ. Form luôn gửi các công tắc này, nên so thẳng
+     * null với true sẽ dừng lần chạy của kiện chưa có hồ sơ dù chỉ đổi tên.
      */
     private static List<Object> packingInputOf(CargoPackage cargoPackage, CargoPackagePackingProfile profile) {
         CargoPackagePackingProfile rules = profile == null ? new CargoPackagePackingProfile() : profile;
@@ -325,10 +328,10 @@ public class PackageServiceImpl implements PackageService {
                 plain(cargoPackage.getActualWidth()),
                 plain(cargoPackage.getActualHeight()),
                 plain(cargoPackage.getActualWeightKg()),
-                rules.getOrientation(),
-                rules.getUprightOnly(),
-                rules.getFragilityLevel(),
-                rules.getStackable(),
+                rules.getOrientation() == null || rules.getOrientation().isBlank() ? null : rules.getOrientation().trim(),
+                Boolean.TRUE.equals(rules.getUprightOnly()),
+                PackingProfileRules.fragile(null, rules.getFragilityLevel()),
+                !Boolean.FALSE.equals(rules.getStackable()),
                 plain(rules.getMaxTopLoadKg())
         );
     }

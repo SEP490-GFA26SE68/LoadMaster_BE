@@ -121,6 +121,23 @@ class PackageChangedLoadRunPostgresTest extends StopOrderPostgresTestBase {
         assertThat(loadPlanStale(plan)).isFalse();
     }
 
+    /** Kiện chưa có hồ sơ xếp: form gửi các công tắc ở đúng nghĩa mặc định thì cách xếp không đổi. */
+    @Test
+    void sendingTheDefaultRulesOfAPackageWithoutAProfileKeepsTheRun() throws Exception {
+        Fixture fixture = tripWithCargo(TripStatus.PLANNED);
+        Long packageId = packageAt(fixture, 0);
+        editPackage(fixture, packageId, cargo("1000", "100", inOrder(packageId))).andExpect(status().isOk());
+        jdbc.update("delete from cargo_package_packing_profiles where package_id = ?", packageId);
+        Long plan = freshLoadPlan(fixture, false);
+        String run = unfinishedRun(fixture, Unfinished.V2_RUNNING);
+
+        editPackage(fixture, packageId, cargo("1000", "100", inOrder(packageId) + ",\"packageName\":\"Tủ lạnh\","
+                + "\"stackable\":true,\"uprightOnly\":false,\"fragilityLevel\":0")).andExpect(status().isOk());
+
+        assertRunKept(run, Unfinished.V2_RUNNING);
+        assertThat(loadPlanStale(plan)).isFalse();
+    }
+
     @Test
     void editingAPackageOutsideTheTripKeepsTheRun() throws Exception {
         Fixture fixture = tripWithCargo(TripStatus.PLANNED);
