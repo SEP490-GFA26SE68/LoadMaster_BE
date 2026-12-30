@@ -98,6 +98,8 @@ public class PackageTypeServiceImpl implements PackageTypeService {
         request.validatePackingClearFields();
         Long currentCompanyId = getCurrentCompanyId();
 
+        // Khoá trước khi đọc: hai người cùng sửa thì người sau so với số người trước vừa ghi.
+        packageTypeRepository.lockIdsByCompany(currentCompanyId, id);
         PackageType packageType = packageTypeRepository
                 .findByIdAndCompanyId(id, currentCompanyId)
                 .orElseThrow(() ->
