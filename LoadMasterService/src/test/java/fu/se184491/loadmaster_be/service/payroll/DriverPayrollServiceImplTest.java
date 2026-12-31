@@ -74,7 +74,7 @@ import static org.mockito.Mockito.when;
 class DriverPayrollServiceImplTest {
     @Test
     void rejectsIndividualSalaryBelowFloorForEffectiveMonth() {
-        var effective = LocalDate.of(Math.max(2027, LocalDate.now().getYear()+1), 1, 1);
+        var effective = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
         driverOne.setRegion(Region.I);
         when(userRepository.findById(21L)).thenReturn(Optional.of(driverOne));
         var error = assertThrows(AppException.class, () -> service.setDriverBaseSalary(
@@ -173,7 +173,8 @@ class DriverPayrollServiceImplTest {
 
         assertNotNull(response);
         assertEquals(currentMonth, response.effectiveFrom());
-        assertEquals(new BigDecimal("8000000"), response.baseSalaryVnd());
+        // Từ kỳ 01/2027 lương cơ bản theo vùng làm việc, đơn giá công ty không nhận mức gửi lên nữa.
+        assertEquals(BigDecimal.ZERO, response.baseSalaryVnd());
     }
 
     @Test

@@ -5,6 +5,7 @@ import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -208,5 +209,20 @@ class PayrollMathTest {
                 () -> PayrollMath.loadedAmount(new BigDecimal("-0.001"), new BigDecimal("150")));
 
         assertEquals(ErrorCode.PAYROLL_INVALID_AMOUNT, exception.getErrorCode());
+    }
+
+    @Test
+    void companyRateKeepsTheSubmittedSalaryUpToDecember2026() {
+        assertEquals(new BigDecimal("8000000"),
+                PayrollMath.legacyRoleSalary(LocalDate.of(2026, 12, 1), null, new BigDecimal("8000000")));
+    }
+
+    @Test
+    void companyRateIgnoresTheSubmittedSalaryFromJanuary2027() {
+        LocalDate january = LocalDate.of(2027, 1, 1);
+
+        assertEquals(BigDecimal.ZERO, PayrollMath.legacyRoleSalary(january, null, new BigDecimal("8000000")));
+        assertEquals(new BigDecimal("7000000"),
+                PayrollMath.legacyRoleSalary(january, new BigDecimal("7000000"), new BigDecimal("8000000")));
     }
 }
