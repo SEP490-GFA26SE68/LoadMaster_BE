@@ -2,6 +2,8 @@ package fu.se184491.loadmaster_be.service.trip;
 
 import fu.se184491.loadmaster_be.client.OptimizationSuggestClient;
 import fu.se184491.loadmaster_be.client.OptimizationSuggestClient.Row;
+import fu.se184491.loadmaster_be.constant.billing.AlgorithmTier;
+import fu.se184491.loadmaster_be.constant.billing.SubscriptionTier;
 import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.constant.vehicle.VehicleStatus;
@@ -12,6 +14,8 @@ import fu.se184491.loadmaster_be.dto.response.trip.VehicleSuggestionsResponse.Ca
 import fu.se184491.loadmaster_be.dto.response.trip.VehicleSuggestionsResponse.Item;
 import fu.se184491.loadmaster_be.dto.response.trip.VehicleSuggestionsResponse.Reason;
 import fu.se184491.loadmaster_be.entity.account.User;
+import fu.se184491.loadmaster_be.entity.billing.CompanySubscription;
+import fu.se184491.loadmaster_be.entity.billing.SubscriptionPlan;
 import fu.se184491.loadmaster_be.entity.cargo.CargoPackage;
 import fu.se184491.loadmaster_be.entity.company.Company;
 import fu.se184491.loadmaster_be.entity.company.CompanyWarehouse;
@@ -22,18 +26,23 @@ import fu.se184491.loadmaster_be.entity.vehicle.VehicleType;
 import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
+import fu.se184491.loadmaster_be.repository.billing.CompanySubscriptionRepository;
 import fu.se184491.loadmaster_be.repository.cargo.CargoPackageRepository;
 import fu.se184491.loadmaster_be.repository.planning.DeliveryRequirementRepository;
 import fu.se184491.loadmaster_be.repository.trip.DeliveryStopRepository;
 import fu.se184491.loadmaster_be.repository.trip.TripRepository;
 import fu.se184491.loadmaster_be.repository.vehicle.VehicleRepository;
+import fu.se184491.loadmaster_be.service.optimization.OptimizationEntitlementService;
 import fu.se184491.loadmaster_be.service.vehicle.VehiclePresenceStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
@@ -55,6 +64,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -184,6 +194,9 @@ class VehicleSuggestionServiceTest {
     @Mock CurrentUserService currentUserService;
     @Mock OptimizationSuggestClient suggestClient;
     @Mock PlatformTransactionManager transactionManager;
+    // Luật gói cước thật (cùng nguồn với lúc tạo job), chỉ giả phần đọc DB.
+    private final CompanySubscriptionRepository subscriptions = mock(CompanySubscriptionRepository.class);
+    @Spy OptimizationEntitlementService entitlements = new OptimizationEntitlementService(subscriptions);
     @InjectMocks VehicleSuggestionService service;
 
     private final Company company = Company.builder().id(1L).build();
@@ -266,6 +279,66 @@ class VehicleSuggestionServiceTest {
                 .containsEntry("vehicle_ids", List.of(1L)).doesNotContainKey("trip_id");
         assertThat(response.verdict()).isEqualTo("RECOMMENDED");
         assertThat(response.recommendedVehicleId()).isEqualTo("1");
+    }
+
+    /** Gói gửi sang OptimizeService, của cả hai đường: khi tạo chuyến và của chuyến có sẵn. */
+    @SuppressWarnings("unchecked")
+    private List<Object> sentAlgorithms() {
+        ReflectionTestUtils.setField(service, "packingReview3", true);
+        when(suggestClient.suggest(any())).thenReturn(Optional.of(List.of(new Row(1, "FULL", 2, 2))));
+        Trip trip = Trip.builder().id(10L).company(company).region(Region.I).status(TripStatus.DRAFT)
+                .originWarehouse(CompanyWarehouse.builder().id(101L).build()).build();
+        when(tripRepository.findByIdAndCompanyId(10L, 1L)).thenReturn(Optional.of(trip));
+        when(tripPackageResolver.packagesOfTrip(10L)).thenReturn(List.of(box(31), box(32)));
+
+        assertThat(service.forRequirements(101L, List.of(20L), null).packingChecked()).isTrue();
+        assertThat(service.forTrip(10L).packingChecked()).isTrue();
+
+        ArgumentCaptor<Map<String, Object>> request = ArgumentCaptor.forClass(Map.class);
+        verify(suggestClient, org.mockito.Mockito.times(2)).suggest(request.capture());
+        assertThat(request.getAllValues().get(0)).containsKey("requirement_ids");
+        assertThat(request.getAllValues().get(1)).containsKey("trip_id");
+        return request.getAllValues().stream().map(map -> map.get("algorithm_name")).toList();
+    }
+
+    private void subscription(SubscriptionTier tier, AlgorithmTier algorithm, LocalDateTime expiresAt) {
+        when(subscriptions.findAllByCompanyIdsWithPlan(List.of(1L))).thenReturn(List.of(CompanySubscription.builder()
+                .company(company).startedAt(LocalDateTime.now().minusDays(30)).expiresAt(expiresAt)
+                .plan(SubscriptionPlan.builder().tier(tier).algorithmTier(algorithm).active(true).build()).build()));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"BASIC, EP_DBLF", "PRO, EP_DBLF_GA", "ULTIMATE, EP_DBLF_GA_AI"})
+    void packingCheckUsesTheAlgorithmOfTheCompanyPackage(SubscriptionTier tier, AlgorithmTier algorithm) {
+        subscription(tier, algorithm, LocalDateTime.now().plusDays(1));
+
+        assertThat(sentAlgorithms()).containsExactly(algorithm.name(), algorithm.name());
+    }
+
+    @Test
+    void expiredPackageIsTriedAsBasic() {
+        subscription(SubscriptionTier.ULTIMATE, AlgorithmTier.EP_DBLF_GA_AI, LocalDateTime.now().minusMinutes(1));
+
+        assertThat(sentAlgorithms()).containsExactly("EP_DBLF", "EP_DBLF");
+    }
+
+    @Test
+    void companyWithoutAPackageIsTriedAsBasic() {
+        assertThat(sentAlgorithms()).containsExactly("EP_DBLF", "EP_DBLF");
+    }
+
+    @Test
+    void misconfiguredPackageIsTriedAsBasic() {
+        subscription(SubscriptionTier.BASIC, AlgorithmTier.EP_DBLF_GA_AI, LocalDateTime.now().plusDays(1));
+
+        assertThat(sentAlgorithms()).containsExactly("EP_DBLF", "EP_DBLF");
+    }
+
+    @Test
+    void failingToReadThePackageNeverBreaksTheSuggestion() {
+        when(subscriptions.findAllByCompanyIdsWithPlan(any())).thenThrow(new IllegalStateException("db"));
+
+        assertThat(sentAlgorithms()).containsExactly("EP_DBLF", "EP_DBLF");
     }
 
     @Test

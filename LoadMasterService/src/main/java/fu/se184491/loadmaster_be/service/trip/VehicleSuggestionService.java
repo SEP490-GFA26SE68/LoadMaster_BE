@@ -25,6 +25,7 @@ import fu.se184491.loadmaster_be.repository.trip.DeliveryStopRepository;
 import fu.se184491.loadmaster_be.repository.trip.TripRepository;
 import fu.se184491.loadmaster_be.repository.vehicle.VehicleRepository;
 import fu.se184491.loadmaster_be.service.company.RegionalRules;
+import fu.se184491.loadmaster_be.service.optimization.OptimizationEntitlementService;
 import fu.se184491.loadmaster_be.service.vehicle.VehiclePresenceStore;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -55,7 +56,9 @@ import java.util.concurrent.Semaphore;
  *   có mặt ở kho, không bận chuyến / điều chuyển — mỗi lý do một mã để màn nói rõ) và chở được tổng hàng
  *   ({@link VehicleCargoFit}, cờ bật thì bỏ tải trục).</li>
  *   <li>Lớp 2 (OptimizeService, chỉ khi cờ {@code PACKING_REVIEW3} bật): các xe qua lớp 1 được xếp thử
- *   ({@link OptimizationSuggestClient}); lỗi hay hết giờ thì chỉ còn lớp 1 ({@code packingChecked = false}).</li>
+ *   ({@link OptimizationSuggestClient}) bằng đúng thuật toán gói của công ty được chạy
+ *   ({@link OptimizationEntitlementService#suggestionAlgorithm}); lỗi hay hết giờ thì chỉ còn lớp 1
+ *   ({@code packingChecked = false}).</li>
  * </ul>
  * Không tạo job, không trừ credit (G2). Phần đọc DB chạy trong một giao dịch chỉ đọc; lời gọi sang OptimizeService ở ngoài.
  */
@@ -80,6 +83,7 @@ public class VehicleSuggestionService {
     private final TripPackageResolver tripPackageResolver;
     private final CurrentUserService currentUserService;
     private final OptimizationSuggestClient suggestClient;
+    private final OptimizationEntitlementService entitlements;
     private final PlatformTransactionManager transactionManager;
 
     @Value(PackingReview3.FLAG)
@@ -234,6 +238,7 @@ public class VehicleSuggestionService {
             request.put("vehicle_ids", ids);
             if (packingSlots.tryAcquire()) {
                 try {
+                    request.put("algorithm_name", entitlements.suggestionAlgorithm(prepared.companyId()).name());
                     rows = suggestClient.suggest(request);
                 } finally {
                     packingSlots.release();

@@ -131,7 +131,7 @@ public class OptimizationAdmissionService {
         SubscriptionTier tier = sub.getPlan().getTier();
         var job = OptimizationJob.builder().trip(trip).jobUuid(uuid).parentPlanId(parentPlanId).vehicleId(OptimizationJob.vehicleIdOf(trip))
                 .companyId(companyId.toString()).subscriptionTier(tier).algorithmTier(tier.name())
-                .algorithmName(OptimizationAlgorithm.valueOf(sub.getPlan().getAlgorithmTier().name()))
+                .algorithmName(OptimizationEntitlementService.algorithmOf(sub))
                 .objective(objective).timeLimitSec(seconds).seed(seed).status(OptimizationJobStatus.PENDING).build();
         if (lifecycleV2) {
             if (dispatchDeadlineSeconds <= 0) throw new IllegalStateException("Invalid dispatch deadline");
