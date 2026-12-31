@@ -6,6 +6,7 @@ import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.constant.vehicle.VehicleStatus;
 import fu.se184491.loadmaster_be.dto.response.trip.TripVehicleConfigResponse;
+import fu.se184491.loadmaster_be.dto.response.trip.ScheduleConflict;
 import fu.se184491.loadmaster_be.dto.response.trip.VehicleSuggestionsResponse;
 import fu.se184491.loadmaster_be.dto.response.trip.VehicleSuggestionsResponse.Cargo;
 import fu.se184491.loadmaster_be.dto.response.trip.VehicleSuggestionsResponse.Item;
@@ -42,6 +43,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -237,7 +239,7 @@ class VehicleSuggestionServiceTest {
 
     @Test
     void busyAndAwayVehiclesAreExcludedWithTheirReasons() {
-        VehicleSuggestionsResponse response = service.forRequirements(101L, List.of(20L));
+        VehicleSuggestionsResponse response = service.forRequirements(101L, List.of(20L), null);
 
         assertThat(item(response, 2).reasons()).containsExactly(new Reason("VEHICLE_BUSY", Map.of("tripCode", "TRIP-7")));
         assertThat(item(response, 3).reasons()).extracting(Reason::code).containsExactly("VEHICLE_NOT_AT_WAREHOUSE");
@@ -256,7 +258,7 @@ class VehicleSuggestionServiceTest {
         ReflectionTestUtils.setField(service, "packingReview3", true);
         when(suggestClient.suggest(any())).thenReturn(Optional.of(List.of(new Row(1, "FULL", 2, 2))));
 
-        VehicleSuggestionsResponse response = service.forRequirements(101L, List.of(20L));
+        VehicleSuggestionsResponse response = service.forRequirements(101L, List.of(20L), null);
 
         ArgumentCaptor<Map<String, Object>> request = ArgumentCaptor.forClass(Map.class);
         verify(suggestClient).suggest(request.capture());
@@ -274,7 +276,7 @@ class VehicleSuggestionServiceTest {
                 (java.util.concurrent.Semaphore) ReflectionTestUtils.getField(service, "packingSlots");
         assertThat(slots.tryAcquire(2)).isTrue();
         try {
-            VehicleSuggestionsResponse response = service.forRequirements(101L, List.of(20L));
+            VehicleSuggestionsResponse response = service.forRequirements(101L, List.of(20L), null);
 
             verify(suggestClient, never()).suggest(any());
             assertThat(response.packingChecked()).isFalse();
@@ -284,7 +286,7 @@ class VehicleSuggestionServiceTest {
             slots.release(2);
         }
         when(suggestClient.suggest(any())).thenReturn(Optional.of(List.of(new Row(1, "FULL", 2, 2))));
-        assertThat(service.forRequirements(101L, List.of(20L)).packingChecked()).isTrue();
+        assertThat(service.forRequirements(101L, List.of(20L), null).packingChecked()).isTrue();
         assertThat(slots.availablePermits()).isEqualTo(2);
     }
 
@@ -293,7 +295,7 @@ class VehicleSuggestionServiceTest {
         ReflectionTestUtils.setField(service, "packingReview3", true);
         when(suggestClient.suggest(any())).thenReturn(Optional.empty());
 
-        VehicleSuggestionsResponse response = service.forRequirements(101L, List.of(20L));
+        VehicleSuggestionsResponse response = service.forRequirements(101L, List.of(20L), null);
 
         assertThat(response.packingChecked()).isFalse();
         assertThat(response.verdict()).isEqualTo("UNCHECKED");
@@ -303,17 +305,17 @@ class VehicleSuggestionServiceTest {
 
     @Test
     void requirementOfAnotherCompanyIsNotFound() {
-        assertThatThrownBy(() -> service.forRequirements(101L, List.of(99L)))
+        assertThatThrownBy(() -> service.forRequirements(101L, List.of(99L), null))
                 .isInstanceOfSatisfying(AppException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.DELIVERY_REQUIREMENT_NOT_FOUND));
     }
 
     @Test
     void duplicateOrEmptyRequirementListIsInvalid() {
-        assertThatThrownBy(() -> service.forRequirements(101L, List.of(20L, 20L)))
+        assertThatThrownBy(() -> service.forRequirements(101L, List.of(20L, 20L), null))
                 .isInstanceOfSatisfying(AppException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INVALID_INPUT));
-        assertThatThrownBy(() -> service.forRequirements(101L, List.of()))
+        assertThatThrownBy(() -> service.forRequirements(101L, List.of(), null))
                 .isInstanceOfSatisfying(AppException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INVALID_INPUT));
     }
@@ -344,5 +346,65 @@ class VehicleSuggestionServiceTest {
 
         assertThatThrownBy(() -> service.forTrip(10L)).isInstanceOfSatisfying(AppException.class,
                 e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.TRIP_NOT_EDITABLE));
+    }
+
+    // ---- Xe trùng lịch: xếp sau xe rảnh, vẫn chọn được ------------------------------------------------------------------
+
+    private static final LocalDateTime EIGHT = LocalDateTime.of(2027, 1, 5, 8, 0);
+
+    private static VehicleSuggestionService.Candidate conflicting(long id, int l, int w, int h) {
+        return new VehicleSuggestionService.Candidate(id, config(id, "Xe " + id, l, w, h, 1000), "AVAILABLE", false,
+                List.of(), List.of(), new VehicleScheduleConflicts.Schedule(
+                        List.of(new ScheduleConflict("TRIP-9", EIGHT)), List.of()));
+    }
+
+    @Test
+    void conflictingVehicleIsNeverRecommendedWhileAFreeVehicleFits() {
+        VehicleSuggestionsResponse response = VehicleSuggestionService.compose(SIX,
+                List.of(conflicting(1, 300, 200, 200), passing(2, 400, 200, 200), passing(3, 500, 200, 200)),
+                Optional.of(List.of(new Row(1, "FULL", 6, 6), new Row(2, "FULL", 6, 6), new Row(3, "FULL", 6, 6))));
+
+        assertThat(response.recommendedVehicleId()).isEqualTo("2");
+        assertThat(response.vehicles()).extracting(i -> i.vehicle().vehicleId()).containsExactly(2L, 3L, 1L);
+        assertThat(item(response, 1).result()).isNotIn("RECOMMENDED", "EXCLUDED");
+        assertThat(item(response, 1).scheduleConflicts()).containsExactly(new ScheduleConflict("TRIP-9", EIGHT));
+        assertThat(item(response, 2).scheduleConflicts()).isEmpty();
+    }
+
+    @Test
+    void everyFittingVehicleConflictingStillRecommendsTheSmallest() {
+        VehicleSuggestionsResponse response = VehicleSuggestionService.compose(SIX,
+                List.of(conflicting(2, 400, 200, 200), conflicting(1, 300, 200, 200)),
+                Optional.of(List.of(new Row(1, "FULL", 6, 6), new Row(2, "FULL", 6, 6))));
+
+        assertThat(response.recommendedVehicleId()).isEqualTo("1");
+        assertThat(item(response, 1).scheduleConflicts()).extracting(ScheduleConflict::tripCode)
+                .containsExactly("TRIP-9");
+    }
+
+    @Test
+    void departureTimeBringsTheOtherTripsOfTheVehicle() {
+        when(tripRepository.findByCompanyIdAndStatus(1L, TripStatus.PLANNED)).thenReturn(List.of(
+                Trip.builder().id(50L).tripCode("TRIP-50").status(TripStatus.PLANNED)
+                        .vehicle(vehicle(1, type(600, 200, 200, 3000))).departureTime(EIGHT.withHour(14)).build()));
+        when(tripRepository.findByCompanyIdAndStatus(1L, TripStatus.DRAFT)).thenReturn(List.of(
+                Trip.builder().id(51L).tripCode("TRIP-51").status(TripStatus.DRAFT)
+                        .vehicle(vehicle(1, type(600, 200, 200, 3000))).build()));
+
+        Item item = item(service.forRequirements(101L, List.of(20L), EIGHT), 1);
+
+        assertThat(item.scheduleConflicts()).containsExactly(new ScheduleConflict("TRIP-50", EIGHT.withHour(14)));
+        assertThat(item.scheduleUnknown()).containsExactly("TRIP-51");
+        assertThat(item.result()).isNotEqualTo("EXCLUDED");
+    }
+
+    @Test
+    void withoutDepartureTimeNoScheduleIsRead() {
+        Item item = item(service.forRequirements(101L, List.of(20L), null), 1);
+
+        assertThat(item.scheduleConflicts()).isEmpty();
+        assertThat(item.scheduleUnknown()).isEmpty();
+        verify(tripRepository, never()).findByCompanyIdAndStatus(1L, TripStatus.PLANNED);
+        verify(tripRepository, never()).findByCompanyIdAndStatus(1L, TripStatus.DRAFT);
     }
 }

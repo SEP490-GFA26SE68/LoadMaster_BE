@@ -4,6 +4,7 @@ import fu.se184491.loadmaster_be.entity.account.User;
 import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.constant.vehicle.VehicleStatus;
+import fu.se184491.loadmaster_be.dto.response.trip.ScheduleConflict;
 import fu.se184491.loadmaster_be.dto.response.trip.TripVehicleChoicesResponse;
 import fu.se184491.loadmaster_be.dto.response.trip.TripVehicleChoicesResponse.Choice;
 import fu.se184491.loadmaster_be.entity.cargo.CargoPackage;
@@ -28,6 +29,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -137,5 +139,28 @@ class TripVehicleChoiceServiceTest {
         assertThatThrownBy(() -> service.choices(99L))
                 .extracting(error -> ((AppException) error).getErrorCode())
                 .isEqualTo(ErrorCode.TRIP_NOT_FOUND);
+    }
+
+    @Test
+    void vehicleOfAnotherTripThatDayComesAfterFreeOnesAndStaysSelectable() {
+        LocalDateTime departure = LocalDateTime.of(2027, 1, 5, 8, 0);
+        Vehicle conflicting = vehicle(7L, "Xe E", 5000, VehicleStatus.AVAILABLE);
+        Trip own = Trip.builder().id(10L).tripCode("TRIP-010").region(Region.I).status(TripStatus.PLANNED)
+                .vehicle(vehicle(3L, "Xe A", 5000, VehicleStatus.AVAILABLE)).departureTime(departure).build();
+        when(tripRepository.findByIdAndCompanyId(10L, 1L)).thenReturn(Optional.of(own));
+        when(tripRepository.findByCompanyIdAndStatus(1L, TripStatus.PLANNED)).thenReturn(List.of(own,
+                Trip.builder().id(12L).tripCode("TRIP-012").status(TripStatus.PLANNED).vehicle(conflicting)
+                        .departureTime(departure.withHour(13)).build()));
+        when(vehicleRepository.findByCompanyId(eq(1L), any(Pageable.class))).thenReturn(new PageImpl<>(List.of(
+                own.getVehicle(), conflicting, vehicle(9L, "Xe G", 5000, VehicleStatus.AVAILABLE))));
+
+        List<Choice> choices = service.choices(10L).choices();
+
+        assertThat(choices).extracting(choice -> choice.vehicle().vehicleName())
+                .containsExactly("Xe G", "Xe E", "Xe A");
+        assertThat(choices.get(1).selectable()).isTrue();
+        assertThat(choices.get(1).scheduleConflicts())
+                .containsExactly(new ScheduleConflict("TRIP-012", departure.withHour(13)));
+        assertThat(choices.get(2).scheduleConflicts()).isEmpty();
     }
 }

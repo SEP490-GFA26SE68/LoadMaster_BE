@@ -245,7 +245,8 @@ public class TripController {
     public ResponseEntity<ApiResponse<VehicleSuggestionsResponse>> suggestVehicles(
             @RequestBody VehicleSuggestionRequest request) {
         return ResponseEntity.ok(ApiResponse.success("Gợi ý xe thành công",
-                vehicleSuggestionService.forRequirements(request.originWarehouseId(), request.requirementIds())));
+                vehicleSuggestionService.forRequirements(request.originWarehouseId(), request.requirementIds(),
+                        request.departureTime())));
     }
 
     /**

@@ -9,14 +9,17 @@ import fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobStatus
 import fu.se184491.loadmaster_be.dto.response.optimization.PlacementDetailResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.SmallerVehicleResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.UnplacedPackageResponse;
+import fu.se184491.loadmaster_be.dto.response.trip.ScheduleConflict;
 import fu.se184491.loadmaster_be.service.cargo.CargoMarks;
 import fu.se184491.loadmaster_be.service.optimization.manual.ManualLayoutValidator;
+import fu.se184491.loadmaster_be.service.trip.VehicleScheduleConflicts;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -216,7 +219,33 @@ public class LoadPlanReadRepository {
                 Map.of("jobId", jobId, "vehicleId", Long.valueOf(smaller.vehicleId())),
                 (rs, i) -> new SmallerVehicleResponse(smaller.vehicleId(), rs.getString("name"),
                         rs.getString("license_plate"), smaller.placed(), smaller.total()));
-        return rows.stream().findFirst().orElse(null);
+        return rows.stream().findFirst().map(row -> withSchedule(jobId, row)).orElse(null);
+    }
+
+    /** Lịch của xe nhỏ hơn lúc đọc, cùng luật với gợi ý xe ({@link VehicleScheduleConflicts}). */
+    private SmallerVehicleResponse withSchedule(Long jobId, SmallerVehicleResponse smaller) {
+        List<LocalDateTime> departures = new ArrayList<>();
+        List<ScheduleConflict> others = jdbc.query("""
+                        SELECT t.departure_time AS own_departure, other.trip_code, other.departure_time
+                        FROM optimization_jobs j
+                        JOIN trips t ON t.id = j.trip_id
+                        JOIN trips other ON other.company_id = t.company_id AND other.id <> t.id
+                        WHERE j.id = :jobId AND other.vehicle_id = :vehicleId AND other.status IN ('DRAFT', 'PLANNED')
+                        """,
+                Map.of("jobId", jobId, "vehicleId", Long.valueOf(smaller.vehicleId())),
+                (rs, i) -> {
+                    departures.add(localDateTime(rs.getTimestamp("own_departure")));
+                    return new ScheduleConflict(rs.getString("trip_code"),
+                            localDateTime(rs.getTimestamp("departure_time")));
+                });
+        VehicleScheduleConflicts.Schedule schedule =
+                VehicleScheduleConflicts.schedule(departures.isEmpty() ? null : departures.get(0), others);
+        return new SmallerVehicleResponse(smaller.vehicleId(), smaller.vehicleName(), smaller.licensePlate(),
+                smaller.placed(), smaller.total(), schedule.conflicts(), schedule.unknown());
+    }
+
+    private static LocalDateTime localDateTime(Timestamp value) {
+        return value == null ? null : value.toLocalDateTime();
     }
 
     public List<LoadPlanDetailResponse> findPlansByJob(Long jobId) {

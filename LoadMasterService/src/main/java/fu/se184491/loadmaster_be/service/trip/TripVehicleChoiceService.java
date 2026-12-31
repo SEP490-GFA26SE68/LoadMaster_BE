@@ -70,6 +70,8 @@ public class TripVehicleChoiceService {
         }
         Long currentId = trip.getVehicle() == null ? null : trip.getVehicle().getId();
 
+        VehicleScheduleConflicts schedules =
+                VehicleScheduleConflicts.load(tripRepository, companyId, trip.getDepartureTime(), tripId);
         List<Choice> choices = new ArrayList<>();
         for (Vehicle vehicle : vehicleRepository.findByCompanyId(companyId, Pageable.unpaged()).getContent()) {
             if (vehicle.getRegion() != trip.getRegion() || vehicle.getVehicleType() == null) {
@@ -82,11 +84,13 @@ public class TripVehicleChoiceService {
                     .toList();
             boolean selectable = !current && busy == null && vehicleEligibility.eligible(vehicle, trip.getOriginWarehouse() == null ? null : trip.getOriginWarehouse().getId(), tripId)
                     && issues.isEmpty();
+            VehicleScheduleConflicts.Schedule schedule = schedules.forVehicle(vehicle.getId());
             choices.add(new Choice(TripVehicleConfigResponse.of(vehicle),
                     vehicle.getStatus() == null ? null : vehicle.getStatus().name(),
-                    current, busy, selectable, issues));
+                    current, busy, selectable, issues, schedule.conflicts(), schedule.unknown()));
         }
         choices.sort(Comparator.comparing((Choice choice) -> !choice.selectable())
+                .thenComparing(choice -> choice.selectable() && !choice.scheduleConflicts().isEmpty())
                 .thenComparing(choice -> choice.vehicle().vehicleName(), Comparator.nullsLast(String::compareTo)));
 
         BigDecimal totalKg = packages.stream().map(CargoPackage::getActualWeightKg).filter(Objects::nonNull)
