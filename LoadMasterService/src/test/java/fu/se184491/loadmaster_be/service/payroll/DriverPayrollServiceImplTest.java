@@ -74,7 +74,7 @@ import static org.mockito.Mockito.when;
 class DriverPayrollServiceImplTest {
     @Test
     void rejectsIndividualSalaryBelowFloorForEffectiveMonth() {
-        var effective = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+        var effective = YearMonth.now(ZoneId.of("Asia/Ho_Chi_Minh")).plusMonths(1).atDay(1);
         driverOne.setRegion(Region.I);
         when(userRepository.findById(21L)).thenReturn(Optional.of(driverOne));
         var error = assertThrows(AppException.class, () -> service.setDriverBaseSalary(
