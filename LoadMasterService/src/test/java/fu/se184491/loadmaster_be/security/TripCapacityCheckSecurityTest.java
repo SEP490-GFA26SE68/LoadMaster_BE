@@ -83,6 +83,24 @@ class TripCapacityCheckSecurityTest {
     }
 
     @Test
+    void dataWarningsAreAlwaysAnArrayWithTheJobShape() throws Exception {
+        mvc.perform(get("/api/trips/22/capacity-check")
+                        .header("Authorization", "Bearer " + TestJwtSupport.userToken("u", "DISPATCHER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.dataWarnings").isArray())
+                .andExpect(jsonPath("$.data.dataWarnings.length()").value(0));
+
+        when(packages.findIdsSentToOptimizer(22L)).thenReturn(java.util.List.of(2L, 1L));
+        mvc.perform(get("/api/trips/22/capacity-check")
+                        .header("Authorization", "Bearer " + TestJwtSupport.userToken("u", "DISPATCHER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.dataWarnings.length()").value(1))
+                .andExpect(jsonPath("$.data.dataWarnings[0].code").value("PACKAGE_TYPE_MISSING"))
+                .andExpect(jsonPath("$.data.dataWarnings[0].packageIds[0]").value("2"))
+                .andExpect(jsonPath("$.data.dataWarnings[0].packageIds[1]").value("1"));
+    }
+
+    @Test
     void tripOfAnotherCompanyIsNotFound() throws Exception {
         when(currentUser.getCurrentCompanyId()).thenReturn(6L);
         mvc.perform(get("/api/trips/22/capacity-check")

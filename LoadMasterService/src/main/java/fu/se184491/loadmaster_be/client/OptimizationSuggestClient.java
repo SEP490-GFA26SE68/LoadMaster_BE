@@ -42,7 +42,7 @@ public class OptimizationSuggestClient {
         this.serviceTokenProvider = serviceTokenProvider;
     }
 
-    /** {@code request}: {company_id, trip_id | requirement_ids, vehicle_ids}. Rỗng khi không xếp thử được. */
+    /** {@code request}: {company_id, trip_id | requirement_ids, vehicle_ids, algorithm_name}. Rỗng khi không xếp thử được. */
     public Optional<List<Row>> suggest(Map<String, Object> request) {
         long started = System.nanoTime();
         try {
