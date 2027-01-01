@@ -223,7 +223,7 @@ def new_search(P: K.Prob, seed: int, scale: int = GRIDS[0]) -> K.Search:
     ns = int(P.stop.max()) + 1 if n else 0
 
     def gene():
-        return K.Gene(order=base.copy(), rots=np.full(n, -1, i8), g=np.zeros(8, f8), buf=np.ones(1, i8))
+        return K.Gene(order=base.copy(), rots=np.full(n, -1, i8), g=np.zeros(K.KNOBS, f8), buf=np.ones(1, i8))
     val = np.zeros(8, f8)
     val[K.CUR_COST] = val[K.BEST_COST] = K.INF
     val[K.TALL_STEP] = 0.01 * scale                     # r3_plan làm tròn khối lượng × độ cao tới 0,01 kg·cm
