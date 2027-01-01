@@ -908,6 +908,31 @@ def test_loi_that_diem_ap_sat_khong_tran_so_tren_luoi_min(loi_that):
     assert (int(ap), int(bang)) == (2 * hong, 4 * hong)
 
 
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_loi_that_du_kien_luon_hon_thieu_mot_cay_hang_dai(loi_that, seed):
+    """Bốn thùng vừa khít mặt cắt xe: bịt kín vách trước thì hàng chỉ dài 40 cm nhưng cây hàng 580 cm hết chỗ nằm.
+    Hàng ngắn hơn không được đổi lấy một kiện bị bỏ lại, nên cách lõi đang giữ luôn phải là cách đủ kiện."""
+    from app.ml.lmai import r3_core_kernel as K
+    from app.ml.lmai.problem import Package, Problem, Stop, Vehicle
+
+    xe = Vehicle(inner_l=600, inner_w=200, inner_h=200, max_payload_kg=5000, door_w=200, door_h=200)
+    thung = [Package(id=f"T{i}", l=40, w=100, h=100, weight=100.0, stop_index=1) for i in range(4)]
+    cay = Package(id="CAY", l=580, w=5, h=5, weight=8.0, stop_index=1)
+    de = Problem(xe, thung + [cay], [Stop(id="1", sequence=1)], physics_v2=True, review3=True)
+    giu = []
+    that = loi_that._Job.result
+
+    def ghi(job, *a):
+        giu.append(int(job.H.count[K.BEST]))
+        return that(job, *a)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(loi_that._Job, "result", ghi)
+        res = loi_that.solve_core(de, None, seed=seed, max_evals=400)
+    assert giu == [5]
+    assert res.unplaced == [] and res.valid
+
+
 def test_loi_that_dung_ngay_khi_du_kien(loi_that):
     """`until_full`: dừng ở lượt đầu tiên xếp đủ, không dùng hết ngân sách; cùng hạt giống thì cùng kết quả."""
     lm = _bai_lmai(24)

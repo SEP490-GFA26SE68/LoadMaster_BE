@@ -888,8 +888,13 @@ def decode(P, S, order, rots, g, buf, limit):
 
 @_jit
 def cost(P, S):
-    """Điều phải giảm: thể tích hàng bị bỏ lại trước, rồi số kiện bị bỏ lại, rồi chiều dài thùng đã dùng."""
-    return ((P.vol_all - S.tot[VOL]) * 10.0 / P.vol_all + (P.n - S.cnt[NPK]) * 0.15 + 0.3 * S.cnt[MAXX] / P.L)
+    """Điều phải giảm: thể tích hàng bị bỏ lại trước, rồi số kiện bị bỏ lại, rồi chiều dài thùng đã dùng.
+
+    Còn kiện bị bỏ lại thì cộng thêm 0,3, bằng mức cao nhất của phần chiều dài: cách đủ kiện luôn hơn cách thiếu kiện, dù kiện
+    thiếu nhỏ tới đâu."""
+    left = P.n - S.cnt[NPK]
+    return ((P.vol_all - S.tot[VOL]) * 10.0 / P.vol_all + left * 0.15 + (0.3 if left > 0 else 0.0)
+            + 0.3 * S.cnt[MAXX] / P.L)
 
 
 # ------------------------------------------------------------------ số ngẫu nhiên: xorshift64*, trạng thái nằm trong mảng một ô
