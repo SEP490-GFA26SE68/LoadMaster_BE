@@ -889,6 +889,25 @@ def _bai_lmai(seed: int, **kw):
     return lmai_builder.build_layouts(bai(seed, **kw), OptimizationClient(engine_url=""), time.monotonic() + 60).lm_problem
 
 
+def test_loi_that_diem_ap_sat_khong_tran_so_tren_luoi_min(loi_that):
+    """Lưới 0,01 cm, kiện giữa áp trọn hai kiện cùng đầu cùng nóc: mỗi mặt hông tính hai lần vào `even`, tổng quá 31 bit thì ra số âm."""
+    import numpy as np
+    from app.ml.lmai.problem import Package, Problem, Stop, Vehicle
+
+    xe = Vehicle(inner_l=400, inner_w=150, inner_h=200, max_payload_kg=900, door_w=150, door_h=200)
+    de = Problem(xe, [Package(id=f"K{i}", l=399.99, w=50, h=200, weight=10.0, stop_index=1) for i in range(3)],
+                 [Stop(id="1", sequence=1)], physics_v2=True, review3=True)
+    enc = loi_that.M.encode(de)
+    P, so = enc.P, np.int32
+    assert enc.scale == 100
+    dai, cao = 39999, 20000
+    B = np.zeros((8, 2), so)
+    B[1], B[2], B[3], B[5] = dai, (0, 10000), (5000, 15000), cao
+    ap, bang, _ = loi_that.K.sides(B, 2, so(0), so(dai), so(5000), so(10000), so(0), so(cao), so(P.near), so(P.tz), so(P.sh))
+    hong = (dai >> P.sh) * (cao >> P.sh)
+    assert (int(ap), int(bang)) == (2 * hong, 4 * hong)
+
+
 def test_loi_that_dung_ngay_khi_du_kien(loi_that):
     """`until_full`: dừng ở lượt đầu tiên xếp đủ, không dùng hết ngân sách; cùng hạt giống thì cùng kết quả."""
     lm = _bai_lmai(24)
