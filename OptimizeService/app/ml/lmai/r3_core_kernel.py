@@ -1122,16 +1122,15 @@ def note(P, S, H):
     now[1] = -S.cnt[NPK]
     now[2] = S.cnt[MAXX]
     j = 3
-    cross = 0
-    last = -1
+    cross = 0                                      # mọi cặp điểm giao, như `r3_plan.stop_overlap`
     for s in range(ns):
         if far[s] < 0:
             continue
         now[j] = -near[s]
         j += 1
-        if last >= 0:
-            cross += max(0, min(far[last], far[s]) - max(near[last], near[s]))
-        last = s
+        for t in range(s):
+            if far[t] >= 0:
+                cross += max(0, min(far[t], far[s]) - max(near[t], near[s]))
     while j < now.shape[0]:                        # ít điểm giao hơn: phần thiếu xếp trước mọi số, như so tuple ngắn dài
         now[j] = -INF
         j += 1
