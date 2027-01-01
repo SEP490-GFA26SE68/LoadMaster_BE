@@ -41,6 +41,8 @@ CHECK_SEC = 5e-6          # giây trọng tài kiểm một cách xếp n kiện
 CHECKS_LEFT = 4.0         # cuối giờ chừa đủ cho bốn lần trọng tài kiểm
 LATE_SEC = 0.25           # lần kiểm cuối được lấn quá hạn chừng này; chưa xong thì bỏ, không trả cách xếp chưa kiểm
 LAST_SEC = 1.0            # nhiều lời gọi cùng lúc: bản tốt nhất của mỗi lời gọi được lấn thêm, mỗi lời gọi kia LATE_SEC, tối đa chừng này
+PLANS_SEC = 1.0           # hết giờ mà chưa đủ ba phương án đủ kiện: được lấn thêm chừng này để kiểm nốt, rồi tìm nốt
+PLANS_SHARE = 0.25        # nhưng không quá chừng này của ngân sách
 
 _REFEREE = threading.Lock()     # trọng tài là Python thuần: nhiều lời gọi cùng kiểm chỉ giành GIL, nên kiểm lần lượt
 _COUNT = threading.Lock()
@@ -226,6 +228,7 @@ class _Job:
             self.stats["stop"] = "evals" if enough else "time"
         self.timed("check", lambda: self.harvest((K.SHORT, K.GROUPED, K.LOWEST)))
         self.timed("check", self.next_best)
+        self.timed("more", self.more_plans)
 
     def timed(self, name: str, part) -> None:
         t0, first = time.perf_counter(), self.evals
@@ -373,7 +376,8 @@ class _Job:
 
     def harvest(self, slots: Sequence[int]) -> None:
         """Đưa các cách xếp hạt nhân đang giữ qua trọng tài. Sắp hết giờ mà đã có cái để trả thì bỏ phần còn lại; riêng cách
-        tốt nhất được lấn thêm khi phải chờ các lời gọi khác kiểm xong, vì bỏ nó là mất cả lần tìm."""
+        tốt nhất được lấn thêm khi phải chờ các lời gọi khác kiểm xong, vì bỏ nó là mất cả lần tìm, và cách xếp đủ kiện được lấn
+        thêm `grace` khi chưa đủ ba phương án."""
         for slot in slots:
             rows = self.H.rows[slot, :self.H.count[slot]]
             mark = rows.tobytes()
@@ -381,6 +385,8 @@ class _Job:
                 continue
             top = slot in (K.SHORT, K.BEST)
             extra = min(LATE_SEC * max(_running - 1, 0), LAST_SEC) if top else 0.0
+            if len(rows) == self.n:
+                extra = max(extra, self.grace())
             late = self.results and time.monotonic() + self.check_sec > self.deadline + extra
             answer = None if late else self.judged(ALGORITHM, M.placements_of(self.problem, self.enc, rows), extra)
             if answer is None:
@@ -403,15 +409,47 @@ class _Job:
     def next_best(self) -> None:
         """Hai tiêu chí chọn trùng một cách xếp thì đưa thêm hạng nhì, hạng ba của tiêu chí bị trùng qua trọng tài. Vẫn chưa đủ
         ba phương án thì tới các cách hoà khoá ở ngăn dự phòng."""
-        if self.pool is None or self.pool.complete_added == 0:
+        if self.pool is None:
             return
         first = {R.GOM_DIEM_GIAO: K.GROUPED, R.VUNG_NHAT: K.LOWEST}
         for rank in range(1, K.RANKS):
             own = {c.name for c in self.pool.select() if not c.alternative}
             self.harvest([slot + rank for name, slot in first.items() if name not in own])
         for slot in range(K.SPARE, K.SLOTS):
-            if len(self.pool.select()) < len(R.PLAN_NAMES):
+            if self.lacking():
                 self.harvest((slot,))
+
+    def lacking(self) -> bool:
+        """Nơi gọi cần ba phương án (có `pool`) mà bộ giữ chưa đủ."""
+        return self.pool is not None and len(self.pool.select()) < len(R.PLAN_NAMES)
+
+    def grace(self) -> float:
+        """Số giây được lấn quá hạn để có đủ ba phương án; đủ rồi thì 0."""
+        return min(PLANS_SEC, PLANS_SHARE * self.limit) if self.lacking() else 0.0
+
+    def more_plans(self) -> None:
+        """Hết giờ mà hạt nhân cũng chưa gặp đủ ba cách xếp đủ kiện khác nhau thì tìm nốt quanh cách tốt nhất, từng lượt một, tới
+        khi đủ hoặc hết `grace`. Cách tốt nhất chưa đủ kiện thì thôi; theo số lượt thì không tìm thêm, để số lượt là trần thật."""
+        if self.max_evals is not None or self.H.count[K.BEST] < self.n:
+            return
+        slots = [s for s in range(K.SLOTS) if s not in (K.CUR, K.BEST, K.SHORT)]
+        while self.lacking():
+            end = self.deadline + self.grace() - self.check_sec        # chừa giờ kiểm cách xếp vừa gặp
+            if time.monotonic() >= end:
+                return
+            with _Alarm(self.S.halt, end):
+                self.nearby()
+            self.harvest(slots)
+
+    def nearby(self) -> None:
+        """Một lượt dựng lại phần cuối của cách tốt nhất theo một cách dựng mới. Số kiện dựng lại theo thang luỹ thừa từ một tới
+        cả bài: dựng lại ít thì nhanh và dễ đủ kiện, dựng lại nhiều thì dễ ra cách khác hẳn. SA mất gấp nhiều lần thời gian này,
+        vì nó dựng lại nửa thùng mỗi lượt."""
+        P, S, H = self.P, self.S, self.H
+        K.fresh(P, H, H.new, 1 + K.below(H.rng, 1 << 20))
+        K.reset(P, S, H.new.g)
+        K.replay(P, S, H, K.BEST, self.n - int(self.n ** K.rnd(H.rng)))
+        K.finish(P, S, H, H.new, K.INF)
 
     def missing(self, placements: Sequence[Placement]) -> List[str]:
         placed = {p.package_id for p in placements}
