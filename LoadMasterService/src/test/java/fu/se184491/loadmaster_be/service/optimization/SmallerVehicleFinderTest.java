@@ -5,6 +5,7 @@ import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.constant.optimization.OptimizationAlgorithm;
 import fu.se184491.loadmaster_be.constant.optimization.OptimizationJobStatus;
 import fu.se184491.loadmaster_be.constant.optimization.OptimizationObjective;
+import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.constant.vehicle.VehicleStatus;
 import fu.se184491.loadmaster_be.entity.cargo.CargoPackage;
 import fu.se184491.loadmaster_be.entity.company.Company;
@@ -25,6 +26,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -118,5 +120,21 @@ class SmallerVehicleFinderTest {
         when(stub.forJob(ultimate)).thenThrow(new IllegalStateException("boom"));
         submission.submitInitial(7L, "key");
         verify(client).createJob(argThat(request -> !((Map<?, ?>) request).containsKey("smaller_vehicle_id")));
+    }
+
+    private Trip plannedThatDay(long id, long vehicleId) {
+        return Trip.builder().id(id).tripCode("TRIP-" + id).status(TripStatus.PLANNED)
+                .vehicle(vehicle(vehicleId, "Xe", 300, 3000)).departureTime(LocalDateTime.of(2027, 1, 5, 14, 0)).build();
+    }
+
+    @Test
+    void aFreeSmallerVehicleWinsOverOneBookedThatDay() {
+        trip.setDepartureTime(LocalDateTime.of(2027, 1, 5, 8, 0));
+        when(trips.findByCompanyIdAndStatus(1L, TripStatus.PLANNED)).thenReturn(List.of(plannedThatDay(20, 3)));
+        assertThat(finder.forJob(job(OptimizationAlgorithm.EP_DBLF_GA_AI, null))).isEqualTo(2L);
+
+        when(trips.findByCompanyIdAndStatus(1L, TripStatus.PLANNED))
+                .thenReturn(List.of(plannedThatDay(20, 3), plannedThatDay(21, 2)));
+        assertThat(finder.forJob(job(OptimizationAlgorithm.EP_DBLF_GA_AI, null))).isEqualTo(3L);
     }
 }

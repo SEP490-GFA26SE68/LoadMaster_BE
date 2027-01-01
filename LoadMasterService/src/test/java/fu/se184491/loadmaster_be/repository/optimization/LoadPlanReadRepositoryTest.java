@@ -556,7 +556,7 @@ class LoadPlanReadRepositoryTest {
 
     /** Dòng job cho truy vấn trạng thái, dòng xe (hoặc không có) cho truy vấn tên xe nhỏ hơn. */
     @SuppressWarnings("unchecked")
-    private void jobAndVehicle(ResultSet job, ResultSet vehicle) {
+    private void jobAndVehicle(ResultSet job, ResultSet vehicle, ResultSet... otherTrips) {
         when(jdbc.query(anyString(), anyMap(), any(RowMapper.class))).thenAnswer(invocation -> {
             String sql = invocation.getArgument(0);
             RowMapper<Object> mapper = invocation.getArgument(2);
@@ -564,6 +564,13 @@ class LoadPlanReadRepositoryTest {
                 Map<String, Object> params = invocation.getArgument(1);
                 assertThat(params).containsEntry("jobId", 42L).containsEntry("vehicleId", 12L);
                 return vehicle == null ? List.of() : List.of(mapper.mapRow(vehicle, 0));
+            }
+            if (sql.contains("JOIN trips other")) {
+                List<Object> rows = new java.util.ArrayList<>();
+                for (ResultSet other : otherTrips) {
+                    rows.add(mapper.mapRow(other, rows.size()));
+                }
+                return rows;
             }
             return List.of(mapper.mapRow(job, 0));
         });
@@ -612,5 +619,34 @@ class LoadPlanReadRepositoryTest {
         assertThat(LoadPlanReadRepository.smallerVehicle("[{\"code\": \"PACKAGE_TYPE_MISSING\"}]")).isNull();
         assertThat(LoadPlanReadRepository.smallerVehicle("{not json")).isNull();
         assertThat(LoadPlanReadRepository.smallerVehicle(null)).isNull();
+    }
+
+    private static ResultSet otherTrip(String code, String departure) throws SQLException {
+        ResultSet row = mock(ResultSet.class);
+        when(row.getTimestamp("own_departure")).thenReturn(java.sql.Timestamp.valueOf("2027-01-05 08:00:00"));
+        when(row.getString("trip_code")).thenReturn(code);
+        when(row.getTimestamp("departure_time"))
+                .thenReturn(departure == null ? null : java.sql.Timestamp.valueOf(departure));
+        return row;
+    }
+
+    @Test
+    void smallerVehicleCarriesItsOtherTripsOfTheDay() throws SQLException {
+        ResultSet job = mock(ResultSet.class);
+        when(job.getLong("id")).thenReturn(42L);
+        when(job.getString("data_warnings")).thenReturn("[" + SMALLER + "]");
+        ResultSet vehicle = mock(ResultSet.class);
+        when(vehicle.getString("name")).thenReturn("Xe 2 tấn");
+        ResultSet sameDay = otherTrip("TRIP-A", "2027-01-05 14:00:00");
+        ResultSet nextDay = otherTrip("TRIP-B", "2027-01-06 00:00:00");
+        ResultSet noTime = otherTrip("TRIP-C", null);
+        jobAndVehicle(job, vehicle, sameDay, nextDay, noTime);
+
+        assertThat(repository.findJobStatus(42L)).hasValueSatisfying(status -> {
+            assertThat(status.getSmallerVehicle().scheduleConflicts())
+                    .containsExactly(new fu.se184491.loadmaster_be.dto.response.trip.ScheduleConflict("TRIP-A",
+                            java.time.LocalDateTime.of(2027, 1, 5, 14, 0)));
+            assertThat(status.getSmallerVehicle().scheduleUnknown()).containsExactly("TRIP-C");
+        });
     }
 }

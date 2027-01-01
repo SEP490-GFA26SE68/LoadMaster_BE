@@ -12,6 +12,9 @@ import java.util.Map;
  * · CANNOT_FIT (không xe rảnh nào qua lớp 1 — "chắc chắn không vừa") · NO_VEHICLE (không có xe rảnh ở kho) · UNCHECKED
  * (chưa xếp thử: cờ tắt hoặc dịch vụ tối ưu lỗi). {@code vehicles[].result}: RECOMMENDED (đúng một xe, nhỏ nhất xếp đủ) ·
  * FITS · NOT_TRIED · SHORT · EXCLUDED.</p>
+ *
+ * <p>{@code vehicles[].scheduleConflicts}: chuyến Nháp / Đã lập kế hoạch khác của xe xuất phát cùng ngày — chỉ cảnh báo, xe vẫn
+ * chọn được. {@code scheduleUnknown}: mã các chuyến như vậy mà chưa có giờ xuất phát.</p>
  */
 public record VehicleSuggestionsResponse(
         String verdict,
@@ -31,7 +34,9 @@ public record VehicleSuggestionsResponse(
             boolean selectable,
             Integer placed,
             int total,
-            List<Reason> reasons
+            List<Reason> reasons,
+            List<ScheduleConflict> scheduleConflicts,
+            List<String> scheduleUnknown
     ) {
     }
 

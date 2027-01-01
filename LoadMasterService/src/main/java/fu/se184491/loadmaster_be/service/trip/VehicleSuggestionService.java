@@ -25,6 +25,7 @@ import fu.se184491.loadmaster_be.repository.trip.DeliveryStopRepository;
 import fu.se184491.loadmaster_be.repository.trip.TripRepository;
 import fu.se184491.loadmaster_be.repository.vehicle.VehicleRepository;
 import fu.se184491.loadmaster_be.service.company.RegionalRules;
+import fu.se184491.loadmaster_be.service.optimization.OptimizationEntitlementService;
 import fu.se184491.loadmaster_be.service.vehicle.VehiclePresenceStore;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -34,6 +35,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -54,7 +56,9 @@ import java.util.concurrent.Semaphore;
  *   có mặt ở kho, không bận chuyến / điều chuyển — mỗi lý do một mã để màn nói rõ) và chở được tổng hàng
  *   ({@link VehicleCargoFit}, cờ bật thì bỏ tải trục).</li>
  *   <li>Lớp 2 (OptimizeService, chỉ khi cờ {@code PACKING_REVIEW3} bật): các xe qua lớp 1 được xếp thử
- *   ({@link OptimizationSuggestClient}); lỗi hay hết giờ thì chỉ còn lớp 1 ({@code packingChecked = false}).</li>
+ *   ({@link OptimizationSuggestClient}) bằng đúng thuật toán gói của công ty được chạy
+ *   ({@link OptimizationEntitlementService#suggestionAlgorithm}); lỗi hay hết giờ thì chỉ còn lớp 1
+ *   ({@code packingChecked = false}).</li>
  * </ul>
  * Không tạo job, không trừ credit (G2). Phần đọc DB chạy trong một giao dịch chỉ đọc; lời gọi sang OptimizeService ở ngoài.
  */
@@ -79,6 +83,7 @@ public class VehicleSuggestionService {
     private final TripPackageResolver tripPackageResolver;
     private final CurrentUserService currentUserService;
     private final OptimizationSuggestClient suggestClient;
+    private final OptimizationEntitlementService entitlements;
     private final PlatformTransactionManager transactionManager;
 
     @Value(PackingReview3.FLAG)
@@ -88,7 +93,13 @@ public class VehicleSuggestionService {
 
     /** Một xe sau phần đọc DB: lý do không rảnh ({@code availability}) và lý do lớp 1 ({@code layer1}). */
     public record Candidate(long vehicleId, TripVehicleConfigResponse config, String status, boolean current,
-                            List<Reason> availability, List<Reason> layer1) {
+                            List<Reason> availability, List<Reason> layer1,
+                            VehicleScheduleConflicts.Schedule schedule) {
+        public Candidate(long vehicleId, TripVehicleConfigResponse config, String status, boolean current,
+                         List<Reason> availability, List<Reason> layer1) {
+            this(vehicleId, config, status, current, availability, layer1, VehicleScheduleConflicts.Schedule.NONE);
+        }
+
         boolean available() {
             return availability.isEmpty();
         }
@@ -102,13 +113,15 @@ public class VehicleSuggestionService {
     }
 
     /** {@code POST /api/trips/vehicle-suggestions}: các yêu cầu còn chờ, theo thứ tự giao, xuất phát ở kho đã chọn. */
-    public VehicleSuggestionsResponse forRequirements(Long originWarehouseId, List<Long> requirementIds) {
+    public VehicleSuggestionsResponse forRequirements(Long originWarehouseId, List<Long> requirementIds,
+                                                      LocalDateTime departureTime) {
         if (originWarehouseId == null || requirementIds == null || requirementIds.isEmpty()
                 || requirementIds.stream().anyMatch(Objects::isNull)
                 || new HashSet<>(requirementIds).size() != requirementIds.size()) {
             throw new AppException(ErrorCode.INVALID_INPUT);
         }
-        return finish(readOnly().execute(status -> prepareRequirements(originWarehouseId, List.copyOf(requirementIds))));
+        return finish(readOnly().execute(status -> prepareRequirements(originWarehouseId, List.copyOf(requirementIds),
+                departureTime)));
     }
 
     /** {@code GET /api/trips/{id}/vehicle-suggestions}: hàng hiện có của chuyến Nháp / Đã lập kế hoạch. */
@@ -122,7 +135,7 @@ public class VehicleSuggestionService {
         return template;
     }
 
-    private Prepared prepareRequirements(Long warehouseId, List<Long> requirementIds) {
+    private Prepared prepareRequirements(Long warehouseId, List<Long> requirementIds, LocalDateTime departureTime) {
         long companyId = currentUserService.getCurrentCompanyId();
         Region region = RegionalRules.workRegion(currentUserService.getCurrentUser());
         if (!presenceStore.warehouseInRegion(warehouseId, companyId, region)) {
@@ -147,7 +160,7 @@ public class VehicleSuggestionService {
             cargo.addAll(packages);
         }
         return new Prepared(companyId, null, requirementIds, cargoOf(cargo),
-                candidates(companyId, region, warehouseId, null, null, cargo));
+                candidates(companyId, region, warehouseId, null, null, departureTime, cargo));
     }
 
     private Prepared prepareTrip(Long tripId) {
@@ -162,11 +175,11 @@ public class VehicleSuggestionService {
         Long warehouseId = trip.getOriginWarehouse() == null ? null : trip.getOriginWarehouse().getId();
         Long currentId = trip.getVehicle() == null ? null : trip.getVehicle().getId();
         return new Prepared(companyId, tripId, null, cargoOf(cargo),
-                candidates(companyId, trip.getRegion(), warehouseId, tripId, currentId, cargo));
+                candidates(companyId, trip.getRegion(), warehouseId, tripId, currentId, trip.getDepartureTime(), cargo));
     }
 
     private List<Candidate> candidates(long companyId, Region region, Long warehouseId, Long tripId, Long currentId,
-                                       List<CargoPackage> cargo) {
+                                       LocalDateTime departureTime, List<CargoPackage> cargo) {
         Map<Long, String> busyTrip = new HashMap<>();
         for (TripStatus status : BUSY) {
             for (Trip other : tripRepository.findByCompanyIdAndStatus(companyId, status)) {
@@ -176,6 +189,8 @@ public class VehicleSuggestionService {
             }
         }
         List<Candidate> out = new ArrayList<>();
+        VehicleScheduleConflicts schedules =
+                VehicleScheduleConflicts.load(tripRepository, companyId, departureTime, tripId);
         for (Vehicle vehicle : vehicleRepository.findByCompanyId(companyId, Pageable.unpaged()).getContent()) {
             if (vehicle.getRegion() != region || vehicle.getVehicleType() == null) {
                 continue;
@@ -202,7 +217,8 @@ public class VehicleSuggestionService {
                     .toList();
             out.add(new Candidate(vehicle.getId(), TripVehicleConfigResponse.of(vehicle),
                     vehicle.getStatus() == null ? null : vehicle.getStatus().name(),
-                    Objects.equals(vehicle.getId(), currentId), List.copyOf(availability), layer1));
+                    Objects.equals(vehicle.getId(), currentId), List.copyOf(availability), layer1,
+                    schedules.forVehicle(vehicle.getId())));
         }
         return out;
     }
@@ -222,6 +238,7 @@ public class VehicleSuggestionService {
             request.put("vehicle_ids", ids);
             if (packingSlots.tryAcquire()) {
                 try {
+                    request.put("algorithm_name", entitlements.suggestionAlgorithm(prepared.companyId()).name());
                     rows = suggestClient.suggest(request);
                 } finally {
                     packingSlots.release();
@@ -234,7 +251,8 @@ public class VehicleSuggestionService {
     /**
      * Ghép lớp 1 với kết quả lớp 2 (thuần). {@code rows} rỗng = chưa xếp thử (cờ tắt, OptimizeService lỗi): chỉ lớp 1.
      * Python "chắc chắn không vừa" (CANNOT_FIT — ví dụ vật cản làm thể tích dùng được nhỏ hơn) tính như trượt lớp 1, với mã
-     * riêng {@code PACKING_CANNOT_FIT} (chưa xếp thử nên không có số kiện xếp được).
+     * riêng {@code PACKING_CANNOT_FIT} (chưa xếp thử nên không có số kiện xếp được). Trong cùng một mức, xe trùng lịch đứng sau
+     * xe rảnh lịch, nên chỉ được đề xuất khi mọi xe xếp đủ đều trùng; trùng lịch không loại xe nào.
      */
     public static VehicleSuggestionsResponse compose(Cargo cargo, List<Candidate> candidates, Optional<List<Row>> rows) {
         boolean checked = rows.isPresent();
@@ -252,7 +270,7 @@ public class VehicleSuggestionService {
             List<Reason> reasons = new ArrayList<>(c.availability());
             reasons.addAll(c.layer1());
             if (!reasons.isEmpty()) {
-                items.add(new Item(c.config(), c.status(), c.current(), "EXCLUDED", false, null, total, reasons));
+                items.add(item(c, "EXCLUDED", false, null, total, reasons));
                 continue;
             }
             Row row = checked ? byId.get(c.vehicleId()) : null;
@@ -260,33 +278,35 @@ public class VehicleSuggestionService {
             switch (python) {
                 case "FULL" -> {
                     anyPassing = true;
-                    items.add(new Item(c.config(), c.status(), c.current(), "FITS", true, total, total, List.of()));
+                    items.add(item(c, "FITS", true, total, total, List.of()));
                 }
                 case "SHORT" -> {
                     anyPassing = true;
                     Integer placed = row.placed();
                     if (anyFull) {
-                        items.add(new Item(c.config(), c.status(), c.current(), "EXCLUDED", false, placed, total,
+                        items.add(item(c, "EXCLUDED", false, placed, total,
                                 List.of(packingShort(placed, total))));
                     } else {
-                        items.add(new Item(c.config(), c.status(), c.current(), "SHORT", true, placed, total, List.of()));
+                        items.add(item(c, "SHORT", true, placed, total, List.of()));
                     }
                 }
-                case "CANNOT_FIT" -> items.add(new Item(c.config(), c.status(), c.current(), "EXCLUDED", false, null,
+                case "CANNOT_FIT" -> items.add(item(c, "EXCLUDED", false, null,
                         total, List.of(new Reason("PACKING_CANNOT_FIT", Map.of()))));
                 default -> {
                     anyPassing = true;
-                    items.add(new Item(c.config(), c.status(), c.current(), "NOT_TRIED", true, null, total, List.of()));
+                    items.add(item(c, "NOT_TRIED", true, null, total, List.of()));
                 }
             }
         }
-        items.sort(Comparator.comparingInt((Item item) -> rank(item.result())).thenComparing(Item::vehicle, SMALLER_FIRST));
+        items.sort(Comparator.comparingInt((Item item) -> rank(item.result()))
+                .thenComparing(item -> !item.scheduleConflicts().isEmpty())
+                .thenComparing(Item::vehicle, SMALLER_FIRST));
         String recommended = null;
         for (int i = 0; i < items.size(); i++) {
             Item item = items.get(i);
             if ("FITS".equals(item.result())) {
                 items.set(i, new Item(item.vehicle(), item.status(), item.current(), "RECOMMENDED", true, item.placed(),
-                        item.total(), item.reasons()));
+                        item.total(), item.reasons(), item.scheduleConflicts(), item.scheduleUnknown()));
                 recommended = item.vehicle().vehicleId() == null ? null : String.valueOf(item.vehicle().vehicleId());
                 break;
             }
@@ -302,6 +322,12 @@ public class VehicleSuggestionService {
             verdict = anyFull ? "RECOMMENDED" : "NOT_FOUND";
         }
         return new VehicleSuggestionsResponse(verdict, checked, cargo, recommended, List.copyOf(items));
+    }
+
+    private static Item item(Candidate c, String result, boolean selectable, Integer placed, int total,
+                             List<Reason> reasons) {
+        return new Item(c.config(), c.status(), c.current(), result, selectable, placed, total, reasons,
+                c.schedule().conflicts(), c.schedule().unknown());
     }
 
     /** Sức chứa: thể tích lòng thùng, rồi tải trọng (thiếu số xếp sau). */

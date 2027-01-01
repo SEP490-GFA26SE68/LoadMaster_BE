@@ -9,9 +9,11 @@ cho cùng kết quả) được xếp thử một lần, theo thể tích lòng 
   - lượt 1, mọi loại: "Basic-1" = một lượt EP-DBLF của bộ dựng lmai + bước 4.4 (dồn nén, xếp nốt — `r3_plan.improve_result`);
     phương án đủ kiện qua lại luật của service (`evaluate_fixed_layout`) mới tính là xếp đủ;
   - lượt 2, các loại chưa đủ, nhỏ trước, khi còn ngân sách: M9 — đúng thứ gói Basic trả ra (`lmai_builder.build_layouts`:
-    sáu lượt dựng, mỗi cách qua luật của service) + bước 4.4 (`review3_plans.improved_layouts`). Cờ `PACKING_LOI_MOI` bật và lõi
-    xếp mới dùng được thì lượt 2 là lõi mới (`_core_laps`): các loại nhỏ hơn xe nhỏ nhất đã đủ được tìm xoay vòng, mỗi vòng
-    một lát giờ dài gấp đôi vòng trước, đi tiếp từ cách xếp tốt nhất đang có; loại nào đủ kiện thì dừng, giờ dồn cho loại nhỏ hơn.
+    sáu lượt dựng, mỗi cách qua luật của service) + bước 4.4 (`review3_plans.improved_layouts`). Gói PRO / ULTIMATE
+    (`algorithm_name`, cùng mã với job), cờ `PACKING_LOI_MOI` bật và lõi xếp mới dùng được thì lượt 2 là lõi mới (`_core_laps`):
+    các loại nhỏ hơn xe nhỏ nhất đã đủ được tìm xoay vòng, mỗi vòng một lát giờ dài gấp đôi vòng trước, đi tiếp từ cách xếp
+    tốt nhất đang có; loại nào đủ kiện thì dừng, giờ dồn cho loại nhỏ hơn. Lần chạy thật của BASIC không có lõi mới nên gợi ý
+    cho BASIC (và khi vắng gói hoặc mã lạ) luôn là M9: không báo "xếp đủ" bằng thứ công ty đó không chạy được.
 
 Kết quả mỗi loại: FULL (xếp đủ) · SHORT (thiếu kiện sau các lượt đã chạy) · NOT_TRIED (hết ngân sách, hoặc chưa xác nhận
 được bằng luật của service) · CANNOT_FIT ("chắc chắn không vừa" theo `r3_plan.unfit_reasons`, như `review3_plans.unfit_of`).
@@ -30,6 +32,7 @@ from app.exception.app_exception import AppException
 from app.exception.error_code import ErrorCode
 from app.ml.lmai import r3_plan
 from app.service.optimize import review3_core, review3_plans
+from app.service.optimize.algorithm_tier_service import AlgorithmTierService, SubscriptionTier
 
 logger = logging.getLogger(__name__)
 
@@ -198,14 +201,21 @@ def _core_laps(trials: Sequence[TypeTrial], client, end: float) -> bool:
         slice_sec, seed = 2 * slice_sec, seed + 1
 
 
-def try_vehicle_types(trials: Sequence[TypeTrial], client, end: float) -> list[TypeTrial]:
-    """Xếp thử các loại xe theo thứ tự đã cho (nhỏ trước), tới `end` (time.monotonic). Sửa và trả lại chính `trials`."""
+def _core_allowed(algorithm_name: Optional[str]) -> bool:
+    """Lần chạy thật của gói này có lõi mới không: chỉ chuỗi tìm kiếm của PRO / ULTIMATE gọi lõi (`review3_plans.run_chain`)."""
+    return bool(settings.PACKING_LOI_MOI) and AlgorithmTierService.family_of(algorithm_name) != SubscriptionTier.BASIC.value
+
+
+def try_vehicle_types(trials: Sequence[TypeTrial], client, end: float,
+                      algorithm_name: Optional[str] = None) -> list[TypeTrial]:
+    """Xếp thử các loại xe theo thứ tự đã cho (nhỏ trước), tới `end` (time.monotonic). Sửa và trả lại chính `trials`.
+    `algorithm_name`: mã thuật toán của gói công ty, như của job; vắng hoặc lạ là BASIC."""
     trials = list(trials)
     for trial in trials:                         # lượt 1: Basic-1 cho mọi loại
         if time.monotonic() >= end:
             break
         _basic1(trial, client, end)
-    core = settings.PACKING_LOI_MOI and _core_laps(trials, client, end)
+    core = _core_allowed(algorithm_name) and _core_laps(trials, client, end)
     for trial in trials:                         # lượt 2: M9 cho các loại còn thiếu, nhỏ trước
         if core or trial.result != SHORT:
             continue
@@ -240,9 +250,11 @@ def _vehicles(db, company_id: int, vehicle_ids: Sequence[int]):
 
 
 def suggest(db, runner, client, company_id: int, vehicle_ids: Sequence[int], trip_id: Optional[int] = None,
-            requirement_ids: Optional[Sequence[int]] = None, time_budget_sec: Optional[float] = None) -> dict:
+            requirement_ids: Optional[Sequence[int]] = None, time_budget_sec: Optional[float] = None,
+            algorithm_name: Optional[str] = None) -> dict:
     """Lớp 2 cho một lời gọi của Java (mục 3.1). Bài dựng như job: `trip_id` → `runner.trip_cargo`, `requirement_ids` →
-    `runner.requirement_cargo` (như khi các yêu cầu được đưa lần lượt vào một chuyến)."""
+    `runner.requirement_cargo` (như khi các yêu cầu được đưa lần lượt vào một chuyến). `algorithm_name`: xem
+    `try_vehicle_types`."""
     from app.entity.trip_model import Trip
 
     start = time.monotonic()
@@ -268,7 +280,7 @@ def suggest(db, runner, client, company_id: int, vehicle_ids: Sequence[int], tri
     db.close()
     trials = sorted(by_type.values(), key=lambda t: order_key(t.problem.vehicle, t.key))
     end = start + max(0.0, budget)
-    try_vehicle_types(trials, client, end)
+    try_vehicle_types(trials, client, end, algorithm_name)
     results = []
     for vehicle in vehicles:
         t = by_type[vehicle.vehicle_type.id]
@@ -276,6 +288,7 @@ def suggest(db, runner, client, company_id: int, vehicle_ids: Sequence[int], tri
                         "build": t.build if t.result in (FULL, SHORT) else None,
                         "seconds": round(t.seconds, 3)})
     elapsed_ms = int((time.monotonic() - start) * 1000)
-    logger.info("Gợi ý xe: %d xe, %d loại, %d kiện, %d ms: %s", len(vehicles), len(trials), len(packages), elapsed_ms,
+    logger.info("Gợi ý xe (%s): %d xe, %d loại, %d kiện, %d ms: %s", AlgorithmTierService.family_of(algorithm_name),
+                len(vehicles), len(trials), len(packages), elapsed_ms,
                 [(t.key, t.result, t.placed, t.build, round(t.seconds, 2)) for t in trials])
     return {"packing_checked": True, "elapsed_ms": elapsed_ms, "results": results}

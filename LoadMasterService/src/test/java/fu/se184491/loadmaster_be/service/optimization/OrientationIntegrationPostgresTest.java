@@ -193,8 +193,9 @@ class OrientationIntegrationPostgresTest {
         try {
             accepted=submit("running-race");
             long until=System.nanoTime()+Duration.ofSeconds(10).toNanos();
-            while(!status().equals("RUNNING") && System.nanoTime()<until)Thread.sleep(50);
-            assertEquals("RUNNING",status());
+            // RUNNING được ghi trước khi dịch vụ đọc hồ sơ kiện: chờ tới bộ giải rồi mới sửa hồ sơ, không thì job hỏng thật.
+            while(control("GET","state").path("solve_calls").asInt()==0 && System.nanoTime()<until)Thread.sleep(50);
+            assertEquals(1,control("GET","state").path("solve_calls").asInt());assertEquals("RUNNING",status());
             OptimizationCreditPostgresTest.sql.update("UPDATE cargo_package_packing_profiles SET orientation='MALFORMED_SYNTHETIC' WHERE id=1");
             var retry=submit("running-race");assertEquals("ALREADY_ACCEPTED",retry.get("dispatch_status"));
             assertEquals(accepted.get("job_id"),retry.get("job_id"));assertEquals("RUNNING",status());billingSafe();

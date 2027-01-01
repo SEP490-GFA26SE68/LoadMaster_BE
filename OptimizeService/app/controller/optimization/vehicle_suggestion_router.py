@@ -33,7 +33,8 @@ def suggest_vehicles(request: VehicleSuggestionRequest, claims=Depends(require_o
         data = vehicle_suggestions.suggest(db, runner, runner.optimization_client, request.company_id,
                                            request.vehicle_ids, trip_id=request.trip_id,
                                            requirement_ids=request.requirement_ids,
-                                           time_budget_sec=request.time_budget_sec)
+                                           time_budget_sec=request.time_budget_sec,
+                                           algorithm_name=request.algorithm_name)
     except ValueError as exc:   # dữ liệu chuyến / yêu cầu chưa dựng được bài (thiếu kiện, kích thước…)
         raise AppException(ErrorCode.INVALID_INPUT, str(exc)) from exc
     return ApiResponse.ok(data=data)

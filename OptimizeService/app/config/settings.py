@@ -98,8 +98,8 @@ class Settings(BaseSettings):
     R3_ULTIMATE_SEARCH_SEC: float = 30.0
     # Lõi xếp mới (KE-HOACH-NANG-CAP-XEP-DAY mục 2.3): bật thì gói PRO / ULTIMATE gọi app/ml/lmai/r3_core.py thay chuỗi SA /
     # Lumo Ultimate, cùng hai ngân sách ở trên (app/service/optimize/review3_core.py). Lượt 2 của gợi ý xe cũng
-    # dùng lõi mới (vehicle_suggestions.py). BASIC, kiện ghim và phần thử xe nhỏ hơn giữ nguyên. Cần gói numba; thiếu gói, chưa biên dịch xong hay lõi hỏng thì job chạy chuỗi cũ kèm cảnh
-    # báo. Mặc định bật (chủ dự án chốt 30/12/2026); đặt PACKING_LOI_MOI=false để về chuỗi cũ: không nạp numba, kết quả như
+    # dùng lõi mới cho hai gói đó (vehicle_suggestions.py). BASIC (cả lần chạy lẫn gợi ý xe), kiện ghim và phần thử xe nhỏ hơn
+    # giữ nguyên. Cần gói numba; thiếu gói, chưa biên dịch xong hay lõi hỏng thì job chạy chuỗi cũ kèm cảnh báo. Mặc định bật (chủ dự án chốt 30/12/2026); đặt PACKING_LOI_MOI=false để về chuỗi cũ: không nạp numba, kết quả như
     # trước. Đổi cờ phải khởi động lại dịch vụ.
     PACKING_LOI_MOI: bool = True
     # Số lượt lõi xếp mới chạy cùng lúc, mỗi lượt một luồng CPU và một hạt giống, trong cùng ngân sách giây; lấy bản tốt nhất.
