@@ -152,6 +152,40 @@ def test_bai_chi_co_mot_cach_xep_thi_tra_mot_va_dung_o_tran(loi):
     assert time.monotonic() >= job.deadline + job.grace() - job.check_sec
 
 
+def _bai_mot_cach() -> Problem:
+    xe = Vehicle(inner_l=100, inner_w=100, inner_h=100, max_payload_kg=900, door_w=100, door_h=100)
+    return Problem(xe, [Package(id="K", l=100, w=100, h=100, weight=10.0, stop_index=1, allowed_rotations=[0])],
+                   [Stop(id="1", sequence=1)], physics_v2=True, review3=True)
+
+
+@pytest.mark.parametrize("until_full", [True, False])
+def test_dung_som_thi_chi_tim_not_trong_quang_lan(loi, until_full):
+    """Lượt dừng trước hạn (đã đủ kiện, hay bài chỉ có một kiện): không được tìm cách thứ ba tới tận hạn còn xa."""
+    pool, t0 = R.PlanPool(), time.monotonic()
+    ket = loi.solve_core(_bai_mot_cach(), 20.0, pool=pool, until_full=until_full)
+    assert ket.complete and len(pool.select()) == 1
+    assert time.monotonic() - t0 < loi.PLANS_SEC + 2.0
+
+
+def test_noi_goi_chi_can_mot_phuong_an_thi_khong_lan_gio(loi):
+    """Xếp thử xe (`review3_core.probe`) chỉ hỏi có đủ kiện không: giờ lấn là giờ của bước kiểm ngay sau nó."""
+    job = _het_gio(loi, _bai(4, 9, 3), 1)
+    job.pool = R.PlanPool(wanted=1)
+    job.harvest((loi.K.SHORT,))
+    assert len(job.pool.select()) == 1 and job.grace() == 0.0
+    truoc = job.evals
+    job.more_plans()
+    assert job.evals == truoc
+
+
+def test_xep_thu_xe_chi_can_mot_phuong_an(monkeypatch):
+    from app.service.optimize import review3_core
+
+    thay = []
+    monkeypatch.setattr(review3_core, "_leg", lambda lm, built, pool, *_: thay.append(pool.wanted) or 1)
+    assert review3_core.probe(object(), [], 0.0, 1)[0] and thay == [1]
+
+
 def test_quang_lan_co_tran_va_chi_khi_thieu_phuong_an(loi):
     job = _het_gio(loi, _bai(4, 9, 3), 60)
     assert job.grace() == 1.0                # ngân sách 60 giây: trần cứng

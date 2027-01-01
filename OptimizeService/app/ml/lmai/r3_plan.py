@@ -325,7 +325,8 @@ class PlanPool:
 
     RANKS = {GON_NHAT: 1, GOM_DIEM_GIAO: 3, VUNG_NHAT: 3}
 
-    def __init__(self):
+    def __init__(self, wanted: int = len(PLAN_NAMES)):
+        self.wanted = wanted    # số phương án nơi gọi cần; lõi lấn giờ để tìm cho đủ (r3_core). Xếp thử một xe chỉ cần một
         # tiêu chí → các hạng: (khoá, thứ tự thêm, chữ ký, phương án)
         self._rank: Dict[str, List[Tuple[tuple, int, tuple, PlanView]]] = {name: [] for name in PLAN_NAMES}
         self._any: Optional[Tuple[int, tuple, PlanView]] = None

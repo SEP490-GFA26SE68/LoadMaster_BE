@@ -425,8 +425,8 @@ class _Job:
                 self.harvest((slot,))
 
     def lacking(self) -> bool:
-        """Nơi gọi cần ba phương án (có `pool`) mà bộ giữ chưa đủ."""
-        return self.pool is not None and len(self.pool.select()) < len(R.PLAN_NAMES)
+        """Bộ giữ của nơi gọi (`pool`) chưa đủ số phương án nơi gọi cần."""
+        return self.pool is not None and len(self.pool.select()) < self.pool.wanted
 
     def grace(self) -> float:
         """Số giây được lấn quá hạn để có đủ ba phương án; đủ rồi thì 0."""
@@ -434,12 +434,14 @@ class _Job:
 
     def more_plans(self) -> None:
         """Hết giờ mà hạt nhân cũng chưa gặp đủ ba cách xếp đủ kiện khác nhau thì tìm nốt quanh cách tốt nhất, từng lượt một, tới
-        khi đủ hoặc hết `grace`. Cách tốt nhất chưa đủ kiện thì thôi; theo số lượt thì không tìm thêm, để số lượt là trần thật."""
+        khi đủ hoặc hết `grace`. Cách tốt nhất chưa đủ kiện thì thôi; theo số lượt thì không tìm thêm, để số lượt là trần thật.
+        Lượt dừng trước hạn (`until_full`, bài một kiện) thì `grace` tính từ lúc dừng: hạn có khi còn cả phút."""
         if self.max_evals is not None or self.H.count[K.BEST] < self.n:
             return
         slots = [s for s in range(K.SLOTS) if s not in (K.CUR, K.BEST, K.SHORT)]
+        begin = min(self.deadline, time.monotonic())
         while self.lacking():
-            end = self.deadline + self.grace() - self.check_sec        # chừa giờ kiểm cách xếp vừa gặp
+            end = begin + self.grace() - self.check_sec        # chừa giờ kiểm cách xếp vừa gặp
             if time.monotonic() >= end:
                 return
             with _Alarm(self.S.halt, end):

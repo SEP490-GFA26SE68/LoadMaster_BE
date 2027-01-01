@@ -153,7 +153,7 @@ def probe(lm, layout, end: float, seed: int):
     được không, phương án tốt nhất `PlanView` đã qua trọng tài của lmai hoặc None). Một luồng, không trao đổi với lượt nào khác."""
     from app.ml.lmai import r3_plan
 
-    pool = r3_plan.PlanPool()
+    pool = r3_plan.PlanPool(wanted=1)       # chỉ hỏi có xếp đủ không: thiếu phương án khác thì không lấn sang giờ kiểm
     evals = _leg(lm, [layout] if layout else [], pool, end, seed, None)
     return evals is not None, pool.best()
 
