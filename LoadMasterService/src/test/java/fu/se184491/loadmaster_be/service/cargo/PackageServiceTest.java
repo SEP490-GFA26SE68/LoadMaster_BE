@@ -49,6 +49,9 @@ public class PackageServiceTest {
     @Mock
     private CompanyRepository companyRepository;
 
+    @Mock
+    private PackedCargoTrips packedCargoTrips;
+
     @InjectMocks
     private PackageServiceImpl packageService;
 

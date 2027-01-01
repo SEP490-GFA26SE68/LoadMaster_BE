@@ -88,6 +88,7 @@ class RequirementListPostgresTest {
   @Bean fu.se184491.loadmaster_be.repository.company.CompanyWarehouseRepository warehouses(){return mock(fu.se184491.loadmaster_be.repository.company.CompanyWarehouseRepository.class);}
   @Bean fu.se184491.loadmaster_be.repository.route.RoutePlanRepository routes(){return mock(fu.se184491.loadmaster_be.repository.route.RoutePlanRepository.class);}
   @Bean fu.se184491.loadmaster_be.repository.optimization.LoadPlanRepository plans(){return mock(fu.se184491.loadmaster_be.repository.optimization.LoadPlanRepository.class);}
+  @Bean fu.se184491.loadmaster_be.service.optimization.SupersededLoadJobs supersededLoadJobs(){return mock(fu.se184491.loadmaster_be.service.optimization.SupersededLoadJobs.class);}
   @Bean fu.se184491.loadmaster_be.service.trip.TripStatusService transitions(){return mock(fu.se184491.loadmaster_be.service.trip.TripStatusService.class);}
   @Bean fu.se184491.loadmaster_be.repository.warehouse.LoadingExecutionRepository loadingExecutions(){return mock(fu.se184491.loadmaster_be.repository.warehouse.LoadingExecutionRepository.class);}
   @Bean fu.se184491.loadmaster_be.service.planning.RequirementCargoPriority cargoPriority(){return mock(fu.se184491.loadmaster_be.service.planning.RequirementCargoPriority.class);}

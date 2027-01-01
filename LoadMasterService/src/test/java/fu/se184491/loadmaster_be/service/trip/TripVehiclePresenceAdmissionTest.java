@@ -34,6 +34,7 @@ class TripVehiclePresenceAdmissionTest {
  @Mock CompanyWarehouseRepository warehouses; @Mock CargoPackageRepository cargo;
  @Mock DeliveryStopRepository stops; @Mock DeliveryRequirementRepository requirements;
  @Mock RoutePlanRepository routes; @Mock TripStatusService statuses; @Mock LoadPlanRepository plans;
+    @Mock private fu.se184491.loadmaster_be.service.optimization.SupersededLoadJobs supersededLoadJobs;
  @InjectMocks TripServiceImpl create;
  @InjectMocks TripLifecycleService edit;
  @BeforeEach void fixture(){

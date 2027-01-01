@@ -63,6 +63,7 @@ class VehicleTypeCatalogPostgresTest {
 
   @Bean com.fasterxml.jackson.databind.ObjectMapper legacyObjectMapper(){ return new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules(); }
   @Bean fu.se184491.loadmaster_be.repository.optimization.LoadPlanRepository loadPlans(){return mock(fu.se184491.loadmaster_be.repository.optimization.LoadPlanRepository.class); }
+  @Bean fu.se184491.loadmaster_be.service.optimization.SupersededLoadJobs supersededLoadJobs(){return mock(fu.se184491.loadmaster_be.service.optimization.SupersededLoadJobs.class);}
   @Bean static org.springframework.dao.annotation.PersistenceExceptionTranslationPostProcessor exceptionTranslation(){ return new org.springframework.dao.annotation.PersistenceExceptionTranslationPostProcessor(); }
   @Bean tools.jackson.databind.json.JsonMapper jsonMapper(){return tools.jackson.databind.json.JsonMapper.builder().findAndAddModules().build();}
   @Bean DataSource dataSource(){
@@ -140,7 +141,7 @@ class VehicleTypeCatalogPostgresTest {
   var principal=mock(CurrentUserService.class);
   when(principal.getCurrentUser()).thenReturn(User.builder().company(fu.se184491.loadmaster_be.entity.company.Company.builder().id(1L).build()).build());
   when(repo.findAllByCompanyId(eq(1L),any())).thenReturn(org.springframework.data.domain.Page.empty());
-  var service=new fu.se184491.loadmaster_be.service.vehicle.Impl.VehicleTypeServiceImpl(repo,mock(EntityManager.class),principal,mock(VehicleRepository.class),mock(fu.se184491.loadmaster_be.repository.trip.TripRepository.class),mock(fu.se184491.loadmaster_be.repository.optimization.LoadPlanRepository.class));
+  var service=new fu.se184491.loadmaster_be.service.vehicle.Impl.VehicleTypeServiceImpl(repo,mock(EntityManager.class),principal,mock(VehicleRepository.class),mock(fu.se184491.loadmaster_be.repository.trip.TripRepository.class),mock(fu.se184491.loadmaster_be.repository.optimization.LoadPlanRepository.class),mock(fu.se184491.loadmaster_be.service.optimization.SupersededLoadJobs.class));
   service.getVehicleTypes(0,20,null);
   var capture=org.mockito.ArgumentCaptor.forClass(org.springframework.data.domain.Pageable.class);
   verify(repo).findAllByCompanyId(eq(1L),capture.capture());

@@ -35,6 +35,7 @@ class PackageBatchCodeValidationTest {
     @Mock DeliveryRequirementRepository requirements;
     @Mock CargoPackagePackingProfileRepository profiles;
     @Mock EntityManager entityManager;
+    @Mock PackedCargoTrips packedCargoTrips;
     @InjectMocks PackageServiceImpl service;
     private PackageRequest prepare(String code,int quantity) {
         Company company=Company.builder().id(1L).companyCode("LM").build();

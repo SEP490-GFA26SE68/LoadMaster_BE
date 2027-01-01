@@ -54,6 +54,7 @@ class CommitmentSmWf01VehicleTest {
     @Mock private TripRepository tripRepository;
     @Mock private CurrentUserService currentUserService;
     @Mock private LoadPlanRepository loadPlanRepository;
+    @Mock private fu.se184491.loadmaster_be.service.optimization.SupersededLoadJobs supersededLoadJobs;
     @InjectMocks private VehicleServiceImpl service;
 
     private Vehicle vehicle;

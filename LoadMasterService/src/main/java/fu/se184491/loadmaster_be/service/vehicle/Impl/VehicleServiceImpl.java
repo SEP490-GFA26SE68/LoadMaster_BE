@@ -22,6 +22,7 @@ import fu.se184491.loadmaster_be.repository.vehicle.VehicleListRepository;
 import fu.se184491.loadmaster_be.repository.vehicle.VehicleRepository;
 import fu.se184491.loadmaster_be.repository.vehicle.VehicleTypeRepository;
 import fu.se184491.loadmaster_be.service.company.RegionalRules;
+import fu.se184491.loadmaster_be.service.optimization.SupersededLoadJobs;
 import fu.se184491.loadmaster_be.service.vehicle.VehiclePresenceStore;
 import fu.se184491.loadmaster_be.service.vehicle.VehicleService;
 import lombok.RequiredArgsConstructor;
@@ -31,6 +32,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -43,6 +46,7 @@ public class VehicleServiceImpl implements VehicleService {
     private final TripRepository tripRepository;
     private final CurrentUserService currentUserService;
     private final LoadPlanRepository loadPlanRepository;
+    private final SupersededLoadJobs supersededLoadJobs;
 
     @Transactional
     public VehicleResponse createVehicle(
@@ -215,6 +219,8 @@ public class VehicleServiceImpl implements VehicleService {
     @Transactional
     public VehicleResponse updateVehicle(Long vehicleId, UpdateVehicleRequest request) {
         Long companyId = currentUserService.getCurrentCompanyId();
+        // Chuyến trước, xe sau: cùng thứ tự với lệnh đổi xe của chuyến và lệnh nhận lần tối ưu.
+        List<Trip> trips = tripRepository.findByVehicleIdForUpdate(companyId, vehicleId, PLANNING);
         presenceStore.lockVehicle(vehicleId, companyId);
         Vehicle vehicle = ownVehicle(vehicleId, companyId);
         if (vehicle.getStatus() == VehicleStatus.RETIRED) {
@@ -240,13 +246,25 @@ public class VehicleServiceImpl implements VehicleService {
                     .orElseThrow(() -> new AppException(ErrorCode.VEHICLE_TYPE_NOT_FOUND));
             vehicle.setVehicleType(nextType);
             // Thùng xe là đầu vào tối ưu của mọi chuyến chưa rời kho dùng xe này
-            tripRepository.findByVehicleIdAndStatusIn(vehicleId, PLANNING)
-                    .forEach(trip -> loadPlanRepository.markStaleByTripId(trip.getId()));
+            requireAllLocked(trips, tripRepository.findByVehicleIdAndStatusIn(vehicleId, PLANNING));
+            supersededLoadJobs.end(trips, SupersededLoadJobs.TRIP_INPUT_CHANGED);
+            trips.forEach(trip -> loadPlanRepository.markStaleByTripId(trip.getId()));
         }
 
         vehicle.setName(request.name().trim());
         vehicle.setLicensePlate(licensePlate);
         return toVehicleResponse(vehicleRepository.save(vehicle));
+    }
+
+    /**
+     * Chuyến vừa nhận xe này giữa lúc khoá các chuyến và lúc khoá xe thì chưa được khoá; khoá thêm lúc này là ngược thứ tự. Từ chối để
+     * người dùng làm lại.
+     */
+    private static void requireAllLocked(List<Trip> locked, List<Trip> current) {
+        Set<Long> ids = locked.stream().map(Trip::getId).collect(Collectors.toSet());
+        if (!current.stream().allMatch(trip -> ids.contains(trip.getId()))) {
+            throw new AppException(ErrorCode.REQUEST_IN_PROGRESS);
+        }
     }
 
     // DELETE /api/vehicles/{id}
