@@ -106,6 +106,16 @@ def search(lm, built, pool, chain_end: float, seeds: Sequence[int], max_evals: O
     return best.data if best is not None else None, SimpleNamespace(evaluations=evals, handed=handed)
 
 
+def probe(lm, layout, end: float, seed: int):
+    """Một lượt ngắn của lõi từ cách xếp `layout` tới mốc `end`, cho việc xếp thử một xe. Trả (lõi có chạy
+    được không, phương án tốt nhất `PlanView` đã qua trọng tài của lmai hoặc None). Một luồng, không trao đổi với lượt nào khác."""
+    from app.ml.lmai import r3_plan
+
+    pool = r3_plan.PlanPool()
+    evals = _leg(lm, [layout] if layout else [], pool, end, seed, None)
+    return evals is not None, pool.best()
+
+
 def _take_extra(wanted: int) -> int:
     """Xin `wanted` luồng phụ, trả số được cấp (không chờ). Mọi job cộng lại không quá PACKING_LOI_MOI_SO_LUOT − 1."""
     global _extra_busy

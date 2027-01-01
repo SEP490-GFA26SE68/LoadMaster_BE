@@ -131,6 +131,98 @@ def test_vehicle_type_without_door_is_not_tried(review3):
     assert (trials[0].result, trials[0].placed) == ("NOT_TRIED", None)
 
 
+# ------------------------------------------------------------------------------------------ lượt 2 bằng lõi xếp mới
+class _Clock:
+    """Đồng hồ giả: chỉ trôi khi lõi giả chạy."""
+
+    def __init__(self):
+        self.now = 1000.0
+
+    def monotonic(self):
+        return self.now
+
+
+@pytest.fixture
+def core(review3, monkeypatch):
+    """Lõi giả: `full_after[xe]` là tổng số giây tìm để xe đó đủ kiện. Ghi (xe, số giây) của từng lát vào `calls`."""
+    clock, calls, spent, full_after = _Clock(), [], {}, {}
+    monkeypatch.setattr(settings, "PACKING_LOI_MOI", True)
+    monkeypatch.setattr(vehicle_suggestions, "time", clock)
+
+    def basic1(trial, client, end):
+        trial.lm, trial.layout = trial.key, []
+        trial.result, trial.placed, trial.build = ("FULL", 6, "BASIC1") if trial.key == "D" else ("SHORT", 3, "BASIC1")
+
+    def probe(lm, layout, end, seed):
+        took = end - clock.now
+        clock.now = end
+        calls.append((lm, round(took, 3)))
+        spent[lm] = spent.get(lm, 0.0) + took
+        full = spent[lm] >= full_after.get(lm, 1e9)
+        return True, Mock(complete=full, data=Mock(placements=[0] * (6 if full else 5)))
+
+    monkeypatch.setattr(vehicle_suggestions, "_basic1", basic1)
+    monkeypatch.setattr(vehicle_suggestions, "_service_accepts", lambda *a: True)
+    monkeypatch.setattr(vehicle_suggestions, "_m9", Mock(side_effect=AssertionError("không được chạy M9")))
+    monkeypatch.setattr(vehicle_suggestions.review3_core, "probe", probe)
+    return Mock(clock=clock, calls=calls, full_after=full_after, probe=probe)
+
+
+def _run(core, types=("B", "C", "D"), seconds=15.0):
+    trials = vehicle_suggestions.try_vehicle_types(_trials({k: TYPES[k] for k in types}), Mock(), core.clock.now + seconds)
+    return {t.key: (t.result, t.placed, t.build) for t in trials}
+
+
+def test_core_lap_takes_turns_and_drops_what_is_already_full(core):
+    core.full_after["C"] = 1.0
+    got = _run(core)
+
+    assert got == {"B": ("SHORT", 5, "LOI_MOI"), "C": ("FULL", 6, "LOI_MOI"), "D": ("FULL", 6, "BASIC1")}
+    assert core.calls[:4] == [("B", 0.5), ("C", 0.5), ("B", 1.0), ("C", 1.0)]
+    assert {k for k, _ in core.calls[4:]} == {"B"}                  # C đủ rồi: giờ còn lại dồn cho xe nhỏ hơn
+    assert sum(s for _, s in core.calls) <= 15.0 - vehicle_suggestions.CORE_CHECK_SEC
+
+
+def test_core_lap_leaves_types_above_the_smallest_full_one_for_last(core):
+    core.full_after["B"] = 0.5
+    got = _run(core)
+
+    assert core.calls[0] == ("B", 0.5) and got["B"][0] == "FULL"
+    assert core.calls[1][0] == "C"                                  # chỉ tìm cho C khi không còn xe nhỏ hơn nào cần tìm
+
+
+def test_core_lap_never_claims_a_plan_the_service_did_not_accept(core, monkeypatch):
+    core.full_after["B"] = 0.5
+    monkeypatch.setattr(vehicle_suggestions, "_service_accepts", lambda *a: None)
+
+    assert _run(core, ("B", "D"))["B"][:2] == ("NOT_TRIED", None)
+    assert core.calls == [("B", 0.5)]
+
+
+@pytest.mark.parametrize("flag", [True, False])
+def test_m9_lap_when_the_core_is_off_or_cannot_run(core, monkeypatch, flag):
+    ran = []
+    monkeypatch.setattr(settings, "PACKING_LOI_MOI", flag)
+    monkeypatch.setattr(vehicle_suggestions.review3_core, "probe", lambda *a: (False, None))
+    monkeypatch.setattr(vehicle_suggestions, "_m9", lambda trial, client, end: ran.append(trial.key))
+    _run(core)
+
+    assert ran == ["B", "C"]
+
+
+def test_core_lap_finds_the_smaller_vehicle_basic_misses(review3, monkeypatch):
+    # Bài lớp 3 bên dưới: xe dài 139 cm, M9 (+ bước 4.4) chỉ xếp 13/14.
+    pytest.importorskip("numba")
+    monkeypatch.setattr(settings, "PACKING_LOI_MOI", True)
+    assert vehicle_suggestions.review3_core.wait_ready(600)
+    small = _l3_problem().model_copy(update={"vehicle": _l3_smaller().vehicle})
+    client = _client()
+    trial, = vehicle_suggestions.try_vehicle_types([vehicle_suggestions.TypeTrial("S", small)], client,
+                                                   time.monotonic() + 60)
+
+    assert (trial.result, trial.placed, trial.build) == ("FULL", L3_N, "LOI_MOI")
+
+
 # ----------------------------------------------------------------------------------------- dựng bài từ DB và endpoint
 @pytest.fixture
 def db():
