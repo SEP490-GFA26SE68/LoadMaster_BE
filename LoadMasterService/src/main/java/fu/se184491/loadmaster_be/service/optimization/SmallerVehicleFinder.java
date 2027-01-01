@@ -11,6 +11,7 @@ import fu.se184491.loadmaster_be.repository.trip.TripRepository;
 import fu.se184491.loadmaster_be.repository.vehicle.VehicleRepository;
 import fu.se184491.loadmaster_be.service.trip.TripPackageResolver;
 import fu.se184491.loadmaster_be.service.trip.VehicleCargoFit;
+import fu.se184491.loadmaster_be.service.trip.VehicleScheduleConflicts;
 import fu.se184491.loadmaster_be.service.trip.VehicleSuggestionService;
 import fu.se184491.loadmaster_be.service.vehicle.VehicleDepartureEligibility;
 import lombok.RequiredArgsConstructor;
@@ -58,6 +59,9 @@ public class SmallerVehicleFinder {
             Long warehouseId = trip.getOriginWarehouse() == null ? null : trip.getOriginWarehouse().getId();
             TripVehicleConfigResponse current = TripVehicleConfigResponse.of(trip.getVehicle());
             List<CargoPackage> cargo = tripPackageResolver.packagesOfTrip(trip.getId());
+            VehicleScheduleConflicts schedules = VehicleScheduleConflicts.load(tripRepository, trip.getCompany().getId(),
+                    trip.getDepartureTime(), trip.getId());
+            boolean bestConflicts = false;
             Vehicle best = null;
             TripVehicleConfigResponse bestConfig = null;
             for (Vehicle vehicle : vehicleRepository.findByCompanyId(trip.getCompany().getId(), Pageable.unpaged())
@@ -68,8 +72,13 @@ public class SmallerVehicleFinder {
                 }
                 TripVehicleConfigResponse config = TripVehicleConfigResponse.of(vehicle);
                 // "Nhỏ hơn" là nhỏ hơn hẳn về sức chứa (thể tích, rồi tải trọng): xe cùng cỡ cho cùng kết quả, không thử.
-                if (VehicleSuggestionService.CAPACITY.compare(config, current) >= 0
-                        || (bestConfig != null && VehicleSuggestionService.SMALLER_FIRST.compare(config, bestConfig) <= 0)) {
+                if (VehicleSuggestionService.CAPACITY.compare(config, current) >= 0) {
+                    continue;
+                }
+                // Xe rảnh lịch luôn thắng xe trùng lịch; cùng tình trạng lịch thì lấy xe lớn hơn (liền trước xe của chuyến).
+                boolean conflicts = schedules.forVehicle(vehicle.getId()).conflicting();
+                if (bestConfig != null && (conflicts == bestConflicts
+                        ? VehicleSuggestionService.SMALLER_FIRST.compare(config, bestConfig) <= 0 : conflicts)) {
                     continue;
                 }
                 if (!VehicleCargoFit.issues(vehicle.getVehicleType(), cargo, false).isEmpty()
@@ -78,6 +87,7 @@ public class SmallerVehicleFinder {
                 }
                 best = vehicle;
                 bestConfig = config;
+                bestConflicts = conflicts;
             }
             return best == null ? null : best.getId();
         } catch (RuntimeException ex) {

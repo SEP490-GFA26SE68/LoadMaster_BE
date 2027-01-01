@@ -80,6 +80,7 @@ class PackageLookupPostgresTest {
   @Bean CargoPackagePackingProfileRepository profiles(){return mock(CargoPackagePackingProfileRepository.class);}
   @Bean DeliveryRequirementRepository requirements(){return mock(DeliveryRequirementRepository.class);}
   @Bean AuditLogRepository audit(){return mock(AuditLogRepository.class);}
+  @Bean fu.se184491.loadmaster_be.service.cargo.PackedCargoTrips packedCargoTrips(){return mock(fu.se184491.loadmaster_be.service.cargo.PackedCargoTrips.class);}
   @Bean CurrentUserService principal(){
    var p=mock(CurrentUserService.class);
    when(p.getCurrentUser()).thenReturn(User.builder().status(UserStatus.ACTIVE).build());

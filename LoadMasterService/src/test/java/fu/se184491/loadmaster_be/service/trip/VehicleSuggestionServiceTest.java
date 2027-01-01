@@ -2,15 +2,20 @@ package fu.se184491.loadmaster_be.service.trip;
 
 import fu.se184491.loadmaster_be.client.OptimizationSuggestClient;
 import fu.se184491.loadmaster_be.client.OptimizationSuggestClient.Row;
+import fu.se184491.loadmaster_be.constant.billing.AlgorithmTier;
+import fu.se184491.loadmaster_be.constant.billing.SubscriptionTier;
 import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.constant.vehicle.VehicleStatus;
 import fu.se184491.loadmaster_be.dto.response.trip.TripVehicleConfigResponse;
+import fu.se184491.loadmaster_be.dto.response.trip.ScheduleConflict;
 import fu.se184491.loadmaster_be.dto.response.trip.VehicleSuggestionsResponse;
 import fu.se184491.loadmaster_be.dto.response.trip.VehicleSuggestionsResponse.Cargo;
 import fu.se184491.loadmaster_be.dto.response.trip.VehicleSuggestionsResponse.Item;
 import fu.se184491.loadmaster_be.dto.response.trip.VehicleSuggestionsResponse.Reason;
 import fu.se184491.loadmaster_be.entity.account.User;
+import fu.se184491.loadmaster_be.entity.billing.CompanySubscription;
+import fu.se184491.loadmaster_be.entity.billing.SubscriptionPlan;
 import fu.se184491.loadmaster_be.entity.cargo.CargoPackage;
 import fu.se184491.loadmaster_be.entity.company.Company;
 import fu.se184491.loadmaster_be.entity.company.CompanyWarehouse;
@@ -21,18 +26,23 @@ import fu.se184491.loadmaster_be.entity.vehicle.VehicleType;
 import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
+import fu.se184491.loadmaster_be.repository.billing.CompanySubscriptionRepository;
 import fu.se184491.loadmaster_be.repository.cargo.CargoPackageRepository;
 import fu.se184491.loadmaster_be.repository.planning.DeliveryRequirementRepository;
 import fu.se184491.loadmaster_be.repository.trip.DeliveryStopRepository;
 import fu.se184491.loadmaster_be.repository.trip.TripRepository;
 import fu.se184491.loadmaster_be.repository.vehicle.VehicleRepository;
+import fu.se184491.loadmaster_be.service.optimization.OptimizationEntitlementService;
 import fu.se184491.loadmaster_be.service.vehicle.VehiclePresenceStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
@@ -42,6 +52,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -53,6 +64,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -182,6 +194,9 @@ class VehicleSuggestionServiceTest {
     @Mock CurrentUserService currentUserService;
     @Mock OptimizationSuggestClient suggestClient;
     @Mock PlatformTransactionManager transactionManager;
+    // Luật gói cước thật (cùng nguồn với lúc tạo job), chỉ giả phần đọc DB.
+    private final CompanySubscriptionRepository subscriptions = mock(CompanySubscriptionRepository.class);
+    @Spy OptimizationEntitlementService entitlements = new OptimizationEntitlementService(subscriptions);
     @InjectMocks VehicleSuggestionService service;
 
     private final Company company = Company.builder().id(1L).build();
@@ -237,7 +252,7 @@ class VehicleSuggestionServiceTest {
 
     @Test
     void busyAndAwayVehiclesAreExcludedWithTheirReasons() {
-        VehicleSuggestionsResponse response = service.forRequirements(101L, List.of(20L));
+        VehicleSuggestionsResponse response = service.forRequirements(101L, List.of(20L), null);
 
         assertThat(item(response, 2).reasons()).containsExactly(new Reason("VEHICLE_BUSY", Map.of("tripCode", "TRIP-7")));
         assertThat(item(response, 3).reasons()).extracting(Reason::code).containsExactly("VEHICLE_NOT_AT_WAREHOUSE");
@@ -256,7 +271,7 @@ class VehicleSuggestionServiceTest {
         ReflectionTestUtils.setField(service, "packingReview3", true);
         when(suggestClient.suggest(any())).thenReturn(Optional.of(List.of(new Row(1, "FULL", 2, 2))));
 
-        VehicleSuggestionsResponse response = service.forRequirements(101L, List.of(20L));
+        VehicleSuggestionsResponse response = service.forRequirements(101L, List.of(20L), null);
 
         ArgumentCaptor<Map<String, Object>> request = ArgumentCaptor.forClass(Map.class);
         verify(suggestClient).suggest(request.capture());
@@ -264,6 +279,66 @@ class VehicleSuggestionServiceTest {
                 .containsEntry("vehicle_ids", List.of(1L)).doesNotContainKey("trip_id");
         assertThat(response.verdict()).isEqualTo("RECOMMENDED");
         assertThat(response.recommendedVehicleId()).isEqualTo("1");
+    }
+
+    /** Gói gửi sang OptimizeService, của cả hai đường: khi tạo chuyến và của chuyến có sẵn. */
+    @SuppressWarnings("unchecked")
+    private List<Object> sentAlgorithms() {
+        ReflectionTestUtils.setField(service, "packingReview3", true);
+        when(suggestClient.suggest(any())).thenReturn(Optional.of(List.of(new Row(1, "FULL", 2, 2))));
+        Trip trip = Trip.builder().id(10L).company(company).region(Region.I).status(TripStatus.DRAFT)
+                .originWarehouse(CompanyWarehouse.builder().id(101L).build()).build();
+        when(tripRepository.findByIdAndCompanyId(10L, 1L)).thenReturn(Optional.of(trip));
+        when(tripPackageResolver.packagesOfTrip(10L)).thenReturn(List.of(box(31), box(32)));
+
+        assertThat(service.forRequirements(101L, List.of(20L), null).packingChecked()).isTrue();
+        assertThat(service.forTrip(10L).packingChecked()).isTrue();
+
+        ArgumentCaptor<Map<String, Object>> request = ArgumentCaptor.forClass(Map.class);
+        verify(suggestClient, org.mockito.Mockito.times(2)).suggest(request.capture());
+        assertThat(request.getAllValues().get(0)).containsKey("requirement_ids");
+        assertThat(request.getAllValues().get(1)).containsKey("trip_id");
+        return request.getAllValues().stream().map(map -> map.get("algorithm_name")).toList();
+    }
+
+    private void subscription(SubscriptionTier tier, AlgorithmTier algorithm, LocalDateTime expiresAt) {
+        when(subscriptions.findAllByCompanyIdsWithPlan(List.of(1L))).thenReturn(List.of(CompanySubscription.builder()
+                .company(company).startedAt(LocalDateTime.now().minusDays(30)).expiresAt(expiresAt)
+                .plan(SubscriptionPlan.builder().tier(tier).algorithmTier(algorithm).active(true).build()).build()));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"BASIC, EP_DBLF", "PRO, EP_DBLF_GA", "ULTIMATE, EP_DBLF_GA_AI"})
+    void packingCheckUsesTheAlgorithmOfTheCompanyPackage(SubscriptionTier tier, AlgorithmTier algorithm) {
+        subscription(tier, algorithm, LocalDateTime.now().plusDays(1));
+
+        assertThat(sentAlgorithms()).containsExactly(algorithm.name(), algorithm.name());
+    }
+
+    @Test
+    void expiredPackageIsTriedAsBasic() {
+        subscription(SubscriptionTier.ULTIMATE, AlgorithmTier.EP_DBLF_GA_AI, LocalDateTime.now().minusMinutes(1));
+
+        assertThat(sentAlgorithms()).containsExactly("EP_DBLF", "EP_DBLF");
+    }
+
+    @Test
+    void companyWithoutAPackageIsTriedAsBasic() {
+        assertThat(sentAlgorithms()).containsExactly("EP_DBLF", "EP_DBLF");
+    }
+
+    @Test
+    void misconfiguredPackageIsTriedAsBasic() {
+        subscription(SubscriptionTier.BASIC, AlgorithmTier.EP_DBLF_GA_AI, LocalDateTime.now().plusDays(1));
+
+        assertThat(sentAlgorithms()).containsExactly("EP_DBLF", "EP_DBLF");
+    }
+
+    @Test
+    void failingToReadThePackageNeverBreaksTheSuggestion() {
+        when(subscriptions.findAllByCompanyIdsWithPlan(any())).thenThrow(new IllegalStateException("db"));
+
+        assertThat(sentAlgorithms()).containsExactly("EP_DBLF", "EP_DBLF");
     }
 
     @Test
@@ -274,7 +349,7 @@ class VehicleSuggestionServiceTest {
                 (java.util.concurrent.Semaphore) ReflectionTestUtils.getField(service, "packingSlots");
         assertThat(slots.tryAcquire(2)).isTrue();
         try {
-            VehicleSuggestionsResponse response = service.forRequirements(101L, List.of(20L));
+            VehicleSuggestionsResponse response = service.forRequirements(101L, List.of(20L), null);
 
             verify(suggestClient, never()).suggest(any());
             assertThat(response.packingChecked()).isFalse();
@@ -284,7 +359,7 @@ class VehicleSuggestionServiceTest {
             slots.release(2);
         }
         when(suggestClient.suggest(any())).thenReturn(Optional.of(List.of(new Row(1, "FULL", 2, 2))));
-        assertThat(service.forRequirements(101L, List.of(20L)).packingChecked()).isTrue();
+        assertThat(service.forRequirements(101L, List.of(20L), null).packingChecked()).isTrue();
         assertThat(slots.availablePermits()).isEqualTo(2);
     }
 
@@ -293,7 +368,7 @@ class VehicleSuggestionServiceTest {
         ReflectionTestUtils.setField(service, "packingReview3", true);
         when(suggestClient.suggest(any())).thenReturn(Optional.empty());
 
-        VehicleSuggestionsResponse response = service.forRequirements(101L, List.of(20L));
+        VehicleSuggestionsResponse response = service.forRequirements(101L, List.of(20L), null);
 
         assertThat(response.packingChecked()).isFalse();
         assertThat(response.verdict()).isEqualTo("UNCHECKED");
@@ -303,17 +378,17 @@ class VehicleSuggestionServiceTest {
 
     @Test
     void requirementOfAnotherCompanyIsNotFound() {
-        assertThatThrownBy(() -> service.forRequirements(101L, List.of(99L)))
+        assertThatThrownBy(() -> service.forRequirements(101L, List.of(99L), null))
                 .isInstanceOfSatisfying(AppException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.DELIVERY_REQUIREMENT_NOT_FOUND));
     }
 
     @Test
     void duplicateOrEmptyRequirementListIsInvalid() {
-        assertThatThrownBy(() -> service.forRequirements(101L, List.of(20L, 20L)))
+        assertThatThrownBy(() -> service.forRequirements(101L, List.of(20L, 20L), null))
                 .isInstanceOfSatisfying(AppException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INVALID_INPUT));
-        assertThatThrownBy(() -> service.forRequirements(101L, List.of()))
+        assertThatThrownBy(() -> service.forRequirements(101L, List.of(), null))
                 .isInstanceOfSatisfying(AppException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INVALID_INPUT));
     }
@@ -344,5 +419,65 @@ class VehicleSuggestionServiceTest {
 
         assertThatThrownBy(() -> service.forTrip(10L)).isInstanceOfSatisfying(AppException.class,
                 e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.TRIP_NOT_EDITABLE));
+    }
+
+    // ---- Xe trùng lịch: xếp sau xe rảnh, vẫn chọn được ------------------------------------------------------------------
+
+    private static final LocalDateTime EIGHT = LocalDateTime.of(2027, 1, 5, 8, 0);
+
+    private static VehicleSuggestionService.Candidate conflicting(long id, int l, int w, int h) {
+        return new VehicleSuggestionService.Candidate(id, config(id, "Xe " + id, l, w, h, 1000), "AVAILABLE", false,
+                List.of(), List.of(), new VehicleScheduleConflicts.Schedule(
+                        List.of(new ScheduleConflict("TRIP-9", EIGHT)), List.of()));
+    }
+
+    @Test
+    void conflictingVehicleIsNeverRecommendedWhileAFreeVehicleFits() {
+        VehicleSuggestionsResponse response = VehicleSuggestionService.compose(SIX,
+                List.of(conflicting(1, 300, 200, 200), passing(2, 400, 200, 200), passing(3, 500, 200, 200)),
+                Optional.of(List.of(new Row(1, "FULL", 6, 6), new Row(2, "FULL", 6, 6), new Row(3, "FULL", 6, 6))));
+
+        assertThat(response.recommendedVehicleId()).isEqualTo("2");
+        assertThat(response.vehicles()).extracting(i -> i.vehicle().vehicleId()).containsExactly(2L, 3L, 1L);
+        assertThat(item(response, 1).result()).isNotIn("RECOMMENDED", "EXCLUDED");
+        assertThat(item(response, 1).scheduleConflicts()).containsExactly(new ScheduleConflict("TRIP-9", EIGHT));
+        assertThat(item(response, 2).scheduleConflicts()).isEmpty();
+    }
+
+    @Test
+    void everyFittingVehicleConflictingStillRecommendsTheSmallest() {
+        VehicleSuggestionsResponse response = VehicleSuggestionService.compose(SIX,
+                List.of(conflicting(2, 400, 200, 200), conflicting(1, 300, 200, 200)),
+                Optional.of(List.of(new Row(1, "FULL", 6, 6), new Row(2, "FULL", 6, 6))));
+
+        assertThat(response.recommendedVehicleId()).isEqualTo("1");
+        assertThat(item(response, 1).scheduleConflicts()).extracting(ScheduleConflict::tripCode)
+                .containsExactly("TRIP-9");
+    }
+
+    @Test
+    void departureTimeBringsTheOtherTripsOfTheVehicle() {
+        when(tripRepository.findByCompanyIdAndStatus(1L, TripStatus.PLANNED)).thenReturn(List.of(
+                Trip.builder().id(50L).tripCode("TRIP-50").status(TripStatus.PLANNED)
+                        .vehicle(vehicle(1, type(600, 200, 200, 3000))).departureTime(EIGHT.withHour(14)).build()));
+        when(tripRepository.findByCompanyIdAndStatus(1L, TripStatus.DRAFT)).thenReturn(List.of(
+                Trip.builder().id(51L).tripCode("TRIP-51").status(TripStatus.DRAFT)
+                        .vehicle(vehicle(1, type(600, 200, 200, 3000))).build()));
+
+        Item item = item(service.forRequirements(101L, List.of(20L), EIGHT), 1);
+
+        assertThat(item.scheduleConflicts()).containsExactly(new ScheduleConflict("TRIP-50", EIGHT.withHour(14)));
+        assertThat(item.scheduleUnknown()).containsExactly("TRIP-51");
+        assertThat(item.result()).isNotEqualTo("EXCLUDED");
+    }
+
+    @Test
+    void withoutDepartureTimeNoScheduleIsRead() {
+        Item item = item(service.forRequirements(101L, List.of(20L), null), 1);
+
+        assertThat(item.scheduleConflicts()).isEmpty();
+        assertThat(item.scheduleUnknown()).isEmpty();
+        verify(tripRepository, never()).findByCompanyIdAndStatus(1L, TripStatus.PLANNED);
+        verify(tripRepository, never()).findByCompanyIdAndStatus(1L, TripStatus.DRAFT);
     }
 }

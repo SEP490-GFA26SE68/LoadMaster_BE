@@ -36,6 +36,7 @@ class TripDetailLoadingCompletedTest {
     @Mock DeliveryStopRepository stops;
     @Mock LoadingExecutionRepository loadingExecutions;
 
+    @Mock private fu.se184491.loadmaster_be.service.optimization.SupersededLoadJobs supersededLoadJobs;
     @InjectMocks TripServiceImpl service;
 
     private boolean loadingCompleted(TripStatus status) {

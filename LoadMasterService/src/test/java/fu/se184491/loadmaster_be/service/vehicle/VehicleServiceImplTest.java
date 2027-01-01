@@ -56,6 +56,7 @@ class VehicleServiceImplTest {
     @Mock private CurrentUserService currentUserService;
     @Mock private LoadPlanRepository loadPlanRepository;
     @Mock private fu.se184491.loadmaster_be.service.vehicle.VehiclePresenceStore presenceStore;
+    @Mock private fu.se184491.loadmaster_be.service.optimization.SupersededLoadJobs supersededLoadJobs;
     @InjectMocks private VehicleServiceImpl service;
 
     private VehicleType box;
@@ -78,8 +79,9 @@ class VehicleServiceImplTest {
     void changingTheTypeMarksPlansOfUnstartedTripsStale() {
         VehicleType longer = VehicleType.builder().id(4L).company(vehicle.getCompany()).name("Thùng 8 m").build();
         when(vehicleTypeRepository.findByIdAndCompanyId(4L, 1L)).thenReturn(Optional.of(longer));
-        when(tripRepository.findByVehicleIdAndStatusIn(5L, PLANNING))
-                .thenReturn(List.of(Trip.builder().id(40L).build(), Trip.builder().id(41L).build()));
+        List<Trip> trips = List.of(Trip.builder().id(40L).build(), Trip.builder().id(41L).build());
+        when(tripRepository.findByVehicleIdForUpdate(1L, 5L, PLANNING)).thenReturn(trips);
+        when(tripRepository.findByVehicleIdAndStatusIn(5L, PLANNING)).thenReturn(trips);
 
         VehicleResponse response = service.updateVehicle(5L, new UpdateVehicleRequest(" Xe 01A ", "51c-123.45", 4L));
 

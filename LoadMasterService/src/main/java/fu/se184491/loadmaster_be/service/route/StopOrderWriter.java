@@ -64,7 +64,7 @@ public class StopOrderWriter {
             renumber(ordered);
         }
         if (endsRuns) {
-            supersededLoadJobs.end(trip);
+            supersededLoadJobs.end(trip, SupersededLoadJobs.STOP_ORDER_CHANGED);
         }
         return changed;
     }

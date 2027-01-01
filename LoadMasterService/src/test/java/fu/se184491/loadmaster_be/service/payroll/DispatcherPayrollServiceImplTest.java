@@ -59,7 +59,7 @@ import static org.mockito.Mockito.when;
 class DispatcherPayrollServiceImplTest {
     @Test
     void rejectsIndividualSalaryBelowFloorForEffectiveMonth() {
-        var effective = LocalDate.of(Math.max(2027, LocalDate.now().getYear()+1), 1, 1);
+        var effective = YearMonth.now(ZoneId.of("Asia/Ho_Chi_Minh")).plusMonths(1).atDay(1);
         dispatcher.setRegion(Region.I);
         when(userRepository.findById(31L)).thenReturn(Optional.of(dispatcher));
         var error = assertThrows(AppException.class, () -> service.setDispatcherBaseSalary(
@@ -181,7 +181,8 @@ class DispatcherPayrollServiceImplTest {
                 currentMonth, new BigDecimal("10000000"), new BigDecimal("50000"), new BigDecimal("2.00"), 4, BigDecimal.ZERO));
 
         assertNotNull(response);
-        assertEquals(new BigDecimal("50000"), response.overtimeVndPerHour());
+        // Từ kỳ 01/2027 tiền tăng ca giờ theo vùng làm việc, đơn giá công ty không nhận mức gửi lên nữa.
+        assertEquals(BigDecimal.ZERO, response.overtimeVndPerHour());
         assertEquals(new BigDecimal("2.00"), response.overtimeHoursPerDay());
         assertEquals(4, response.overtimeDaysPerMonth());
     }

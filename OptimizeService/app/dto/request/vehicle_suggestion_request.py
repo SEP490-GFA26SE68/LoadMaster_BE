@@ -12,3 +12,5 @@ class VehicleSuggestionRequest(BaseModel):
     vehicle_ids: List[int] = Field(min_length=1, max_length=200)
     # Vắng = settings.R3_SUGGEST_BUDGET_SEC.
     time_budget_sec: Optional[float] = Field(default=None, gt=0, le=60)
+    # Mã thuật toán của gói công ty, như job (EP_DBLF | EP_DBLF_GA | EP_DBLF_GA_AI). Vắng hoặc lạ = BASIC.
+    algorithm_name: Optional[str] = None

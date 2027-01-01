@@ -49,7 +49,7 @@ class RegionalFleetTest {
     private final CompanyWarehouseServiceImpl warehouseService =
             new CompanyWarehouseServiceImpl(warehouses, null, current, null);
     private final VehicleServiceImpl fleet = new VehicleServiceImpl(vehicles, store, null, types,
-            mock(TripRepository.class), current, null);
+            mock(TripRepository.class), current, null, null);
 
     private CompanyWarehouse warehouse(long id, Region region) {
         return CompanyWarehouse.builder().id(id).company(company).region(region).isActive(true)

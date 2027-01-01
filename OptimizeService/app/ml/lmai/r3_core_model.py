@@ -160,7 +160,7 @@ def encode(problem: Problem) -> Encoded:
     solid = np.array([(o.x, o.x + o.l, o.y, o.y + o.w, o.z, o.z + o.h) for o in v.obstacles], np.float64).reshape(-1, 6)
     ya = (float(v.inner_w) - float(v.door_w)) / 2.0
     sh = 0
-    while 2 * max(L * W, L * zt, W * zt) >> (2 * sh) >= 1 << 31:
+    while 6 * max(L * W, L * zt, W * zt) >> (2 * sh) >= 1 << 31:     # sáu: `sides` cộng mỗi mặt hông hai lần, mặt đầu một lần
         sh += 1
     fits = [dims[i, :nrot[i]] for i in range(n) if nrot[i]]
     dmin = np.concatenate(fits).min(0).astype(np.int32) if fits else np.ones(3, np.int32)
@@ -223,7 +223,7 @@ def new_search(P: K.Prob, seed: int, scale: int = GRIDS[0]) -> K.Search:
     ns = int(P.stop.max()) + 1 if n else 0
 
     def gene():
-        return K.Gene(order=base.copy(), rots=np.full(n, -1, i8), g=np.zeros(8, f8), buf=np.ones(1, i8))
+        return K.Gene(order=base.copy(), rots=np.full(n, -1, i8), g=np.zeros(K.KNOBS, f8), buf=np.ones(1, i8))
     val = np.zeros(8, f8)
     val[K.CUR_COST] = val[K.BEST_COST] = K.INF
     val[K.TALL_STEP] = 0.01 * scale                     # r3_plan làm tròn khối lượng × độ cao tới 0,01 kg·cm

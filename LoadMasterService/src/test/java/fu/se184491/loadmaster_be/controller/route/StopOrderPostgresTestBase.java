@@ -298,7 +298,17 @@ abstract class StopOrderPostgresTestBase {
 
     /** Một yêu cầu giao đang chờ có một kiện, đưa vào chuyến qua API: chuyến thêm một điểm giao và về Nháp. */
     void addRequirement(Fixture fixture) throws Exception {
-        Long requirement = inTransaction(() -> {
+        assignRequirement(fixture, pendingRequirement(fixture)).andExpect(status().is2xxSuccessful());
+    }
+
+    ResultActions assignRequirement(Fixture fixture, Long requirement) throws Exception {
+        return mockMvc.perform(post("/api/trips/{trip}/delivery-requirements/{requirement}", fixture.tripId(), requirement)
+                .with(as(fixture.dispatcher(), "DISPATCHER")));
+    }
+
+    /** Một yêu cầu giao đang chờ có một kiện 1 × 1 × 1 m; trả mã yêu cầu. */
+    Long pendingRequirement(Fixture fixture) {
+        return inTransaction(() -> {
             Company company = entityManager.find(Company.class, fixture.companyId());
             String code = "PKG-" + SEQUENCE.incrementAndGet();
             CargoPackage cargo = CargoPackage.builder().company(company).trackingBarcode(code)
@@ -315,8 +325,6 @@ abstract class StopOrderPostgresTestBase {
             entityManager.flush();
             return added.getId();
         });
-        mockMvc.perform(post("/api/trips/{trip}/delivery-requirements/{requirement}", fixture.tripId(), requirement)
-                .with(as(fixture.dispatcher(), "DISPATCHER"))).andExpect(status().is2xxSuccessful());
     }
 
     /** Ba đề xuất tuyến A · B · C của tối ưu tuyến; chưa đề xuất nào được duyệt. */
@@ -366,10 +374,15 @@ abstract class StopOrderPostgresTestBase {
     }
 
     void assertRunEnded(Fixture fixture, String run, Unfinished kind) throws Exception {
+        assertRunEnded(fixture, run, kind, "STOP_ORDER_CHANGED");
+    }
+
+    /** Lần chạy đã dừng với mã lý do {@code code} và credit của nó được hoàn đúng một lần. */
+    void assertRunEnded(Fixture fixture, String run, Unfinished kind, String code) throws Exception {
         mockMvc.perform(get("/api/trips/optimization-jobs/{run}", run).with(as(fixture.dispatcher(), "DISPATCHER")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("FAILED"))
-                .andExpect(jsonPath("$.data.failureCode").value("STOP_ORDER_CHANGED"))
+                .andExpect(jsonPath("$.data.failureCode").value(code))
                 .andExpect(jsonPath("$.data.creditStatus").value("REFUNDED"));
         assertThat(refundedUsages(run)).isEqualTo(1);
         // Giao thức 2: tăng số thế hệ để tiến trình đang chạy không còn là chủ của lần chạy.

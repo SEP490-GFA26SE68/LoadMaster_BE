@@ -24,6 +24,17 @@ class PackingProfileRulesTest {
         return CargoPackagePackingProfile.builder();
     }
 
+    /** Cùng các ca với profile_gives_rotations; hướng sai định dạng: bên đó từ chối cả lần chạy. */
+    @Test
+    void onlyAProfileWithReadableOrientationsGivesRotations() {
+        assertFalse(PackingProfileRules.givesRotations(null));
+        for (String none : new String[]{null, "", "  ", "XYZ", "9"}) {
+            assertFalse(PackingProfileRules.givesRotations(profile().orientation(none).build()), "\"" + none + "\"");
+        }
+        assertTrue(PackingProfileRules.givesRotations(profile().orientation("0").build()));
+        assertTrue(PackingProfileRules.givesRotations(profile().orientation("lwh, HWL").build()));
+    }
+
     @ParameterizedTest(name = "\"{0}\" upright={1} → {2}")
     @CsvSource(delimiter = '|', value = {
             "0,2|false|0;1",

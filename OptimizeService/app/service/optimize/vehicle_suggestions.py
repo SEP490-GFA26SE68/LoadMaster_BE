@@ -9,7 +9,11 @@ cho cùng kết quả) được xếp thử một lần, theo thể tích lòng 
   - lượt 1, mọi loại: "Basic-1" = một lượt EP-DBLF của bộ dựng lmai + bước 4.4 (dồn nén, xếp nốt — `r3_plan.improve_result`);
     phương án đủ kiện qua lại luật của service (`evaluate_fixed_layout`) mới tính là xếp đủ;
   - lượt 2, các loại chưa đủ, nhỏ trước, khi còn ngân sách: M9 — đúng thứ gói Basic trả ra (`lmai_builder.build_layouts`:
-    sáu lượt dựng, mỗi cách qua luật của service) + bước 4.4 (`review3_plans.improved_layouts`).
+    sáu lượt dựng, mỗi cách qua luật của service) + bước 4.4 (`review3_plans.improved_layouts`). Gói PRO / ULTIMATE
+    (`algorithm_name`, cùng mã với job), cờ `PACKING_LOI_MOI` bật và lõi xếp mới dùng được thì lượt 2 là lõi mới (`_core_laps`):
+    các loại nhỏ hơn xe nhỏ nhất đã đủ được tìm xoay vòng, mỗi vòng một lát giờ dài gấp đôi vòng trước, đi tiếp từ cách xếp
+    tốt nhất đang có; loại nào đủ kiện thì dừng, giờ dồn cho loại nhỏ hơn. Lần chạy thật của BASIC không có lõi mới nên gợi ý
+    cho BASIC (và khi vắng gói hoặc mã lạ) luôn là M9: không báo "xếp đủ" bằng thứ công ty đó không chạy được.
 
 Kết quả mỗi loại: FULL (xếp đủ) · SHORT (thiếu kiện sau các lượt đã chạy) · NOT_TRIED (hết ngân sách, hoặc chưa xác nhận
 được bằng luật của service) · CANNOT_FIT ("chắc chắn không vừa" theo `r3_plan.unfit_reasons`, như `review3_plans.unfit_of`).
@@ -18,7 +22,7 @@ from __future__ import annotations
 
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Optional, Sequence
 
 from app.config.settings import settings
@@ -27,7 +31,8 @@ from app.dto.optimization.engine.problem_request import ProblemRequest, VehicleD
 from app.exception.app_exception import AppException
 from app.exception.error_code import ErrorCode
 from app.ml.lmai import r3_plan
-from app.service.optimize import review3_plans
+from app.service.optimize import review3_core, review3_plans
+from app.service.optimize.algorithm_tier_service import AlgorithmTierService, SubscriptionTier
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +42,10 @@ NOT_TRIED = "NOT_TRIED"
 CANNOT_FIT = "CANNOT_FIT"
 BASIC1 = "BASIC1"
 M9 = "M9"
+CORE = "LOI_MOI"
+CORE_SLICE_SEC = 0.5      # lát đầu của lõi mới cho mỗi loại xe; đo 31/12/2026: lát này đã đoán đúng 180/200 đáp án 8 giây
+CORE_CHECK_SEC = 0.5      # giờ chừa cuối ngân sách để luật của service kiểm phương án đủ kiện
+CORE_SEED = 1
 
 
 @dataclass
@@ -48,6 +57,8 @@ class TypeTrial:
     placed: Optional[int] = None
     build: Optional[str] = None
     seconds: float = 0.0
+    lm: Any = field(default=None, repr=False)        # bài của lmai và cách xếp tốt nhất đang có, cho lượt của lõi mới
+    layout: Any = field(default=None, repr=False)
 
     @property
     def total(self) -> int:
@@ -62,11 +73,15 @@ def order_key(vehicle: VehicleData, tie: Any = None) -> tuple:
 
 def _confirmed_full(client, problem: ProblemRequest, res, end: float) -> Optional[bool]:
     """Phương án lmai đủ kiện có qua luật của service không. None: chưa kiểm xong (hết ngân sách)."""
-    from app.service.optimize.lmai_builder import _to_placements
-
     view = r3_plan.view_of_result(res)
     if view is None or not view.complete:
         return False
+    return _service_accepts(client, problem, res, end)
+
+
+def _service_accepts(client, problem: ProblemRequest, res, end: float) -> Optional[bool]:
+    from app.service.optimize.lmai_builder import _to_placements
+
     if time.monotonic() >= end:
         return None
     layout, reason = client.evaluate_fixed_layout(problem, _to_placements(res), PlanAlgorithm.EP_DBLF.value,
@@ -74,7 +89,7 @@ def _confirmed_full(client, problem: ProblemRequest, res, end: float) -> Optiona
     if layout is None:
         if reason and "TIME_LIMIT" in str(reason):
             return None
-        logger.warning("Gợi ý xe: luật của service từ chối phương án Basic-1 đủ kiện (%s)", reason)
+        logger.warning("Gợi ý xe: luật của service từ chối phương án đủ kiện (%s)", reason)
         return False
     return len(layout.placements) == len(problem.packages)
 
@@ -106,6 +121,7 @@ def _basic1(trial: TypeTrial, client, end: float) -> None:
     except BudgetExpired:     # bước 4.4 dừng giữa chừng: giữ bản dựng, nhưng lượt Basic-1 chưa trọn
         cut = True
     confirmed = _confirmed_full(client, trial.problem, res, end)
+    trial.lm, trial.layout = lm, list(res.placements)
     trial.seconds += time.monotonic() - t0
     trial.build = BASIC1
     if confirmed:
@@ -142,15 +158,66 @@ def _m9(trial: TypeTrial, client, end: float) -> None:
         trial.placed = max(best, trial.placed if trial.placed is not None and trial.placed < trial.total else 0)
 
 
-def try_vehicle_types(trials: Sequence[TypeTrial], client, end: float) -> list[TypeTrial]:
-    """Xếp thử các loại xe theo thứ tự đã cho (nhỏ trước), tới `end` (time.monotonic). Sửa và trả lại chính `trials`."""
+def _core_slice(trial: TypeTrial, client, slice_end: float, end: float, seed: int) -> bool:
+    """Một lát của lõi mới cho một loại xe. Trả False khi lõi không chạy được (lượt 2 quay về M9)."""
+    t0 = time.monotonic()
+    ran, best = review3_core.probe(trial.lm, trial.layout, slice_end, seed)
+    if ran and best is not None:
+        trial.build, trial.layout = CORE, list(best.data.placements)
+        accepted = _service_accepts(client, trial.problem, best.data, end) if best.complete else False
+        if accepted:
+            trial.result, trial.placed = FULL, trial.total
+        elif best.complete:      # lmai nói đủ mà luật của service chưa nhận: không khẳng định gì (G5)
+            trial.placed = None
+        else:
+            trial.placed = max(len(trial.layout), trial.placed or 0)
+    trial.seconds += time.monotonic() - t0
+    return ran
+
+
+def _core_laps(trials: Sequence[TypeTrial], client, end: float) -> bool:
+    """Lượt 2 bằng lõi mới: xoay vòng các loại còn thiếu, nhỏ trước, mỗi vòng một lát dài gấp đôi. Loại lớn hơn xe nhỏ nhất đã đủ
+    chỉ được tìm khi không còn loại nào nhỏ hơn cần tìm. Trả False khi lõi không chạy được ngay từ lát đầu."""
+    slice_sec, seed, ran = CORE_SLICE_SEC, CORE_SEED, False
+    dropped: set[int] = set()
+    while True:
+        full = next((i for i, t in enumerate(trials) if t.result == FULL), len(trials))
+        missing = [i for i, t in enumerate(trials) if t.result == SHORT and i not in dropped]
+        todo = [i for i in missing if i < full] or missing
+        if not todo:
+            return True
+        for i in todo:
+            now = time.monotonic()
+            if now + CORE_SLICE_SEC + CORE_CHECK_SEC > end:
+                return True
+            if not _core_slice(trials[i], client, min(now + slice_sec, end - CORE_CHECK_SEC), end, seed):
+                if not ran:
+                    return False
+                dropped.add(i)
+                continue
+            ran = True
+            if trials[i].result == SHORT and trials[i].placed is None:
+                dropped.add(i)
+        slice_sec, seed = 2 * slice_sec, seed + 1
+
+
+def _core_allowed(algorithm_name: Optional[str]) -> bool:
+    """Lần chạy thật của gói này có lõi mới không: chỉ chuỗi tìm kiếm của PRO / ULTIMATE gọi lõi (`review3_plans.run_chain`)."""
+    return bool(settings.PACKING_LOI_MOI) and AlgorithmTierService.family_of(algorithm_name) != SubscriptionTier.BASIC.value
+
+
+def try_vehicle_types(trials: Sequence[TypeTrial], client, end: float,
+                      algorithm_name: Optional[str] = None) -> list[TypeTrial]:
+    """Xếp thử các loại xe theo thứ tự đã cho (nhỏ trước), tới `end` (time.monotonic). Sửa và trả lại chính `trials`.
+    `algorithm_name`: mã thuật toán của gói công ty, như của job; vắng hoặc lạ là BASIC."""
     trials = list(trials)
     for trial in trials:                         # lượt 1: Basic-1 cho mọi loại
         if time.monotonic() >= end:
             break
         _basic1(trial, client, end)
+    core = _core_allowed(algorithm_name) and _core_laps(trials, client, end)
     for trial in trials:                         # lượt 2: M9 cho các loại còn thiếu, nhỏ trước
-        if trial.result != SHORT:
+        if core or trial.result != SHORT:
             continue
         if time.monotonic() >= end:
             break
@@ -183,9 +250,11 @@ def _vehicles(db, company_id: int, vehicle_ids: Sequence[int]):
 
 
 def suggest(db, runner, client, company_id: int, vehicle_ids: Sequence[int], trip_id: Optional[int] = None,
-            requirement_ids: Optional[Sequence[int]] = None, time_budget_sec: Optional[float] = None) -> dict:
+            requirement_ids: Optional[Sequence[int]] = None, time_budget_sec: Optional[float] = None,
+            algorithm_name: Optional[str] = None) -> dict:
     """Lớp 2 cho một lời gọi của Java (mục 3.1). Bài dựng như job: `trip_id` → `runner.trip_cargo`, `requirement_ids` →
-    `runner.requirement_cargo` (như khi các yêu cầu được đưa lần lượt vào một chuyến)."""
+    `runner.requirement_cargo` (như khi các yêu cầu được đưa lần lượt vào một chuyến). `algorithm_name`: xem
+    `try_vehicle_types`."""
     from app.entity.trip_model import Trip
 
     start = time.monotonic()
@@ -211,7 +280,7 @@ def suggest(db, runner, client, company_id: int, vehicle_ids: Sequence[int], tri
     db.close()
     trials = sorted(by_type.values(), key=lambda t: order_key(t.problem.vehicle, t.key))
     end = start + max(0.0, budget)
-    try_vehicle_types(trials, client, end)
+    try_vehicle_types(trials, client, end, algorithm_name)
     results = []
     for vehicle in vehicles:
         t = by_type[vehicle.vehicle_type.id]
@@ -219,6 +288,7 @@ def suggest(db, runner, client, company_id: int, vehicle_ids: Sequence[int], tri
                         "build": t.build if t.result in (FULL, SHORT) else None,
                         "seconds": round(t.seconds, 3)})
     elapsed_ms = int((time.monotonic() - start) * 1000)
-    logger.info("Gợi ý xe: %d xe, %d loại, %d kiện, %d ms: %s", len(vehicles), len(trials), len(packages), elapsed_ms,
+    logger.info("Gợi ý xe (%s): %d xe, %d loại, %d kiện, %d ms: %s", AlgorithmTierService.family_of(algorithm_name),
+                len(vehicles), len(trials), len(packages), elapsed_ms,
                 [(t.key, t.result, t.placed, t.build, round(t.seconds, 2)) for t in trials])
     return {"packing_checked": True, "elapsed_ms": elapsed_ms, "results": results}

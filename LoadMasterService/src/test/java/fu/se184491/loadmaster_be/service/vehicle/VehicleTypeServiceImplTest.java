@@ -50,6 +50,7 @@ class VehicleTypeServiceImplTest {
     @Mock private VehicleRepository vehicleRepository;
     @Mock private TripRepository tripRepository;
     @Mock private LoadPlanRepository loadPlanRepository;
+    @Mock private fu.se184491.loadmaster_be.service.optimization.SupersededLoadJobs supersededLoadJobs;
     @InjectMocks private VehicleTypeServiceImpl service;
 
     private VehicleType type;
@@ -62,8 +63,10 @@ class VehicleTypeServiceImplTest {
         when(currentUserService.getCurrentCompanyId()).thenReturn(1L);
         when(vehicleTypeRepository.findByIdAndCompanyId(3L, 1L)).thenReturn(Optional.of(type));
         when(vehicleTypeRepository.save(any(VehicleType.class))).thenAnswer(call -> call.getArgument(0));
-        when(tripRepository.findByVehicle_VehicleType_IdAndStatusIn(3L, List.of(TripStatus.DRAFT, TripStatus.PLANNED)))
-                .thenReturn(List.of(Trip.builder().id(40L).build()));
+        List<Trip> trips = List.of(Trip.builder().id(40L).build());
+        List<TripStatus> planning = List.of(TripStatus.DRAFT, TripStatus.PLANNED);
+        when(tripRepository.findByVehicleTypeIdForUpdate(1L, 3L, planning)).thenReturn(trips);
+        when(tripRepository.findByVehicle_VehicleType_IdAndStatusIn(3L, planning)).thenReturn(trips);
     }
 
     private static CreateVehicleTypeRequest request(String name, int length, String payload) {

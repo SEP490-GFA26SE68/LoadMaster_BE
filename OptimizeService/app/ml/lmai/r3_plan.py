@@ -37,7 +37,7 @@ TOL_KGCM = 0.01        # lưới của Σ khối lượng × độ cao (kg·cm)
 TOL_RATIO = 1e-6       # lưới của tỉ lệ đỡ đáy
 
 GON_NHAT = "GON_NHAT"              # Gọn nhất (mặc định): tốt nhất theo khoá so sánh
-GOM_DIEM_GIAO = "GOM_DIEM_GIAO"    # Gom theo điểm giao: tổng chồng lấn đoạn thùng của hai điểm giao kề nhau nhỏ nhất
+GOM_DIEM_GIAO = "GOM_DIEM_GIAO"    # Gom theo điểm giao: tổng chồng lấn đoạn thùng của mọi cặp điểm giao nhỏ nhất
 VUNG_NHAT = "VUNG_NHAT"            # Vững nhất: Σ khối lượng × độ cao ĐÁY kiện nhỏ nhất, rồi tỉ lệ đỡ đáy thấp nhất lớn nhất
 PLAN_NAMES = (GON_NHAT, GOM_DIEM_GIAO, VUNG_NHAT)
 
@@ -225,11 +225,10 @@ def pool_add_result(pool: Optional["PlanPool"], res) -> None:
 
 # ------------------------------------------------------------------------------------------------ ba tiêu chí
 def stop_overlap(plan: PlanView) -> float:
-    """Gom theo điểm giao: Σ độ dài phần chồng nhau giữa đoạn thùng của hai điểm giao KỀ nhau theo thứ tự giao (chỉ các
-    điểm có kiện trên xe)."""
-    seg = stop_segments(plan.boxes)
-    stops = sorted(seg)
-    return sum(max(0.0, min(seg[a][1], seg[b][1]) - max(seg[a][0], seg[b][0])) for a, b in zip(stops, stops[1:]))
+    """Gom theo điểm giao: Σ độ dài phần chồng nhau giữa đoạn thùng của hai điểm giao, trên MỌI cặp điểm có kiện trên xe. Chỉ
+    cộng hai điểm giao liền nhau thì hàng điểm 1 đặt trên hàng điểm 3 vẫn ra 0."""
+    segs = list(stop_segments(plan.boxes).values())
+    return sum(max(0.0, min(a[1], b[1]) - max(a[0], b[0])) for i, a in enumerate(segs) for b in segs[i + 1:])
 
 
 def weight_height(plan: PlanView) -> float:
@@ -326,7 +325,8 @@ class PlanPool:
 
     RANKS = {GON_NHAT: 1, GOM_DIEM_GIAO: 3, VUNG_NHAT: 3}
 
-    def __init__(self):
+    def __init__(self, wanted: int = len(PLAN_NAMES)):
+        self.wanted = wanted    # số phương án nơi gọi cần; lõi lấn giờ để tìm cho đủ (r3_core). Xếp thử một xe chỉ cần một
         # tiêu chí → các hạng: (khoá, thứ tự thêm, chữ ký, phương án)
         self._rank: Dict[str, List[Tuple[tuple, int, tuple, PlanView]]] = {name: [] for name in PLAN_NAMES}
         self._any: Optional[Tuple[int, tuple, PlanView]] = None

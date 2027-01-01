@@ -1,7 +1,8 @@
 """Review 3 giai đoạn 5 — gợi ý xe (E:/SEP490/_fix/r3/gd5/thiet-ke.md mục 6).
 
 Lớp 2 (`POST /api/v2/optimization/vehicle-suggestions`, `vehicle_suggestions`): xếp hạng loại xe trên bài dựng tay có đáp
-án biết trước (điểm 1), "chắc chắn không vừa" khác "chưa tìm ra" (điểm 4). Lớp 3 (`smaller_vehicle`): một bài mà xe nhỏ
+án biết trước (điểm 1), "chắc chắn không vừa" khác "chưa tìm ra" (điểm 4), lượt 2 theo gói của công ty (Basic: M9; Pro,
+Ultimate: lõi mới). Lớp 3 (`smaller_vehicle`): một bài mà xe nhỏ
 hơn chỉ xếp đủ khi có tìm kiếm, tất định theo số lượt (`max_evals`, điểm 5); kết quả chính của job Ultimate không đổi khi có
 `smaller_vehicle_id` (điểm 6, V1 và V2). Mọi hạt giống ở đây nhỏ (≤ 206), không thuộc dải của bộ kiểm cuối.
 """
@@ -131,6 +132,114 @@ def test_vehicle_type_without_door_is_not_tried(review3):
     assert (trials[0].result, trials[0].placed) == ("NOT_TRIED", None)
 
 
+# ------------------------------------------------------------------------------------------ lượt 2 bằng lõi xếp mới
+class _Clock:
+    """Đồng hồ giả: chỉ trôi khi lõi giả chạy."""
+
+    def __init__(self):
+        self.now = 1000.0
+
+    def monotonic(self):
+        return self.now
+
+
+@pytest.fixture
+def core(review3, monkeypatch):
+    """Lõi giả: `full_after[xe]` là tổng số giây tìm để xe đó đủ kiện. Ghi (xe, số giây) của từng lát vào `calls`."""
+    clock, calls, spent, full_after = _Clock(), [], {}, {}
+    monkeypatch.setattr(settings, "PACKING_LOI_MOI", True)
+    monkeypatch.setattr(vehicle_suggestions, "time", clock)
+
+    def basic1(trial, client, end):
+        trial.lm, trial.layout = trial.key, []
+        trial.result, trial.placed, trial.build = ("FULL", 6, "BASIC1") if trial.key == "D" else ("SHORT", 3, "BASIC1")
+
+    def probe(lm, layout, end, seed):
+        took = end - clock.now
+        clock.now = end
+        calls.append((lm, round(took, 3)))
+        spent[lm] = spent.get(lm, 0.0) + took
+        full = spent[lm] >= full_after.get(lm, 1e9)
+        return True, Mock(complete=full, data=Mock(placements=[0] * (6 if full else 5)))
+
+    monkeypatch.setattr(vehicle_suggestions, "_basic1", basic1)
+    monkeypatch.setattr(vehicle_suggestions, "_service_accepts", lambda *a: True)
+    monkeypatch.setattr(vehicle_suggestions, "_m9", Mock(side_effect=AssertionError("không được chạy M9")))
+    monkeypatch.setattr(vehicle_suggestions.review3_core, "probe", probe)
+    return Mock(clock=clock, calls=calls, full_after=full_after, probe=probe)
+
+
+def _run(core, types=("B", "C", "D"), seconds=15.0, algorithm="EP_DBLF_GA"):
+    trials = vehicle_suggestions.try_vehicle_types(_trials({k: TYPES[k] for k in types}), Mock(), core.clock.now + seconds,
+                                                   algorithm)
+    return {t.key: (t.result, t.placed, t.build) for t in trials}
+
+
+def test_core_lap_takes_turns_and_drops_what_is_already_full(core):
+    core.full_after["C"] = 1.0
+    got = _run(core)
+
+    assert got == {"B": ("SHORT", 5, "LOI_MOI"), "C": ("FULL", 6, "LOI_MOI"), "D": ("FULL", 6, "BASIC1")}
+    assert core.calls[:4] == [("B", 0.5), ("C", 0.5), ("B", 1.0), ("C", 1.0)]
+    assert {k for k, _ in core.calls[4:]} == {"B"}                  # C đủ rồi: giờ còn lại dồn cho xe nhỏ hơn
+    assert sum(s for _, s in core.calls) <= 15.0 - vehicle_suggestions.CORE_CHECK_SEC
+
+
+def test_core_lap_leaves_types_above_the_smallest_full_one_for_last(core):
+    core.full_after["B"] = 0.5
+    got = _run(core)
+
+    assert core.calls[0] == ("B", 0.5) and got["B"][0] == "FULL"
+    assert core.calls[1][0] == "C"                                  # chỉ tìm cho C khi không còn xe nhỏ hơn nào cần tìm
+
+
+def test_core_lap_never_claims_a_plan_the_service_did_not_accept(core, monkeypatch):
+    core.full_after["B"] = 0.5
+    monkeypatch.setattr(vehicle_suggestions, "_service_accepts", lambda *a: None)
+
+    assert _run(core, ("B", "D"))["B"][:2] == ("NOT_TRIED", None)
+    assert core.calls == [("B", 0.5)]
+
+
+@pytest.mark.parametrize("flag", [True, False])
+def test_m9_lap_when_the_core_is_off_or_cannot_run(core, monkeypatch, flag):
+    ran = []
+    monkeypatch.setattr(settings, "PACKING_LOI_MOI", flag)
+    monkeypatch.setattr(vehicle_suggestions.review3_core, "probe", lambda *a: (False, None))
+    monkeypatch.setattr(vehicle_suggestions, "_m9", lambda trial, client, end: ran.append(trial.key))
+    _run(core)
+
+    assert ran == ["B", "C"]
+
+
+@pytest.mark.parametrize("algorithm, uses_core", [
+    ("EP_DBLF", False), (None, False), ("", False), ("GOI_LA", False), ("EP_DBLF_GA", True), ("EP_DBLF_GA_AI", True)])
+def test_only_pro_and_ultimate_search_with_the_core(core, monkeypatch, algorithm, uses_core):
+    # Lần chạy thật của Basic không có lõi mới; không gửi gói hoặc gói lạ = Basic.
+    ran = []
+    monkeypatch.setattr(vehicle_suggestions, "_m9", lambda trial, client, end: ran.append(trial.key))
+    _run(core, algorithm=algorithm)
+
+    assert (bool(core.calls), ran) == ((True, []) if uses_core else (False, ["B", "C"]))
+
+
+@pytest.mark.parametrize("algorithm, expected", [
+    ("EP_DBLF", ("SHORT", 13, "M9")), (None, ("SHORT", 13, "M9")), ("GOI_LA", ("SHORT", 13, "M9")),
+    ("EP_DBLF_GA", ("FULL", 14, "LOI_MOI")), ("EP_DBLF_GA_AI", ("FULL", 14, "LOI_MOI"))])
+def test_smaller_vehicle_basic_misses_is_full_only_for_pro_and_ultimate(review3, monkeypatch, algorithm, expected):
+    # Bài lớp 3 bên dưới (14 kiện): xe dài 139 cm, M9 (+ bước 4.4) chỉ xếp 13/14, lõi mới xếp đủ.
+    pytest.importorskip("numba")
+    monkeypatch.setattr(settings, "PACKING_LOI_MOI", True)
+    assert vehicle_suggestions.review3_core.wait_ready(600)
+    small = _l3_problem().model_copy(update={"vehicle": _l3_smaller().vehicle})
+    client = _client()
+    trial, = vehicle_suggestions.try_vehicle_types([vehicle_suggestions.TypeTrial("S", small)], client,
+                                                   time.monotonic() + 60, algorithm)
+
+    assert trial.total == L3_N == 14
+    assert (trial.result, trial.placed, trial.build) == expected
+
+
 # ----------------------------------------------------------------------------------------- dựng bài từ DB và endpoint
 @pytest.fixture
 def db():
@@ -224,6 +333,18 @@ def test_endpoint_from_requirements_builds_the_same_problem(api, review3):
 
     assert response.status_code == 200, response.text
     assert [(r["result"], r["placed"]) for r in response.json()["data"]["results"]] == [("FULL", 6), ("SHORT", 4)]
+
+
+@pytest.mark.parametrize("source", [{"trip_id": 101}, {"requirement_ids": [1]}])
+@pytest.mark.parametrize("sent, used", [({"algorithm_name": "EP_DBLF_GA_AI"}, "EP_DBLF_GA_AI"), ({}, None)])
+def test_endpoint_passes_the_company_package_on(api, review3, monkeypatch, source, sent, used):
+    seen = []
+    monkeypatch.setattr(vehicle_suggestions, "try_vehicle_types",
+                        lambda trials, client, end, algorithm_name=None: seen.append(algorithm_name) or trials)
+    response = api({"company_id": 1, "vehicle_ids": [11], **source, **sent})
+
+    assert response.status_code == 200, response.text
+    assert seen == [used]
 
 
 @pytest.mark.parametrize("body, status, code", [

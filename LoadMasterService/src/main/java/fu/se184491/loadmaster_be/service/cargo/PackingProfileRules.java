@@ -51,6 +51,15 @@ public final class PackingProfileRules {
     }
 
     /**
+     * Hồ sơ tự cho hướng đặt không: kiện không loại kiện mà có thì vẫn xoay được, không có thì bộ giải khoá ở hướng
+     * gốc và báo {@code PACKAGE_TYPE_MISSING}. Cùng điều kiện với {@code profile_gives_rotations} của OptimizeService.
+     * Hướng đặt sai định dạng tính là không cho hướng nào (bên đó từ chối cả lần chạy).
+     */
+    public static boolean givesRotations(CargoPackagePackingProfile profile) {
+        return profile != null && PackageOrientation.solverCodes(profile.getOrientation()) != null;
+    }
+
+    /**
      * Hàng dễ vỡ là có / không: loại kiện khai dễ vỡ, hoặc hồ sơ mức từ {@value #FRAGILE_FROM_LEVEL}
      * trở lên (form mới gửi 3 / 0; dữ liệu cũ thang 0–5 đọc cùng luật).
      */

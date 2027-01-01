@@ -49,7 +49,8 @@ X1, X2, Y1, Y2, Z1, Z2, NC, ZB = range(8)      # hàng của bảng hộp; NC = 
 # đếm: hộp, ô điểm đã dùng, điểm còn sống, ô trống, cặp đỡ, kiện, mút x, điểm giao sớm nhất, số dòng sổ sinh điểm, sổ đã đầy
 NB, NP, NO, NF, NS, NPK, MAXX, LOW, NL, FULL = range(10)
 KG, VOL, FX, FZ = range(4)                     # tổng khối lượng, tổng thể tích, hệ số x và z của điểm số một điểm đặt
-W_XEND, W_Z, W_ZTOP, W_TOUCH, W_VOL, W_X, W_QUEUE, W_ROT = range(8)   # tám trọng số của một lượt dựng
+W_XEND, W_Z, W_ZTOP, W_TOUCH, W_VOL, W_X, W_QUEUE, W_ROT, W_FLUSH = range(9)
+KNOBS = 9   # chín trọng số của một lượt dựng
 
 I0 = np.int32(0)
 I1 = np.int32(1)
@@ -124,6 +125,7 @@ def support(B, m, xa, xb, ya, yb, zlo, zhi, sh):
 def sides(B, m, xa, xb, ya, yb, za, zb, near, tz, sh):
     """Diện tích áp sát bốn mặt bên (để chấm điểm) và cờ "nóc kiện mới chạm đáy một kiện đã đặt"."""
     s = I0
+    even = I0
     bad = False
     for i in range(m):
         ox = np.int32(min(B[1, i], xb) - max(B[0, i], xa))
@@ -137,8 +139,10 @@ def sides(B, m, xa, xb, ya, yb, za, zb, near, tz, sh):
         a = np.int32(np.int32(oy >> sh) * np.int32(oz >> sh)) if (py & pz & tx) else I0
         b = np.int32(np.int32(ox >> sh) * np.int32(oz >> sh)) if (px & pz & ty) else I0
         s = np.int32(s + a + b)
+        even = np.int32(even + (np.int32(a + b) if np.int32(abs(np.int32(B[5, i] - zb))) <= tz else I0))
+        even = np.int32(even + (b if np.int32(abs(np.int32(B[1, i] - xb))) <= tz else I0))
         bad |= px & py & (np.int32(abs(np.int32(B[7, i] - zb))) <= tz)
-    return s, bad
+    return s, even, bad
 
 
 # ------------------------------------------------------------------ luật cần tính chính xác (hiếm khi gọi)
@@ -569,7 +573,7 @@ def update_points(P, S, xa, xb, ya, yb, za, zb):
 # ------------------------------------------------------------------ trạng thái
 @_jit
 def reset(P, S, g):
-    """Thùng rỗng: chỉ còn vật cản và hai góc sát vách trước. `g` là tám trọng số, quyết định thứ tự xét điểm đặt."""
+    """Thùng rỗng: chỉ còn vật cản và hai góc sát vách trước. `g` là chín trọng số, quyết định thứ tự xét điểm đặt."""
     B = S.B
     used = min((S.cnt[NB] + PAD - 1) & ~(PAD - 1), B.shape[1])
     for r in range(8):
@@ -681,7 +685,7 @@ def spot_ok(P, S, pk, r, x, y, z):
             return 5
         if P.weight[pk] > 0 and not push_load(S, k, tot, P.weight[pk], False):
             return 6
-    _, under = sides(B, m, xa, xb, ya, yb, za, zb, np.int32(P.near), np.int32(P.tz), np.int32(P.sh))
+    _, _, under = sides(B, m, xa, xb, ya, yb, za, zb, np.int32(P.near), np.int32(P.tz), np.int32(P.sh))
     if under:
         return 7
     if P.stop[pk] > S.cnt[LOW]:
@@ -697,10 +701,10 @@ def spot_ok(P, S, pk, r, x, y, z):
 
 
 @_jit
-def best_spot(P, S, pk, r, pre, touch, since, lim, found):
+def best_spot(P, S, pk, r, pre, g, since, lim, found):
     """Chỗ đặt điểm thấp nhất của kiện `pk` theo hướng `r`, trong các điểm ghi vào sổ từ dòng `since` (âm: mọi điểm).
 
-    `pre`: phần điểm không phụ thuộc chỗ đặt; `touch`: trọng số áp sát; `lim`: điểm phải vượt qua; `found`: kiện này đã có
+    `pre`: phần điểm không phụ thuộc chỗ đặt; `g`: các trọng số; `lim`: điểm phải vượt qua; `found`: kiện này đã có
     chỗ hợp lệ hay chưa (chưa có thì vẫn tìm cho ra một chỗ dù điểm kém, để biết kiện còn vào được).
     Trả (điểm, x, y, z, đã có chỗ). Điểm đặt xếp tăng dần theo điểm số nên gặp điểm quá kém là dừng.
     """
@@ -720,7 +724,9 @@ def best_spot(P, S, pk, r, pre, touch, since, lim, found):
     front = float(w) * float(h)
     flank = float(l) * float(h)
     # Kéo thẳng được thì mặt sau không áp vào đâu: phần áp sát cao nhất là mọi mặt trừ mặt sau và mặt trên.
-    gain = touch * (base_area + front + 2.0 * flank) * inv
+    touch = g[W_TOUCH]
+    flush = g[W_FLUSH]
+    gain = (touch * (base_area + front + 2.0 * flank) + flush * (front + 4.0 * flank)) * inv
     bx = by = bz = -1
     ymax = P.dy1 - w
     whole = since < 0 or S.cnt[FULL] or S.cnt[NL] - since > S.cnt[NO]      # xét mọi điểm, hay chỉ phần mới trong sổ
@@ -771,7 +777,7 @@ def best_spot(P, S, pk, r, pre, touch, since, lim, found):
                 area = union_area(S, c, x, x + l, y, y + w) if nobs > 1 else tot
             if area < need:
                 continue
-        side, under = sides(B, m, xa, xb, ya, yb, za, zb, near, tz, sh)
+        side, even, under = sides(B, m, xa, xb, ya, yb, za, zb, near, tz, sh)
         if under:
             continue
         snug = float(side) * unit + area
@@ -781,7 +787,7 @@ def best_spot(P, S, pk, r, pre, touch, since, lim, found):
             snug += flank
         if y + w == P.W:
             snug += flank
-        sc = base - touch * snug * inv
+        sc = base - (touch * snug + flush * float(even) * unit) * inv
         if found and sc >= lim:
             continue
         if z > 0 and P.weight[pk] > 0:
@@ -828,7 +834,7 @@ def fill_group(P, S, g, rots, buf, nq):
                 pre = (g[W_XEND] * P.dims[pk, r, 0] / P.L + g[W_ZTOP] * P.dims[pk, r, 2] / zt
                        - g[W_VOL] * P.vol[pk] + g[W_QUEUE] * k * 0.02
                        + (g[W_ROT] if want >= 0 and want != r else 0.0))
-                sc, x, y, z, found = best_spot(P, S, pk, r, pre, g[W_TOUCH], stuck[k], best, found)
+                sc, x, y, z, found = best_spot(P, S, pk, r, pre, g, stuck[k], best, found)
                 if x >= 0:
                     best = sc
                     bk = k
@@ -882,8 +888,13 @@ def decode(P, S, order, rots, g, buf, limit):
 
 @_jit
 def cost(P, S):
-    """Điều phải giảm: thể tích hàng bị bỏ lại trước, rồi số kiện bị bỏ lại, rồi chiều dài thùng đã dùng."""
-    return ((P.vol_all - S.tot[VOL]) * 10.0 / P.vol_all + (P.n - S.cnt[NPK]) * 0.15 + 0.3 * S.cnt[MAXX] / P.L)
+    """Điều phải giảm: thể tích hàng bị bỏ lại trước, rồi số kiện bị bỏ lại, rồi chiều dài thùng đã dùng.
+
+    Còn kiện bị bỏ lại thì cộng thêm 0,3, bằng mức cao nhất của phần chiều dài: cách đủ kiện luôn hơn cách thiếu kiện, dù kiện
+    thiếu nhỏ tới đâu."""
+    left = P.n - S.cnt[NPK]
+    return ((P.vol_all - S.tot[VOL]) * 10.0 / P.vol_all + left * 0.15 + (0.3 if left > 0 else 0.0)
+            + 0.3 * S.cnt[MAXX] / P.L)
 
 
 # ------------------------------------------------------------------ số ngẫu nhiên: xorshift64*, trạng thái nằm trong mảng một ô
@@ -927,7 +938,7 @@ EVALS, SINCE, WIDE, ROUNDS = range(4)
 CUR_COST, BEST_COST, TALL_STEP = range(3)      # H.val: hai chi phí; bước làm tròn của khối lượng × độ cao (theo lưới)
 FAR_OUT = 1 << 30
 
-# Một cách dựng: thứ tự kiện (điểm giao sau trước), hướng ưa thích của từng kiện (-1: tuỳ), tám trọng số, số kiện nhìn trước.
+# Một cách dựng: thứ tự kiện (điểm giao sau trước), hướng ưa thích của từng kiện (-1: tuỳ), chín trọng số, số kiện nhìn trước.
 Gene = namedtuple("Gene", "order rots g buf")
 
 Search = namedtuple("Search", (
@@ -975,8 +986,9 @@ def fresh(P, H, G, kind):
     g[W_X] = 0.0
     g[W_QUEUE] = 0.5
     g[W_ROT] = 0.5
+    g[W_FLUSH] = 1.0
     if kind > 1:
-        for j in range(8):
+        for j in range(KNOBS):
             g[j] *= math.exp(0.3 * gauss(H.rng))
         g[W_ZTOP] = 0.3 * gauss(H.rng)
     G.buf[0] = 6 if kind % 4 == 3 else (3 if kind % 4 == 2 else 1)
@@ -987,7 +999,7 @@ def copy_gene(P, src, dst):
     for i in range(P.n):
         dst.order[i] = src.order[i]
         dst.rots[i] = src.rots[i]
-    for j in range(8):
+    for j in range(KNOBS):
         dst.g[j] = src.g[j]
     dst.buf[0] = src.buf[0]
 
@@ -1115,16 +1127,15 @@ def note(P, S, H):
     now[1] = -S.cnt[NPK]
     now[2] = S.cnt[MAXX]
     j = 3
-    cross = 0
-    last = -1
+    cross = 0                                      # mọi cặp điểm giao, như `r3_plan.stop_overlap`
     for s in range(ns):
         if far[s] < 0:
             continue
         now[j] = -near[s]
         j += 1
-        if last >= 0:
-            cross += max(0, min(far[last], far[s]) - max(near[last], near[s]))
-        last = s
+        for t in range(s):
+            if far[t] >= 0:
+                cross += max(0, min(far[t], far[s]) - max(near[t], near[s]))
     while j < now.shape[0]:                        # ít điểm giao hơn: phần thiếu xếp trước mọi số, như so tuple ngắn dài
         now[j] = -INF
         j += 1
@@ -1242,7 +1253,7 @@ def tops(P, S, H, M, G, most, buf):
                 fits = False
                 for r in range(P.nrot[pk]):
                     pre = g[W_XEND] * P.dims[pk, r, 0] / P.L + g[W_ZTOP] * P.dims[pk, r, 2] / zt - g[W_VOL] * P.vol[pk]
-                    sc, x, y, z, _ = best_spot(P, S, pk, r, pre, g[W_TOUCH], -1, INF, False)
+                    sc, x, y, z, _ = best_spot(P, S, pk, r, pre, g, -1, INF, False)
                     if x < 0:
                         continue
                     fits = True
@@ -1293,11 +1304,19 @@ def keep_kid(M, kids, width, value, parent, q):
 
 
 @_jit
-def sweep(P, S, H, M, G, width, stop_at):
-    """Một vòng beam từ thùng rỗng: mỗi trạng thái đi thử `width` nước tốt nhất, mỗi nước dựng tới hết để biết giá, giữ lại
-    `width` con rẻ nhất rồi đi tiếp. Mọi cách xếp dựng ra đều qua `finish` nên không mất cách nào đáng giữ."""
+def full(P, H):
+    """Cách tốt nhất đang có đã xếp đủ mọi kiện chưa."""
+    return H.count[BEST] == P.n
+
+
+@_jit
+def sweep(P, S, H, M, G, width, stop_at, cut, goal):
+    """Một vòng beam từ thùng rỗng, hay từ `cut` kiện đầu của cách tốt nhất đang có: mỗi trạng thái đi thử
+    `width` nước tốt nhất, mỗi nước dựng tới hết để biết giá, giữ lại `width` con rẻ nhất rồi đi tiếp. Mọi cách xếp dựng ra đều
+    qua `finish` nên không mất cách nào đáng giữ. `goal`: dừng ngay khi có cách đủ kiện."""
     half = M.kept.cnt.shape[0] // 2
     reset(P, S, G.g)
+    replay(P, S, H, BEST, cut)
     clone(P, M.here, 0, M.kept, 0)
     now = 0
     alive = 1
@@ -1314,8 +1333,8 @@ def sweep(P, S, H, M, G, width, stop_at):
                 if place(P, S, M.top[q, 0], M.top[q, 1], M.top[q, 2], M.top[q, 3], M.top[q, 4]) != 0:
                     continue                       # hết chỗ ghi: nước đi này không dùng được
                 value = finish(P, S, H, G, M.value[kids - 1] if kids == width else INF)
-                if S.halt[0] != 0:
-                    return                         # lượt dựng bị cắt giữa chừng, giá của nó không so được
+                if S.halt[0] != 0 or (goal and full(P, H)):
+                    return                         # xong, hoặc lượt dựng bị cắt giữa chừng, giá của nó không so được
                 if value < INF:
                     kids = keep_kid(M, kids, width, value, now + b, q)
         then = half - now
@@ -1329,38 +1348,42 @@ def sweep(P, S, H, M, G, width, stop_at):
 
 
 @_jit
-def beam(P, S, H, M, stop_at):
-    """Beam search tới khi đủ `stop_at` lượt dựng, có cờ dừng, hoặc không còn nước đi nào.
+def beam(P, S, H, M, stop_at, goal):
+    """Beam search tới khi đủ `stop_at` lượt dựng, có cờ dừng, không còn nước đi nào, hoặc (`goal`) có cách đủ kiện.
 
-    Bề rộng bắt đầu ở 2, sau mỗi hai vòng nhân 1,42, và không bao giờ quá số ngăn đã cấp. Vòng chẵn theo trọng số của cách
-    dựng tốt nhất (có nhiễu từ vòng thứ ba), vòng lẻ theo một cách dựng mới.
+    Bề rộng bắt đầu ở 3, sau mỗi bốn vòng nhân 1,6, và không bao giờ quá số ngăn đã cấp. Cứ bốn vòng: hai vòng giữ lại một
+    phần đầu (chọn ngẫu nhiên, tới 70 %) của cách tốt nhất và chỉ dựng lại phần sau, rẻ hơn nên đi được nhiều vòng hơn; một
+    vòng theo cách dựng mới; một vòng theo cách tốt nhất (có nhiễu) từ thùng rỗng.
     """
     most = min(M.kept.cnt.shape[0] // 2, M.score.shape[0], M.top.shape[0], M.kid.shape[0], M.value.shape[0])
     G = H.new
-    wide = 2.0
+    wide = 3.0
     turn = 0
-    while most > 0 and S.halt[0] == 0 and H.num[EVALS] < stop_at:
-        if turn % 2 == 1:
+    while most > 0 and S.halt[0] == 0 and H.num[EVALS] < stop_at and not (goal and full(P, H)):
+        cut = 0
+        if turn % 4 == 1:
             fresh(P, H, G, 3 + below(H.rng, 6))
         else:
             copy_gene(P, H.best, G)
             if turn > 0:
-                for i in range(8):
+                for i in range(KNOBS):
                     if i != W_ZTOP:
                         G.g[i] *= math.exp(0.25 * gauss(H.rng))
             for q in range(P.n):
                 G.rots[q] = -1
+            if turn > 2 and turn % 2 == 0:
+                cut = int(H.count[BEST] * 0.7 * rnd(H.rng))
         G.buf[0] = 1
         width = min(int(wide), most)
         H.num[WIDE] = max(H.num[WIDE], width)
         before = H.num[EVALS]
-        sweep(P, S, H, M, G, width, stop_at)
+        sweep(P, S, H, M, G, width, stop_at, cut, goal)
         H.num[ROUNDS] += 1
-        if H.num[EVALS] == before:                 # không kiện nào đặt được: quay thêm vòng cũng vậy
-            return
+        if H.num[EVALS] == before and cut == 0:    # không kiện nào đặt được: quay thêm vòng cũng vậy
+            break
         turn += 1
-        if turn % 2 == 0 and wide < most:
-            wide *= 1.42
+        if turn % 4 == 0 and wide < most:
+            wide *= 1.6
 
 
 # ------------------------------------------------------------------ SA: đổi dần cách dựng, giữ phần đầu của cách xếp
@@ -1389,6 +1412,46 @@ def replay(P, S, H, slot, cut):
     while m < cut and place(P, S, H.rows[slot, m, 0], H.rows[slot, m, 1], H.rows[slot, m, 2], H.rows[slot, m, 3], H.rows[slot, m, 4]) == 0:
         m += 1
     return m
+
+
+@_jit
+def reopen(P, S, H, G):
+    """Mở một hành lang thông ra cửa quanh một kiện chọn ngẫu nhiên của chỗ SA đang đứng: đặt lại mọi kiện nằm ngoài hành lang mà
+    vẫn đúng luật (`spot_ok`), các kiện tháo ra để `decode` xếp lại cùng kiện còn thiếu. Kiện giao sớm hơn kiện được chọn cũng
+    tháo hết, vì kiện giao sau không được vào sau chúng. `replay` chỉ bỏ được phần đuôi; hàm này bỏ được một góc."""
+    rng = H.rng
+    rows = H.rows
+    m = H.count[CUR]
+    c = below(rng, m)
+    pk = rows[CUR, c, 0]
+    r = rows[CUR, c, 1]
+    stop = P.stop[pk]
+    x0 = np.int64(rows[CUR, c, 2])
+    y0 = np.int64(rows[CUR, c, 3])
+    y1 = np.int64(y0 + P.dims[pk, r, 1])
+    z0 = np.int64(0)
+    u = rnd(rng)
+    if u >= 0.35:                                  # chỉ tháo từ độ cao của kiện đó trở lên
+        z0 = np.int64(rows[CUR, c, 4])
+    if 0.35 <= u < 0.7:
+        y0 = np.int64(0)
+        y1 = np.int64(P.W)
+    else:
+        y0 = np.int64(y0 - int(rnd(rng) * 0.5 * P.W))
+        y1 = np.int64(y1 + int(rnd(rng) * 0.5 * P.W))
+    for i in range(m):
+        q = rows[CUR, i, 0]
+        t = rows[CUR, i, 1]
+        x = rows[CUR, i, 2]
+        y = rows[CUR, i, 3]
+        z = rows[CUR, i, 4]
+        if P.stop[q] < stop:
+            break
+        if (P.stop[q] == stop and x + P.dims[q, t, 0] > x0 and y < y1 and y + P.dims[q, t, 1] > y0
+                and z + P.dims[q, t, 2] > z0):
+            continue
+        if spot_ok(P, S, q, t, x, y, z) == 0:
+            place(P, S, q, t, x, y, z)
 
 
 @_jit
@@ -1438,7 +1501,7 @@ def mutate(P, H, G):
         G.buf[0] = (1, 1, 2, 3, 5, 8)[below(rng, 6)]
         return
     elif u >= 0.55:
-        i = below(rng, 8)
+        i = below(rng, KNOBS)
         if i == W_ZTOP:
             G.g[i] = min(max(G.g[i] + 0.2 * gauss(rng), -HEAVIEST), HEAVIEST)
         else:
@@ -1456,8 +1519,9 @@ def mutate(P, H, G):
 
 
 @_jit
-def anneal(P, S, H, base, slope, stop_at):
-    """SA từ chỗ đang đứng (lần đầu: từ cách tốt nhất) tới khi đủ `stop_at` lượt dựng hoặc có cờ dừng.
+def anneal(P, S, H, base, slope, stop_at, goal):
+    """SA từ chỗ đang đứng (lần đầu: từ cách tốt nhất) tới khi đủ `stop_at` lượt dựng, có cờ dừng, hoặc
+    (`goal`) có cách đủ kiện.
 
     Phần ngân sách đã tiêu là `base + slope × số lượt dựng`; nhiệt độ giảm theo nó từ HOT xuống COLD. Ở đây không đọc giờ, nên chạy
     liền một mạch hay chia nhiều lần gọi với cùng `base`, `slope` ra đúng một kết quả.
@@ -1468,7 +1532,7 @@ def anneal(P, S, H, base, slope, stop_at):
         return
     if H.val[CUR_COST] >= INF:
         back_to_best(P, H)
-    while S.halt[0] == 0 and H.num[EVALS] < stop_at:
+    while S.halt[0] == 0 and H.num[EVALS] < stop_at and not (goal and full(P, H)):
         heat = HOT * (COLD / HOT) ** min(base + slope * H.num[EVALS], 1.0)
         copy_gene(P, H.cur, G)
         mutate(P, H, G)
@@ -1479,6 +1543,8 @@ def anneal(P, S, H, base, slope, stop_at):
         reset(P, S, G.g)
         m = H.count[CUR]
         if m > 4 and rnd(rng) < 0.6:
+            reopen(P, S, H, G)
+        elif m > 4 and rnd(rng) < 0.6:
             replay(P, S, H, CUR, int(m * rnd(rng) * 0.95))
         limit = H.val[CUR_COST] - heat * math.log(1.0 - rnd(rng))
         record = H.val[BEST_COST]

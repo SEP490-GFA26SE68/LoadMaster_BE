@@ -24,8 +24,8 @@ class ConfirmStopOrderPlanMatchPostgresTest extends StopOrderPostgresTestBase {
     @Test
     void aPlanFinishedWithoutTheAddedCargoIsStaleAndRefused() throws Exception {
         Fixture fixture = tripWithCargo(TripStatus.PLANNED);
-        String run = unfinishedRun(fixture, Unfinished.OLD_RUNNING);
         addRequirement(fixture);
+        String run = unfinishedRunOfDraft(fixture, Unfinished.OLD_RUNNING);
         Long plan = finishWithPlan(fixture, run, Unfinished.OLD_RUNNING);
         assertThat(loadPlanStale(plan)).isFalse();
 
@@ -42,8 +42,8 @@ class ConfirmStopOrderPlanMatchPostgresTest extends StopOrderPostgresTestBase {
     @EnumSource(Unfinished.class)
     void confirmingADraftEndsTheUnfinishedRunEvenWhenTheOrderStays(Unfinished kind) throws Exception {
         Fixture fixture = tripWithCargo(TripStatus.PLANNED);
-        String run = unfinishedRun(fixture, kind);
         addRequirement(fixture);
+        String run = unfinishedRunOfDraft(fixture, kind);
 
         confirm(fixture, savedOrder(fixture)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.orderChanged").value(false));
@@ -55,8 +55,8 @@ class ConfirmStopOrderPlanMatchPostgresTest extends StopOrderPostgresTestBase {
     @Test
     void approvingARouteOfADraftEndsTheUnfinishedRunEvenWhenTheOrderStays() throws Exception {
         Fixture fixture = tripWithCargo(TripStatus.PLANNED);
-        String run = unfinishedRun(fixture, Unfinished.V2_RUNNING);
         addRequirement(fixture);
+        String run = unfinishedRunOfDraft(fixture, Unfinished.V2_RUNNING);
         Long route = optimizeRoute(fixture).getPlans().getFirst().getId();
         keepSavedOrder(fixture, route);
 
@@ -176,6 +176,17 @@ class ConfirmStopOrderPlanMatchPostgresTest extends StopOrderPostgresTestBase {
     }
 
     // ---------- dựng dữ liệu ----------
+
+    /**
+     * Lần chạy còn dở của chuyến đã về Nháp. Đổi hàng nay tự kết thúc lần chạy, nên trường hợp này chỉ còn ở dữ liệu có từ trước:
+     * dựng bằng cách đưa chuyến về Đã lập kế hoạch đúng lúc nhận việc.
+     */
+    private String unfinishedRunOfDraft(Fixture fixture, Unfinished kind) throws Exception {
+        jdbc.update("update trips set status = 'PLANNED' where id = ?", fixture.tripId());
+        String run = unfinishedRun(fixture, kind);
+        jdbc.update("update trips set status = 'DRAFT' where id = ?", fixture.tripId());
+        return run;
+    }
 
     private void assertMarkedStale(Fixture fixture, Long plan) throws Exception {
         confirm(fixture, fixture.order(1, 2, 3)).andExpect(status().isOk())

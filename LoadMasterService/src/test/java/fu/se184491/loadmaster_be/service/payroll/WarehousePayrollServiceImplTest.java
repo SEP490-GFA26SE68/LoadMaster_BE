@@ -73,7 +73,7 @@ import static org.mockito.Mockito.when;
 class WarehousePayrollServiceImplTest {
     @Test
     void rejectsIndividualSalaryBelowFloorForEffectiveMonth() {
-        var effective = LocalDate.of(Math.max(2027, LocalDate.now().getYear()+1), 1, 1);
+        var effective = YearMonth.now(VN).plusMonths(1).atDay(1);
         workerA.setRegion(Region.I);
         when(userRepository.findById(31L)).thenReturn(Optional.of(workerA));
         var error = assertThrows(AppException.class, () -> service.setWorkerBaseSalary(
