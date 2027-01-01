@@ -96,6 +96,11 @@ class Settings(BaseSettings):
     # LoadMasterService gửi là 90 giây, nên bộ dựng + 30 giây + lớp 3 (R3_ULTIMATE_SMALLER_SEC) vẫn nằm trong hạn.
     R3_PRO_SEARCH_SEC: float = 8.0
     R3_ULTIMATE_SEARCH_SEC: float = 30.0
+    # Trần của cùng phần tìm đó khi vẫn CÒN KIỆN CHƯA XẾP sau phần giờ ở trên (chỉ lõi xếp mới, review3_core.search): tìm tiếp
+    # tới khi đủ kiện hoặc tới trần, tính từ lúc bắt đầu tìm. Đã đủ kiện thì không dùng tới. Vẫn nằm trong hạn của job
+    # (lmai_target: 67,5 giây khi hạn là 90), nên bước thử xe nhỏ hơn và lưu kết quả không bị lấn. Đặt bằng hai mốc trên để tắt.
+    R3_PRO_PATIENCE_SEC: float = 25.0
+    R3_ULTIMATE_PATIENCE_SEC: float = 55.0
     # Lõi xếp mới (KE-HOACH-NANG-CAP-XEP-DAY mục 2.3): bật thì gói PRO / ULTIMATE gọi app/ml/lmai/r3_core.py thay chuỗi SA /
     # Lumo Ultimate, cùng hai ngân sách ở trên (app/service/optimize/review3_core.py). Lượt 2 của gợi ý xe cũng
     # dùng lõi mới cho hai gói đó (vehicle_suggestions.py). BASIC (cả lần chạy lẫn gợi ý xe), kiện ghim và phần thử xe nhỏ hơn

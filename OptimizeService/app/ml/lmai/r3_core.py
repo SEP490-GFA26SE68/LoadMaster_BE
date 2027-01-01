@@ -32,7 +32,7 @@ from .validate import Verdict, final_checks, input_violations, placement_violati
 ALGORITHM = "LOI-MOI"
 STARTS = 12               # số cách dựng khởi đầu (`r3_core_kernel.fresh` có 12 kiểu)
 START_SHARE = 0.30        # phần ngân sách tối đa cho các cách dựng khởi đầu
-BEAM_SHARE = 0.50         # beam search chạy tới mốc này của ngân sách
+BEAM_SHARE = 0.75         # beam search chạy tới mốc này của ngân sách
 SWAP_AT = (0.5, 0.6, 0.7, 0.8, 0.9)     # SA theo giờ: các mốc của ngân sách mà lượt chạy trao đổi qua `Board`
 CHUNK_SEC = 0.02          # SA theo giờ: mỗi chặng dài khoảng chừng này tới ba lần chừng này
 M9_SHARE = 0.25           # EP-DBLF luôn chạy; năm bản dựng M9 kia và bước 4.4 của chúng phải xong trước mốc này
@@ -41,6 +41,8 @@ CHECK_SEC = 5e-6          # giây trọng tài kiểm một cách xếp n kiện
 CHECKS_LEFT = 4.0         # cuối giờ chừa đủ cho bốn lần trọng tài kiểm
 LATE_SEC = 0.25           # lần kiểm cuối được lấn quá hạn chừng này; chưa xong thì bỏ, không trả cách xếp chưa kiểm
 LAST_SEC = 1.0            # nhiều lời gọi cùng lúc: bản tốt nhất của mỗi lời gọi được lấn thêm, mỗi lời gọi kia LATE_SEC, tối đa chừng này
+PLANS_SEC = 1.0           # hết giờ mà chưa đủ ba phương án đủ kiện: được lấn thêm chừng này để kiểm nốt, rồi tìm nốt
+PLANS_SHARE = 0.25        # nhưng không quá chừng này của ngân sách
 
 _REFEREE = threading.Lock()     # trọng tài là Python thuần: nhiều lời gọi cùng kiểm chỉ giành GIL, nên kiểm lần lượt
 _COUNT = threading.Lock()
@@ -54,8 +56,9 @@ class CoreResult:
     kiện. `evals`: số lần dựng trọn một cách xếp. `wall_s` / `cpu_s`: giờ đồng hồ và giờ CPU của lời gọi, không gồm thời gian
     biên dịch.
 
-    `stats`: `source` (bản dựng nào thắng), `stop` (vì sao dừng: "evals" đủ số lượt, "time" hết giờ, "done" không còn gì để
-    tìm, "input" bài nhập sai nên không xếp), `input` (mã lỗi dữ liệu nhập của trọng tài, có mã thì `valid` luôn False),
+    `stats`: `source` (bản dựng nào thắng), `stop` (vì sao dừng: "evals" đủ số lượt, "time" hết giờ, "full" đủ kiện khi gọi với
+    `until_full`, "done" không còn gì để tìm, "input" bài nhập sai nên không xếp), `input` (mã lỗi dữ liệu nhập của
+    trọng tài, có mã thì `valid` luôn False),
     `rejected` (số cách xếp của hạt nhân bị trọng tài bác, phải là 0), `seconds` và `evals` (giờ và số lượt dựng của từng phần),
     `skipped` (số cách xếp hạt nhân giữ mà không kịp hỏi trọng tài), `lost` (có khi cách tốt nhất của hạt nhân nằm trong số đó),
     `beam_width`, `beam_rounds` (bề rộng lớn nhất và số vòng của beam search), `basic` (bao nhiêu trong sáu bản dựng của gói
@@ -181,10 +184,10 @@ def _sound(problem: Problem, res: PlanResult) -> bool:
 # ------------------------------------------------------------------------------------------------ một lời gọi
 class _Job:
     def __init__(self, problem: Problem, enc: M.Encoded, limit: float, seed: int, max_evals: Optional[int],
-                 pool: Optional[R.PlanPool], begin: float, board: Optional[Board] = None):
+                 pool: Optional[R.PlanPool], begin: float, board: Optional[Board] = None, until_full: bool = False):
         self.problem, self.enc, self.P = problem, enc, enc.P
         self.begin, self.limit, self.deadline = begin, limit, begin + limit
-        self.max_evals, self.pool, self.board = max_evals, pool, board
+        self.max_evals, self.pool, self.board, self.until_full = max_evals, pool, board, until_full
         self.S = M.new_state(enc.P)
         self.H = M.new_search(enc.P, seed, enc.scale)
         M.require_room(enc.P, self.S)
@@ -213,6 +216,10 @@ class _Job:
             return self.evals >= max(1, int(share * self.max_evals))
         return time.monotonic() >= self.begin + share * self.limit
 
+    def found_all(self) -> bool:
+        """Lời gọi chỉ tìm cách xếp đủ kiện (`until_full`) và đã có."""
+        return self.until_full and bool(K.full(self.P, self.H))
+
     # -------------------------------------------------------------- các phần của một lời gọi
     def run(self) -> None:
         self.timed("starts", self.starts)
@@ -223,9 +230,10 @@ class _Job:
             self.timed("beam", self.beam)
             self.timed("anneal", self.anneal)
             enough = self.max_evals is not None and self.evals >= self.max_evals
-            self.stats["stop"] = "evals" if enough else "time"
+            self.stats["stop"] = "full" if self.found_all() else "evals" if enough else "time"
         self.timed("check", lambda: self.harvest((K.SHORT, K.GROUPED, K.LOWEST)))
         self.timed("check", self.next_best)
+        self.timed("more", self.more_plans)
 
     def timed(self, name: str, part) -> None:
         t0, first = time.perf_counter(), self.evals
@@ -250,7 +258,7 @@ class _Job:
             return
         until = 1 << 62 if self.max_evals is None else max(1, int(BEAM_SHARE * self.max_evals))
         with _Alarm(self.S.halt, min(self.stop(), self.begin + BEAM_SHARE * self.limit)):
-            K.beam(self.P, self.S, self.H, M.new_beam(self.P, self.S), until)
+            K.beam(self.P, self.S, self.H, M.new_beam(self.P, self.S), until, self.until_full)
         self.stats["beam_width"], self.stats["beam_rounds"] = int(self.H.num[K.WIDE]), int(self.H.num[K.ROUNDS])
 
     def anneal(self) -> None:
@@ -261,16 +269,16 @@ class _Job:
             return
         with _Alarm(self.S.halt, self.stop()):
             if self.max_evals is not None:
-                K.anneal(self.P, self.S, self.H, 0.0, 1.0 / self.max_evals, self.max_evals)
+                K.anneal(self.P, self.S, self.H, 0.0, 1.0 / self.max_evals, self.max_evals, self.until_full)
                 return
             step, marks = 1, list(SWAP_AT) if self.board is not None else []
-            while not self.over(1.0):
+            while not self.over(1.0) and not self.found_all():
                 now = (time.monotonic() - self.begin) / self.limit
                 if marks and now >= marks[0]:
                     del marks[0]
                     self.board.swap(self.P, self.H)
                 t0 = time.perf_counter()
-                K.anneal(self.P, self.S, self.H, now, 0.0, self.evals + step)
+                K.anneal(self.P, self.S, self.H, now, 0.0, self.evals + step, self.until_full)
                 spent = time.perf_counter() - t0
                 if spent < CHUNK_SEC:
                     step *= 2
@@ -373,7 +381,8 @@ class _Job:
 
     def harvest(self, slots: Sequence[int]) -> None:
         """Đưa các cách xếp hạt nhân đang giữ qua trọng tài. Sắp hết giờ mà đã có cái để trả thì bỏ phần còn lại; riêng cách
-        tốt nhất được lấn thêm khi phải chờ các lời gọi khác kiểm xong, vì bỏ nó là mất cả lần tìm."""
+        tốt nhất được lấn thêm khi phải chờ các lời gọi khác kiểm xong, vì bỏ nó là mất cả lần tìm, và cách xếp đủ kiện được lấn
+        thêm `grace` khi chưa đủ ba phương án."""
         for slot in slots:
             rows = self.H.rows[slot, :self.H.count[slot]]
             mark = rows.tobytes()
@@ -381,6 +390,8 @@ class _Job:
                 continue
             top = slot in (K.SHORT, K.BEST)
             extra = min(LATE_SEC * max(_running - 1, 0), LAST_SEC) if top else 0.0
+            if len(rows) == self.n:
+                extra = max(extra, self.grace())
             late = self.results and time.monotonic() + self.check_sec > self.deadline + extra
             answer = None if late else self.judged(ALGORITHM, M.placements_of(self.problem, self.enc, rows), extra)
             if answer is None:
@@ -403,15 +414,49 @@ class _Job:
     def next_best(self) -> None:
         """Hai tiêu chí chọn trùng một cách xếp thì đưa thêm hạng nhì, hạng ba của tiêu chí bị trùng qua trọng tài. Vẫn chưa đủ
         ba phương án thì tới các cách hoà khoá ở ngăn dự phòng."""
-        if self.pool is None or self.pool.complete_added == 0:
+        if self.pool is None:
             return
         first = {R.GOM_DIEM_GIAO: K.GROUPED, R.VUNG_NHAT: K.LOWEST}
         for rank in range(1, K.RANKS):
             own = {c.name for c in self.pool.select() if not c.alternative}
             self.harvest([slot + rank for name, slot in first.items() if name not in own])
         for slot in range(K.SPARE, K.SLOTS):
-            if len(self.pool.select()) < len(R.PLAN_NAMES):
+            if self.lacking():
                 self.harvest((slot,))
+
+    def lacking(self) -> bool:
+        """Bộ giữ của nơi gọi (`pool`) chưa đủ số phương án nơi gọi cần."""
+        return self.pool is not None and len(self.pool.select()) < self.pool.wanted
+
+    def grace(self) -> float:
+        """Số giây được lấn quá hạn để có đủ ba phương án; đủ rồi thì 0."""
+        return min(PLANS_SEC, PLANS_SHARE * self.limit) if self.lacking() else 0.0
+
+    def more_plans(self) -> None:
+        """Hết giờ mà hạt nhân cũng chưa gặp đủ ba cách xếp đủ kiện khác nhau thì tìm nốt quanh cách tốt nhất, từng lượt một, tới
+        khi đủ hoặc hết `grace`. Cách tốt nhất chưa đủ kiện thì thôi; theo số lượt thì không tìm thêm, để số lượt là trần thật.
+        Lượt dừng trước hạn (`until_full`, bài một kiện) thì `grace` tính từ lúc dừng: hạn có khi còn cả phút."""
+        if self.max_evals is not None or self.H.count[K.BEST] < self.n:
+            return
+        slots = [s for s in range(K.SLOTS) if s not in (K.CUR, K.BEST, K.SHORT)]
+        begin = min(self.deadline, time.monotonic())
+        while self.lacking():
+            end = begin + self.grace() - self.check_sec        # chừa giờ kiểm cách xếp vừa gặp
+            if time.monotonic() >= end:
+                return
+            with _Alarm(self.S.halt, end):
+                self.nearby()
+            self.harvest(slots)
+
+    def nearby(self) -> None:
+        """Một lượt dựng lại phần cuối của cách tốt nhất theo một cách dựng mới. Số kiện dựng lại theo thang luỹ thừa từ một tới
+        cả bài: dựng lại ít thì nhanh và dễ đủ kiện, dựng lại nhiều thì dễ ra cách khác hẳn. SA mất gấp nhiều lần thời gian này,
+        vì nó dựng lại nửa thùng mỗi lượt."""
+        P, S, H = self.P, self.S, self.H
+        K.fresh(P, H, H.new, 1 + K.below(H.rng, 1 << 20))
+        K.reset(P, S, H.new.g)
+        K.replay(P, S, H, K.BEST, self.n - int(self.n ** K.rnd(H.rng)))
+        K.finish(P, S, H, H.new, K.INF)
 
     def missing(self, placements: Sequence[Placement]) -> List[str]:
         placed = {p.package_id for p in placements}
@@ -461,6 +506,17 @@ def warm_up() -> float:
 
 
 # ------------------------------------------------------------------------------------------------ lối vào
+def may_hold_all(problem: Problem) -> bool:
+    """False khi chắc chắn không cách nào xếp đủ kiện: tổng thể tích hay khối lượng quá sức xe, hoặc có kiện không hướng nào
+    vào được thùng. Còn lại là True, chưa chắc đã có lời giải."""
+    v, packages = problem.vehicle, problem.packages
+    if (sum(p.l * p.w * p.h for p in packages) > v.inner_l * v.inner_w * v.inner_h + EPS
+            or sum(p.weight for p in packages) > v.max_payload_kg + EPS):
+        return False
+    enc = M.encode(problem)
+    return not enc.dead and bool((enc.P.nrot > 0).all())
+
+
 def _old_branch(problem: Problem, limit: float, seed: int, max_evals: Optional[int], pool: Optional[R.PlanPool],
                 begin: float, cpu: float) -> CoreResult:
     """Bài có kiện ghim: lõi mới không nhận, chạy chuỗi Ultimate của nhánh cũ."""
@@ -479,7 +535,7 @@ def _old_branch(problem: Problem, limit: float, seed: int, max_evals: Optional[i
 
 def solve_core(problem: Problem, time_limit_s: float, seed: int = 0, max_evals: Optional[int] = None,
                pool: Optional[R.PlanPool] = None, built: Optional[Sequence[Any]] = None,
-               board: Optional[Board] = None) -> CoreResult:
+               board: Optional[Board] = None, until_full: bool = False) -> CoreResult:
     """Xếp `problem` (phải bật `review3`) trong `time_limit_s` giây.
 
     `max_evals`: dừng sau chừng ấy lượt dựng; khi đó cùng bài, cùng `seed`, cùng `max_evals` cho kết quả giống hệt, miễn là
@@ -492,6 +548,8 @@ def solve_core(problem: Problem, time_limit_s: float, seed: int = 0, max_evals: 
 
     `board`: các lượt chạy cùng lúc trên cùng bài (cùng một đối tượng `problem`) dùng chung một `Board` thì trao nhau cách dựng
     tốt nhất ở nửa sau. Chỉ có tác dụng khi dừng theo giờ; có `max_evals` thì bỏ qua, để kết quả vẫn tất định.
+
+    `until_full`: dừng ngay khi có cách xếp đủ mọi kiện (`stats["stop"]` là "full"), không dùng giờ còn lại để làm đẹp.
 
     Bài nhập sai (`_wrong_input`: xe, cửa, kiện, tải đè, vật cản, điểm giao không phải số, âm, chưa khai) thì trả `valid=False`,
     không xếp kiện nào và nói mã ở `stats["input"]`, như backend trả 0 chỗ đặt. Bài hạt nhân không nhận được (quá nhiều hộp,
@@ -520,7 +578,7 @@ def solve_core(problem: Problem, time_limit_s: float, seed: int = 0, max_evals: 
     with _COUNT:
         _running += 1
     try:
-        job = _Job(problem, enc, limit, seed, max_evals, pool, begin, board)
+        job = _Job(problem, enc, limit, seed, max_evals, pool, begin, board, until_full)
         if built:
             job.timed("built", lambda: job.given(built))
         if not enc.dead and int(enc.P.nrot.max()) > 0:

@@ -120,7 +120,7 @@ class R3PlanMetricsData(BaseModel):
     weight_fill: Optional[float] = None  # khối lượng / tải trọng (0–1); trống khi xe không khai tải trọng
     packed_count: int
     total_count: int
-    stop_overlap_cm: float               # Gom theo điểm giao: tổng chồng đoạn thùng của hai điểm giao kề nhau
+    stop_overlap_cm: float               # Gom theo điểm giao: tổng chồng đoạn thùng của mọi cặp điểm giao
     weight_height_kgcm: float            # Vững nhất: Σ khối lượng × độ cao đáy
     min_support_ratio: float
     stops: List[R3StopMetricsData] = Field(default_factory=list)
