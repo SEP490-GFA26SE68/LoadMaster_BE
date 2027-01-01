@@ -1,6 +1,6 @@
 """
 Nối lõi xếp mới (`app/ml/lmai/r3_core.py`, Python + Numba) vào chuỗi tìm kiếm của gói PRO và ULTIMATE, sau cờ
-`PACKING_LOI_MOI` (mặc định tắt).
+`PACKING_LOI_MOI` (mặc định bật).
 
 `review3_plans.run_chain` gọi `search` ở đúng chỗ của chuỗi SA (PRO) / Lumo Ultimate (ULTIMATE): cùng phần giờ, cùng bộ
 giữ phương án, cùng hạt giống. Lõi nhận sẵn các bản dựng M9 của job, kiểm từng bản bằng trọng tài của lmai rồi tìm

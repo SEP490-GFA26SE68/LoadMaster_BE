@@ -1,8 +1,8 @@
 """Nối lõi xếp mới (`app/ml/lmai/r3_core.py`) vào gói PRO và ULTIMATE, cờ PACKING_LOI_MOI (KE-HOACH-NANG-CAP-XEP-DAY mục
 2.3).
 
-  - Cờ tắt (mặc định): không đụng tới lõi, không nạp numba.
-  - Cờ bật: lõi thay chuỗi SA / Lumo Ultimate, cùng ngân sách 8 / 30 giây, nhận sẵn các bản dựng M9; mọi phương án của
+  - Cờ tắt: không đụng tới lõi, không nạp numba.
+  - Cờ bật (mặc định): lõi thay chuỗi SA / Lumo Ultimate, cùng ngân sách 8 / 30 giây, nhận sẵn các bản dựng M9; mọi phương án của
     lõi qua luật của service, bản bị từ chối thì bỏ và ghi log.
   - Lõi hỏng, thiếu numba, chưa biên dịch xong hay không nhận dữ liệu của bài: job chạy đúng chuỗi cũ, có cảnh báo.
   - Kiện ghim, gói BASIC và phần thử xe nhỏ hơn không đi qua lõi mới.
@@ -141,8 +141,8 @@ def ban_m9_dai(monkeypatch):
 
 
 # ---------------------------------------------------------------------------------------------------------- cờ
-def test_co_mac_dinh_tat():
-    assert Settings.model_fields["PACKING_LOI_MOI"].default is False
+def test_co_mac_dinh_bat():
+    assert Settings.model_fields["PACKING_LOI_MOI"].default is True
 
 
 @HAI_GOI
