@@ -5,6 +5,9 @@
   - Cờ bật (mặc định): lõi thay chuỗi SA / Lumo Ultimate, cùng ngân sách 8 / 30 giây, nhận sẵn các bản dựng M9; mọi phương án của
     lõi qua luật của service, bản bị từ chối thì bỏ và ghi log.
   - Lõi hỏng, thiếu numba, chưa biên dịch xong hay không nhận dữ liệu của bài: job chạy đúng chuỗi cũ, có cảnh báo.
+  - Hết phần giờ đó mà còn kiện chưa xếp thì lõi chạy tiếp tới trần riêng của gói (25 / 55 giây) và dừng ngay khi đã đủ; đủ
+    sẵn rồi, hay chắc chắn không đủ được, thì không chạy lâu hơn.
+  - ULTIMATE làm đúng các lượt của PRO trước rồi mới tìm tiếp, nên không kém PRO.
   - Kiện ghim, gói BASIC và phần thử xe nhỏ hơn không đi qua lõi mới.
 """
 from __future__ import annotations
@@ -55,9 +58,11 @@ def tien_trinh_moi(monkeypatch):
 class LoiGia:
     """Lõi giả: ghi lại lời gọi, đưa vào bộ giữ phương án mà test chọn (`tim`: bài → PlanResult)."""
 
-    def __init__(self, tim=None, loi: Exception | None = None, du_lieu_sai=(), cham: float = 0.0, tu_choi=(0, 0)):
+    def __init__(self, tim=None, loi: Exception | None = None, du_lieu_sai=(), cham: float = 0.0, tu_choi=(0, 0),
+                 du_suc: bool = True):
         self.tim, self.loi, self.du_lieu_sai, self.cham = tim, loi, list(du_lieu_sai), cham
         self.tu_choi = tu_choi      # số cách xếp của lõi, số bản dựng M9 mà trọng tài từ chối
+        self.du_suc = du_suc        # lõi trả lời gì khi được hỏi xe có thể chứa hết kiện không
         self.goi: list[SimpleNamespace] = []
         self.bien_dich = 0
 
@@ -67,8 +72,12 @@ class LoiGia:
     class Board:
         """Bảng chung giả: chỉ cần phân biệt được bảng nào với bảng nào."""
 
-    def solve_core(self, problem, time_limit_s, seed=0, max_evals=None, pool=None, built=None, board=None):
+    def may_hold_all(self, problem):
+        return self.du_suc
+
+    def solve_core(self, problem, time_limit_s, seed=0, max_evals=None, pool=None, built=None, board=None, until_full=False):
         self.goi.append(SimpleNamespace(bai=problem, gio=time_limit_s, seed=seed, luot=max_evals, built=built, bang=board,
+                                        toi_khi_du=until_full,
                                         trong_bo_giu=len(pool.kept())))
         time.sleep(self.cham)
         if self.loi is not None:
@@ -188,7 +197,7 @@ def test_pro_mot_luot_tron_phan_gio(monkeypatch):
     _khong_chay_chuoi_cu(monkeypatch)
     _job(monkeypatch, PRO, luot=None)
     assert len(loi.goi) == 1 and loi.goi[0].luot is None
-    assert 7.0 < loi.goi[0].gio <= 8.0
+    assert 7.0 < loi.goi[0].gio <= 8.0 and not loi.goi[0].toi_khi_du
 
 
 def test_ultimate_chay_dung_luot_cua_pro_roi_moi_tim_tiep(monkeypatch, ban_m9_dai):
@@ -204,7 +213,7 @@ def test_ultimate_chay_dung_luot_cua_pro_roi_moi_tim_tiep(monkeypatch, ban_m9_da
     (dau, sau), kq = lan[ULTIMATE[0]]
     assert dau.seed == pro.seed and len(dau.built) == len(pro.built) == 6
     assert 7.0 < pro.gio <= 8.0 and abs(dau.gio - pro.gio) < 0.1
-    assert sau.seed == chain_seed(sau.bai.seed, 1) != dau.seed
+    assert sau.seed == chain_seed(sau.bai.seed, 5) != dau.seed
     assert 21.0 < sau.gio <= 30.0
     assert len(sau.built) == 1 and len(sau.built[0].placements) == len(kq.placements) == len(kq_pro.placements)
     assert len(kq.placements) == len(bai(ca[1], **ca[2]).packages)
@@ -228,13 +237,91 @@ def test_ultimate_loi_khong_hon_ban_dung_san_thi_chuoi_cu_dung_phan_gio_con_lai(
     assert "lumo-u: một chuỗi 12 lượt" in caplog.text       # 7 lượt của lõi + 5 lượt của chuỗi cũ
 
 
-def test_ultimate_ban_dung_san_con_thieu_kien_thi_mot_luot_tron_gio(monkeypatch, thieu_ba_kien):
-    """Bản M9 còn để kiện ở ngoài: một lượt dài xếp thêm được nhiều kiện hơn hai lượt ngắn, nên không chia giờ, và không
-    giao cho chuỗi cũ."""
+def _cac_luot(loi) -> list[tuple]:
+    """(hạt giống thứ mấy của bài, phần giờ, có dừng khi đủ kiện không) của từng lượt. Phần giờ quy về mốc ngay trên nó,
+    vì giờ chạy của chính test đã trừ vào đó một chút."""
+    goc = {chain_seed(loi.goi[0].bai.seed, k): k for k in range(review3_core.LEGS)}
+    return [(goc[g.seed], min(moc for moc in (3, 8, 25, 30, 55, 90) if g.gio <= moc), g.toi_khi_du) for g in loi.goi]
+
+
+def _du_o_luot(luot: int, i: int, res):
+    """Bản đủ kiện `res` ở lượt thứ `luot`, bản thiếu hai kiện ở các lượt khác."""
+    return res if i == luot else _cut_tail(res, 2)
+
+
+def _han_90(ca):
+    """Cùng bài, với hạn LoadMasterService gửi cho chuyến tới 150 kiện."""
+    return (*ca[:2], {**ca[2], "time_limit": 90}, *ca[3:])
+
+
+@pytest.mark.parametrize("ca, luot", [(PRO, [(0, 8, False), (1, 25, True)]),
+                                      (ULTIMATE, [(0, 8, False), (1, 25, True), (3, 55, True), (5, 30, False)])],
+                         ids=["pro", "ultimate"])
+def test_con_thieu_kien_thi_tim_tiep_toi_tran(monkeypatch, thieu_ba_kien, ca, luot):
+    """Lõi giả trả lời ngay nên phần giờ nào cũng tính từ lúc bắt đầu tìm. Lượt của PRO là phần đầu của ULTIMATE."""
+    loi = _bat(monkeypatch, LoiGia())
+    _khong_chay_chuoi_cu(monkeypatch)
+    _job(monkeypatch, _han_90(ca), luot=None)
+    assert _cac_luot(loi) == luot
+
+
+@pytest.mark.parametrize("ca, luot", [(PRO, [(0, 8, False), (1, 25, True), (2, 3, False)]),
+                                      (ULTIMATE, [(0, 8, False), (1, 25, True), (2, 3, False), (5, 30, False)])],
+                         ids=["pro", "ultimate"])
+def test_tim_ra_du_kien_thi_chi_lam_gon_them_mot_quang_ngan(monkeypatch, thieu_ba_kien, ca, luot):
+    """Lượt kiên nhẫn đầu tiên xếp đủ: không mở lượt kiên nhẫn nào nữa, và job trả bản đủ kiện đó."""
+    loi = _bat(monkeypatch, LoiGia(tim=_tim_khac(lambda i, lm: _du_o_luot(1, i, thieu_ba_kien(lm, "EP-DBLF")))))
+    _khong_chay_chuoi_cu(monkeypatch)
+    kq = _job(monkeypatch, _han_90(ca), luot=None)
+    assert _cac_luot(loi) == luot
+    assert len(kq.placements) == len(bai(ca[1], **ca[2]).packages)
+
+
+def test_ultimate_xep_du_trong_luot_rieng_thi_lam_gon_roi_thoi(monkeypatch, thieu_ba_kien):
+    loi = _bat(monkeypatch, LoiGia(tim=_tim_khac(lambda i, lm: _du_o_luot(2, i, thieu_ba_kien(lm, "EP-DBLF")))))
+    _khong_chay_chuoi_cu(monkeypatch)
+    _job(monkeypatch, _han_90(ULTIMATE), luot=None)
+    assert _cac_luot(loi) == [(0, 8, False), (1, 25, True), (3, 55, True), (4, 3, False), (5, 30, False)]
+
+
+@pytest.mark.parametrize("ca, luot", [(PRO, [(0, 8, False)]), (ULTIMATE, [(0, 8, False), (5, 30, False)])], ids=["pro", "ultimate"])
+@pytest.mark.parametrize("vi_sao", ["du_san", "luot_dau_du", "khong_the_du", "khong_hoi_duoc"])
+def test_khong_chay_lau_hon_khi_khong_can(monkeypatch, request, caplog, ca, luot, vi_sao):
+    """Đã đủ kiện (từ bản dựng hay từ lượt đầu), hay chắc chắn không đủ được: như trước đây."""
+    that = request.getfixturevalue("ban_m9_dai" if vi_sao == "du_san" else "thieu_ba_kien")
+    loi = _bat(monkeypatch, LoiGia(tim=(lambda lm: that(lm, "EP-DBLF")) if vi_sao in ("du_san", "luot_dau_du") else None,
+                                   du_suc=vi_sao != "khong_the_du"))
+    if vi_sao == "khong_hoi_duoc":
+        monkeypatch.setattr(loi, "may_hold_all", lambda lm: 1 // 0)
+    _khong_chay_chuoi_cu(monkeypatch)
+    _job(monkeypatch, _han_90(ca), luot=None)
+    assert _cac_luot(loi) == luot
+
+
+@pytest.mark.parametrize("ca, tran", [(PRO, 8.0), (ULTIMATE, 30.0)], ids=["pro", "ultimate"])
+def test_tran_bang_phan_gio_thuong_thi_tat_phan_kien_nhan(monkeypatch, thieu_ba_kien, ca, tran):
+    monkeypatch.setattr(settings, "R3_PRO_PATIENCE_SEC", 8.0)
+    monkeypatch.setattr(settings, "R3_ULTIMATE_PATIENCE_SEC", 30.0)
+    loi = _bat(monkeypatch, LoiGia())
+    _khong_chay_chuoi_cu(monkeypatch)
+    _job(monkeypatch, ca, luot=None)
+    assert max(g.gio for g in loi.goi) <= tran
+
+
+def test_tran_khong_duoi_phan_gio_thuong(monkeypatch):
+    monkeypatch.setattr(settings, "R3_PRO_PATIENCE_SEC", 1.0)
+    monkeypatch.setattr(settings, "R3_ULTIMATE_PATIENCE_SEC", 1.0)
+    assert review3_plans.patience_seconds("sa") == settings.R3_PRO_SEARCH_SEC
+    assert review3_plans.patience_seconds("lumo-u") == settings.R3_ULTIMATE_SEARCH_SEC
+
+
+def test_phan_kien_nhan_nam_trong_han_cua_job(monkeypatch, thieu_ba_kien):
+    """Hạn của job ngắn hơn trần: phần kiên nhẫn dừng ở mốc của job, không ở trần của gói."""
+    monkeypatch.setattr(settings, "R3_ULTIMATE_PATIENCE_SEC", 500.0)
     loi = _bat(monkeypatch, LoiGia())
     _khong_chay_chuoi_cu(monkeypatch)
     _job(monkeypatch, ULTIMATE, luot=None)
-    assert len(loi.goi) == 1 and 22.0 < loi.goi[0].gio <= 30.0
+    assert 0.0 < max(g.gio for g in loi.goi) < bai(ULTIMATE[1], **ULTIMATE[2]).time_limit_sec
 
 
 def test_ultimate_luot_sau_hong_thi_giu_ket_qua_luot_dau(monkeypatch, ban_m9_dai, caplog):
@@ -579,13 +666,13 @@ class LoiNhieuLuot(LoiGia):
         self.theo, self.cong = theo or {}, threading.Barrier(cung_luc)
         self.bo_giu = []
 
-    def solve_core(self, problem, time_limit_s, seed=0, max_evals=None, pool=None, built=None, board=None):
+    def solve_core(self, problem, time_limit_s, seed=0, max_evals=None, pool=None, built=None, board=None, until_full=False):
         self.cong.wait(5)
         self.bo_giu.append(pool)
         tim = self.theo.get(seed)
         if tim is not None:
             r3_plan.pool_add_result(pool, tim(problem))
-        return super().solve_core(problem, time_limit_s, seed, max_evals, pool, built, board)
+        return super().solve_core(problem, time_limit_s, seed, max_evals, pool, built, board, until_full)
 
 
 def _hong(_lm):
@@ -628,15 +715,19 @@ def test_moi_job_mot_bang_rieng(monkeypatch):
     assert len({id(g.bang) for g in loi.goi}) == 2
 
 
+LOI_NGOAI = pytest.mark.parametrize("kieu_loi", [RuntimeError, MemoryError, OSError])
+
+
+@LOI_NGOAI
 @pytest.mark.parametrize("cho_hong", ["bang", "luong"])
-def test_khong_tao_duoc_bang_hay_luong_thi_van_chay_loi(monkeypatch, caplog, cho_hong):
+def test_khong_tao_duoc_bang_hay_luong_thi_van_chay_loi(monkeypatch, caplog, cho_hong, kieu_loi):
     """Chỗ hỏng nằm ngoài lõi: job vẫn chạy ít nhất một lượt của lõi và trả lại đủ luồng phụ đã xin."""
     monkeypatch.setattr(settings, "PACKING_LOI_MOI_SO_LUOT", 3)
     loi = _bat(monkeypatch, LoiNhieuLuot())
     _khong_chay_chuoi_cu(monkeypatch)
 
     def hong(*_a, **_kw):
-        raise RuntimeError("can't start new thread")
+        raise kieu_loi("can't start new thread")
     if cho_hong == "bang":
         monkeypatch.setattr(loi, "Board", hong, raising=False)
     else:
@@ -648,6 +739,29 @@ def test_khong_tao_duoc_bang_hay_luong_thi_van_chay_loi(monkeypatch, caplog, cho
     assert len(loi.goi) == (3 if cho_hong == "bang" else 1)
     assert review3_core._extra_busy == 0
     assert "can't start new thread" in caplog.text
+
+
+@LOI_NGOAI
+@pytest.mark.parametrize("cho_hong, so_luot", [("chia", 1), ("gop", 3)])
+def test_bo_giu_cua_luot_phu_hong_thi_van_co_luot_dau(monkeypatch, caplog, cho_hong, so_luot, kieu_loi):
+    """Hỏng lúc chia bộ giữ cho lượt phụ thì chỉ còn lượt đầu; hỏng lúc gộp thì mất phần của lượt phụ. Không lỗi nào lọt ra job."""
+    monkeypatch.setattr(settings, "PACKING_LOI_MOI_SO_LUOT", 3)
+    loi = _bat(monkeypatch, LoiGia())
+    dem: dict[int, int] = {}
+
+    class BoGiu(r3_plan.PlanPool):
+        def kept(self):
+            dem[id(self)] = lan = dem.get(id(self), 0) + 1      # lõi giả đọc một lần, `_legs` đọc một lần
+            if lan == 1 and self is pool and cho_hong == "chia" or lan == 2 and self is not pool and cho_hong == "gop":
+                raise kieu_loi("hết chỗ")
+            return super().kept()
+
+    pool = BoGiu()
+    de = SimpleNamespace(packages=[])
+    with caplog.at_level(logging.WARNING):
+        assert review3_core._legs(de, [], pool, time.monotonic() + 5, [1, 2, 3], None) >= 7
+    assert len(loi.goi) == so_luot and loi.goi[-1 if so_luot == 1 else 0].bai is de
+    assert review3_core._extra_busy == 0 and "hết chỗ" in caplog.text
 
 
 def test_mot_luot_thi_khong_co_bang(monkeypatch):
@@ -664,17 +778,17 @@ def test_nhieu_luot_lay_ban_xep_duoc_nhieu_kien_nhat(monkeypatch, thieu_ba_kien,
     du = lambda lm: thieu_ba_kien(lm, "EP-DBLF")
     thieu = lambda lm: _cut_tail(thieu_ba_kien(lm, "EP-DBLF"), 1)
     lm_seed = _lm_seed(monkeypatch, ULTIMATE)
-    loi = _bat(monkeypatch, LoiNhieuLuot({chain_seed(lm_seed, 2 * k): du if k == trung else thieu for k in range(3)}, 3))
+    loi = _bat(monkeypatch, LoiNhieuLuot({chain_seed(lm_seed, review3_core.LEGS * k): du if k == trung else thieu for k in range(3)}, 3))
     _khong_chay_chuoi_cu(monkeypatch)
     kq = _job(monkeypatch, ULTIMATE, luot=None)
-    assert len(loi.goi) == 3
+    assert len(loi.goi) == 6            # ba lượt cùng lúc của PRO đã đủ kiện, rồi ba lượt của phần riêng
     assert len(kq.placements) == len(bai(ULTIMATE[1], **ULTIMATE[2]).packages)
 
 
 def test_mot_luot_hong_thi_lay_cac_luot_con_lai(monkeypatch, thieu_ba_kien, caplog):
     monkeypatch.setattr(settings, "PACKING_LOI_MOI_SO_LUOT", 3)
     lm_seed = _lm_seed(monkeypatch, ULTIMATE)
-    _bat(monkeypatch, LoiNhieuLuot({chain_seed(lm_seed, 0): _hong, chain_seed(lm_seed, 4): lambda lm: thieu_ba_kien(lm, "EP-DBLF")}))
+    _bat(monkeypatch, LoiNhieuLuot({chain_seed(lm_seed, 0): _hong, chain_seed(lm_seed, 2 * review3_core.LEGS): lambda lm: thieu_ba_kien(lm, "EP-DBLF")}))
     _khong_chay_chuoi_cu(monkeypatch)
     kq = _job(monkeypatch, ULTIMATE, luot=None)
     assert "lượt này hỏng" in caplog.text
@@ -769,3 +883,33 @@ def test_loi_that_nhieu_luot_tat_dinh_va_khong_kem_mot_luot(monkeypatch, loi_tha
     nhieu = _job(monkeypatch, ca, luot=60)
     assert _khoa(de, nhieu) <= _khoa(de, mot)
     assert chup.dump(nhieu) == chup.dump(_job(monkeypatch, ca, luot=60))
+
+
+def _bai_lmai(seed: int, **kw):
+    return lmai_builder.build_layouts(bai(seed, **kw), OptimizationClient(engine_url=""), time.monotonic() + 60).lm_problem
+
+
+def test_loi_that_dung_ngay_khi_du_kien(loi_that):
+    """`until_full`: dừng ở lượt đầu tiên xếp đủ, không dùng hết ngân sách; cùng hạt giống thì cùng kết quả."""
+    lm = _bai_lmai(24)
+    mot, hai = (loi_that.solve_core(lm, None, seed=3, max_evals=400, until_full=True) for _ in range(2))
+    assert mot.stats["stop"] == "full" and mot.evals < 400 and len(mot.placements) == len(lm.packages)
+    assert (mot.evals, mot.placements) == (hai.evals, hai.placements)
+    assert loi_that.solve_core(lm, None, seed=3, max_evals=400).stats["stop"] == "evals"
+
+
+def test_loi_that_chua_du_kien_thi_dung_het_ngan_sach(loi_that):
+    lm = _bai_lmai(24)
+    nang = dataclasses.replace(lm, vehicle=dataclasses.replace(lm.vehicle, max_payload_kg=sum(p.weight for p in lm.packages) / 2))
+    mot, hai = (loi_that.solve_core(nang, None, seed=3, max_evals=400, until_full=True) for _ in range(2))
+    assert mot.stats["stop"] == "evals" and 0 < len(mot.placements) < len(lm.packages)
+    assert (mot.evals, mot.placements) == (hai.evals, hai.placements)
+
+
+def test_loi_that_biet_bai_chac_chan_khong_xep_du(loi_that):
+    lm = _bai_lmai(24)
+    v = lm.vehicle
+    assert loi_that.may_hold_all(lm)
+    for xe in ({"max_payload_kg": sum(p.weight for p in lm.packages) - 1}, {"inner_l": v.inner_l / 20},
+               {"door_w": 1.0}):
+        assert not loi_that.may_hold_all(dataclasses.replace(lm, vehicle=dataclasses.replace(v, **xe))), xe

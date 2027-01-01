@@ -268,6 +268,12 @@ def chain_seconds(algo: str, n_packages: int) -> float:
     return float(settings.R3_ULTIMATE_SEARCH_SEC)
 
 
+def patience_seconds(algo: str) -> float:
+    """Trần của chuỗi khi còn kiện chưa xếp và lõi mới đang chạy (`review3_core.search`); không bao giờ dưới phần giờ thường."""
+    own = settings.R3_PRO_PATIENCE_SEC if algo == "sa" else settings.R3_ULTIMATE_PATIENCE_SEC
+    return max(float(own), chain_seconds(algo, 0))
+
+
 def chain_improve_sec() -> float:
     """Phần chừa sau chuỗi cho bước dồn nén / xếp nốt phương án của chuỗi (`LMAI_TIM_DON`); tắt, hoặc cả hai công tắc
     của bước 4.4 tắt, thì 0."""
@@ -321,6 +327,7 @@ def run_chain(problem, client, built, deadline: float, algo: str, max_evals: Opt
     improve_sec = chain_improve_sec()
     now = time.monotonic()
     chain_end = min(deadline - reserve - improve_sec, now + chain_seconds(algo, len(lm.packages)))
+    patient_end = min(deadline - reserve - improve_sec, now + patience_seconds(algo))
     if max_evals is None and chain_end - now < MIN_CHAIN_SEC:
         logger.info("Review 3 %s skipped: %.1fs left", algo, chain_end - now)
         return out
@@ -330,16 +337,21 @@ def run_chain(problem, client, built, deadline: float, algo: str, max_evals: Opt
     pool = r3_plan.PlanPool()
     for res in built.lm_results.values():
         r3_plan.pool_add_result(pool, res)
+    ready = pool.best()
+    if new_core and (ready is None or not ready.complete):
+        budget_sec = patient_end - now      # còn thiếu kiện: thanh tiến độ tính theo trần, lõi dừng sớm khi đã đủ
     seed = chain_seed(lm.seed, 0)
     progress = SearchProgress(on_search, budget_sec) if on_search is not None else None
     tick = progress.tick if progress is not None else None
     t0 = time.monotonic()
     # `new_core` (cờ PACKING_LOI_MOI): lõi xếp mới tìm thay chuỗi `algo` trong cùng phần giờ; không chạy được thì trả None.
-    # ULTIMATE: lượt đầu là lượt của PRO; `handed` thì chuỗi cũ dùng phần giờ còn lại.
-    first = None if algo == "sa" else chain_seconds("sa", len(lm.packages))
-    seeds = [chain_seed(lm.seed, i) for i in range(2 * max(1, settings.PACKING_LOI_MOI_SO_LUOT))]
+    # Còn kiện chưa xếp thì lõi được chạy tiếp tới `patient_end`. ULTIMATE: làm đúng các lượt của PRO trước; `handed` thì
+    # chuỗi cũ dùng phần giờ còn lại.
+    first, first_patient = (None, None) if algo == "sa" else (chain_seconds("sa", len(lm.packages)), patience_seconds("sa"))
+    seeds = [chain_seed(lm.seed, i) for i in range(review3_core.LEGS * max(1, settings.PACKING_LOI_MOI_SO_LUOT))]
     before = pool.kept()
-    found = review3_core.search(lm, built, pool, chain_end, seeds, max_evals, first, MIN_CHAIN_SEC) if new_core else None
+    found = (review3_core.search(lm, built, pool, chain_end, seeds, max_evals, first, MIN_CHAIN_SEC, patient_end, first_patient)
+             if new_core else None)
     if new_core and found is None and max_evals is None:
         # Chuỗi `algo` chạy thay, nhận lại đủ phần giờ của mình, vẫn không quá hạn của job.
         chain_end = min(deadline - reserve - improve_sec, time.monotonic() + chain_seconds(algo, len(lm.packages)))
