@@ -1,5 +1,8 @@
 package fu.se184491.loadmaster_be.service.assistant.tool.data;
 
+import java.util.Map;
+import org.springframework.ai.tool.annotation.Tool;
+import com.jayway.jsonpath.JsonPath;
 import fu.se184491.loadmaster_be.constant.account.UserRole;
 import fu.se184491.loadmaster_be.constant.monitoring.DeadlineStatus;
 import fu.se184491.loadmaster_be.constant.trip.DeliveryStopStatus;
@@ -9,6 +12,7 @@ import fu.se184491.loadmaster_be.dto.response.monitoring.MonitoringBoardResponse
 import fu.se184491.loadmaster_be.dto.response.monitoring.TripExceptionResponse;
 import fu.se184491.loadmaster_be.entity.account.User;
 import fu.se184491.loadmaster_be.entity.monitoring.EtaRiskAlert;
+import fu.se184491.loadmaster_be.entity.planning.DeliveryRequirement;
 import fu.se184491.loadmaster_be.entity.trip.DeliveryStop;
 import fu.se184491.loadmaster_be.entity.trip.Trip;
 import fu.se184491.loadmaster_be.entity.vehicle.Vehicle;
@@ -121,7 +125,7 @@ class MonitoringToolTest {
                 .status(DeliveryStopStatus.PENDING).plannedArrival(DEADLINE).build();
         DeliveryStop second = DeliveryStop.builder().id(2L).stopSequence(2).stopName("Thủ Đức")
                 .status(DeliveryStopStatus.PENDING).plannedArrival(DEADLINE.plusHours(2)).build();
-        when(stops.findByTripIdOrderByStopSequenceAsc(55L)).thenReturn(List.of(first, second));
+        when(stops.findDispatcherStopsByTripIds(List.of(55L))).thenReturn(List.of(first, second));
         when(alerts.findByTripIdOrderByCreatedAtAsc(55L)).thenReturn(List.of(
                 EtaRiskAlert.builder().stopId(1L).status(DeadlineStatus.AT_RISK).deadline(DEADLINE)
                         .eta(DEADLINE.minusMinutes(5)).build(),
@@ -144,6 +148,55 @@ class MonitoringToolTest {
         assertThat(result.resolvedExceptions()).isEqualTo(1);
         String json = ToolResults.json(out);
         assertThat(json).doesNotContain("1234").doesNotContain("\"id\"").doesNotContain("reportedBy");
+    }
+
+    @Test
+    void tripWithoutARouteComparesTheAlertWithTheCustomerDeadline() {
+        Trip trip = Trip.builder().id(55L).tripCode("TRIP-A").tripName("Biên Hoà — Dĩ An")
+                .status(TripStatus.IN_TRANSIT).vehicle(Vehicle.builder().name("Xe 3,5 tấn").licensePlate("51C-1")
+                        .build()).driver(User.builder().fullName("Phạm Văn Tài").build()).build();
+        when(lookup.requireTrip("TRIP-A", COMPANY)).thenReturn(trip);
+        when(stops.findDispatcherStopsByTripIds(List.of(55L))).thenReturn(List.of(
+                DeliveryStop.builder().id(1L).stopSequence(1).stopName("Dĩ An").status(DeliveryStopStatus.PENDING)
+                        .deliveryRequirement(DeliveryRequirement.builder().deadline(DEADLINE).build()).build()));
+        when(alerts.findByTripIdOrderByCreatedAtAsc(55L)).thenReturn(List.of(
+                EtaRiskAlert.builder().stopId(1L).status(DeadlineStatus.MISSED).deadline(DEADLINE)
+                        .eta(DEADLINE.plusMinutes(5)).build()));
+
+        MonitoringTool.TripMonitoring result = (MonitoringTool.TripMonitoring) tool.getTripMonitoring("TRIP-A");
+
+        assertThat(result.stops().getFirst().risk()).isEqualTo(DeadlineStatus.MISSED);
+        assertThat(result.stops().getFirst().deadline()).isEqualTo(DEADLINE);
+    }
+
+    @Test
+    void customerDeadlineAndPlannedArrivalAreTwoDifferentValues() {
+        Trip trip = Trip.builder().id(55L).tripCode("TRIP-A").status(TripStatus.IN_TRANSIT).build();
+        when(lookup.requireTrip("TRIP-A", COMPANY)).thenReturn(trip);
+        DeliveryRequirement requirement = DeliveryRequirement.builder().deadline(DEADLINE.plusHours(4)).build();
+        when(stops.findDispatcherStopsByTripIds(List.of(55L))).thenReturn(List.of(
+                DeliveryStop.builder().id(1L).stopSequence(1).stopName("Dĩ An").status(DeliveryStopStatus.PENDING)
+                        .plannedArrival(DEADLINE).deliveryRequirement(requirement).build(),
+                DeliveryStop.builder().id(2L).stopSequence(2).stopName("Thủ Đức").status(DeliveryStopStatus.PENDING)
+                        .deliveryRequirement(requirement).build()));
+
+        List<Map<String, Object>> rows = JsonPath.read(ToolResults.json(tool.getTripMonitoring("TRIP-A")), "$.stops");
+
+        String customer = DEADLINE.plusHours(4).toString();
+        assertThat(rows.get(0).get("deadline").toString()).startsWith(customer);
+        assertThat(rows.get(0).get("plannedArrival").toString()).startsWith(DEADLINE.toString());
+        assertThat(rows.get(1).get("deadline").toString()).startsWith(customer);
+        assertThat(rows.get(1)).doesNotContainKey("plannedArrival");
+    }
+
+    @Test
+    void theToolNamesEachTimeForWhatItIs() throws Exception {
+        String description = MonitoringTool.class.getMethod("getTripMonitoring", String.class)
+                .getAnnotation(Tool.class).description();
+
+        assertThat(description).contains("hạn giao của khách (deadline)")
+                .contains("giờ đến kế hoạch của tuyến (plannedArrival")
+                .doesNotContain("hạn (giờ đến kế hoạch của tuyến)");
     }
 
     @Test

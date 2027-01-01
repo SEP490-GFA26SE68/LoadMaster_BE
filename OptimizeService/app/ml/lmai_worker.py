@@ -1,6 +1,6 @@
 """
-Việc chạy trong tiến trình phụ của nhóm OPTIMIZATION_PARALLEL_WORKERS (app/service/optimize/parallel_pool.py): một chuỗi
-Lumo Ultimate, một chuỗi SA lmai, một lượt dựng M9. Cùng các hàm này cũng được gọi tại chỗ (lmai_builder._build).
+Việc chạy trong tiến trình phụ của nhóm OPTIMIZATION_PARALLEL_WORKERS (app/service/optimize/parallel_pool.py): một lượt
+dựng M9. Cùng hàm này cũng được gọi tại chỗ (lmai_builder._build).
 
 Mô-đun chỉ import gói lmai (numpy) và thư viện chuẩn, không import app.service / app.config: tiến trình phụ không nạp
 FastAPI, SQLAlchemy, settings hay torch nên khởi động nhanh và nhẹ (đo 04/12/2026 trên máy dev: 0,16 s, 29 MB so với 0,9 s,
@@ -57,13 +57,14 @@ def build(lm_problem, name: str):
 
     from app.ml.lmai.env import EnvConfig
     from app.ml.lmai.heuristics import ep_center, ep_dblf
-    from app.ml.lmai.teacher import PRESETS, _rollout
+    from app.ml.lmai.teacher import _rollout, presets
 
     if name == "EP-DBLF":
         return ep_dblf(lm_problem)
     if name == "EP-trong-tam":
         return ep_center(lm_problem)
-    return _rollout(lm_problem, EnvConfig(), PRESETS[int(name[-1])], 0.0, np.random.default_rng(0)).result
+    # presets(bài): đường cũ PRESETS; Review 3 là PRESETS_R3 (bước 4.2).
+    return _rollout(lm_problem, EnvConfig(), presets(lm_problem)[int(name[-1])], 0.0, np.random.default_rng(0)).result
 
 
 def build_timed(lm_problem, name: str, seconds: Optional[float] = None, submitted_wall: Optional[float] = None):
@@ -73,25 +74,3 @@ def build_timed(lm_problem, name: str, seconds: Optional[float] = None, submitte
     with budget(end):
         res = build(lm_problem, name)
     return res, time.monotonic() - t0
-
-
-def ultimate_chain(model, lm_problem, profile, seconds: float, hard_seconds: float, submitted_wall: float, starts,
-                   seed: int, max_evals: Optional[int] = None):
-    """Một chuỗi Lumo Ultimate (như một vòng của lmai_ultimate.run_lumo_ultimate). Trả (PlanResult | None, số lượt, giây)."""
-    t0 = time.monotonic()
-    deadline = chain_deadline(seconds, hard_seconds, submitted_wall)
-    if max_evals is None:
-        best, st = model.search(lm_problem, profile, deadline, starts, seed=seed)
-    else:
-        best, st = model.search(lm_problem, profile, deadline, starts, seed=seed, max_evals=max_evals)
-    return best, st.evaluations, time.monotonic() - t0
-
-
-def sa_chain(lm_problem, profile, seconds: float, hard_seconds: float, submitted_wall: float, starts, seed: int, env_cfg,
-             max_evals: Optional[int] = None):
-    """Một chuỗi SA lmai (như một vòng của lmai_sa.run_lmai_sa). Trả (PlanResult | None, SAStats)."""
-    from app.ml.lmai.sa import anneal
-
-    deadline = chain_deadline(seconds, hard_seconds, submitted_wall)
-    best, _, st = anneal(lm_problem, profile, deadline, starts=starts, seed=seed, env_cfg=env_cfg, max_evals=max_evals)
-    return best, st

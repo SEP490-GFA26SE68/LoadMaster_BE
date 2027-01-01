@@ -57,6 +57,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.client.HttpClientErrorException;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -119,7 +120,17 @@ public class DevOptimizationMockInitializer implements ApplicationRunner {
             return;
         }
 
-        User dispatcher = ensureDispatcher(company);
+        User dispatcher;
+        try {
+            dispatcher = ensureDispatcher(company);
+        } catch (HttpClientErrorException.Conflict conflict) {
+            // An email collision alone does not prove ownership of the existing Keycloak identity.
+            if (!conflict.getResponseBodyAsString().contains("User exists with same email")) {
+                throw conflict;
+            }
+            log.warn("Bỏ qua chuyến mẫu {} vì email điều phối viên đã tồn tại trên Keycloak", TRIP_CODE);
+            return;
+        }
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> seedTrip(company, dispatcher));
     }
 

@@ -399,4 +399,33 @@ public class PaymentCallbackHandlerTest {
         assertEquals(PaymentStatus.FAILED, creditTxn.getStatus());
         verifyNoInteractions(invoiceService, creditService, subscriptionService);
     }
+
+    @Test
+    @DisplayName("isPaid - only a stored SUCCESS transaction counts as paid")
+    void testIsPaidReadsTheStoredTransaction() {
+        when(paymentTransactionRepository.findByGatewayTransactionId("VNP_SUB_001"))
+                .thenReturn(Optional.of(subscriptionTxn));
+        lenient().when(paymentTransactionRepository.findByGatewayTransactionId("REG_NONE")).thenReturn(Optional.empty());
+
+        assertFalse(paymentCallbackHandler.isPaid("VNP_SUB_001"));
+        subscriptionTxn.setStatus(PaymentStatus.FAILED);
+        assertFalse(paymentCallbackHandler.isPaid("VNP_SUB_001"));
+        subscriptionTxn.setStatus(PaymentStatus.SUCCESS);
+        assertTrue(paymentCallbackHandler.isPaid("VNP_SUB_001"));
+        assertFalse(paymentCallbackHandler.isPaid("REG_NONE"));
+        assertFalse(paymentCallbackHandler.isPaid(null));
+    }
+
+    @Test
+    @DisplayName("isSignatureTrusted - follows the VNPay checksum, skipped only in mock mode")
+    void testIsSignatureTrusted() {
+        Map<String, String> params = Map.of("vnp_TxnRef", "VNP_SUB_001");
+        when(vnPayClient.verifyCallback(params)).thenReturn(false, true);
+
+        assertFalse(paymentCallbackHandler.isSignatureTrusted(params));
+        assertTrue(paymentCallbackHandler.isSignatureTrusted(params));
+        when(mockPolicy.isEnabled()).thenReturn(true);
+        assertTrue(paymentCallbackHandler.isSignatureTrusted(params));
+        verify(vnPayClient, times(2)).verifyCallback(params);
+    }
 }

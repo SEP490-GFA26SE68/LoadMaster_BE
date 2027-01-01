@@ -2,6 +2,8 @@ package fu.se184491.loadmaster_be.entity.account;
 
 import fu.se184491.loadmaster_be.constant.account.UserRole;
 import fu.se184491.loadmaster_be.constant.account.UserStatus;
+import fu.se184491.loadmaster_be.constant.account.UserType;
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.entity.company.Company;
 import jakarta.persistence.*;
 import lombok.*;
@@ -45,6 +47,10 @@ public class User {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "region", length = 4)
+    private Region region;
 
     @Column(
             name = "keycloak_id",
@@ -92,7 +98,7 @@ public class User {
             length = 20
     )
     @Builder.Default
-    private fu.se184491.loadmaster_be.constant.account.UserType userType = fu.se184491.loadmaster_be.constant.account.UserType.OFFICIAL;
+    private UserType userType = UserType.OFFICIAL;
 
     @Enumerated(EnumType.STRING)
     @Column(

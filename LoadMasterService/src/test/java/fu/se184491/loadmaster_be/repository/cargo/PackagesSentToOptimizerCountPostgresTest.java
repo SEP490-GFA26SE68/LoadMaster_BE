@@ -111,6 +111,17 @@ class PackagesSentToOptimizerCountPostgresTest {
         assertEquals(0L, packages.countPackagesSentToOptimizer(99L));
     }
 
+    @Test void idsFollowTheOptimizerOrderStopFirstThenPackage() {
+        requirement(70, 10L, 1, 2);
+        requirement(71, 10L, 101, 2);
+        requirement(72, 10L, 201, 1); // chưa có điểm giao: OptimizeService không đọc
+        deliveryStop(1, 10, 70L, 2);
+        deliveryStop(2, 10, 71L, 1);
+
+        assertEquals(java.util.List.of(101L, 102L, 1L, 2L), packages.findIdsSentToOptimizer(10L));
+        assertEquals(java.util.List.of(), packages.findIdsSentToOptimizer(99L));
+    }
+
     @Test void largeTripCountsEveryPackage() {
         requirement(80, 10L, 1, 250);
         requirement(81, 10L, 1001, 250);

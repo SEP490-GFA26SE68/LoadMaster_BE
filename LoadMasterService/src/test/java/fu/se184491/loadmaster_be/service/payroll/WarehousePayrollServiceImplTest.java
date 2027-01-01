@@ -1,5 +1,10 @@
 package fu.se184491.loadmaster_be.service.payroll;
 
+import fu.se184491.loadmaster_be.constant.company.Region;
+import fu.se184491.loadmaster_be.repository.payroll.RegionalRateRepository;
+import fu.se184491.loadmaster_be.service.payroll.RegionalDraftService;
+import fu.se184491.loadmaster_be.service.payroll.impl.RegionalRateServiceImpl;
+import org.mockito.Spy;
 import fu.se184491.loadmaster_be.client.BrevoClient;
 import fu.se184491.loadmaster_be.constant.account.UserRole;
 import fu.se184491.loadmaster_be.constant.account.UserStatus;
@@ -66,6 +71,18 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class WarehousePayrollServiceImplTest {
+    @Test
+    void rejectsIndividualSalaryBelowFloorForEffectiveMonth() {
+        var effective = YearMonth.now(VN).plusMonths(1).atDay(1);
+        workerA.setRegion(Region.I);
+        when(userRepository.findById(31L)).thenReturn(Optional.of(workerA));
+        var error = assertThrows(AppException.class, () -> service.setWorkerBaseSalary(
+                10L, 31L, new WarehouseBaseSalaryRequest(effective, BigDecimal.valueOf(5500000))));
+        assertEquals("PAYROLL_BELOW_REGIONAL_MINIMUM", error.getErrorCode().name());
+        assertEquals("5700000", ((java.util.Map<?,?>) error.getDetails()).get("minimum").toString());
+        org.mockito.Mockito.verify(baseSalaryOverrideRepository, org.mockito.Mockito.never()).save(any());
+    }
+
 
     private static final ZoneId VN = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final LocalDate OCTOBER = LocalDate.of(2026, 10, 1);
@@ -79,6 +96,8 @@ class WarehousePayrollServiceImplTest {
     @Mock private UserRepository userRepository;
     @Mock private BrevoClient brevoClient;
 
+    @Spy private RegionalRateServiceImpl regionalRates = new RegionalRateServiceImpl(
+            org.mockito.Mockito.mock(RegionalRateRepository.class), MinimumWageFixture.history(), org.mockito.Mockito.mock(RegionalDraftService.class));
     @InjectMocks private WarehousePayrollServiceImpl service;
 
     private Company company;
@@ -107,6 +126,31 @@ class WarehousePayrollServiceImplTest {
                         .findFirstByWorkerIdAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(anyLong(), any()))
                 .thenReturn(Optional.empty());
         lenient().when(periodRepository.save(any(WarehousePayrollPeriod.class))).thenAnswer(call -> call.getArgument(0));
+    }
+
+    @Test
+    void regionalRateSettingsNeedNoRoleSalary() {
+        var month = LocalDate.of(2030, 1, 1);
+        var settings = new CompanyWarehousePayrollRateRequest(month, null, BigDecimal.TEN);
+        try (var factory = jakarta.validation.Validation.buildDefaultValidatorFactory()) {
+            assertEquals(0, factory.getValidator().validate(settings).size());
+        }
+        when(rateRepository.save(any(CompanyWarehousePayrollRate.class))).thenAnswer(call -> call.getArgument(0));
+        var result = service.createRate(10L, settings);
+        assertEquals(BigDecimal.ZERO, result.baseSalaryVnd());
+    }
+
+    @Test
+    void januaryUsesAccountRegionInsteadOfHistoricalRoleSalary() {
+        var month = LocalDate.of(2027, 1, 1);
+        workerA.setRegion(Region.I);
+        when(rateRepository.findFirstByCompanyIdAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(10L, month))
+                .thenReturn(Optional.of(rate));
+        when(userRepository.findByCompanyIdAndUserRoleTypeAndStatus(10L, UserRole.WAREHOUSE_WORKER, UserStatus.ACTIVE))
+                .thenReturn(List.of(workerA));
+        var result = service.calculatePeriod(10L, "2027-01");
+        assertEquals(new BigDecimal("5700000"), result.workers().getFirst().baseSalaryVnd());
+        assertEquals(new BigDecimal("5700000"), result.workers().getFirst().totalSalaryVnd());
     }
 
     @Test
@@ -535,6 +579,7 @@ class WarehousePayrollServiceImplTest {
     @Test
     void baseSalaryDefaultsToNextMonthAndEmailsWorkerOnRaise() {
         LocalDate nextMonth = YearMonth.now(VN).plusMonths(1).atDay(1);
+        workerA.setRegion(Region.II);
         when(userRepository.findById(31L)).thenReturn(Optional.of(workerA));
         when(rateRepository.findFirstByCompanyIdAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(10L, nextMonth))
                 .thenReturn(Optional.of(rate));

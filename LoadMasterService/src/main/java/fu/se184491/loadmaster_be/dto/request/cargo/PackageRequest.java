@@ -76,6 +76,12 @@ public class PackageRequest {
     @NotNull(message = "Loại hàng không được để trống")
     private HandlingClass handlingClass;
 
+    /**
+     * Bao bì ngoài, tuỳ chọn: tên của {@code PackagingKind}. Là chuỗi để giá trị lạ thành 400 có mã
+     * {@code PACKAGE_PACKAGING_KIND_INVALID} thay vì lỗi đọc JSON.
+     */
+    private String packagingKind;
+
     @NotBlank(message = "Điểm đến không được để trống")
     @Size(max = 255)
     private String destination;
@@ -133,7 +139,7 @@ public class PackageRequest {
      * Explicit clearing is opt-in; legacy null values still mean preserve on
      * update.
      */
-    @Size(max = 11)
+    @Size(max = 12)
     private List<String> clearFields;
 
     @AssertTrue(message = "INVALID_INPUT")
@@ -141,7 +147,7 @@ public class PackageRequest {
     public boolean isPackingClearValid() {
         if (clearFields == null)
             return true;
-        if (clearFields.size() > 11 || new HashSet<>(clearFields).size() != clearFields.size())
+        if (clearFields.size() > 12 || new HashSet<>(clearFields).size() != clearFields.size())
             return false;
         return clearFields.stream().allMatch(field -> field != null && switch (field) {
             case "orientation" -> orientation == null;
@@ -155,6 +161,7 @@ public class PackageRequest {
             case "priority" -> priority == null;
             case "mustLoad" -> mustLoad == null;
             case "packingGroup" -> packingGroup == null;
+            case "packagingKind" -> packagingKind == null;
             default -> false;
         });
     }

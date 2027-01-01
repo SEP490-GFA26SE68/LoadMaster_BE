@@ -5,6 +5,7 @@ import fu.se184491.loadmaster_be.config.security.WebSecurityConfig;
 import fu.se184491.loadmaster_be.constant.cargo.HandlingClass;
 import fu.se184491.loadmaster_be.dto.request.cargo.PackageRequest;
 import fu.se184491.loadmaster_be.dto.response.cargo.PackageResponse;
+import fu.se184491.loadmaster_be.dto.response.cargo.PackageSourceGroupUpdateResponse;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
 import fu.se184491.loadmaster_be.service.cargo.PackageService;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,6 +21,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -166,6 +168,28 @@ public class PackageControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.id").value(100L))
                 .andExpect(jsonPath("$.data.trackingBarcode").value("PKG-123456"));
+    }
+
+    @Test
+    @WithMockUser(authorities = "PACKAGE_MANAGE")
+    void updatePackagesBySourceCode_Success() throws Exception {
+        when(packageService.updatePackagesBySourceCode(eq(1L), eq("BOX"), any(PackageRequest.class)))
+                .thenReturn(PackageSourceGroupUpdateResponse.builder()
+                        .sourcePackageCode("BOX")
+                        .updatedCount(2)
+                        .skippedCount(1)
+                        .updated(List.of(response))
+                        .build());
+
+        mockMvc.perform(put("/api/packages/source-group")
+                        .param("sourcePackageCode", "BOX")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.sourcePackageCode").value("BOX"))
+                .andExpect(jsonPath("$.data.updatedCount").value(2))
+                .andExpect(jsonPath("$.data.skippedCount").value(1));
     }
 
     @Test

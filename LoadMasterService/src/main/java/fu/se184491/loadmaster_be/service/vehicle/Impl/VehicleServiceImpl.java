@@ -1,6 +1,6 @@
 package fu.se184491.loadmaster_be.service.vehicle.Impl;
 
-
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.constant.vehicle.VehicleStatus;
 import fu.se184491.loadmaster_be.dto.PageResponse;
@@ -18,8 +18,12 @@ import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
 import fu.se184491.loadmaster_be.repository.optimization.LoadPlanRepository;
 import fu.se184491.loadmaster_be.repository.trip.TripRepository;
+import fu.se184491.loadmaster_be.repository.vehicle.VehicleListRepository;
 import fu.se184491.loadmaster_be.repository.vehicle.VehicleRepository;
 import fu.se184491.loadmaster_be.repository.vehicle.VehicleTypeRepository;
+import fu.se184491.loadmaster_be.service.company.RegionalRules;
+import fu.se184491.loadmaster_be.service.optimization.SupersededLoadJobs;
+import fu.se184491.loadmaster_be.service.vehicle.VehiclePresenceStore;
 import fu.se184491.loadmaster_be.service.vehicle.VehicleService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -28,18 +32,21 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 public class VehicleServiceImpl implements VehicleService {
 
     private final VehicleRepository vehicleRepository;
-    private final fu.se184491.loadmaster_be.service.vehicle.VehiclePresenceStore presenceStore;
-    private final fu.se184491.loadmaster_be.repository.vehicle.VehicleListRepository vehicleListRepository;
+    private final VehiclePresenceStore presenceStore;
+    private final VehicleListRepository vehicleListRepository;
     private final VehicleTypeRepository vehicleTypeRepository;
     private final TripRepository tripRepository;
     private final CurrentUserService currentUserService;
     private final LoadPlanRepository loadPlanRepository;
+    private final SupersededLoadJobs supersededLoadJobs;
 
     @Transactional
     public VehicleResponse createVehicle(
@@ -57,6 +64,7 @@ public class VehicleServiceImpl implements VehicleService {
         Long companyId =
                 currentUser.getCompany().getId();
 
+        Region region = RegionalRules.workRegion(currentUser);
         String licensePlate =
                 request.licensePlate()
                         .trim()
@@ -87,6 +95,7 @@ public class VehicleServiceImpl implements VehicleService {
 
         Vehicle vehicle =
                 Vehicle.builder()
+                        .region(region)
                         .company(
                                 currentUser.getCompany()
                         )
@@ -126,9 +135,10 @@ public class VehicleServiceImpl implements VehicleService {
         User currentUser = currentUserService.getCurrentUser();
         if (currentUser.getCompany() == null) throw new AppException(ErrorCode.COMPANY_REQUIRED);
         Long companyId = currentUser.getCompany().getId();
-        fu.se184491.loadmaster_be.repository.vehicle.VehicleListRepository.validateRequest(page,size,sortBy,sortDir);
+        VehicleListRepository.validateRequest(page,size,sortBy,sortDir);
         return PageResponse.of("Vehicles retrieved successfully",
-            vehicleListRepository.search(companyId,page,size,search,vehicleTypeId,status,sortBy,sortDir));
+            vehicleListRepository.search(companyId, RegionalRules.viewRegion(currentUser),
+                    page, size, search, vehicleTypeId, status, sortBy, sortDir));
     }
 
     @Override
@@ -136,11 +146,7 @@ public class VehicleServiceImpl implements VehicleService {
     public VehicleResponse getVehicleById(Long vehicleId) {
         Long companyId = currentUserService.getCurrentCompanyId();
 
-        Vehicle vehicle = vehicleRepository
-                .findByIdAndCompanyId(vehicleId, companyId)
-                .orElseThrow(() ->
-                        new AppException(ErrorCode.VEHICLE_NOT_FOUND)
-                );
+        Vehicle vehicle = ownVehicle(vehicleId, companyId);
 
         return toVehicleResponse(vehicle);
     }
@@ -150,11 +156,7 @@ public class VehicleServiceImpl implements VehicleService {
     public TripVehicleConfigResponse getVehicleConfig(Long vehicleId) {
         Long companyId = currentUserService.getCurrentCompanyId();
 
-        Vehicle vehicle = vehicleRepository
-                .findByIdAndCompanyId(vehicleId, companyId)
-                .orElseThrow(() ->
-                        new AppException(ErrorCode.VEHICLE_NOT_FOUND)
-                );
+        Vehicle vehicle = ownVehicle(vehicleId, companyId);
 
         VehicleType type = vehicle.getVehicleType();
 
@@ -217,6 +219,8 @@ public class VehicleServiceImpl implements VehicleService {
     @Transactional
     public VehicleResponse updateVehicle(Long vehicleId, UpdateVehicleRequest request) {
         Long companyId = currentUserService.getCurrentCompanyId();
+        // Chuyến trước, xe sau: cùng thứ tự với lệnh đổi xe của chuyến và lệnh nhận lần tối ưu.
+        List<Trip> trips = tripRepository.findByVehicleIdForUpdate(companyId, vehicleId, PLANNING);
         presenceStore.lockVehicle(vehicleId, companyId);
         Vehicle vehicle = ownVehicle(vehicleId, companyId);
         if (vehicle.getStatus() == VehicleStatus.RETIRED) {
@@ -242,13 +246,25 @@ public class VehicleServiceImpl implements VehicleService {
                     .orElseThrow(() -> new AppException(ErrorCode.VEHICLE_TYPE_NOT_FOUND));
             vehicle.setVehicleType(nextType);
             // Thùng xe là đầu vào tối ưu của mọi chuyến chưa rời kho dùng xe này
-            tripRepository.findByVehicleIdAndStatusIn(vehicleId, PLANNING)
-                    .forEach(trip -> loadPlanRepository.markStaleByTripId(trip.getId()));
+            requireAllLocked(trips, tripRepository.findByVehicleIdAndStatusIn(vehicleId, PLANNING));
+            supersededLoadJobs.end(trips, SupersededLoadJobs.TRIP_INPUT_CHANGED);
+            trips.forEach(trip -> loadPlanRepository.markStaleByTripId(trip.getId()));
         }
 
         vehicle.setName(request.name().trim());
         vehicle.setLicensePlate(licensePlate);
         return toVehicleResponse(vehicleRepository.save(vehicle));
+    }
+
+    /**
+     * Chuyến vừa nhận xe này giữa lúc khoá các chuyến và lúc khoá xe thì chưa được khoá; khoá thêm lúc này là ngược thứ tự. Từ chối để
+     * người dùng làm lại.
+     */
+    private static void requireAllLocked(List<Trip> locked, List<Trip> current) {
+        Set<Long> ids = locked.stream().map(Trip::getId).collect(Collectors.toSet());
+        if (!current.stream().allMatch(trip -> ids.contains(trip.getId()))) {
+            throw new AppException(ErrorCode.REQUEST_IN_PROGRESS);
+        }
     }
 
     // DELETE /api/vehicles/{id}
@@ -312,8 +328,10 @@ public class VehicleServiceImpl implements VehicleService {
     }
 
     private Vehicle ownVehicle(Long vehicleId, Long companyId) {
+        Region region = RegionalRules.viewRegion(currentUserService.getCurrentUser());
         return vehicleRepository
                 .findByIdAndCompanyId(vehicleId, companyId)
+                .filter(vehicle -> region == null || vehicle.getRegion() == region)
                 .orElseThrow(() -> new AppException(ErrorCode.VEHICLE_NOT_FOUND));
     }
 
@@ -333,6 +351,7 @@ public class VehicleServiceImpl implements VehicleService {
                 .licensePlate(vehicle.getLicensePlate())
                 .vehicleTypeId(vehicle.getVehicleType().getId())
                 .vehicleTypeName(vehicle.getVehicleType().getName())
+                .region(vehicle.getRegion())
                 .companyId(vehicle.getCompany().getId())
                 .companyName(vehicle.getCompany().getCompanyName())
                 .status(resolveVehicleStatus(vehicle, currentTrip))

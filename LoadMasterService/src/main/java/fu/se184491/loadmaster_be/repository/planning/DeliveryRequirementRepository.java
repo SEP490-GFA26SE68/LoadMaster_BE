@@ -15,7 +15,8 @@ import java.util.Optional;
 public interface DeliveryRequirementRepository extends JpaRepository<DeliveryRequirement, Long>,
         JpaSpecificationExecutor<DeliveryRequirement> {
 
-    @EntityGraph(attributePaths = "packages")
+    /** Không join `packages` cùng `destinations`: Hibernate nhân bản List điểm (N kiện × M điểm). */
+    @EntityGraph(attributePaths = { "destinations", "createdBy", "customer" })
     Optional<DeliveryRequirement> findByIdAndCompanyId(Long id, Long companyId);
 
 
@@ -48,7 +49,7 @@ public interface DeliveryRequirementRepository extends JpaRepository<DeliveryReq
     );
 
     /** Các yêu cầu giao đang gán vào một chuyến (kèm kiện). */
-    @EntityGraph(attributePaths = "packages")
+    @EntityGraph(attributePaths = { "destinations" })
     List<DeliveryRequirement> findByTripId(Long tripId);
 
     /**

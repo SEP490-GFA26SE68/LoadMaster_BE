@@ -2,6 +2,7 @@ package fu.se184491.loadmaster_be.controller.optimization;
 
 import fu.se184491.loadmaster_be.dto.ApiResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.LoadPlanDetailResponse;
+import fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobLayoutResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobStartResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.OptimizationJobStatusResponse;
 import fu.se184491.loadmaster_be.dto.response.optimization.TripLoadPlansResponse;
@@ -68,6 +69,19 @@ public class LoadingOptimizationController {
     ) {
         return ResponseEntity.ok(ApiResponse.success(
                 "Trạng thái tác vụ tối ưu", loadingOptimizationService.getJobStatus(jobId)));
+    }
+
+    /**
+     * Cách xếp tốt nhất tới lúc này của job đang chạy, chỉ cần đọc lại khi {@code progress.layoutSeq} đổi.
+     * Chưa có, hay job đã kết thúc, thì phản hồi vẫn 200 và không kèm {@code data}.
+     */
+    @GetMapping("/optimization-jobs/{jobId}/best-layout")
+    @PreAuthorize("hasAnyRole('DISPATCHER', 'MANAGER') and @optimizationAccess.canReadJob(#jobId)")
+    public ResponseEntity<ApiResponse<OptimizationJobLayoutResponse>> getOptimizationJobBestLayout(
+            @PathVariable String jobId
+    ) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Cách xếp tốt nhất tới lúc này", loadPlanQueryService.getJobBestLayout(jobId)));
     }
 
     @GetMapping("/optimization-jobs/{jobId}/plans")

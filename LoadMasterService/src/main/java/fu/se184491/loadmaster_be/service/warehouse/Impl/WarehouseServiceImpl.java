@@ -1,18 +1,21 @@
 package fu.se184491.loadmaster_be.service.warehouse.Impl;
 
-import fu.se184491.loadmaster_be.service.audit.AuditCompany;
-import fu.se184491.loadmaster_be.constant.optimization.LoadingExecutionStatus;
+import fu.se184491.loadmaster_be.constant.cargo.LabelMethod;
 import fu.se184491.loadmaster_be.constant.cargo.PackageStatus;
+import fu.se184491.loadmaster_be.constant.optimization.LoadingExecutionStatus;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
+import fu.se184491.loadmaster_be.constant.vehicle.VehicleBodyStyle;
+import fu.se184491.loadmaster_be.dto.request.warehouse.ConfirmPlacementRequest;
 import fu.se184491.loadmaster_be.dto.request.warehouse.RecordDeviationRequest;
 import fu.se184491.loadmaster_be.dto.request.warehouse.StartLoadingRequest;
+import fu.se184491.loadmaster_be.dto.response.trip.TripVehicleConfigResponse;
 import fu.se184491.loadmaster_be.dto.response.warehouse.CompleteLoadingResponse;
 import fu.se184491.loadmaster_be.dto.response.warehouse.ConfirmPlacementResponse;
 import fu.se184491.loadmaster_be.dto.response.warehouse.DeviationResponse;
 import fu.se184491.loadmaster_be.dto.response.warehouse.PlacementStepResponse;
 import fu.se184491.loadmaster_be.dto.response.warehouse.StartLoadingResponse;
-import fu.se184491.loadmaster_be.dto.response.warehouse.WarehouseTaskResponse;
 import fu.se184491.loadmaster_be.dto.response.warehouse.VehiclePresenceSummary;
+import fu.se184491.loadmaster_be.dto.response.warehouse.WarehouseTaskResponse;
 import fu.se184491.loadmaster_be.entity.account.User;
 import fu.se184491.loadmaster_be.entity.cargo.CargoPackage;
 import fu.se184491.loadmaster_be.entity.common.AuditLog;
@@ -33,19 +36,23 @@ import fu.se184491.loadmaster_be.repository.account.UserRepository;
 import fu.se184491.loadmaster_be.repository.common.AuditLogRepository;
 import fu.se184491.loadmaster_be.repository.optimization.LoadPlanRepository;
 import fu.se184491.loadmaster_be.repository.optimization.PackagePlacementRepository;
+import fu.se184491.loadmaster_be.repository.optimization.PackagePlacementRepository.PlacementMarksRow;
 import fu.se184491.loadmaster_be.repository.trip.DeliveryStopRepository;
 import fu.se184491.loadmaster_be.repository.trip.TripRepository;
 import fu.se184491.loadmaster_be.repository.warehouse.DeviationRepository;
 import fu.se184491.loadmaster_be.repository.warehouse.LoadingDamageRepository;
 import fu.se184491.loadmaster_be.repository.warehouse.LoadingExecutionRepository;
 import fu.se184491.loadmaster_be.repository.warehouse.PlacementConfirmationRepository;
+import fu.se184491.loadmaster_be.service.audit.AuditCompany;
+import fu.se184491.loadmaster_be.service.cargo.CargoMarks;
 import fu.se184491.loadmaster_be.service.trip.TripPackageResolver;
 import fu.se184491.loadmaster_be.service.trip.TripStatusService;
+import fu.se184491.loadmaster_be.service.vehicle.VehicleDepartureEligibility;
+import fu.se184491.loadmaster_be.service.vehicle.VehiclePresenceStore;
+import fu.se184491.loadmaster_be.service.warehouse.WarehouseLabelVerifier;
 import fu.se184491.loadmaster_be.service.warehouse.WarehouseProgress;
 import fu.se184491.loadmaster_be.service.warehouse.WarehouseService;
 import fu.se184491.loadmaster_be.service.warehouse.WarehouseSessionLookup;
-import fu.se184491.loadmaster_be.service.warehouse.WarehouseLabelVerifier;
-import fu.se184491.loadmaster_be.dto.request.warehouse.ConfirmPlacementRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -65,7 +72,7 @@ public class WarehouseServiceImpl implements WarehouseService {
 
     private final WarehouseSessionLookup lookup;
     private final TripRepository tripRepository;
-    private final fu.se184491.loadmaster_be.service.vehicle.VehicleDepartureEligibility vehicleEligibility;
+    private final VehicleDepartureEligibility vehicleEligibility;
     private final LoadPlanRepository loadPlanRepository;
     private final LoadingExecutionRepository loadingExecutionRepository;
     private final PackagePlacementRepository packagePlacementRepository;
@@ -79,7 +86,7 @@ public class WarehouseServiceImpl implements WarehouseService {
     private final TripPackageResolver tripPackageResolver;
     private final WarehouseProgress warehouseProgress;
     private final LoadingDamageRepository loadingDamageRepository;
-    private final fu.se184491.loadmaster_be.service.vehicle.VehiclePresenceStore presenceStore;
+    private final VehiclePresenceStore presenceStore;
 
     /**
      * Nhiệm vụ của kho: chuyến Đã lập kế hoạch của công ty người đăng nhập, có phương án đã
@@ -201,6 +208,7 @@ public class WarehouseServiceImpl implements WarehouseService {
             tasks.add(withVehicle(trip, WarehouseTaskResponse.builder()
                     .tripId(trip.getId())
                     .tripCode(trip.getTripCode())
+                    .tripName(blankToNull(trip.getTripName()))
                     .vehicleInfo(formatVehicleInfo(trip.getVehicle()))
                     .totalPackages(approvedPlan.getPackedItemsCount())
                     .loadPlanId(approvedPlan.getId())
@@ -211,6 +219,9 @@ public class WarehouseServiceImpl implements WarehouseService {
         }
 
         // 7. LOADING trips
+        Map<Long, PackagePlacementRepository.LoadingProgressRow> progressByPlan =
+                loadingProgress(loadingTrips, approvedPlanByTrip, executionByPlan);
+
         for (Trip trip : loadingTrips) {
             LoadPlan approvedPlan = approvedPlanByTrip.get(trip.getId());
 
@@ -225,9 +236,13 @@ public class WarehouseServiceImpl implements WarehouseService {
                 continue;
             }
 
+            PackagePlacementRepository.LoadingProgressRow progress =
+                    progressByPlan.get(approvedPlan.getId());
+
             tasks.add(withVehicle(trip, WarehouseTaskResponse.builder()
                     .tripId(trip.getId())
                     .tripCode(trip.getTripCode())
+                    .tripName(blankToNull(trip.getTripName()))
                     .vehicleInfo(formatVehicleInfo(trip.getVehicle()))
                     .totalPackages(approvedPlan.getPackedItemsCount())
                     .loadPlanId(approvedPlan.getId())
@@ -236,6 +251,8 @@ public class WarehouseServiceImpl implements WarehouseService {
                     .executionId(execution.getId())
                     .executionStatus(execution.getStatus() != null
                             ? execution.getStatus().name() : null)
+                    .stagedPackages(stagedPackages(execution, approvedPlan, progress))
+                    .loadedPackages(progress == null ? 0 : progress.getLoaded().intValue())
                     .build()));
         }
 
@@ -255,6 +272,47 @@ public class WarehouseServiceImpl implements WarehouseService {
         return tasks;
     }
 
+    /** Tiến độ soạn / xếp của mọi chuyến đang có phiên, đọc bằng đúng một truy vấn. */
+    private Map<Long, PackagePlacementRepository.LoadingProgressRow> loadingProgress(
+            List<Trip> loadingTrips,
+            Map<Long, LoadPlan> approvedPlanByTrip,
+            Map<Long, LoadingExecution> executionByPlan
+    ) {
+        Set<Long> planIds = loadingTrips.stream()
+                .map(trip -> approvedPlanByTrip.get(trip.getId()))
+                .filter(plan -> plan != null && executionByPlan.containsKey(plan.getId()))
+                .map(LoadPlan::getId)
+                .collect(Collectors.toSet());
+
+        return planIds.isEmpty()
+                ? Map.of()
+                : packagePlacementRepository.countLoadingProgress(planIds)
+                .stream()
+                .collect(Collectors.toMap(
+                        PackagePlacementRepository.LoadingProgressRow::getLoadPlanId,
+                        Function.identity()
+                ));
+    }
+
+    /** Phiên không có bước soạn (client cũ) coi như đã soạn đủ, như {@code stagingComplete} của phiên chi tiết. */
+    private static Integer stagedPackages(
+            LoadingExecution execution,
+            LoadPlan plan,
+            PackagePlacementRepository.LoadingProgressRow progress
+    ) {
+        if (Boolean.TRUE.equals(execution.getStagingRequired())) {
+            return progress == null ? 0 : progress.getStaged().intValue();
+        }
+        if (plan.getPackedItemsCount() != null) {
+            return plan.getPackedItemsCount();
+        }
+        return progress == null ? 0 : progress.getTotal().intValue();
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value;
+    }
+
     /** Chuyến chưa có phương án đã duyệt mà phiên xếp gần nhất dừng vì kiện thiếu / hỏng: chờ điều phối viên tối ưu lại. */
     private Optional<WarehouseTaskResponse> awaitingReplan(
             Trip trip,
@@ -269,6 +327,7 @@ public class WarehouseServiceImpl implements WarehouseService {
                         WarehouseTaskResponse.builder()
                                 .tripId(trip.getId())
                                 .tripCode(trip.getTripCode())
+                                .tripName(blankToNull(trip.getTripName()))
                                 .vehicleInfo(formatVehicleInfo(trip.getVehicle()))
                                 .departureTime(trip.getDepartureTime())
                                 .status(trip.getStatus() != null
@@ -288,6 +347,7 @@ public class WarehouseServiceImpl implements WarehouseService {
         }
         Trip trip = tripRepository.findByIdAndCompanyIdForUpdate(tripId, companyOf(worker))
                 .orElseThrow(() -> new AppException(ErrorCode.TRIP_NOT_FOUND));
+        lookup.requireOriginAssignment(trip, worker, true);
         if (trip.getStatus() == TripStatus.LOADING) {
             throw new AppException(ErrorCode.TRIP_ALREADY_LOADING);
         }
@@ -392,8 +452,8 @@ public class WarehouseServiceImpl implements WarehouseService {
     }
 
     private StartLoadingResponse toSession(Trip trip, LoadPlan plan, LoadingExecution execution) {
-        List<PackagePlacement> placements = packagePlacementRepository
-                .findByLoadPlanIdOrderByStepSequenceAsc(plan.getId());
+        List<PlacementMarksRow> rows = packagePlacementRepository.findWithMarksByLoadPlanId(plan.getId());
+        List<PackagePlacement> placements = rows.stream().map(PlacementMarksRow::getPlacement).toList();
         Set<Long> confirmed = placementConfirmationRepository.findByPlacementLoadPlanId(plan.getId()).stream()
                 .map(confirmation -> confirmation.getPlacement() != null ? confirmation.getPlacement().getId() : null)
                 .filter(Objects::nonNull)
@@ -409,7 +469,8 @@ public class WarehouseServiceImpl implements WarehouseService {
         int confirmedCount = 0;
         int deviationCount = 0;
         int damagedCount = 0;
-        for (PackagePlacement placement : placements) {
+        for (PlacementMarksRow row : rows) {
+            PackagePlacement placement = row.getPlacement();
             String status;
             if (state.leftOut().contains(placement.getId())) {
                 status = PlacementStepResponse.STATUS_DAMAGED;
@@ -428,6 +489,7 @@ public class WarehouseServiceImpl implements WarehouseService {
                     : null;
             PlacementStepResponse step = mapToStepResponse(placement, stop != null ? stop : placement.getStopZone(), status);
             withProgress(step, placement, state);
+            withMarks(step, row.marks());
             steps.add(step);
         }
         boolean stagingRequired = execution != null && Boolean.TRUE.equals(execution.getStagingRequired());
@@ -454,8 +516,8 @@ public class WarehouseServiceImpl implements WarehouseService {
                 .doorHeight(type != null ? type.getDoorHeight() : null)
                 .maxPayloadKg(type != null ? type.getMaxPayloadKg() : null)
                 .obstacles(type == null ? List.of()
-                        : fu.se184491.loadmaster_be.dto.response.trip.TripVehicleConfigResponse.of(vehicle).obstacles())
-                .bodyStyle(fu.se184491.loadmaster_be.constant.vehicle.VehicleBodyStyle.nameOf(type))
+                        : TripVehicleConfigResponse.of(vehicle).obstacles())
+                .bodyStyle(VehicleBodyStyle.nameOf(type))
                 .totalPackages(steps.size())
                 .confirmedCount(confirmedCount)
                 .deviationCount(deviationCount)
@@ -495,6 +557,14 @@ public class WarehouseServiceImpl implements WarehouseService {
         }
     }
 
+    /** Dấu hàng của kiện ở vị trí này, cho khung 3D của phiên kho. */
+    private static void withMarks(PlacementStepResponse step, CargoMarks marks) {
+        step.setHandlingClass(marks.handlingClass());
+        step.setFragile(marks.fragile());
+        step.setKeepUpright(marks.keepUpright());
+        step.setPackagingKind(marks.packagingKind());
+    }
+
     /** Điểm giao thật của từng kiện trong chuyến, đọc qua yêu cầu giao của từng điểm. */
     private Map<Long, DeliveryStop> stopsByPackage(Long tripId) {
         Map<Long, DeliveryStop> byPackage = new HashMap<>();
@@ -531,7 +601,7 @@ public class WarehouseServiceImpl implements WarehouseService {
 
         PlacementConfirmation confirmation = PlacementConfirmation.builder()
                 .placement(placement)
-                .method(fu.se184491.loadmaster_be.constant.cargo.LabelMethod.valueOf(request.getMethod().name()))
+                .method(LabelMethod.valueOf(request.getMethod().name()))
                 .confirmedBy(worker)
                 .confirmedAt(LocalDateTime.now())
                 .build();

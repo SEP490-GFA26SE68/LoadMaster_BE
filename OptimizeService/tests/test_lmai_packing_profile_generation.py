@@ -3,7 +3,6 @@ import copy
 import time
 import numpy as np
 import pytest
-from app.config.settings import settings
 from app.ml.lmai.problem import Problem, Package
 from app.ml.lmai.state import LoadState
 from app.ml.lmai.validate import placement_violations
@@ -59,7 +58,7 @@ def test_missing_whitelist_matches_request_default():
     assert Package("b",100,100,50,20).rotations() == [0]
 
 
-@pytest.mark.parametrize("v2", [False, True])
+@pytest.mark.parametrize("v2", [True])
 @pytest.mark.parametrize("cap,allowed", [(None, True), (0, False), (69, False), (70, True)])
 def test_cumulative_received_kg_excludes_own_weight(v2, cap, allowed):
     _, lm = adapted([package("b", weight=999, max_top_load_kg=cap), package("m", weight=30), package("t", weight=40)], v2)
@@ -82,7 +81,7 @@ def test_cumulative_received_kg_excludes_own_weight(v2, cap, allowed):
         assert list(st.received[:3]) == pytest.approx([70,40,0])
 
 
-@pytest.mark.parametrize("v2", [False, True])
+@pytest.mark.parametrize("v2", [True])
 @pytest.mark.parametrize("weight", [0,20])
 def test_nonstackable_blocks_contact_even_zero_mass_but_can_sit_on_others(v2, weight):
     _, lm = adapted([package("b"), package("m",stackable=False), package("t",weight=weight)], v2)
@@ -93,7 +92,7 @@ def test_nonstackable_blocks_contact_even_zero_mass_but_can_sit_on_others(v2, we
 
 
 @pytest.mark.parametrize("clone", [copy.deepcopy, clone_state])
-@pytest.mark.parametrize("v2", [False, True])
+@pytest.mark.parametrize("v2", [True])
 def test_search_clone_and_rebuild_preserve_constraints_without_aliasing(clone, v2):
     _,lm=adapted([package("b",max_top_load_kg=69),package("m",weight=30),package("t",weight=40)],v2)
     st=LoadState(lm);place_at(st,0,0)
@@ -113,7 +112,7 @@ def test_search_clone_and_rebuild_preserve_constraints_without_aliasing(clone, v
     assert other.received[0]==40 and st.received[0]==0
 
 
-@pytest.mark.parametrize("v2", [False, True])
+@pytest.mark.parametrize("v2", [True])
 @pytest.mark.parametrize("restriction,code", [({"stackable":False},"PACKAGE_NOT_STACKABLE"),({"max_top_load_kg":0},"PACKAGE_TOP_LOAD_EXCEEDED")])
 def test_lmai_postcheck_rejects_forced_invalid_stack(v2,restriction,code):
     _,lm=adapted([package("b",**restriction),package("t")],v2)
@@ -125,17 +124,16 @@ def test_lmai_postcheck_rejects_forced_invalid_stack(v2,restriction,code):
     assert not verdict.valid and code in verdict.reasons()
 
 
-@pytest.mark.parametrize("v2", [False,True])
+@pytest.mark.parametrize("v2", [True])
 @pytest.mark.parametrize("restriction", [{"stackable":False},{"max_top_load_kg":0},{"max_top_load_kg":25}])
 @pytest.mark.parametrize("algorithm", ["ep","center","h4","sa","ultimate","ultimate_lns","lumo_env","fallback_ep"])
 def test_generation_parity(monkeypatch,v2,restriction,algorithm):
-    monkeypatch.setattr(settings,"PHYSICS_RULES_V2",v2)
     req,lm=adapted([package("b",l=100,w=100,h=100,weight=30,**restriction),package("t",l=100,w=100,h=100,weight=30,**restriction)],v2)
     req.vehicle.inner_l=req.vehicle.inner_w=100
     req.vehicle.inner_h=200;req.vehicle.door_w=100;req.vehicle.door_h=200
     lm=Problem.from_request(req.model_dump(mode="json"),physics_v2=v2)
     if algorithm=="fallback_ep":
-        r=OptimizationClient().solve_in_process(req,use_lumo_scorer=False)
+        r=OptimizationClient().solve_in_process(req)
         assert len(r.placements)==1
         return
     if algorithm=="ep": r=ep_dblf(lm)
@@ -162,7 +160,7 @@ def test_generation_parity(monkeypatch,v2,restriction,algorithm):
     validated,reason=OptimizationClient().evaluate_fixed_layout(req,_to_placements(r),"PHASE3A")
     assert validated is not None,reason
 
-@pytest.mark.parametrize("v2",[False,True])
+@pytest.mark.parametrize("v2",[True])
 @pytest.mark.parametrize("overrides",[{},{"stackable":True},{"max_top_load_kg":30}])
 def test_valid_stacking_and_exact_kg_boundary_remain_allowed(v2,overrides):
     _,lm=adapted([package("b",**overrides),package("t",weight=30)],v2)
@@ -170,14 +168,14 @@ def test_valid_stacking_and_exact_kg_boundary_remain_allowed(v2,overrides):
     assert st.received[0]==30
     assert not placement_violations(lm,st.placements())
 
-@pytest.mark.parametrize("v2",[False,True])
+@pytest.mark.parametrize("v2",[True])
 def test_true_does_not_override_legacy_capacity_or_pressure(v2):
     _,lm=adapted([package("b",stackable=True,max_stack_weight_kg=0,top_load_capacity_kg_m2=0),package("t")],v2)
     st=LoadState(lm);place_at(st,0,0)
     assert not st.feasible_positions(lm.packages[1],0,0,600,np.array([[150.,50.,50.]]))
 
 
-@pytest.mark.parametrize("v2", [False, True])
+@pytest.mark.parametrize("v2", [True])
 @pytest.mark.parametrize("cap,allowed", [(69, False), (70, True)])
 def test_contact_area_splits_load_between_supporters(v2, cap, allowed):
     _, lm = adapted([package("left", l=70, max_top_load_kg=cap),
@@ -193,7 +191,7 @@ def test_contact_area_splits_load_between_supporters(v2, cap, allowed):
         assert not placement_violations(lm, st.placements())
 
 
-@pytest.mark.parametrize("v2", [False, True])
+@pytest.mark.parametrize("v2", [True])
 @pytest.mark.parametrize("cap,allowed", [(49, False), (50, True)])
 def test_load_bearing_obstacle_takes_its_share(v2, cap, allowed):
     from app.ml.lmai.problem import Obstacle
@@ -209,7 +207,7 @@ def test_load_bearing_obstacle_takes_its_share(v2, cap, allowed):
         assert not placement_violations(lm, st.placements())
 
 
-@pytest.mark.parametrize("v2", [False, True])
+@pytest.mark.parametrize("v2", [True])
 @pytest.mark.parametrize("cap,allowed", [(99, False), (100, True)])
 def test_reconvergent_load_paths_accumulate_on_common_ancestor(v2, cap, allowed):
     _, lm = adapted([package("base", l=200, max_top_load_kg=cap),
@@ -228,7 +226,7 @@ def test_reconvergent_load_paths_accumulate_on_common_ancestor(v2, cap, allowed)
         assert not placement_violations(lm, st.placements())
 
 
-@pytest.mark.parametrize("v2", [False, True])
+@pytest.mark.parametrize("v2", [True])
 def test_zero_cap_allows_zero_received_mass_without_nonstackable(v2):
     _, lm = adapted([package("base", max_top_load_kg=0), package("top", weight=0)], v2)
     st = LoadState(lm)

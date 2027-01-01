@@ -11,5 +11,9 @@ public enum UserRole {
 
     DISPATCHER,
     DRIVER,
-    WAREHOUSE_WORKER
+    WAREHOUSE_WORKER;
+
+    public boolean requiresWorkRegion() {
+        return this == DISPATCHER || this == DRIVER || this == WAREHOUSE_WORKER;
+    }
 }

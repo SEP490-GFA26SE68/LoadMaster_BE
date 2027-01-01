@@ -39,6 +39,9 @@ public class PackageTypeServiceTest {
     @Mock
     private CurrentUserService currentUserService;
 
+    @Mock
+    private PackedCargoTrips packedCargoTrips;
+
     @InjectMocks
     private PackageTypeServiceImpl packageTypeService;
 
@@ -128,6 +131,35 @@ public class PackageTypeServiceTest {
 
         // Thực thể đang được quản lý: JPA tự ghi khi transaction kết thúc, dịch vụ không gọi save.
         verify(packageTypeRepository, never()).save(any());
+    }
+
+    private PackageTypeRequest.PackageTypeRequestBuilder withoutStackLimit() {
+        return PackageTypeRequest.builder().name("Thùng nhỏ").length(400).width(300).height(300)
+                .weightKg(BigDecimal.valueOf(12.50));
+    }
+
+    @Test
+    @DisplayName("Tạo không khai tải trên tối đa: để trống (không giới hạn), không đổi thành 0")
+    void createWithoutStackLimitKeepsItUnlimited() {
+        when(packageTypeRepository.save(any(PackageType.class))).thenAnswer(call -> call.getArgument(0));
+
+        assertNull(packageTypeService.createPackageType(1L, withoutStackLimit().build()).getMaxStackingWeightKg());
+        assertEquals(BigDecimal.ZERO, packageTypeService.createPackageType(1L,
+                withoutStackLimit().maxStackingWeightKg(BigDecimal.ZERO).build()).getMaxStackingWeightKg());
+    }
+
+    @Test
+    @DisplayName("Sửa mà vắng tải trên tối đa thì giữ giá trị cũ; clearFields mới xoá")
+    void updateKeepsStackLimitUnlessCleared() {
+        when(packageTypeRepository.findByIdAndCompanyId(100L, 1L)).thenReturn(Optional.of(packageType));
+
+        packageTypeService.updatePackageType(1L, 100L, withoutStackLimit().build());
+        assertEquals(BigDecimal.valueOf(50.00), packageType.getMaxStackingWeightKg());
+
+        PackageTypeResponse cleared = packageTypeService.updatePackageType(1L, 100L,
+                withoutStackLimit().clearFields(List.of("maxStackingWeightKg")).build());
+        assertNull(packageType.getMaxStackingWeightKg());
+        assertNull(cleared.getMaxStackingWeightKg());
     }
 
     @Test

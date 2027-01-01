@@ -16,6 +16,8 @@ public interface WarehousePayrollPeriodRepository extends JpaRepository<Warehous
 
     Optional<WarehousePayrollPeriod> findByCompanyIdAndPeriodStart(Long companyId, LocalDate periodStart);
 
+    List<WarehousePayrollPeriod> findByCompanyIdAndStatus(Long companyId, PayrollPeriodStatus status);
+
     List<WarehousePayrollPeriod> findByCompanyIdAndPeriodStartIn(Long companyId, List<LocalDate> periodStarts);
 
     boolean existsByCompanyIdAndPayrollRateIdAndStatus(Long companyId, Long payrollRateId, PayrollPeriodStatus status);

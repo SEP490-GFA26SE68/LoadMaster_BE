@@ -16,6 +16,7 @@ Luật ràng buộc theo từng bài (`Problem.physics_v2`), như cờ PHYSICS_R
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field, asdict
 from typing import List, Optional, Tuple
 
@@ -31,6 +32,7 @@ ROTATIONS = {
 ROTATION_NAMES = {0: "LWH", 1: "WLH", 2: "LHW", 3: "WHL", 4: "HLW", 5: "HWL"}
 UPRIGHT = (0, 1)
 DEFAULT_SUPPORT_RATIO = 0.70   # H8: ρ khi kiện không khai (= hằng HC-05 cũ)
+FRAGILE_FROM_LEVEL = 3         # Review 3: mức dễ vỡ cũ (0–5) từ đây trở lên đọc là hàng dễ vỡ
 
 
 @dataclass
@@ -98,6 +100,17 @@ class Vehicle:
         return None not in (self.front_axle_limit_kg, self.rear_axle_limit_kg, self.front_axle_x,
                             self.rear_axle_x, self.empty_front_axle_load_kg, self.empty_rear_axle_load_kg)
 
+    @property
+    def axles_usable(self) -> bool:
+        """Đủ sáu số trục và số nào cũng có nghĩa. Review 3: khai vô lý xử lý như không khai — không có số tải trục."""
+        return (self.has_axles
+                and all(math.isfinite(float(x)) for x in (
+                    self.front_axle_limit_kg, self.rear_axle_limit_kg, self.front_axle_x, self.rear_axle_x,
+                    self.empty_front_axle_load_kg, self.empty_rear_axle_load_kg))
+                and self.rear_axle_x > self.front_axle_x
+                and self.front_axle_limit_kg > 0 and self.rear_axle_limit_kg > 0
+                and self.empty_front_axle_load_kg >= 0 and self.empty_rear_axle_load_kg >= 0)
+
 
 @dataclass
 class Package:
@@ -108,7 +121,7 @@ class Package:
     weight: float
     stop_index: int = 1
     allowed_rotations: List[int] = field(default_factory=lambda: [0])
-    max_stack_weight_kg: Optional[float] = None  # None = không được đặt gì lên (HC-07 phương án A)
+    max_stack_weight_kg: Optional[float] = None  # None: Review 3 = không giới hạn (`r3_stack_limit`); đường cũ = 0
     fragile: bool = False
     rotation_allowed: bool = True
     # luật mới (M3 / M4 backend). Trống / False = như dữ liệu cũ.
@@ -153,6 +166,19 @@ class Package:
         return max(0.0, float(self.max_stack_weight_kg))
 
     @property
+    def r3_fragile(self) -> bool:
+        """Dễ vỡ theo Review 3 (chốt 22/12/2026): chỉ còn có / không — cờ `fragile`, hoặc mức cũ 0–5 từ
+        FRAGILE_FROM_LEVEL trở lên."""
+        return bool(self.fragile) or (self.fragility_level or 0) >= FRAGILE_FROM_LEVEL
+
+    @property
+    def r3_stack_limit(self) -> float:
+        """Tải (kg) được đặt lên kiện theo Review 3 (chốt 22/12/2026): dễ vỡ → 0; không khai → không giới hạn (inf)."""
+        if self.r3_fragile:
+            return 0.0
+        return math.inf if self.max_stack_weight_kg is None else max(0.0, float(self.max_stack_weight_kg))
+
+    @property
     def sigma(self) -> Optional[float]:
         """H7: σ [kg/m²] như backend `top_load_capacity`: đã khai > dễ vỡ 0 > K / A_top (A_top = l × w gốc / 10⁴) >
         None = không nhận tải nào (như HC-07 cũ khi trống; backend cảnh báo TOP_LOAD_CAPACITY_MISSING)."""
@@ -189,8 +215,19 @@ class Problem:
     # Luật ràng buộc dùng để dựng / chấm bài này (= cờ PHYSICS_RULES_V2 của backend). Không gửi cho service: backend dùng
     # cờ của nó — khi so với backend phải đặt cờ backend cùng giá trị (tests/test_parity_v2.py).
     physics_v2: bool = False
+    # Luật cứng Review 3 (= cờ PACKING_REVIEW3 của backend; KE-HOACH-CODE-LAI-REVIEW3 mục 7). Bật thì thắng physics_v2 ở
+    # những luật nó định nghĩa lại: trọng tâm / tải trục chỉ là số tham khảo (không vào `valid`, xe không khai trục vẫn
+    # xếp được), tải chồng so kg, đỡ đáy 0,70, bỏ áp lực kg/m², tải sàn, số tầng, kiện bắt buộc. Mã LIFO vẫn theo
+    # physics_v2. Không gửi cho service — khi so với backend phải bật cờ backend cùng giá trị (tests/test_parity_r3.py).
+    review3: bool = False
     # Kiện ghim (U7, Lumo-U): vị trí cố định, có mặt từ đầu, bộ dựng xếp phần còn lại quanh chúng. Rỗng = như cũ.
     pinned: List["Placement"] = field(default_factory=list)
+
+    @property
+    def v2_rules(self) -> bool:
+        """Các luật V2 mà Review 3 định nghĩa lại (H7 áp lực, H10 tải sàn, H8 ρ theo kiện, H13 kiện bắt buộc, bỏ HC-08):
+        chỉ khi physics_v2 bật và review3 tắt — như `ConstraintEngine.v2_rules()` của backend."""
+        return bool(self.physics_v2) and not bool(self.review3)
 
     @property
     def cargo_volume(self) -> float:
@@ -203,7 +240,7 @@ class Problem:
 
     # ---- chuyển đổi với JSON của OptimizeService ----
     @staticmethod
-    def from_request(d: dict, physics_v2: bool = False) -> "Problem":
+    def from_request(d: dict, physics_v2: bool = False, review3: bool = False) -> "Problem":
         v = d["vehicle"]
         veh = Vehicle(**{k: v.get(k) for k in Vehicle.__dataclass_fields__
                          if k in v and k not in ("door_declared", "obstacles")})
@@ -233,7 +270,7 @@ class Problem:
                 for p in d["packages"]]
         stops = [Stop(id=str(s["id"]), sequence=int(s["sequence"])) for s in d.get("stops", [])]
         return Problem(veh, pkgs, stops, d.get("objective", "MAX_VOLUME_UTIL"), int(d.get("time_limit_sec", 60)), d.get("seed"),
-                       physics_v2=bool(physics_v2), pinned=_pinned(d.get("pinned") or [], pkgs))
+                       physics_v2=bool(physics_v2), review3=bool(review3), pinned=_pinned(d.get("pinned") or [], pkgs))
 
     def to_request(self) -> dict:
         v = asdict(self.vehicle)

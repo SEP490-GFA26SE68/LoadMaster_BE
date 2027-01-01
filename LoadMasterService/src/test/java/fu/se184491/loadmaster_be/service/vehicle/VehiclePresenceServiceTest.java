@@ -2,6 +2,7 @@ package fu.se184491.loadmaster_be.service.vehicle;
 
 import fu.se184491.loadmaster_be.constant.account.UserRole;
 import fu.se184491.loadmaster_be.constant.account.UserStatus;
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.entity.account.User;
 import fu.se184491.loadmaster_be.entity.company.Company;
 import fu.se184491.loadmaster_be.entity.company.CompanyWarehouse;
@@ -44,13 +45,13 @@ class VehiclePresenceServiceTest {
 
     final UUID key = UUID.randomUUID();
     final String reference = "loading-trip:" + TRIP + ":" + key;
-    final Map<String, Object> trip = new HashMap<>(Map.of("status", "LOADING", "origin_warehouse_id", WAREHOUSE, "vehicle_id", VEHICLE));
-    final Map<String, Object> vehicle = new HashMap<>(Map.of("id", VEHICLE, "status", "AVAILABLE"));
+    final Map<String, Object> trip = new HashMap<>(Map.of("region", "I", "status", "LOADING", "origin_warehouse_id", WAREHOUSE, "vehicle_id", VEHICLE));
+    final Map<String, Object> vehicle = new HashMap<>(Map.of("id", VEHICLE, "status", "AVAILABLE", "region", "I"));
 
     @BeforeEach
     void setUp() {
         lenient().when(current.getCurrentUser()).thenReturn(User.builder().id(WORKER).company(Company.builder().id(COMPANY).build())
-                .userRoleType(UserRole.WAREHOUSE_WORKER).status(UserStatus.ACTIVE).build());
+                .region(Region.I).userRoleType(UserRole.WAREHOUSE_WORKER).status(UserStatus.ACTIVE).build());
         lenient().when(store.warehouse(WAREHOUSE, COMPANY)).thenReturn(true);
         lenient().when(store.assigned(WORKER, COMPANY, WAREHOUSE)).thenReturn(true);
         lenient().when(store.lockTrip(TRIP, COMPANY)).thenReturn(trip);

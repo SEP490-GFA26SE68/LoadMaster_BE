@@ -1,5 +1,7 @@
 package fu.se184491.loadmaster_be.service.driver;
 
+import fu.se184491.loadmaster_be.constant.company.Region;
+import fu.se184491.loadmaster_be.entity.company.CompanyWarehouse;
 import fu.se184491.loadmaster_be.constant.cargo.LabelMethod;
 import fu.se184491.loadmaster_be.constant.cargo.PackageStatus;
 import fu.se184491.loadmaster_be.constant.optimization.LoadingExecutionStatus;
@@ -322,6 +324,21 @@ class DriverServiceImplTest {
 
     @Test
     void completingLastStopDeliversTripThroughStatusService() {
+        completeLastStop();
+    }
+
+    @Test
+    void completingInterWarehouseTripWithoutGpsKeepsHomeRegionAndDestination() {
+        driver.setRegion(Region.I);
+        trip.setRegion(Region.I);
+        trip.setDestinationWarehouse(CompanyWarehouse.builder().id(77L).company(trip.getCompany())
+                .region(Region.III).isActive(true).build());
+        completeLastStop();
+        assertEquals(Region.I, driver.getRegion());
+        assertEquals(Region.III, trip.getDestinationWarehouse().getRegion());
+    }
+
+    private void completeLastStop() {
         trip.setStatus(TripStatus.IN_TRANSIT);
         DeliveryStop stop = DeliveryStop.builder().id(30L).trip(trip).stopSequence(1)
                 .status(DeliveryStopStatus.ARRIVED).build();
@@ -442,7 +459,7 @@ class DriverServiceImplTest {
         DeliveryStop stop2 = DeliveryStop.builder().id(31L).trip(trip).stopSequence(2).plannedArrival(lastPlanned).build();
         CargoPackage p1 = CargoPackage.builder().id(1L).actualWeightKg(new BigDecimal("12.5")).build();
         CargoPackage p2 = CargoPackage.builder().id(2L).actualWeightKg(new BigDecimal("17.5")).build();
-        RoutePlan plan = RoutePlan.builder().id(5L).trip(trip).isActive(true).totalDistanceMeters(18500).totalDurationSeconds(5400).build();
+        RoutePlan plan = RoutePlan.builder().id(5L).trip(trip).isActive(true).planVersion(3).totalDistanceMeters(18500).totalDurationSeconds(5400).build();
 
         when(tripRepository.findByDriver_IdAndCompany_IdOrderByDepartureTimeDesc(8L, 1L)).thenReturn(List.of(trip));
         when(deliveryStopRepository.findByTripIdOrderByStopSequenceAsc(10L)).thenReturn(List.of(stop1, stop2));
@@ -459,6 +476,7 @@ class DriverServiceImplTest {
         assertEquals(0, new BigDecimal("30.0").compareTo(row.getTotalWeightKg()));
         assertEquals(18500, row.getTotalDistanceMeters());
         assertEquals(5400, row.getTotalDurationSeconds());
+        assertEquals(3, row.getPlanVersion());
         assertEquals(lastPlanned, row.getEstimatedCompletionTime());
     }
 

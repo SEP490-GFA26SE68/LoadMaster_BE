@@ -100,14 +100,11 @@ public class PaymentCallbackHandler {
         // 1. Verify Checksum — chỗ kiểm chữ ký duy nhất của mọi callback VNPay (cả đăng ký trả phí REG_…).
         // Chỉ bỏ qua khi máy chủ bật cấu hình vnpay.mock; tham số của request
         // (vnp_Mock, tiền tố MOCK_ của mã giao dịch) do người gọi tự đặt nên không bao giờ được tin.
-        if (!mockPolicy.isEnabled()) {
-            boolean validSignature = vnPayClient.verifyCallback(params);
-            if (!validSignature) {
-                log.warn("VNPay callback signature verification failed for params: {}", LogMasks.vnpayParams(params));
-                response.put("RspCode", "97");
-                response.put("Message", "Invalid Checksum");
-                return response;
-            }
+        if (!isSignatureTrusted(params)) {
+            log.warn("VNPay callback signature verification failed for params: {}", LogMasks.vnpayParams(params));
+            response.put("RspCode", "97");
+            response.put("Message", "Invalid Checksum");
+            return response;
         }
 
         if (txnRef != null && txnRef.startsWith("REG_")) {
@@ -184,6 +181,19 @@ public class PaymentCallbackHandler {
         response.put("RspCode", "00");
         response.put("Message", "Confirm Success");
         return response;
+    }
+
+    /** Giao dịch đã được ghi là đã trả tiền chưa — của công ty lẫn của khách tự đăng ký ({@code REG_…}). */
+    @Transactional(readOnly = true)
+    public boolean isPaid(String txnRef) {
+        return txnRef != null && paymentTransactionRepository.findByGatewayTransactionId(txnRef)
+                .filter(txn -> txn.getStatus() == PaymentStatus.SUCCESS)
+                .isPresent();
+    }
+
+    /** Tham số có đúng là của VNPay không; máy chủ bật {@code vnpay.mock} thì không có chữ ký để kiểm. */
+    public boolean isSignatureTrusted(Map<String, String> params) {
+        return mockPolicy.isEnabled() || vnPayClient.verifyCallback(params);
     }
 
     private void sendInvoiceEmail(Invoice invoice, PaymentTransaction txn, SubscriptionPeriod period) {

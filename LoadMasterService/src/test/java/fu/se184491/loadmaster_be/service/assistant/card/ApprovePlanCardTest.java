@@ -42,7 +42,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * Thẻ duyệt phương án xếp hàng: phương án của lần chạy mới nhất, nhãn như {@code compare_plans}. Thứ tự kiểm: chuyến Đã lập
- * kế hoạch trước (không cần đọc phương án), rồi đã duyệt, rồi lỗi thời ({@code approvePlan} kiểm phương án trước chuyến; chỉ
+ * kế hoạch trước (không cần đọc phương án), rồi đã duyệt, rồi lỗi thời, rồi thiếu kiện ({@code approvePlan} kiểm phương án trước chuyến; chỉ
  * khác ở lý do được báo khi nhiều điều cùng sai). Chỉ đọc: {@code approvePlan} không bao giờ được gọi.
  */
 class ApprovePlanCardTest {
@@ -70,8 +70,7 @@ class ApprovePlanCardTest {
         }
         return LoadPlanDetailResponse.builder().id(id).tripId(TRIP_ID).jobId(jobId).candidateLabel(label)
                 .approved(approved).stale(stale).volumeUtilization(new BigDecimal("0.7849"))
-                .rehandlingCount(2).placements(placed).unplaced(List.of(UnplacedPackageResponse.builder().build()))
-                .build();
+                .complete(true).placements(placed).unplaced(List.of()).build();
     }
 
     private void plansAre(LoadPlanDetailResponse... plans) {
@@ -112,7 +111,7 @@ class ApprovePlanCardTest {
         assertThat(proposal.target()).isEqualTo(ActionProposal.Target.ofLoadPlan(32L));
         assertThat(proposal.details()).extracting(ActionProposal.Detail::code, ActionProposal.Detail::value)
                 .containsExactly(tuple("OPTION", "B"), tuple("VOLUME_PERCENT", "78.5"), tuple("PLACED", "12"),
-                        tuple("UNPLACED", "1"), tuple("REHANDLING", "2"));
+                        tuple("UNPLACED", "0"));
         assertThat(proposal.items()).isEmpty();
         assertThat(proposal.creditCost()).isNull();
         assertOnlyReadThePlans();
@@ -150,6 +149,34 @@ class ApprovePlanCardTest {
 
         assertThat(draft.status()).isEqualTo("NO_OPTION");
         assertThat(draft.proposal()).isNull();
+    }
+
+    /** Một lần chạy ra 1–3 phương án: nhãn không có trong lần chạy là không có lựa chọn, không phải lỗi. */
+    @Test
+    void aRunWithASinglePlanStillMakesACardAndHasNoOtherOption() {
+        tripIn(TripStatus.PLANNED);
+        plansAre(plan(31L, 11L, "A", false, false));
+
+        assertThat(draft("A").status()).isEqualTo("PROPOSED");
+        assertThat(draft("B").status()).isEqualTo("NO_OPTION");
+        assertThat(draft("C").status()).isEqualTo("NO_OPTION");
+    }
+
+    /** Máy chủ từ chối duyệt phương án thiếu kiện ({@code PLAN_INCOMPLETE}) nên không soạn thẻ chắc chắn lỗi. */
+    @Test
+    void aPlanWithAPackageLeftOutIsNotOffered() {
+        tripIn(TripStatus.PLANNED);
+        LoadPlanDetailResponse leftOut = plan(32L, 11L, "B", false, false);
+        leftOut.setComplete(null);
+        leftOut.setUnplaced(List.of(UnplacedPackageResponse.builder().build()));
+        LoadPlanDetailResponse incomplete = plan(33L, 11L, "C", false, false);
+        incomplete.setComplete(false);
+        plansAre(leftOut, incomplete);
+
+        assertThat(draft("B").status()).isEqualTo("INCOMPLETE");
+        assertThat(draft("C").status()).isEqualTo("INCOMPLETE");
+        assertThat(draft("C").proposal()).isNull();
+        assertThat(CardLabels.summary(draft("C"))).isNotEmpty();
     }
 
     @ParameterizedTest

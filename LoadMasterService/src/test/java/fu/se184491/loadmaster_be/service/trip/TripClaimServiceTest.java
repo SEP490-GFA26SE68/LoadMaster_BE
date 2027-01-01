@@ -1,5 +1,10 @@
 package fu.se184491.loadmaster_be.service.trip;
 
+import fu.se184491.loadmaster_be.constant.account.UserRole;
+import fu.se184491.loadmaster_be.constant.account.UserStatus;
+import fu.se184491.loadmaster_be.repository.account.UserRepository;
+import fu.se184491.loadmaster_be.repository.common.AuditLogRepository;
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.constant.trip.TripClaimStatus;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.dto.request.trip.RejectTripClaimRequest;
@@ -54,6 +59,12 @@ class TripClaimServiceTest {
     @Mock
     private CurrentUserService currentUserService;
 
+    @Mock
+    private UserRepository userRepository;
+
+    @Mock
+    private AuditLogRepository auditLogs;
+
     @InjectMocks
     private TripClaimServiceImpl tripClaimService;
 
@@ -69,12 +80,154 @@ class TripClaimServiceTest {
     private Trip tripLoading;
     private Trip tripCompany2;
 
+    @Test
+    void secondPendingClaimCanBeApprovedOnlyAfterFirstTripFinishesEvenOnSameDay() {
+        var time = LocalDateTime.of(2026, 12, 9, 8, 0);
+        openTrip1.setDepartureTime(time);
+        openTrip2.setDepartureTime(time.plusHours(2));
+        var first = TripClaim.builder().id(91L).company(company1).trip(openTrip1).driver(driver1).build();
+        var second = TripClaim.builder().id(92L).company(company1).trip(openTrip2).driver(driver1).build();
+        when(currentUserService.getCurrentUser()).thenReturn(dispatcher);
+        when(currentUserService.getCurrentCompanyId()).thenReturn(1L);
+        when(tripRepository.findByIdAndCompanyIdForUpdate(1L, 1L)).thenReturn(Optional.of(openTrip1));
+        when(tripRepository.findByIdAndCompanyIdForUpdate(2L, 1L)).thenReturn(Optional.of(openTrip2));
+        when(tripClaimRepository.findByIdAndCompanyId(91L, 1L)).thenReturn(Optional.of(first));
+        when(tripClaimRepository.findByIdAndCompanyId(92L, 1L)).thenReturn(Optional.of(second));
+        when(tripClaimRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+        when(tripRepository.findByDriver_IdAndCompany_IdOrderByDepartureTimeDesc(101L, 1L))
+                .thenAnswer(i -> openTrip1.getDriver() == null ? List.of() : List.of(openTrip1));
+
+        tripClaimService.approveClaim(1L, 91L);
+        var error = assertThrows(AppException.class, () -> tripClaimService.approveClaim(2L, 92L));
+        assertEquals("DRIVER_TRIP_UNFINISHED", error.getErrorCode().name());
+        assertNull(openTrip2.getDriver());
+        assertEquals(TripClaimStatus.PENDING, second.getStatus());
+        openTrip1.setStatus(TripStatus.DELIVERED);
+        openTrip1.setCompletedAt(time.plusHours(1));
+        assertEquals(TripClaimStatus.APPROVED, tripClaimService.approveClaim(2L, 92L).status());
+        assertSame(driver1, openTrip2.getDriver());
+    }
+
+    @Test
+    void unfinishedAssignedTripBlocksListingClaimAndApprovalEvenWithoutRegions() {
+        when(currentUserService.getCurrentCompanyId()).thenReturn(1L);
+        when(currentUserService.getCurrentUser()).thenReturn(driver1);
+        tripInTransit.setDriver(driver1);
+        when(tripRepository.findByCompanyId(1L)).thenReturn(List.of(tripInTransit, openTrip1));
+        when(tripRepository.findByIdAndCompanyIdForUpdate(1L, 1L)).thenReturn(Optional.of(openTrip1));
+        when(tripRepository.findByDriver_IdAndCompany_IdOrderByDepartureTimeDesc(101L, 1L)).thenReturn(List.of(tripInTransit));
+        assertTrue(tripClaimService.getOpenTrips().isEmpty());
+        assertThrows(AppException.class, () -> tripClaimService.claimTrip(1L, null));
+        when(currentUserService.getCurrentUser()).thenReturn(dispatcher);
+        var pending = TripClaim.builder().id(9L).trip(openTrip1).company(company1)
+                .driver(driver1).status(TripClaimStatus.PENDING).build();
+        when(tripClaimRepository.findByIdAndCompanyId(9L, 1L)).thenReturn(Optional.of(pending));
+        assertThrows(AppException.class, () -> tripClaimService.approveClaim(1L, 9L));
+        assertNull(openTrip1.getDriver());
+        assertEquals(TripClaimStatus.PENDING, pending.getStatus());
+        verify(tripRepository, never()).save(any());
+    }
+
+    @Test
+    void managerReadsAllCompanyRegionsButDispatcherStillReadsOnlyOwnRegion() {
+        openTrip1.setRegion(Region.I);
+        openTrip2.setRegion(Region.IV);
+        var manager = User.builder().company(company1).userRoleType(UserRole.MANAGER).build();
+        dispatcher.setUserRoleType(UserRole.DISPATCHER);
+        dispatcher.setRegion(Region.I);
+        when(currentUserService.getCurrentCompanyId()).thenReturn(1L);
+        when(currentUserService.getCurrentUser()).thenReturn(manager);
+        when(tripClaimRepository.findByCompanyIdAndStatusAndTripDriverIsNullAndTripStatusInOrderByCreatedAtAscIdAsc(
+                1L, TripClaimStatus.PENDING, TripStatus.CLAIMABLE)).thenReturn(List.of(
+                TripClaim.builder().id(81L).trip(openTrip1).driver(driver1).build(),
+                TripClaim.builder().id(82L).trip(openTrip2).driver(driver2).build()));
+        when(tripRepository.findByIdAndCompanyId(2L, 1L)).thenReturn(Optional.of(openTrip2));
+        assertEquals(2, tripClaimService.listPendingClaims().size());
+        assertDoesNotThrow(() -> tripClaimService.getTripClaims(2L));
+        manager.setRegion(Region.I);
+        assertEquals(2, tripClaimService.listPendingClaims().size());
+        assertDoesNotThrow(() -> tripClaimService.getTripClaims(2L));
+        verify(tripClaimRepository, times(2)).findByTripIdAndCompanyIdOrderByCreatedAtDesc(2L, 1L);
+        assertThrows(AppException.class, () -> tripClaimService.getTripClaims(99L));
+
+        when(currentUserService.getCurrentUser()).thenReturn(dispatcher);
+        var inbox = tripClaimService.listPendingClaims();
+        assertEquals(1, inbox.size());
+        assertEquals(1L, inbox.get(0).tripId());
+        assertThrows(AppException.class, () -> tripClaimService.getTripClaims(2L));
+    }
+
+    @Test
+    void driverFromRegionOneCanClaimAtDestinationThreeAndOnlyLocalDispatcherCanApprove() {
+        driver1.setRegion(Region.I);
+        tripInTransit.setDriver(driver1);
+        tripInTransit.setRegion(Region.I);
+        tripInTransit.setDestinationWarehouse(CompanyWarehouse.builder().company(company1)
+                .region(Region.III).isActive(true).build());
+        openTrip1.setRegion(Region.I);
+        openTrip2.setRegion(Region.III);
+        tripWithDriver.setRegion(Region.III);
+        when(currentUserService.getCurrentUser()).thenReturn(driver1);
+        when(currentUserService.getCurrentCompanyId()).thenReturn(1L);
+        when(tripRepository.findByCompanyId(1L)).thenReturn(List.of(tripInTransit, openTrip1, openTrip2, tripWithDriver));
+        assertTrue(tripClaimService.getOpenTrips().isEmpty());
+
+        tripInTransit.setStatus(TripStatus.DELIVERED);
+        tripInTransit.setCompletedAt(LocalDateTime.now());
+        when(tripRepository.findByDriver_IdAndCompany_IdOrderByDepartureTimeDesc(101L, 1L)).thenReturn(List.of(tripInTransit));
+        assertEquals(List.of("TRIP-002"), tripClaimService.getOpenTrips().stream().map(OpenTripResponse::tripCode).toList());
+        when(tripRepository.findByIdAndCompanyIdForUpdate(1L, 1L)).thenReturn(Optional.of(openTrip1));
+        when(tripRepository.findByIdAndCompanyIdForUpdate(2L, 1L)).thenReturn(Optional.of(openTrip2));
+        assertThrows(AppException.class, () -> tripClaimService.claimTrip(1L, null));
+        when(tripClaimRepository.save(any(TripClaim.class))).thenAnswer(invocation -> {
+            TripClaim claim = invocation.getArgument(0);
+            claim.setId(42L);
+            return claim;
+        });
+        tripClaimService.claimTrip(2L, null);
+        var created = ArgumentCaptor.forClass(TripClaim.class);
+        verify(tripClaimRepository).save(created.capture());
+        when(tripClaimRepository.findByIdAndCompanyId(42L, 1L)).thenReturn(Optional.of(created.getValue()));
+        when(currentUserService.getCurrentUser()).thenReturn(dispatcher);
+        dispatcher.setRegion(Region.I);
+        assertThrows(AppException.class, () -> tripClaimService.approveClaim(2L, 42L));
+        assertNull(openTrip2.getDriver());
+        dispatcher.setRegion(Region.III);
+        tripClaimService.approveClaim(2L, 42L);
+        assertSame(driver1, openTrip2.getDriver());
+        assertEquals(Region.I, driver1.getRegion());
+    }
+
+    @Test
+    void regionalApprovalRechecksDispatcherAndDriverBeforeAssigning() {
+        var destination = Region.I;
+        var home = Region.II;
+        when(currentUserService.getCurrentUser()).thenReturn(dispatcher);
+        when(currentUserService.getCurrentCompanyId()).thenReturn(1L);
+        openTrip1.setRegion(destination);
+        dispatcher.setRegion(home);
+        driver1.setRegion(home);
+        var claim = TripClaim.builder().id(10L).trip(openTrip1).driver(driver1)
+                .company(company1).status(TripClaimStatus.PENDING).build();
+        when(tripRepository.findByIdAndCompanyIdForUpdate(1L, 1L)).thenReturn(Optional.of(openTrip1));
+        when(tripClaimRepository.findByIdAndCompanyId(10L, 1L)).thenReturn(Optional.of(claim));
+        assertThrows(AppException.class, () -> tripClaimService.approveClaim(1L, 10L));
+        dispatcher.setRegion(destination);
+        tripInTransit.setDriver(driver1);
+        when(tripRepository.findByDriver_IdAndCompany_IdOrderByDepartureTimeDesc(101L, 1L)).thenReturn(List.of(tripInTransit));
+        assertThrows(AppException.class, () -> tripClaimService.approveClaim(1L, 10L));
+        assertNull(openTrip1.getDriver());
+        assertEquals(TripClaimStatus.PENDING, claim.getStatus());
+        verify(tripRepository, never()).save(any());
+    }
+
     @BeforeEach
     void setUp() {
         company1 = Company.builder().id(1L).build();
         company2 = Company.builder().id(2L).build();
 
-        driver1 = User.builder().id(101L).company(company1).fullName("Tài xế Nguyễn Văn A").phoneNumber("0912345678").build();
+        driver1 = User.builder().id(101L).userRoleType(UserRole.DRIVER).status(UserStatus.ACTIVE).company(company1).fullName("Tài xế Nguyễn Văn A").phoneNumber("0912345678").build();
+        lenient().when(userRepository.lockForAssignment(101L, 1L)).thenReturn(Optional.of(driver1));
         driver2 = User.builder().id(102L).company(company1).fullName("Tài xế Trần Văn B").phoneNumber("0987654321").build();
         dispatcher = User.builder().id(201L).company(company1).fullName("Điều phối viên C").build();
 
@@ -265,7 +418,7 @@ class TripClaimServiceTest {
                 "getCurrentCompanyId".equals(invocation.getMethod().getName())
                         ? 1L
                         : Answers.RETURNS_DEFAULTS.answer(invocation));
-        TripClaimServiceImpl service = new TripClaimServiceImpl(tripRepository, inboxRepository, stopRepository, currentUser);
+        TripClaimServiceImpl service = new TripClaimServiceImpl(tripRepository, inboxRepository, stopRepository, currentUser, userRepository, auditLogs);
 
         List<TripClaimInboxResponse> result = service.listPendingClaims();
 
@@ -319,7 +472,7 @@ class TripClaimServiceTest {
     void claimTrip_success_whenFirstTime() {
         when(currentUserService.getCurrentUser()).thenReturn(driver1);
         when(currentUserService.getCurrentCompanyId()).thenReturn(1L);
-        when(tripRepository.findByIdAndCompanyId(1L, 1L)).thenReturn(Optional.of(openTrip1));
+        when(tripRepository.findByIdAndCompanyIdForUpdate(1L, 1L)).thenReturn(Optional.of(openTrip1));
         when(tripClaimRepository.existsByTripIdAndDriverIdAndStatus(1L, 101L, TripClaimStatus.PENDING)).thenReturn(false);
 
         when(tripClaimRepository.save(any(TripClaim.class))).thenAnswer(invocation -> {
@@ -343,7 +496,7 @@ class TripClaimServiceTest {
     void claimTrip_success_whenTripIsLoadingWithoutDriver() {
         when(currentUserService.getCurrentUser()).thenReturn(driver1);
         when(currentUserService.getCurrentCompanyId()).thenReturn(1L);
-        when(tripRepository.findByIdAndCompanyId(6L, 1L)).thenReturn(Optional.of(tripLoading));
+        when(tripRepository.findByIdAndCompanyIdForUpdate(6L, 1L)).thenReturn(Optional.of(tripLoading));
         when(tripClaimRepository.existsByTripIdAndDriverIdAndStatus(6L, 101L, TripClaimStatus.PENDING)).thenReturn(false);
         when(tripClaimRepository.save(any(TripClaim.class))).thenAnswer(invocation -> {
             TripClaim saved = invocation.getArgument(0);
@@ -366,7 +519,7 @@ class TripClaimServiceTest {
     void claimTrip_throwsDuplicate_whenAlreadyPending() {
         when(currentUserService.getCurrentUser()).thenReturn(driver1);
         when(currentUserService.getCurrentCompanyId()).thenReturn(1L);
-        when(tripRepository.findByIdAndCompanyId(1L, 1L)).thenReturn(Optional.of(openTrip1));
+        when(tripRepository.findByIdAndCompanyIdForUpdate(1L, 1L)).thenReturn(Optional.of(openTrip1));
         when(tripClaimRepository.existsByTripIdAndDriverIdAndStatus(1L, 101L, TripClaimStatus.PENDING)).thenReturn(true);
 
         AppException ex = assertThrows(AppException.class, () ->
@@ -381,7 +534,7 @@ class TripClaimServiceTest {
     void claimTrip_throwsTripTaken_whenTripAlreadyHasDriver() {
         when(currentUserService.getCurrentUser()).thenReturn(driver1);
         when(currentUserService.getCurrentCompanyId()).thenReturn(1L);
-        when(tripRepository.findByIdAndCompanyId(3L, 1L)).thenReturn(Optional.of(tripWithDriver));
+        when(tripRepository.findByIdAndCompanyIdForUpdate(3L, 1L)).thenReturn(Optional.of(tripWithDriver));
 
         AppException ex = assertThrows(AppException.class, () ->
                 tripClaimService.claimTrip(3L, new TripClaimRequest(null)));
@@ -395,7 +548,7 @@ class TripClaimServiceTest {
     void claimTrip_throwsTripNotOpen_whenTripNotInDraftOrPlanned() {
         when(currentUserService.getCurrentUser()).thenReturn(driver1);
         when(currentUserService.getCurrentCompanyId()).thenReturn(1L);
-        when(tripRepository.findByIdAndCompanyId(4L, 1L)).thenReturn(Optional.of(tripInTransit));
+        when(tripRepository.findByIdAndCompanyIdForUpdate(4L, 1L)).thenReturn(Optional.of(tripInTransit));
 
         AppException ex = assertThrows(AppException.class, () ->
                 tripClaimService.claimTrip(4L, new TripClaimRequest(null)));
@@ -409,7 +562,7 @@ class TripClaimServiceTest {
     void claimTrip_throwsNotFound_whenTripBelongsToAnotherCompany() {
         when(currentUserService.getCurrentUser()).thenReturn(driver1);
         when(currentUserService.getCurrentCompanyId()).thenReturn(1L);
-        when(tripRepository.findByIdAndCompanyId(5L, 1L)).thenReturn(Optional.empty());
+        when(tripRepository.findByIdAndCompanyIdForUpdate(5L, 1L)).thenReturn(Optional.empty());
 
         AppException ex = assertThrows(AppException.class, () ->
                 tripClaimService.claimTrip(5L, new TripClaimRequest(null)));
@@ -520,6 +673,7 @@ class TripClaimServiceTest {
                 .createdAt(LocalDateTime.now().minusMinutes(30))
                 .build();
 
+        when(tripRepository.findByIdAndCompanyIdForUpdate(1L, 1L)).thenReturn(Optional.of(openTrip1));
         when(tripClaimRepository.findByIdAndCompanyId(10L, 1L)).thenReturn(Optional.of(claimToApprove));
         when(tripClaimRepository.findByTripIdAndCompanyIdAndStatus(1L, 1L, TripClaimStatus.PENDING))
                 .thenReturn(List.of(otherPendingClaim));
@@ -562,6 +716,7 @@ class TripClaimServiceTest {
                 .status(TripClaimStatus.PENDING)
                 .build();
 
+        when(tripRepository.findByIdAndCompanyIdForUpdate(3L, 1L)).thenReturn(Optional.of(tripWithDriver));
         when(tripClaimRepository.findByIdAndCompanyId(10L, 1L)).thenReturn(Optional.of(pendingClaim));
 
         AppException ex = assertThrows(AppException.class, () ->
@@ -589,6 +744,7 @@ class TripClaimServiceTest {
                 .status(TripClaimStatus.PENDING)
                 .build();
 
+        when(tripRepository.findByIdAndCompanyIdForUpdate(4L, 1L)).thenReturn(Optional.of(tripInTransit));
         when(tripClaimRepository.findByIdAndCompanyId(10L, 1L)).thenReturn(Optional.of(pendingClaim));
 
         AppException ex = assertThrows(AppException.class, () ->
@@ -624,6 +780,7 @@ class TripClaimServiceTest {
                 .status(TripClaimStatus.APPROVED)
                 .build();
 
+        when(tripRepository.findByIdAndCompanyIdForUpdate(1L, 1L)).thenReturn(Optional.of(openTrip1));
         when(tripClaimRepository.findByIdAndCompanyId(10L, 1L)).thenReturn(Optional.of(alreadyApprovedClaim));
 
         AppException ex = assertThrows(AppException.class, () ->
@@ -647,6 +804,7 @@ class TripClaimServiceTest {
                 .status(TripClaimStatus.PENDING)
                 .build();
 
+        when(tripRepository.findByIdAndCompanyIdForUpdate(1L, 1L)).thenReturn(Optional.of(openTrip1));
         when(tripClaimRepository.findByIdAndCompanyId(20L, 1L)).thenReturn(Optional.of(claimOfTrip2));
 
         AppException ex = assertThrows(AppException.class, () ->
@@ -660,6 +818,7 @@ class TripClaimServiceTest {
     @Test
     @DisplayName("rejectClaim với claimId thuộc chuyến khác -> TRIP_CLAIM_NOT_FOUND")
     void rejectClaim_throwsNotFound_whenClaimBelongsToDifferentTrip() {
+        when(tripRepository.findByIdAndCompanyIdForUpdate(1L, 1L)).thenReturn(Optional.of(openTrip1));
         when(currentUserService.getCurrentCompanyId()).thenReturn(1L);
 
         TripClaim claimOfTrip2 = TripClaim.builder()
@@ -682,6 +841,7 @@ class TripClaimServiceTest {
     @Test
     @DisplayName("Từ chối một phiếu đã có quyết định -> TRIP_CLAIM_ALREADY_DECIDED")
     void rejectClaim_throwsAlreadyDecided_whenClaimAlreadyDecided() {
+        when(tripRepository.findByIdAndCompanyIdForUpdate(1L, 1L)).thenReturn(Optional.of(openTrip1));
         when(currentUserService.getCurrentUser()).thenReturn(dispatcher);
         when(currentUserService.getCurrentCompanyId()).thenReturn(1L);
 
@@ -705,6 +865,7 @@ class TripClaimServiceTest {
     @Test
     @DisplayName("Từ chối phiếu thành công với lý do")
     void rejectClaim_success() {
+        when(tripRepository.findByIdAndCompanyIdForUpdate(1L, 1L)).thenReturn(Optional.of(openTrip1));
         when(currentUserService.getCurrentUser()).thenReturn(dispatcher);
         when(currentUserService.getCurrentCompanyId()).thenReturn(1L);
 

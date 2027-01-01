@@ -3,6 +3,7 @@ package fu.se184491.loadmaster_be.service.cargo;
 
 import fu.se184491.loadmaster_be.dto.request.cargo.PackageRequest;
 import fu.se184491.loadmaster_be.dto.response.cargo.PackageResponse;
+import fu.se184491.loadmaster_be.dto.response.cargo.PackageSourceGroupUpdateResponse;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
@@ -25,6 +26,16 @@ public interface PackageService {
     PackageResponse updatePackage(
             Long companyId,
             Long id,
+            PackageRequest request
+    );
+
+    /**
+     * Sửa thông số mọi kiện cùng mã gốc lúc tạo; không đổi mã kiện / barcode / QR từng kiện.
+     * Kiện đã xếp, đã giao, hoàn trả hoặc đã hủy bị bỏ qua.
+     */
+    PackageSourceGroupUpdateResponse updatePackagesBySourceCode(
+            Long companyId,
+            String sourcePackageCode,
             PackageRequest request
     );
 

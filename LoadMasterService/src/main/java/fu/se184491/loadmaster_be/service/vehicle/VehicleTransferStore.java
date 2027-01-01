@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.service.vehicle;
 
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.exception.*;
 import fu.se184491.loadmaster_be.helpers.VietnamTime;
 import lombok.RequiredArgsConstructor;
@@ -40,17 +41,21 @@ public class VehicleTransferStore {
         if(key==null) sql.update("UPDATE vehicle_warehouse_transfers SET status=?,version=version+1,"+fields+" WHERE id=?",next,actor,id);
         else sql.update("UPDATE vehicle_warehouse_transfers SET status=?,version=version+1,"+fields+" WHERE id=?",next,actor,key,id);
     }
-    public List<Map<String,Object>> warehouses(long company) {
-        return sql.queryForList("SELECT id,warehouse_name AS name FROM company_warehouses WHERE company_id=? AND is_active ORDER BY warehouse_name,id",company);
+    public List<Map<String,Object>> warehouses(long company, Region region) {
+        return sql.queryForList("SELECT id,warehouse_name AS name FROM company_warehouses WHERE company_id=? AND region=? AND is_active ORDER BY warehouse_name,id",company,region.name());
     }
-    public Page<Map<String,Object>> candidates(long company,long warehouse,int page) {
-        String where=" FROM vehicles v JOIN vehicle_current_presence p ON p.vehicle_id=v.id AND p.company_id=v.company_id WHERE v.company_id=? AND v.status='AVAILABLE' AND p.status='AT_WAREHOUSE' AND p.current_warehouse_id=? AND NOT EXISTS(SELECT 1 FROM trips t WHERE t.vehicle_id=v.id AND t.status IN ('LOADING','IN_TRANSIT')) AND NOT EXISTS(SELECT 1 FROM vehicle_warehouse_transfers t WHERE t.vehicle_id=v.id AND t.status IN ('REQUESTED','IN_TRANSIT'))";
-        long count=sql.queryForObject("SELECT count(*)"+where,Long.class,company,warehouse);
-        return new PageImpl<>(sql.queryForList("SELECT v.id,v.name,v.license_plate"+where+" ORDER BY v.id LIMIT 50 OFFSET ?",company,warehouse,(long)page*50),PageRequest.of(page,50),count);
+    public Page<Map<String,Object>> candidates(long company, Region region, long warehouse,int page) {
+        String where=" FROM vehicles v JOIN vehicle_current_presence p ON p.vehicle_id=v.id AND p.company_id=v.company_id WHERE v.company_id=? AND v.region=? AND v.status='AVAILABLE' AND p.status='AT_WAREHOUSE' AND p.current_warehouse_id=? AND NOT EXISTS(SELECT 1 FROM trips t WHERE t.vehicle_id=v.id AND t.status IN ('LOADING','IN_TRANSIT')) AND NOT EXISTS(SELECT 1 FROM vehicle_warehouse_transfers t WHERE t.vehicle_id=v.id AND t.status IN ('REQUESTED','IN_TRANSIT'))";
+        long count=sql.queryForObject("SELECT count(*)"+where,Long.class,company,region.name(),warehouse);
+        return new PageImpl<>(sql.queryForList("SELECT v.id,v.name,v.license_plate"+where+" ORDER BY v.id LIMIT 50 OFFSET ?",company,region.name(),warehouse,(long)page*50),PageRequest.of(page,50),count);
     }
-    public Page<Map<String,Object>> list(long company,Long warehouse,String status,int page) {
-        String where=" WHERE t.company_id=? AND (?::bigint IS NULL OR t.source_warehouse_id=? OR t.destination_warehouse_id=?) AND (?='' OR t.status=?)";
-        Object[] args={company,warehouse,warehouse,warehouse,status,status};
+    public Page<Map<String,Object>> list(long company, Region region, Long warehouse,String status,int page) {
+        String where=" WHERE t.company_id=? AND EXISTS (SELECT 1 FROM vehicles fleet " +
+            "JOIN company_warehouses src ON src.id=t.source_warehouse_id AND src.company_id=t.company_id " +
+            "JOIN company_warehouses dst ON dst.id=t.destination_warehouse_id AND dst.company_id=t.company_id " +
+            "WHERE fleet.id=t.vehicle_id AND fleet.company_id=t.company_id AND fleet.region=? " +
+            "AND src.region=fleet.region AND dst.region=fleet.region) AND (?::bigint IS NULL OR t.source_warehouse_id=? OR t.destination_warehouse_id=?) AND (?='' OR t.status=?)";
+        Object[] args={company,region.name(),warehouse,warehouse,warehouse,status,status};
         long count=sql.queryForObject("SELECT count(*) FROM vehicle_warehouse_transfers t"+where,Long.class,args);
         var all=new ArrayList<Object>(Arrays.asList(args));all.add((long)page*50);
         var rows=sql.queryForList("SELECT t.*,v.name AS vehicle_name,v.license_plate,s.warehouse_name AS source_name,d.warehouse_name AS destination_name FROM vehicle_warehouse_transfers t JOIN vehicles v ON v.id=t.vehicle_id JOIN company_warehouses s ON s.id=t.source_warehouse_id JOIN company_warehouses d ON d.id=t.destination_warehouse_id"+where+" ORDER BY t.id DESC LIMIT 50 OFFSET ?",all.toArray());

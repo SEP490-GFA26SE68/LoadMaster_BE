@@ -6,6 +6,7 @@ import fu.se184491.loadmaster_be.entity.order.TransportOrder;
 import fu.se184491.loadmaster_be.constant.cargo.HandlingClass;
 import fu.se184491.loadmaster_be.constant.cargo.PackageFlag;
 import fu.se184491.loadmaster_be.constant.cargo.PackageStatus;
+import fu.se184491.loadmaster_be.constant.cargo.PackagingKind;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.Positive;
 import lombok.*;
@@ -35,6 +36,18 @@ public class CargoPackage {
     @Column(name = "package_code", length = 100, unique = true)
     private String packageCode;
 
+    /** Mã kiện gốc lúc tạo/nhập; các kiện sinh từ cùng quantity chia sẻ mã này. */
+    @Column(name = "source_package_code", length = 100)
+    private String sourcePackageCode;
+
+    /** Mã kiện phía khách; được trùng. Mã quét/soạn là {@link #packageCode}. */
+    @Column(name = "customer_package_code", length = 100)
+    private String customerPackageCode;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "requirement_destination_id")
+    private fu.se184491.loadmaster_be.entity.planning.DeliveryRequirementDestination requirementDestination;
+
     @Column(name = "package_name", length = 150)
     private String packageName;
 
@@ -49,6 +62,11 @@ public class CargoPackage {
     @Column(name = "handling_class", length = 20, nullable = false)
     @Builder.Default
     private HandlingClass handlingClass = HandlingClass.STANDARD;
+
+    /** Bao bì ngoài, khai tuỳ chọn để khung 3D vẽ mặt kiện (V79); null là chưa khai. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "packaging_kind", length = 20)
+    private PackagingKind packagingKind;
 
     @Positive
     @Column(name = "actual_length", precision = 10, scale = 2)
@@ -110,6 +128,11 @@ public class CargoPackage {
         }
         if (this.status == null) {
             this.status = PackageStatus.PENDING;
+        }
+        if ((this.sourcePackageCode == null || this.sourcePackageCode.isBlank())
+                && this.packageCode != null
+                && !this.packageCode.isBlank()) {
+            this.sourcePackageCode = this.packageCode;
         }
     }
 }

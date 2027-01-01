@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.entity.vehicle;
 
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.constant.vehicle.VehicleStatus;
 import fu.se184491.loadmaster_be.entity.company.Company;
 import jakarta.persistence.*;
@@ -26,6 +27,10 @@ public class Vehicle {
             nullable = false
     )
     private Company company;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "region", length = 4)
+    private Region region;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(

@@ -24,11 +24,11 @@ import java.util.Map;
  * <p>
  * Đọc kiện như bộ giải đọc ({@code build_problem_request_for_trip}): kích thước
  * của kiện, thiếu thì của loại kiện;
- * khối lượng trống là 0; bắt buộc xếp là {@code must_load} của hồ sơ; hướng và
- * "không chịu hàng đè" theo
- * {@link PackingProfileRules}. Lòng thùng và tải trọng lấy từ loại xe của xe
- * đang gán, vật cản không trừ (cận lỏng
- * hơn, vẫn là điều kiện cần).
+ * khối lượng trống là 0. Kiện tắt xếp chồng, dễ vỡ hay có tải trên tối đa 0 là
+ * không chịu hàng đè; chưa khai gì là chồng được. Không kết quả nào ở đây chặn lần
+ * chạy khi bộ xếp Review 3 bật — vượt sàn hay vượt tải là cảnh báo.
+ * Lòng thùng và tải trọng lấy từ loại xe của xe đang gán, vật cản không trừ
+ * (cận lỏng hơn, vẫn là điều kiện cần).
  * </p>
  *
  * <p>
@@ -68,9 +68,9 @@ public final class TripCapacityCheck {
         if (Double.isInfinite(footprint)) {
             footprint = 0; // không hướng nào được phép: bộ giải không đặt được kiện, không tính vào sàn
         }
-        boolean mustLoad = profile != null && Boolean.TRUE.equals(profile.getMustLoad());
-        boolean nonStackable = PackingProfileRules.nonStackable(type, profile, length, width, weight);
-        return new Item(length * width * height, weight, mustLoad, nonStackable, footprint);
+        boolean mustLoad = false; // Review 3 bỏ cờ bắt buộc xếp: phương án thiếu kiện bị chặn lúc duyệt
+        return new Item(length * width * height, weight, mustLoad, PackingProfileRules.nonStackable(type, profile),
+                footprint);
     }
 
     public static TripCapacityCheckResponse evaluate(Long tripId, Vehicle vehicle, List<Item> items) {

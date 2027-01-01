@@ -7,6 +7,7 @@ import fu.se184491.loadmaster_be.entity.company.Company;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
 import fu.se184491.loadmaster_be.repository.cargo.PackageTypeRepository;
 import fu.se184491.loadmaster_be.service.cargo.Impl.PackageTypeServiceImpl;
+import fu.se184491.loadmaster_be.service.cargo.PackedCargoTrips;
 import fu.se184491.loadmaster_be.service.optimization.manual.ManualLayoutValidator;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -35,6 +36,7 @@ class CommitmentF05PackageSpecTest {
 
     @Mock private PackageTypeRepository packageTypeRepository;
     @Mock private CurrentUserService currentUserService;
+    @Mock private PackedCargoTrips packedCargoTrips;
     @InjectMocks private PackageTypeServiceImpl service;
 
     private static PackageTypeRequest box(String weightKg, String topLoadKgM2, String minSupport) {

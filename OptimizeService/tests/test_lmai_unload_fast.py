@@ -10,7 +10,6 @@ from collections import Counter
 
 import pytest
 
-from app.config.settings import settings
 from app.ml.lmai import validate as LV
 from app.ml.lmai.problem import Placement, Problem
 from app.service.optimize.unload_feasibility_validator import UnloadFeasibilityValidator as V
@@ -41,8 +40,7 @@ def test_same_verdict_as_before_and_as_backend_on_random_plans(monkeypatch):
     rng = random.Random(20261204)
     stats = Counter()
     for k in range(N_PLANS):
-        v2 = k % 2 == 0
-        monkeypatch.setattr(settings, "PHYSICS_RULES_V2", v2)
+        v2 = True
         pls, pkmap, veh, kind = random_plan(rng)
         limit = 20000 if len(pls) <= 12 else 300   # như test_unload_fast: bản cũ không chạy hàng chục giây
         monkeypatch.setattr(LV, "MAX_SEARCH_STATES", limit)

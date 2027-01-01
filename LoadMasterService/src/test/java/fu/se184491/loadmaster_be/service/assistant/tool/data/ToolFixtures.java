@@ -77,7 +77,7 @@ final class ToolFixtures {
         OptimizationJob job = OptimizationJob.builder().trip(trip).jobUuid("job-" + trip.getTripCode()).build();
         entityManager.persist(job);
         LoadPlan plan = LoadPlan.builder().job(job).planName("Phương án C").candidateLabel("C")
-                .objective("MIN_REHANDLING").approved(approved).stale(false).manuallyEdited(false)
+                .objective("VUNG_NHAT").approved(approved).stale(false).manuallyEdited(false)
                 .packedItemsCount(packed).build();
         entityManager.persist(plan);
         return plan;

@@ -43,6 +43,7 @@ class CommitmentF03VehicleSpecTest {
     @Mock private VehicleRepository vehicleRepository;
     @Mock private TripRepository tripRepository;
     @Mock private LoadPlanRepository loadPlanRepository;
+    @Mock private fu.se184491.loadmaster_be.service.optimization.SupersededLoadJobs supersededLoadJobs;
     @InjectMocks private VehicleTypeServiceImpl service;
 
     private static BigDecimal dec(String value) {

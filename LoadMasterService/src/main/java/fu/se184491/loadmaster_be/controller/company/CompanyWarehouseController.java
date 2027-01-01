@@ -3,6 +3,9 @@ package fu.se184491.loadmaster_be.controller.company;
 import fu.se184491.loadmaster_be.dto.ApiResponse;
 
 import fu.se184491.loadmaster_be.dto.request.company.CompanyWarehouseRequest;
+import fu.se184491.loadmaster_be.dto.request.company.WarehouseRegionRequest;
+import fu.se184491.loadmaster_be.dto.response.company.TripDestinationResponse;
+import fu.se184491.loadmaster_be.dto.response.company.WarehouseRegionResponse;
 import fu.se184491.loadmaster_be.dto.response.company.CompanyWarehouseResponse;
 import fu.se184491.loadmaster_be.service.company.CompanyWarehouseService;
 import jakarta.validation.Valid;
@@ -21,6 +24,19 @@ import java.util.List;
 public class CompanyWarehouseController {
 
     private final CompanyWarehouseService warehouseService;
+
+    @GetMapping("/trip-destinations")
+    @PreAuthorize("hasRole('DISPATCHER')")
+    public ResponseEntity<ApiResponse<List<TripDestinationResponse>>> tripDestinations() {
+        return ResponseEntity.ok(ApiResponse.success(warehouseService.getTripDestinations()));
+    }
+
+    @PostMapping("/region-lookup")
+    @PreAuthorize("hasRole('MANAGER')")
+    public ResponseEntity<ApiResponse<WarehouseRegionResponse>> lookupRegion(
+            @Valid @RequestBody WarehouseRegionRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(warehouseService.lookupRegion(request)));
+    }
 
     /**
      * Danh sách kho của công ty đang đăng nhập.

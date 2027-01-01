@@ -23,6 +23,7 @@ import static org.mockito.Mockito.*;
 class PackageNullableUpdateTest {
     @Mock CargoPackageRepository packages;
     @Mock CargoPackagePackingProfileRepository profiles;
+    @Mock PackedCargoTrips packedCargoTrips;
     @InjectMocks PackageServiceImpl service;
     AutoCloseable mocks;
     CargoPackage entity;

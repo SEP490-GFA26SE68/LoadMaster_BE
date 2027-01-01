@@ -82,7 +82,7 @@ class OrientationIntegrationPostgresTest {
         var sql=OptimizationCreditPostgresTest.sql;
         sql.execute("TRUNCATE package_placements,unplaced_packages,load_plans,optimization_jobs,credit_transactions,credit_accounts,company_subscriptions,subscription_plans,trips,companies,delivery_requirement_packages,cargo_package_packing_profiles,packages,orders,delivery_stops,delivery_requirements,vehicles,vehicle_types,package_types,vehicle_type_obstacles RESTART IDENTITY CASCADE");
         sql.update("INSERT INTO companies(id,company_code,company_name,tax_code,billing_email,status) VALUES(1,'C1','Fixture','T1','fixture@example.test','ACTIVE')");
-        sql.update("INSERT INTO trips(id,company_id,status) VALUES(7,1,'DRAFT')");
+        sql.update("INSERT INTO trips(id,company_id,status) VALUES(7,1,'PLANNED')");
         sql.update("INSERT INTO subscription_plans(id,plan_code,name,tier,algorithm_tier,active) VALUES(1,'BASIC_MONTHLY','Basic','BASIC','EP_DBLF',true)");
         sql.update("INSERT INTO company_subscriptions(id,company_id,plan_id,status,started_at,expires_at) VALUES(1,1,1,'ACTIVE',date_trunc('second',localtimestamp-interval '1 day'),date_trunc('second',localtimestamp+interval '1 day'))");
         sql.update("INSERT INTO credit_accounts(id,company_id,balance,version) VALUES(1,1,100,0)");
@@ -193,8 +193,9 @@ class OrientationIntegrationPostgresTest {
         try {
             accepted=submit("running-race");
             long until=System.nanoTime()+Duration.ofSeconds(10).toNanos();
-            while(!status().equals("RUNNING") && System.nanoTime()<until)Thread.sleep(50);
-            assertEquals("RUNNING",status());
+            // RUNNING được ghi trước khi dịch vụ đọc hồ sơ kiện: chờ tới bộ giải rồi mới sửa hồ sơ, không thì job hỏng thật.
+            while(control("GET","state").path("solve_calls").asInt()==0 && System.nanoTime()<until)Thread.sleep(50);
+            assertEquals(1,control("GET","state").path("solve_calls").asInt());assertEquals("RUNNING",status());
             OptimizationCreditPostgresTest.sql.update("UPDATE cargo_package_packing_profiles SET orientation='MALFORMED_SYNTHETIC' WHERE id=1");
             var retry=submit("running-race");assertEquals("ALREADY_ACCEPTED",retry.get("dispatch_status"));
             assertEquals(accepted.get("job_id"),retry.get("job_id"));assertEquals("RUNNING",status());billingSafe();

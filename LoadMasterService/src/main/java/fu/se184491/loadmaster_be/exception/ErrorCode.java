@@ -67,6 +67,11 @@ public enum ErrorCode {
     CUSTOMER_NOT_FOUND("Không tìm thấy khách hàng", HttpStatus.NOT_FOUND),
     ORDER_NOT_FOUND("Không tìm thấy đơn hàng vận chuyển", HttpStatus.NOT_FOUND),
     PACKAGE_NOT_FOUND("Không tìm thấy kiện hàng", HttpStatus.NOT_FOUND),
+    PACKAGE_SOURCE_GROUP_NOT_FOUND("Không tìm thấy nhóm kiện đồng loại theo mã kiện gốc", HttpStatus.NOT_FOUND),
+    PACKAGE_SOURCE_GROUP_NOT_EDITABLE(
+            "Không còn kiện đồng loại nào sửa được (đã xếp, đã giao, hoàn trả hoặc đã hủy)",
+            HttpStatus.CONFLICT
+    ),
     QR_ENCRYPTION_FAILED("Lỗi mã hóa hoặc giải mã mã QR kiện hàng", HttpStatus.INTERNAL_SERVER_ERROR),
     PACKAGE_TYPE_NOT_FOUND("Không tìm thấy loại kiện hàng", HttpStatus.NOT_FOUND),
     TRACKING_BARCODE_ALREADY_EXISTS("Mã barcode kiện hàng đã tồn tại trong hệ thống", HttpStatus.CONFLICT),
@@ -103,6 +108,8 @@ public enum ErrorCode {
     PAYROLL_FUTURE_PERIOD_CANNOT_LOCK("Chỉ được chốt bảng lương từ tháng hiện tại trở về trước", HttpStatus.CONFLICT),
     PAYROLL_DATA_INCOMPLETE("Thiếu dữ liệu phương án cân nặng hoặc quãng đường của chuyến", HttpStatus.BAD_REQUEST),
     PAYROLL_INVALID_PERIOD("Kỳ lương không hợp lệ, yêu cầu định dạng yyyy-MM", HttpStatus.BAD_REQUEST),
+    PAYROLL_MINIMUM_WAGE_MISSING("Chưa có dữ liệu lương tối thiểu vùng cho tháng này", HttpStatus.CONFLICT),
+    PAYROLL_BELOW_REGIONAL_MINIMUM("Lương riêng thấp hơn mức tối thiểu vùng của tháng áp dụng", HttpStatus.BAD_REQUEST),
     PAYROLL_INVALID_DRIVER_ASSIGNMENT("Danh sách tài xế nhận lương năng suất không hợp lệ", HttpStatus.BAD_REQUEST),
     PAYROLL_INVALID_AMOUNT("Khối lượng, quãng đường và đơn giá lương phải là số không âm", HttpStatus.BAD_REQUEST),
     PAYROLL_KPI_BONUS_REQUIRED("Đã nhập chỉ tiêu KPI thì phải nhập tiền thưởng KPI lớn hơn 0", HttpStatus.BAD_REQUEST),
@@ -148,6 +155,8 @@ public enum ErrorCode {
     // -------------------------------------------------------------------------
     // Phiếu xin chuyến của tài xế
     // -------------------------------------------------------------------------
+    DRIVER_REGION_MISMATCH("Chỉ được gán trực tiếp tài xế cùng vùng làm việc với chuyến", HttpStatus.CONFLICT),
+    DRIVER_TRIP_UNFINISHED("Tài xế còn chuyến chưa hoàn thành", HttpStatus.CONFLICT),
     TRIP_CLAIM_NOT_FOUND("Không tìm thấy phiếu xin chuyến", HttpStatus.NOT_FOUND),
     TRIP_CLAIM_DUPLICATE("Bạn đã gửi phiếu xin chuyến này rồi", HttpStatus.CONFLICT),
     TRIP_CLAIM_TRIP_TAKEN("Chuyến này đã có tài xế nhận", HttpStatus.CONFLICT),
@@ -278,10 +287,12 @@ public enum ErrorCode {
     OPTIMIZATION_SERVICE_UNAVAILABLE("Dịch vụ tối ưu xếp hàng không khả dụng", HttpStatus.SERVICE_UNAVAILABLE),
     INSUFFICIENT_CREDITS("Công ty không đủ credit để chạy tối ưu xếp hàng", HttpStatus.PAYMENT_REQUIRED),
     PACKING_PROFILE_ORIENTATION_INVALID("Packing profile orientation is invalid", HttpStatus.BAD_REQUEST),
+    PACKAGE_PACKAGING_KIND_INVALID("Bao bì của kiện không hợp lệ (CARTON_3PLY, CARTON_5PLY, WOOD_CRATE, PALLET, FOAM_BOX, SOFT_BAG)", HttpStatus.BAD_REQUEST),
     PACKAGE_ORIENTATION_INVALID("Hướng đặt kiện không hợp lệ: để trống, hoặc danh sách mã 0–5 hay tên LWH, WLH, LHW, WHL, HLW, HWL ngăn bằng dấu phẩy", HttpStatus.BAD_REQUEST),
     MUST_LOAD_EXCEEDS_VEHICLE("Hàng bắt buộc xếp của chuyến vượt sức chứa của xe; chưa chạy tối ưu và không trừ credit", HttpStatus.BAD_REQUEST),
     PINNED_SET_INVALID("Bộ kiện đã ghim không đứng vững; chưa chạy tối ưu và không trừ credit", HttpStatus.BAD_REQUEST),
     PLAN_STALE("Phương án lỗi thời: hàng, xe hoặc điểm giao của chuyến đã đổi sau khi tối ưu", HttpStatus.CONFLICT),
+    PLAN_INCOMPLETE("Phương án còn kiện chưa xếp nên chưa duyệt được", HttpStatus.CONFLICT),
     MANUAL_EDIT_INVALID("Bản chỉnh tay không hợp lệ", HttpStatus.BAD_REQUEST),
     MANUAL_EDIT_OUT_OF_BOUNDS("Có kiện nằm ngoài lòng thùng", HttpStatus.UNPROCESSABLE_ENTITY),
     MANUAL_EDIT_OVERLAP("Có kiện chồng lấn kiện khác hoặc vật cản", HttpStatus.UNPROCESSABLE_ENTITY),
@@ -426,7 +437,12 @@ public enum ErrorCode {
     ASSISTANT_MESSAGE_TOO_LONG("Câu hỏi quá dài", HttpStatus.BAD_REQUEST),
     ASSISTANT_LEARNING_UNAVAILABLE("Tính năng học của trợ lý tạm thời chưa dùng được", HttpStatus.SERVICE_UNAVAILABLE),
     ASSISTANT_KNOWLEDGE_FULL("Kho kiến thức đã đủ số mục hoặc độ dài cho phép của đối tượng này. Hãy ngừng dùng bớt một mục cũ trước khi duyệt thêm", HttpStatus.CONFLICT),
-    ASSISTANT_KNOWLEDGE_STATE("Mục kiến thức không ở trạng thái cho phép thao tác này, hoặc nội dung vừa bị đổi. Hãy đọc lại rồi làm lại", HttpStatus.CONFLICT);
+    ASSISTANT_KNOWLEDGE_STATE("Mục kiến thức không ở trạng thái cho phép thao tác này, hoặc nội dung vừa bị đổi. Hãy đọc lại rồi làm lại", HttpStatus.CONFLICT),
+
+    // -------------------------------------------------------------------------
+    // Vùng địa lý / APIBox
+    // -------------------------------------------------------------------------
+    APIBOX_LOOKUP_FAILED("Không tra cứu được vùng từ APIBox", HttpStatus.BAD_GATEWAY);
 
     private final String message;
     private final HttpStatus httpStatus;

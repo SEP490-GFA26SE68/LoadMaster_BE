@@ -38,7 +38,7 @@ class TripCapacityCheckTest {
     }
 
     @Test
-    void trip22MustLoadVolumeBlocksWithFourWarnings() {
+    void trip22HasThreeWarningsAndNothingBlocks() {
         Trip22Fixture trip22 = new Trip22Fixture();
 
         TripCapacityCheckResponse result = TripCapacityCheck.evaluate(
@@ -48,21 +48,9 @@ class TripCapacityCheckTest {
                 22L, 4L, "Isuzu NQR 550",
                 25.74, 5500.0, 11.97,
                 872, 75.7, 6432.0,
-                460, 32.2, 3220.0,
-                816, 181.0, 92.0,
+                0, 0.0, 0.0,
+                816, 181.0, 0.0,
                 List.of(
-                        Map.of("code", "MUST_LOAD_VOLUME_EXCEEDS",
-                                "severity", "BLOCKING",
-                                "mustLoadVolumeM3", 32.2,
-                                "vehicleVolumeM3", 25.74,
-                                "overM3", 6.46),
-
-                        Map.of("code", "MUST_LOAD_FLOOR_EXCEEDS",
-                                "severity", "WARNING",
-                                "mustLoadNonStackableFootprintM2", 92.0,
-                                "floorAreaM2", 11.97,
-                                "overM2", 80.03),
-
                         Map.of("code", "CARGO_VOLUME_EXCEEDS",
                                 "severity", "WARNING",
                                 "cargoVolumeM3", 75.7,
@@ -82,10 +70,10 @@ class TripCapacityCheckTest {
                                 "overM2", 169.03))),
                 result);
 
-        assertTrue(result.hasBlockingIssue());
+        assertFalse(result.hasBlockingIssue());
 
         assertEquals(
-                List.of("code", "severity", "mustLoadVolumeM3",
+                List.of("code", "severity", "cargoVolumeM3",
                         "vehicleVolumeM3", "overM3"),
                 new ArrayList<>(result.issues().get(0).keySet()));
     }
@@ -105,9 +93,9 @@ class TripCapacityCheckTest {
         CargoPackagePackingProfile must = CargoPackagePackingProfile.builder().mustLoad(true).build();
         TripCapacityCheckResponse result = TripCapacityCheck.evaluate(1L, truck(100, 100, 100, "500"),
                 List.of(TripCapacityCheck.itemOf(heavy, must)));
-        assertEquals(List.of("MUST_LOAD_WEIGHT_EXCEEDS", "CARGO_WEIGHT_EXCEEDS"), codes(result));
-        assertEquals(Map.of("code", "MUST_LOAD_WEIGHT_EXCEEDS", "severity", "BLOCKING",
-                "mustLoadWeightKg", 501.0, "vehiclePayloadKg", 500.0, "overKg", 1.0), result.issues().get(0));
+        assertEquals(List.of("CARGO_WEIGHT_EXCEEDS"), codes(result));
+        assertEquals(Map.of("code", "CARGO_WEIGHT_EXCEEDS", "severity", "WARNING",
+                "cargoWeightKg", 501.0, "vehiclePayloadKg", 500.0, "overKg", 1.0), result.issues().get(0));
     }
 
     @Test
@@ -117,7 +105,8 @@ class TripCapacityCheckTest {
         TripCapacityCheckResponse result = TripCapacityCheck.evaluate(1L, truck(100, 100, 100, "500"),
                 List.of(TripCapacityCheck.itemOf(fill, must)));
         assertEquals(List.of(), result.issues());
-        assertEquals(1.0, result.mustLoadNonStackableFootprintM2());
+        assertEquals(1.0, result.nonStackableFootprintM2());
+        assertEquals(0.0, result.mustLoadNonStackableFootprintM2());
     }
 
     @Test
@@ -149,42 +138,30 @@ class TripCapacityCheckTest {
         assertEquals(0.0, item.weightKg());
     }
 
+    /** Không khai tải trên = chồng được; 0, dễ vỡ hoặc "không cho xếp chồng" = không gì được đặt lên. */
     @Test
     void whatCountsAsNonStackable() {
         CargoPackage box = pkg("50", "40", "30", "10", null);
         PackageType sigmaZero = PackageType.builder().topLoadCapacityKgM2(BigDecimal.ZERO).build();
         PackageType fragile = PackageType.builder().isFragile(true).build();
-        PackageType fragileWithSigma = PackageType.builder().isFragile(true).topLoadCapacityKgM2(dec("500")).build();
-        PackageType declared = PackageType.builder().maxStackingWeightKg(dec("30")).topLoadCapacityKgM2(dec("400"))
-                .build();
+        PackageType nothingOnTop = PackageType.builder().maxStackingWeightKg(BigDecimal.ZERO).build();
+        PackageType declared = PackageType.builder().maxStackingWeightKg(dec("30")).build();
 
         assertTrue(nonStackable(box, null, CargoPackagePackingProfile.builder().stackable(false).build()));
-        assertTrue(nonStackable(box, null,
-                CargoPackagePackingProfile.builder().topLoadCapacityKgM2(BigDecimal.ZERO).build()));
         assertTrue(nonStackable(box, null, CargoPackagePackingProfile.builder().maxTopLoadKg(BigDecimal.ZERO).build()));
-        assertTrue(nonStackable(box, declared, CargoPackagePackingProfile.builder().maxLayers(1).build()));
-        assertFalse(nonStackable(box, declared,
-                CargoPackagePackingProfile.builder()
-                        .fragilityLevel(3).build()));
-
-        assertFalse(nonStackable(box, declared,
-                CargoPackagePackingProfile.builder()
-                        .fragilityLevel(5).build()));
-        assertTrue(nonStackable(box, sigmaZero, null));
+        assertTrue(nonStackable(box, declared, CargoPackagePackingProfile.builder().fragilityLevel(3).build()));
         assertTrue(nonStackable(box, fragile, null));
+        assertTrue(nonStackable(box, nothingOnTop, null));
 
-        // stackable = false luôn tính, kể cả khi hồ sơ có σ dương (luật cũ HC-07 khi đó
-        // đọc tải chồng 0).
-        assertTrue(nonStackable(box, null, CargoPackagePackingProfile.builder().stackable(false)
-                .topLoadCapacityKgM2(dec("800")).build()));
-        assertFalse(nonStackable(box, fragileWithSigma, null));
-        assertFalse(nonStackable(box, declared, null));
-        assertFalse(nonStackable(box, declared,
-                CargoPackagePackingProfile.builder().fragilityLevel(2).maxLayers(3).build()));
-        // Chưa khai gì: bộ giải cũng không cho đè, nhưng không tính để không chặn nhầm
-        // dữ liệu cũ.
         assertFalse(nonStackable(box, null, null));
         assertFalse(nonStackable(box, null, CargoPackagePackingProfile.builder().build()));
+        assertFalse(nonStackable(box, declared, null));
+        // Hồ sơ của kiện thắng loại kiện.
+        assertFalse(nonStackable(box, nothingOnTop,
+                CargoPackagePackingProfile.builder().maxTopLoadKg(dec("5")).build()));
+        // Số tầng và sức chịu nén: luật đã bỏ.
+        assertFalse(nonStackable(box, declared, CargoPackagePackingProfile.builder().maxLayers(1).build()));
+        assertFalse(nonStackable(box, sigmaZero, null));
     }
 
     private static boolean nonStackable(CargoPackage box, PackageType type, CargoPackagePackingProfile profile) {
@@ -201,8 +178,8 @@ class TripCapacityCheckTest {
         assertNull(result.vehicleVolumeM3());
         assertNull(result.vehiclePayloadKg());
         assertNull(result.floorAreaM2());
-        assertEquals(1, result.mustLoadCount());
-        assertEquals(1.0, result.mustLoadVolumeM3());
+        assertEquals(0, result.mustLoadCount());
+        assertEquals(0.0, result.mustLoadVolumeM3());
         assertEquals(List.of(), result.issues());
     }
 
@@ -212,7 +189,7 @@ class TripCapacityCheckTest {
         TripCapacityCheckResponse result = TripCapacityCheck.evaluate(3L, truck(100, 100, 100, null),
                 List.of(TripCapacityCheck.itemOf(pkg("200", "100", "100", "9999", null), must)));
         assertNull(result.vehiclePayloadKg());
-        assertEquals(List.of("MUST_LOAD_VOLUME_EXCEEDS", "CARGO_VOLUME_EXCEEDS"), codes(result));
+        assertEquals(List.of("CARGO_VOLUME_EXCEEDS"), codes(result));
     }
 
     @Test
@@ -249,18 +226,12 @@ void mustLoadFloorExceedsAloneDoesNotBlock() {
                     )
             );
 
-    assertEquals(2, result.mustLoadCount());
-    assertEquals(0.2, result.mustLoadVolumeM3());
-    assertEquals(20.0, result.mustLoadWeightKg());
-    assertEquals(2.0, result.mustLoadNonStackableFootprintM2());
+    assertEquals(0, result.mustLoadCount());
+    assertEquals(0.0, result.mustLoadVolumeM3());
+    assertEquals(0.0, result.mustLoadWeightKg());
+    assertEquals(0.0, result.mustLoadNonStackableFootprintM2());
 
-    assertEquals(
-            List.of(
-                    "MUST_LOAD_FLOOR_EXCEEDS",
-                    "NON_STACKABLE_FLOOR_EXCEEDS"
-            ),
-            codes(result)
-    );
+    assertEquals(List.of("NON_STACKABLE_FLOOR_EXCEEDS"), codes(result));
 
     assertTrue(result.issues().stream().allMatch(
             issue -> TripCapacityCheckResponse.WARNING.equals(

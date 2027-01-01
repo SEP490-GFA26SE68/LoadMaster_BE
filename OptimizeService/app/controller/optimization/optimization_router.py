@@ -68,7 +68,10 @@ async def submit_job(
         mark("packing_profile_validation_started")
         runner.validate_trip_profile_orientations(request.trip_id, db)
         mark("packing_profile_validation_completed")
-        background_tasks.add_task(runner.run, job.job_uuid)
+        if request.smaller_vehicle_id is None:
+            background_tasks.add_task(runner.run, job.job_uuid)
+        else:   # Review 3 giai đoạn 5, lớp 3
+            background_tasks.add_task(runner.run, job.job_uuid, smaller_vehicle_id=request.smaller_vehicle_id)
         mark("background_task_scheduled")
         dispatch_state = "ACCEPTED"
     elif job.status == "RUNNING":

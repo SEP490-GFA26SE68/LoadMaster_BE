@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.dto.response.vehicle;
 
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.constant.vehicle.VehicleStatus;
 import lombok.Builder;
@@ -15,6 +16,7 @@ public record VehicleResponse(
         String vehicleTypeName,
         Long companyId,
         String companyName,
+        Region region,
         VehicleStatus status,
         /** Ghi chú và lúc vào bảo dưỡng — chỉ khi xe đang bảo dưỡng. */
         String maintenanceNote,

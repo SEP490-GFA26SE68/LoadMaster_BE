@@ -4,6 +4,7 @@ import fu.se184491.loadmaster_be.dto.ApiResponse;
 import fu.se184491.loadmaster_be.dto.PageResponse;
 import fu.se184491.loadmaster_be.dto.request.cargo.PackageRequest;
 import fu.se184491.loadmaster_be.dto.response.cargo.PackageResponse;
+import fu.se184491.loadmaster_be.dto.response.cargo.PackageSourceGroupUpdateResponse;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
 import fu.se184491.loadmaster_be.service.cargo.PackageService;
 
@@ -90,6 +91,26 @@ public class PackageController {
 
 
     // ==================== UPDATE ====================
+
+    @PutMapping("/source-group")
+    @PreAuthorize("hasAnyAuthority('PACKAGE_MANAGE', 'ROLE_DISPATCHER')")
+    public ResponseEntity<ApiResponse<PackageSourceGroupUpdateResponse>> updatePackagesBySourceCode(
+            @RequestParam String sourcePackageCode,
+            @Valid @RequestBody PackageRequest request
+    ) {
+        PackageSourceGroupUpdateResponse result = packageService.updatePackagesBySourceCode(
+                getCurrentCompanyId(),
+                sourcePackageCode,
+                request
+        );
+
+        return ResponseEntity.ok(
+                ApiResponse.success(
+                        "Cập nhật " + result.getUpdatedCount() + " kiện đồng loại thành công",
+                        result
+                )
+        );
+    }
 
     @PutMapping("/{id}")
     @PreAuthorize("hasAnyAuthority('PACKAGE_MANAGE', 'ROLE_DISPATCHER')")

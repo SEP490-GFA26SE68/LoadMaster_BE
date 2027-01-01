@@ -1,6 +1,9 @@
 package fu.se184491.loadmaster_be.service.vehicle;
 
+import fu.se184491.loadmaster_be.constant.account.UserRole;
+import fu.se184491.loadmaster_be.constant.account.UserStatus;
 import fu.se184491.loadmaster_be.entity.account.User;
+import fu.se184491.loadmaster_be.service.company.RegionalRules;
 import fu.se184491.loadmaster_be.entity.trip.Trip;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
 import fu.se184491.loadmaster_be.exception.*;
@@ -15,9 +18,15 @@ public class VehiclePresenceService {
     private final CurrentUserService current;
     private User worker() {
         User u=current.getCurrentUser();
-        if(u.getCompany()==null || u.getUserRoleType()!=fu.se184491.loadmaster_be.constant.account.UserRole.WAREHOUSE_WORKER
-            || u.getStatus()!=fu.se184491.loadmaster_be.constant.account.UserStatus.ACTIVE) throw new AppException(ErrorCode.UNAUTHORIZED);
+        if(u.getCompany()==null || u.getUserRoleType()!=UserRole.WAREHOUSE_WORKER
+            || u.getStatus()!=UserStatus.ACTIVE) throw new AppException(ErrorCode.UNAUTHORIZED);
+        RegionalRules.workRegion(u);
         return u;
+    }
+    private static void requireWorkRegion(User worker, Map<String, Object> locked) {
+        if (!worker.getRegion().name().equals(locked.get("region"))) {
+            throw new AppException(ErrorCode.VEHICLE_WAREHOUSE_FORBIDDEN);
+        }
     }
     private void scope(User u,long warehouse) {
         if(!store.warehouse(warehouse,u.getCompany().getId()) || !store.assigned(u.getId(),u.getCompany().getId(),warehouse)) throw new AppException(ErrorCode.VEHICLE_WAREHOUSE_FORBIDDEN);
@@ -28,7 +37,7 @@ public class VehiclePresenceService {
     public List<Map<String,Object>> search(long warehouse,String query) {
         var u=worker();scope(u,warehouse);
         if(query==null || query.trim().length()<2 || query.length()>80) throw new AppException(ErrorCode.INVALID_INPUT);
-        return store.search(u.getCompany().getId(),query.trim());
+        return store.search(u.getCompany().getId(),u.getRegion(),query.trim());
     }
     @Transactional(readOnly=true)
     public org.springframework.data.domain.Page<Map<String,Object>> vehicles(long warehouse,String query,int page,int size) {return vehicles(warehouse,query,page,size,false);}
@@ -37,7 +46,7 @@ public class VehiclePresenceService {
         var u=worker();scope(u,warehouse);
         String search=query==null?"":query.trim();
         if(page<0 || page>100000 || size<1 || size>100 || search.length()>80 || search.length()==1) throw new AppException(ErrorCode.INVALID_INPUT);
-        return store.catalog(u.getCompany().getId(),warehouse,search,page,size,atWarehouse);
+        return store.catalog(u.getCompany().getId(),warehouse,u.getRegion(),search,page,size,atWarehouse);
     }
     /** Ordinary check-in. The vehicle of a LOADING trip that leaves from this warehouse goes through the same
      * physical verification as {@link #confirmLoadingPresence}, so the "vehicle at warehouse" screen also unblocks
@@ -49,7 +58,7 @@ public class VehiclePresenceService {
         Long loadingTrip=store.loadingTripFrom(vehicle,company,warehouse);
         if(loadingTrip!=null) return confirmLoadingPresence(warehouse,loadingTrip,vehicle,key);
         store.lockRequest(company,key.toString());
-        store.lockVehicle(vehicle,company);
+        requireWorkRegion(u, store.lockVehicle(vehicle,company));
         // Recheck assignment after acquiring serialization lock; assignment revocation obtains its own row lock.
         if(!store.lockAssignment(u.getId(),company,warehouse)) throw new AppException(ErrorCode.VEHICLE_WAREHOUSE_FORBIDDEN);
         if(store.activeTransfer(vehicle)) throw new AppException(ErrorCode.VEHICLE_TRANSFER_CONFLICT);
@@ -77,6 +86,7 @@ public class VehiclePresenceService {
     public VehiclePresenceStore.Presence confirmLoadingPresence(long warehouse,long trip,long expectedVehicle,UUID key) {
         var u=worker();scope(u,warehouse);long company=u.getCompany().getId();
         var loading=store.lockTrip(trip,company);
+        requireWorkRegion(u, loading);
         if(!"LOADING".equals(loading.get("status")) || !(loading.get("origin_warehouse_id") instanceof Number origin)
             || origin.longValue()!=warehouse || !(loading.get("vehicle_id") instanceof Number))
             throw new AppException(ErrorCode.VEHICLE_PRESENCE_CONFLICT);
@@ -85,6 +95,7 @@ public class VehiclePresenceService {
         String reference="loading-trip:"+trip+":"+key;
         store.lockRequest(company,key.toString());
         var locked=store.lockVehicle(vehicle,company);
+        requireWorkRegion(u, locked);
         if(!store.lockAssignment(u.getId(),company,warehouse)) throw new AppException(ErrorCode.VEHICLE_WAREHOUSE_FORBIDDEN);
         if(store.activeTransfer(vehicle)) throw new AppException(ErrorCode.VEHICLE_TRANSFER_CONFLICT);
         if(!"AVAILABLE".equals(locked.get("status")) || store.tripBusy(vehicle,trip)) throw new AppException(ErrorCode.VEHICLE_BUSY);
@@ -114,7 +125,7 @@ public class VehiclePresenceService {
     public List<VehiclePresenceStore.Event> history(long warehouse,long vehicle) {
         var u=worker();scope(u,warehouse);
         // Never use a client-supplied company, and do not reveal whether a foreign vehicle exists.
-        if(!store.owned(u.getCompany().getId(),vehicle)) throw new AppException(ErrorCode.VEHICLE_NOT_FOUND);
+        if(!store.owned(u.getCompany().getId(),vehicle,u.getRegion())) throw new AppException(ErrorCode.VEHICLE_NOT_FOUND);
         return store.events(vehicle,u.getCompany().getId()).stream().filter(event -> Objects.equals(event.warehouseId(),warehouse)).toList();
     }
     /** The authenticated Driver start transition is the departure event, not loading completion. */

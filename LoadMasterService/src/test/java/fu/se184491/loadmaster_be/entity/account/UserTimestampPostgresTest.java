@@ -162,6 +162,7 @@ class UserTimestampPostgresTest {
                         keycloak_id VARCHAR(100) NOT NULL UNIQUE, company_id BIGINT REFERENCES companies(id),
                         email VARCHAR(150) NOT NULL UNIQUE, full_name VARCHAR(150) NOT NULL, phone_number VARCHAR(20),
                         user_role_type VARCHAR(30) NOT NULL, user_type VARCHAR(20), status VARCHAR(30) NOT NULL,
+                        region VARCHAR(4),
                         created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
                         updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
                         CONSTRAINT chk_users_updated_after_created CHECK (updated_at >= created_at))

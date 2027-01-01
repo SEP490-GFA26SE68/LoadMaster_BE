@@ -43,6 +43,9 @@ public class DriverTripResponse {
     @Schema(description = "Tổng thời gian di chuyển dự kiến (giây)")
     private Integer totalDurationSeconds;
 
+    @Schema(description = "Phiên bản tuyến đang dùng; tăng khi điều phối viên xác nhận đổi tuyến")
+    private Integer planVersion;
+
     @Schema(description = "Thời gian ước tính dự kiến hoàn thành chuyến")
     private LocalDateTime estimatedCompletionTime;
 

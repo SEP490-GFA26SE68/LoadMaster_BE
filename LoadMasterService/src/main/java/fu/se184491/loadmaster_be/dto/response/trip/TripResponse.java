@@ -1,6 +1,6 @@
-
 package fu.se184491.loadmaster_be.dto.response.trip;
 
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.entity.trip.Trip;
 import lombok.Builder;
@@ -13,6 +13,7 @@ import java.time.LocalDateTime;
 public record TripResponse(
         Long id,
         String tripCode,
+        Region region,
         String tripName,
 
         Long companyId,
@@ -29,6 +30,7 @@ public record TripResponse(
         LocalDateTime departureTime,
 
         Long originWarehouseId,
+        Long destinationWarehouseId,
         String originName,
         String originAddress,
         BigDecimal originLatitude,
@@ -67,6 +69,7 @@ public record TripResponse(
         return TripResponse.builder()
                 .id(trip.getId())
                 .tripCode(trip.getTripCode())
+                .region(trip.getRegion())
                 .tripName(trip.getTripName())
 
                 .companyId(
@@ -97,6 +100,7 @@ public record TripResponse(
                 .departureTime(trip.getDepartureTime())
 
                 .originWarehouseId(trip.getOriginWarehouse() == null ? null : trip.getOriginWarehouse().getId())
+                .destinationWarehouseId(trip.getDestinationWarehouse() == null ? null : trip.getDestinationWarehouse().getId())
                 .originName(trip.getOriginName())
                 .originAddress(trip.getOriginAddress())
                 .originLatitude(trip.getOriginLatitude())

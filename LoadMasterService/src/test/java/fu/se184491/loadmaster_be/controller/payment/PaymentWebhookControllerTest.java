@@ -19,7 +19,9 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.Map;
 
+import static org.hamcrest.Matchers.endsWith;
 import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -27,6 +29,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -155,5 +158,89 @@ public class PaymentWebhookControllerTest {
                         .param("vnp_TxnRef", "VNPAY_123")
                         .param("vnp_ResponseCode", "00"))
                 .andExpect(status().is3xxRedirection());
+    }
+
+    private static final String REG = "REG_ABC12345";
+    private static final String REG_PAGE = "/dang-ky-thanh-cong?orderCode=" + REG + "&paymentStatus=";
+    private static final String BILLING_PAGE = "/goi-cuoc?paymentStatus=";
+
+    private void returnsTo(String txnRef, String responseCode, String expected) throws Exception {
+        mockMvc.perform(get("/webhook/vnpay-return")
+                        .param("vnp_TxnRef", txnRef)
+                        .param("vnp_ResponseCode", responseCode))
+                .andExpect(status().isFound())
+                .andExpect(header().string("Location", endsWith(expected)));
+    }
+
+    private void callbackAnswers(String rspCode) {
+        when(paymentCallbackHandler.handleVnPayCallback(anyMap())).thenReturn(Map.of("RspCode", rspCode));
+    }
+
+    @Test
+    @DisplayName("GET /webhook/vnpay-return - guest paid: success, also when the IPN got there first")
+    void testGuestReturnPaid() throws Exception {
+        // IPN tới trước thì lượt trả về vẫn nhận RspCode 00 (đơn đã xong) và đơn đã lưu là đã trả
+        callbackAnswers("00");
+        returnsTo(REG, "00", REG_PAGE + "success");
+        when(paymentCallbackHandler.isPaid(REG)).thenReturn(true);
+        returnsTo(REG, "00", REG_PAGE + "success");
+    }
+
+    @Test
+    @DisplayName("GET /webhook/vnpay-return - guest cancelled (24): failed, also when the cancel IPN got there first")
+    void testGuestReturnCancelled() throws Exception {
+        callbackAnswers("00");
+        returnsTo(REG, "24", REG_PAGE + "failed");
+        returnsTo(REG, "24", REG_PAGE + "failed");
+    }
+
+    @Test
+    @DisplayName("GET /webhook/vnpay-return - order already paid: a later cancel in another tab still reads as success")
+    void testReturnFollowsTheStoredPayment() throws Exception {
+        callbackAnswers("00");
+        when(paymentCallbackHandler.isPaid(REG)).thenReturn(true);
+        when(paymentCallbackHandler.isPaid("VNPAY_123")).thenReturn(true);
+        returnsTo(REG, "24", REG_PAGE + "success");
+        returnsTo("VNPAY_123", "24", BILLING_PAGE + "success&txnRef=VNPAY_123");
+    }
+
+    @Test
+    @DisplayName("GET /webhook/vnpay-return - invalid signature is never success, even for a paid order")
+    void testReturnWithInvalidSignature() throws Exception {
+        callbackAnswers("97");
+        when(paymentCallbackHandler.isPaid(anyString())).thenReturn(true);
+        returnsTo(REG, "00", REG_PAGE + "failed");
+        returnsTo("VNPAY_123", "00", BILLING_PAGE + "failed&txnRef=VNPAY_123");
+    }
+
+    @Test
+    @DisplayName("GET /webhook/vnpay-return - VNPay took the money but the order is unknown or the amount differs: not failed")
+    void testReturnPaidButNotRecorded() throws Exception {
+        for (String rspCode : java.util.List.of("01", "04")) {
+            callbackAnswers(rspCode);
+            returnsTo(REG, "00", REG_PAGE + "success");
+            returnsTo("VNPAY_123", "00", BILLING_PAGE + "success&txnRef=VNPAY_123");
+            returnsTo(REG, "24", REG_PAGE + "failed");
+        }
+    }
+
+    @Test
+    @DisplayName("GET /webhook/vnpay-return - processing error: redirects by signature and code instead of a JSON error")
+    void testReturnWhenProcessingFails() throws Exception {
+        when(paymentCallbackHandler.handleVnPayCallback(anyMap()))
+                .thenThrow(new AppException(ErrorCode.INTERNAL_SERVER_ERROR));
+        when(paymentCallbackHandler.isSignatureTrusted(anyMap())).thenReturn(true);
+        returnsTo(REG, "00", REG_PAGE + "success");
+        returnsTo(REG, "24", REG_PAGE + "failed");
+        when(paymentCallbackHandler.isSignatureTrusted(anyMap())).thenReturn(false);
+        returnsTo(REG, "00", REG_PAGE + "failed");
+    }
+
+    @Test
+    @DisplayName("GET /webhook/vnpay-return - company: paid is success, cancelled is failed")
+    void testCompanyReturn() throws Exception {
+        callbackAnswers("00");
+        returnsTo("VNPAY_123", "00", BILLING_PAGE + "success&txnRef=VNPAY_123");
+        returnsTo("VNPAY_123", "24", BILLING_PAGE + "failed&txnRef=VNPAY_123");
     }
 }

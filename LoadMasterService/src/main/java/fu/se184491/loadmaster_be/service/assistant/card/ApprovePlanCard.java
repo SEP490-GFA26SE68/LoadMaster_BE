@@ -22,10 +22,10 @@ import java.util.regex.Pattern;
 
 /**
  * Thẻ duyệt một phương án xếp hàng ({@code POST /api/load-plans/{loadPlanId}/approve}). Phương án thuộc lần chạy tối ưu mới
- * nhất của chuyến (như {@code compare_plans}, nhãn A · B · C).
+ * nhất của chuyến (như {@code compare_plans}); một lần chạy ra 1 đến 3 phương án nên nhãn B hay C có thể không có.
  *
- * <p>Thứ tự kiểm: chuyến phải Đã lập kế hoạch trước, rồi mới đọc phương án và kiểm đã duyệt, rồi lỗi thời. {@code approvePlan}
- * kiểm phương án trước (đã duyệt, lỗi thời) rồi mới tới chuyến; thẻ đảo chỗ chuyến lên đầu vì kiểm chuyến không cần đọc
+ * <p>Thứ tự kiểm: chuyến phải Đã lập kế hoạch trước, rồi mới đọc phương án và kiểm đã duyệt, lỗi thời, còn kiện chưa xếp.
+ * {@code approvePlan} kiểm phương án trước rồi mới tới chuyến; thẻ đảo chỗ chuyến lên đầu vì kiểm chuyến không cần đọc
  * phương án. Chỉ khác ở lý do được báo khi có nhiều điều cùng sai; thẻ hay API đều từ chối cả hai.
  *
  * <p>Duyệt xong không hoàn tác được nên thẻ mang cảnh báo {@link ActionProposal#NO_UNDO}. Chuyến đang có một phương án khác
@@ -75,16 +75,17 @@ public class ApprovePlanCard extends TripCard {
         if (Boolean.TRUE.equals(plan.getStale())) {
             return CardDraft.of(CardDraft.STALE);
         }
+        int unplaced = plan.getUnplaced() == null ? 0 : plan.getUnplaced().size();
+        if (unplaced > 0 || Boolean.FALSE.equals(plan.getComplete())) {
+            return CardDraft.of(CardDraft.INCOMPLETE);
+        }
         List<ActionProposal.Detail> details = new ArrayList<>();
         String label = plan.getCandidateLabel();
         add(details, ActionProposal.Detail.OPTION, label != null && OPTION_LABEL.matcher(label).matches() ? label : null);
         add(details, ActionProposal.Detail.VOLUME_PERCENT, percent(plan.getVolumeUtilization()));
         add(details, ActionProposal.Detail.PLACED,
                 whole(plan.getPlacements() == null ? 0 : plan.getPlacements().size()));
-        add(details, ActionProposal.Detail.UNPLACED,
-                whole(plan.getUnplaced() == null ? 0 : plan.getUnplaced().size()));
-        add(details, ActionProposal.Detail.REHANDLING,
-                plan.getRehandlingCount() == null ? null : whole(plan.getRehandlingCount()));
+        add(details, ActionProposal.Detail.UNPLACED, whole(unplaced));
         // Engine chỉ giữ một phương án đã duyệt cho mỗi chuyến: phương án khác đang được duyệt sẽ bị thay
         boolean replacesApproved = all.stream().anyMatch(other -> Boolean.TRUE.equals(other.getApproved())
                 && !Objects.equals(other.getId(), plan.getId()));

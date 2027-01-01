@@ -7,6 +7,10 @@ và `selfimprove` dùng để chọn phương án:
   - đã đặt hồ sơ (`set_profile("default" | "A" | "B" | "C")`, hoặc biến môi trường LMAI_HO_SO): hợp lệ trước, rồi (khi
     `pack_count_first`) số kiện, rồi J của hồ sơ — đúng khoá chọn của backend (`plan_score.selection_key`).
 
+Review 3 (`Problem.review3`, KE-HOACH-CODE-LAI-REVIEW3 mục 9): file này GIỮ tại chỗ vì đường cũ (`review3 = False`) còn
+dùng tới giai đoạn 7; dưới Review 3 `plan_score` trả khoá `r3_plan.R3Key` (hợp lệ → số kiện → chiều dài đã dùng → kiện
+giao trước gần cửa) và KHÔNG đường chạy nào tính J (tests/test_r3_gd3.py canh).
+
 J chép đúng công thức của backend `OptimizeService/app/service/optimize/plan_score.py` (tests/test_parity_j.py):
     J = 100 · ( w_vol·U_vol + w_n·U_n − Σₖ wₖ·Vₖ ),  V₁…V₆ như docstring của backend, S7 = S8 = 0, Vₖ kẹp vào [0, 1].
 """
@@ -38,7 +42,11 @@ def active_profile() -> Optional[P.PlanProfile]:
 
 def plan_score(r: PlanResult, profile=ACTIVE):
     """`profile`: ACTIVE (hồ sơ của tiến trình, `set_profile`), một `PlanProfile`, hoặc None (cách chấm cũ). Backend truyền
-    hồ sơ của job tường minh — nhiều job trong một tiến trình không dùng chung biến toàn cục."""
+    hồ sơ của job tường minh — nhiều job trong một tiến trình không dùng chung biến toàn cục.
+    Review 3: khoá `r3_plan.result_key` (lớn hơn = tốt hơn), bỏ qua hồ sơ."""
+    if r.problem.review3:
+        from .r3_plan import result_key
+        return result_key(r)
     prof = _ACTIVE if isinstance(profile, str) and profile == ACTIVE else profile
     if prof is None:
         return (10.0 if r.verdict.valid else 0.0) + r.cargo_frac + 0.001 * r.packed_frac_raw
@@ -84,7 +92,10 @@ def _zone_at(zones, x: float):
 
 
 def rehandling_count(problem, placements: Sequence) -> int:
-    """R của S1 theo cách đếm của backend: kiện có tâm X nằm trong vùng của điểm giao khác (khác `Packer.rehandling`)."""
+    """R của S1 theo cách đếm của backend: kiện có tâm X nằm trong vùng của điểm giao khác (khác `Packer.rehandling`).
+    Review 3 bỏ vùng và chỉ số dỡ-xếp lại → 0, không tính vùng."""
+    if getattr(problem, "review3", False):
+        return 0
     from .zones import compute_zones
 
     zones = compute_zones(problem)

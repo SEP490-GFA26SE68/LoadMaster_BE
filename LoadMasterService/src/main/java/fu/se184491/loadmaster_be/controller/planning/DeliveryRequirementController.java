@@ -7,15 +7,21 @@ import fu.se184491.loadmaster_be.dto.request.planning.UpdateDeliveryRequirementR
 import fu.se184491.loadmaster_be.dto.request.planning.UpdateRequirementCoordinatesRequest;
 import fu.se184491.loadmaster_be.dto.response.planning.DeliveryRequirementResponse;
 import fu.se184491.loadmaster_be.dto.PageResponse;
+import fu.se184491.loadmaster_be.constant.planning.DeliveryRequirementPriority;
 import fu.se184491.loadmaster_be.constant.planning.DeliveryRequirementStatus;
 import fu.se184491.loadmaster_be.entity.account.User;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
 import fu.se184491.loadmaster_be.service.planning.DeliveryRequirementService;
+import fu.se184491.loadmaster_be.service.planning.RequirementExcelService;
+import fu.se184491.loadmaster_be.dto.response.planning.RequirementExcelPreview;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
@@ -30,6 +36,7 @@ import java.time.LocalDateTime;
 public class DeliveryRequirementController {
 
     private final DeliveryRequirementService deliveryRequirementService;
+    private final RequirementExcelService requirementExcelService;
     private final CurrentUserService currentUserService;
 
     @PostMapping
@@ -46,6 +53,50 @@ public class DeliveryRequirementController {
                 .toUri();
         return ResponseEntity.created(location)
                 .body(ApiResponse.success("Tạo yêu cầu giao hàng thành công", response));
+    }
+
+    @GetMapping("/excel/template")
+    @PreAuthorize("hasAuthority('DELIVERY_DEMAND_MANAGE')")
+    public ResponseEntity<byte[]> excelTemplate() {
+        byte[] template = requirementExcelService.templateBytes();
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"mau-yeu-cau-giao.xlsx\"")
+                .body(template);
+    }
+
+    @PostMapping(value = "/excel/preview", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAuthority('DELIVERY_DEMAND_MANAGE')")
+    public ApiResponse<RequirementExcelPreview> previewExcel(@RequestPart("file") MultipartFile file) {
+        return ApiResponse.success("Đọc file yêu cầu giao thành công", requirementExcelService.preview(file));
+    }
+
+    @PostMapping(value = "/excel", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAuthority('DELIVERY_DEMAND_MANAGE')")
+    public ResponseEntity<ApiResponse<DeliveryRequirementResponse>> createFromExcel(
+            @RequestParam Long customerId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime deadline,
+            @RequestParam(required = false) DeliveryRequirementPriority priority,
+            @RequestParam(required = false) String note,
+            @RequestParam(required = false) String destinations,
+            @RequestPart("file") MultipartFile file
+    ) {
+        User user = currentUserService.getCurrentUser();
+        DeliveryRequirementResponse response = requirementExcelService.create(
+                user.getCompany().getId(), user.getId(), customerId, deadline, priority, note, file, destinations);
+        URI location = ServletUriComponentsBuilder.fromCurrentRequest()
+                .path("/../{id}")
+                .buildAndExpand(response.getId())
+                .toUri();
+        return ResponseEntity.created(location)
+                .body(ApiResponse.success("Tạo yêu cầu giao từ Excel thành công", response));
+    }
+
+    @GetMapping("/{id}/excel")
+    @PreAuthorize("hasAnyAuthority('DELIVERY_READ', 'PACKAGE_MANAGE')")
+    public ResponseEntity<byte[]> downloadExcel(@PathVariable Long id) {
+        return requirementExcelService.download(currentUserService.getCurrentCompanyId(), id);
     }
 
     @GetMapping("/{id}")

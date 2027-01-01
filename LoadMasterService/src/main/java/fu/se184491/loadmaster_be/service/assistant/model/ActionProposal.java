@@ -145,7 +145,6 @@ public record ActionProposal(String id, String type, Long tripId, String tripCod
         public static final String VOLUME_PERCENT = "VOLUME_PERCENT";
         public static final String PLACED = "PLACED";
         public static final String UNPLACED = "UNPLACED";
-        public static final String REHANDLING = "REHANDLING";
         public static final String DRIVER = "DRIVER";
         public static final String DEPARTURE = "DEPARTURE";
     }

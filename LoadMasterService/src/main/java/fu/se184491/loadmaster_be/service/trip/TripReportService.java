@@ -117,7 +117,7 @@ public class TripReportService {
             issues.stream().map(issue -> issue.getCargoPackage() == null ? null : issue.getCargoPackage().getId())
                     .filter(Objects::nonNull).forEach(withIssue::add);
 
-            LocalDateTime deadline = stop.getDeliveryRequirement() != null ? stop.getDeliveryRequirement().getDeadline() : null;
+            LocalDateTime deadline = stop.customerDeadline();
             var plannedStatus = DeadlineStatusRule.resolve(stop.getPlannedArrival(), deadline);
             stopRows.add(TripReportResponse.Stop.builder()
                     .stopId(stop.getId())

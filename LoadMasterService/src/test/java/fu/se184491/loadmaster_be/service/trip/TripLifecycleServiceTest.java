@@ -1,9 +1,12 @@
 package fu.se184491.loadmaster_be.service.trip;
 
+import fu.se184491.loadmaster_be.constant.account.UserRole;
+import fu.se184491.loadmaster_be.constant.account.UserStatus;
 import fu.se184491.loadmaster_be.constant.cargo.PackageStatus;
 import fu.se184491.loadmaster_be.constant.optimization.LoadingExecutionStatus;
 import fu.se184491.loadmaster_be.constant.planning.DeliveryRequirementStatus;
 import fu.se184491.loadmaster_be.constant.trip.DeliveryStopStatus;
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.entity.common.AuditLog;
 import fu.se184491.loadmaster_be.repository.monitoring.TripExceptionRepository;
@@ -38,10 +41,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -72,6 +77,7 @@ class TripLifecycleServiceTest {
 
     @Mock private fu.se184491.loadmaster_be.service.vehicle.VehicleDepartureEligibility vehicleEligibility;
 
+    @Mock private fu.se184491.loadmaster_be.service.optimization.SupersededLoadJobs supersededLoadJobs;
     @InjectMocks
     private TripLifecycleService service;
 
@@ -84,17 +90,50 @@ class TripLifecycleServiceTest {
             return vehicleRepository.findById(id).orElseGet(() -> trip.getVehicle());
         });
         Company company = Company.builder().id(1L).build();
-        User dispatcher = User.builder().id(7L).company(company).build();
-        trip = Trip.builder()
+        User dispatcher = User.builder().id(7L).company(company).region(Region.I).build();
+        trip = Trip.builder().region(Region.I)
                 .id(10L)
                 .company(company)
-                .vehicle(Vehicle.builder().id(3L).build())
+                .vehicle(Vehicle.builder().region(Region.I).id(3L).build())
                 .tripName("Chuyến sáng")
                 .departureTime(LocalDateTime.of(2026, 11, 6, 8, 0))
                 .status(TripStatus.PLANNED)
                 .build();
         when(currentUserService.getCurrentUser()).thenReturn(dispatcher);
         when(tripRepository.findByIdAndCompanyIdForUpdate(10L, 1L)).thenReturn(Optional.of(trip));
+    }
+
+    @Test
+    void cannotSwitchToDriverOutsideTripRegion() {
+        var driver = User.builder().id(45L).company(trip.getCompany()).userRoleType(UserRole.DRIVER)
+                .region(Region.II).status(UserStatus.ACTIVE).build();
+        when(userRepository.lockForAssignment(45L, 1L)).thenReturn(Optional.of(driver));
+        var failure = assertThrows(AppException.class, () -> service.updateTrip(10L,
+                new TripUpdateRequest(null, null, null, 45L, null, null)));
+        assertEquals("DRIVER_REGION_MISMATCH", failure.getErrorCode().name());
+        assertNull(trip.getDriver());
+    }
+
+    @Test
+    void cannotSwitchToDriverWithAnotherUnfinishedTrip() {
+        var busy = User.builder().id(45L).company(trip.getCompany()).userRoleType(UserRole.DRIVER)
+                .status(UserStatus.ACTIVE).build();
+        when(userRepository.lockForAssignment(45L, 1L)).thenReturn(Optional.of(busy));
+        when(tripRepository.findByDriver_IdAndCompany_IdOrderByDepartureTimeDesc(45L, 1L))
+                .thenReturn(List.of(Trip.builder().id(98L).driver(busy).status(TripStatus.LOADING).build()));
+        var failure = assertThrows(AppException.class, () -> service.updateTrip(10L,
+                new TripUpdateRequest(null, null, null, 45L, null, null)));
+        assertEquals("DRIVER_TRIP_UNFINISHED", failure.getErrorCode().name());
+        assertNull(trip.getDriver());
+        verify(tripRepository, never()).save(any());
+    }
+
+    @Test
+    void dispatcherCannotEditVehicleOfTripInAnotherRegion() {
+        trip.setRegion(Region.III);
+        currentUserService.getCurrentUser().setRegion(Region.I);
+        assertThrows(AppException.class, () -> service.updateTrip(10L,
+                new TripUpdateRequest(null, null, 3L, null, null, null)));
     }
 
     @Test
@@ -105,8 +144,11 @@ class TripLifecycleServiceTest {
         DeliveryRequirement requirement = requirement(DeliveryRequirementStatus.ASSIGNED, loaded, planned);
         LoadingExecution execution = LoadingExecution.builder()
                 .id(5L).status(LoadingExecutionStatus.IN_PROGRESS).build();
+        DeliveryStop historyStop = DeliveryStop.builder().id(30L).trip(trip).stopSequence(1)
+                .deliveryRequirement(requirement).build();
         when(deliveryRequirementRepository.findByTripId(10L)).thenReturn(List.of(requirement));
         when(loadingExecutionRepository.findAllByLoadPlanJobTripId(10L)).thenReturn(List.of(execution));
+        when(deliveryStopRepository.findByTripIdOrderByStopSequenceAsc(10L)).thenReturn(List.of(historyStop));
 
         service.cancelTrip(10L, "Khách huỷ đơn");
 
@@ -114,6 +156,10 @@ class TripLifecycleServiceTest {
         assertEquals(PackageStatus.PENDING, planned.getStatus());
         assertEquals(DeliveryRequirementStatus.PENDING, requirement.getStatus());
         assertNull(requirement.getTrip());
+        assertNull(historyStop.getDeliveryRequirement());
+        verify(deliveryStopRepository).detachOrdersFromStop(30L);
+        verify(deliveryStopRepository).detachPlacementsFromStop(30L);
+        verify(deliveryStopRepository).detachTripCargoPackagesFromStop(30L);
         assertEquals(LoadingExecutionStatus.ABORTED, execution.getStatus());
         assertEquals("Khách huỷ đơn", trip.getCancelReason());
         assertEquals(TripStatus.LOADING, trip.getCancelledFromStatus());
@@ -246,6 +292,30 @@ class TripLifecycleServiceTest {
     }
 
     @Test
+    void removingAllRequirementsReleasesEveryAssignedRequirement() {
+        CargoPackage planned = CargoPackage.builder().id(1L).status(PackageStatus.PLANNED).build();
+        DeliveryRequirement first = requirement(DeliveryRequirementStatus.ASSIGNED, planned);
+        DeliveryRequirement second = requirement(DeliveryRequirementStatus.ASSIGNED);
+        second.setId(21L);
+        DeliveryStop firstStop = DeliveryStop.builder().id(30L).trip(trip).stopSequence(1).build();
+        DeliveryStop secondStop = DeliveryStop.builder().id(31L).trip(trip).stopSequence(2).build();
+        when(deliveryRequirementRepository.findByTripId(10L)).thenReturn(List.of(first, second));
+        when(deliveryStopRepository.findByTripIdAndDeliveryRequirementId(10L, 20L)).thenReturn(List.of(firstStop));
+        when(deliveryStopRepository.findByTripIdAndDeliveryRequirementId(10L, 21L)).thenReturn(List.of(secondStop));
+        when(deliveryStopRepository.findByTripIdOrderByStopSequenceAsc(10L)).thenReturn(List.of());
+
+        service.removeAllRequirementsFromTrip(10L);
+
+        assertEquals(DeliveryRequirementStatus.PENDING, first.getStatus());
+        assertEquals(DeliveryRequirementStatus.PENDING, second.getStatus());
+        assertNull(first.getTrip());
+        assertNull(second.getTrip());
+        verify(deliveryStopRepository).delete(firstStop);
+        verify(deliveryStopRepository).delete(secondStop);
+        verify(tripStatusService, org.mockito.Mockito.atLeastOnce()).invalidateRoute(trip, 7L);
+    }
+
+    @Test
     void changingDepartureTimeInvalidatesRoute() {
         LocalDateTime later = LocalDateTime.of(2026, 11, 6, 13, 0);
 
@@ -289,6 +359,23 @@ class TripLifecycleServiceTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void vehicleChangeRejectionCarriesTheIssuesInErrors() {
+        // Review 3 giai đoạn 5 (mục 4.3): cùng mã lỗi, thêm errors.issues để màn nói đúng lý do.
+        ReflectionTestUtils.setField(service, "packingReview3", true);
+        when(vehicleRepository.findById(4L)).thenReturn(Optional.of(vehicle(4L, 500, 600, 240, 240)));
+        when(tripPackageResolver.packagesOfTrip(10L)).thenReturn(List.of(box("PK-1", 120, 80, 60, 300), box("PK-2", 120, 80, 60, 300)));
+
+        AppException error = assertThrows(AppException.class,
+                () -> service.updateTrip(10L, new TripUpdateRequest(null, null, 4L, null, null, null)));
+
+        assertEquals(ErrorCode.VEHICLE_CANNOT_CARRY_CARGO, error.getErrorCode());
+        List<Map<String, Object>> issues = (List<Map<String, Object>>) ((Map<String, Object>) error.getDetails()).get("issues");
+        assertEquals("CARGO_WEIGHT_EXCEEDED", issues.get(0).get("code"));
+        verify(loadPlanRepository, never()).markStaleByTripId(any());
+    }
+
+    @Test
     void packageThatFitsNoOrientationIsRejected() {
         when(vehicleRepository.findById(4L)).thenReturn(Optional.of(vehicle(4L, 5000, 400, 200, 200)));
         when(tripPackageResolver.packagesOfTrip(10L)).thenReturn(List.of(box("PK-LONG", 450, 50, 50, 20)));
@@ -299,12 +386,48 @@ class TripLifecycleServiceTest {
         assertEquals(ErrorCode.VEHICLE_CANNOT_CARRY_CARGO, error.getErrorCode());
     }
 
+    /** Xe chở 1.000 kg nhưng hai nhóm trục chỉ còn nhận 500 kg; hàng của chuyến nặng 600 kg. */
+    private void tightAxleVehicleAndCargo() {
+        Vehicle tight = vehicle(4L, 1000, 600, 240, 240);
+        VehicleType type = tight.getVehicleType();
+        type.setFrontAxleX(BigDecimal.valueOf(-100));
+        type.setRearAxleX(BigDecimal.valueOf(400));
+        type.setFrontAxleLimitKg(BigDecimal.valueOf(1500));
+        type.setRearAxleLimitKg(BigDecimal.valueOf(1000));
+        type.setEmptyFrontAxleLoadKg(BigDecimal.valueOf(1200));
+        type.setEmptyRearAxleLoadKg(BigDecimal.valueOf(800));
+        when(vehicleRepository.findById(4L)).thenReturn(Optional.of(tight));
+        when(tripPackageResolver.packagesOfTrip(10L)).thenReturn(List.of(box("PK-1", 120, 80, 60, 300), box("PK-2", 120, 80, 60, 300)));
+    }
+
+    @Test
+    void axleCapacityRejectsVehicleChangeWhenReview3FlagIsOff() {
+        tightAxleVehicleAndCargo();
+
+        AppException error = assertThrows(AppException.class,
+                () -> service.updateTrip(10L, new TripUpdateRequest(null, null, 4L, null, null, null)));
+
+        assertEquals(ErrorCode.VEHICLE_CANNOT_CARRY_CARGO, error.getErrorCode());
+        verify(loadPlanRepository, never()).markStaleByTripId(any());
+    }
+
+    @Test
+    void axleCapacityNoLongerRejectsVehicleChangeWhenReview3FlagIsOn() {
+        ReflectionTestUtils.setField(service, "packingReview3", true);
+        tightAxleVehicleAndCargo();
+
+        service.updateTrip(10L, new TripUpdateRequest(null, null, 4L, null, null, null));
+
+        assertEquals(4L, trip.getVehicle().getId());
+        verify(loadPlanRepository).markStaleByTripId(10L);
+    }
+
     private Vehicle vehicle(Long id, int payloadKg, int length, int width, int height) {
         VehicleType type = VehicleType.builder()
                 .maxPayloadKg(BigDecimal.valueOf(payloadKg))
                 .innerLength(length).innerWidth(width).innerHeight(height)
                 .build();
-        return Vehicle.builder().id(id).company(trip.getCompany()).status(VehicleStatus.AVAILABLE).vehicleType(type).build();
+        return Vehicle.builder().region(Region.I).id(id).company(trip.getCompany()).status(VehicleStatus.AVAILABLE).vehicleType(type).build();
     }
 
     private static CargoPackage box(String barcode, double length, double width, double height, double kg) {

@@ -14,7 +14,8 @@ import java.time.LocalDate;
  */
 public record CompanyPayrollRateRequest(
         @NotNull LocalDate effectiveFrom,
-        @NotNull @DecimalMin("0.00") @Digits(integer = 13, fraction = 2) BigDecimal baseSalaryVnd,
+        // Chỉ dùng khi sửa dữ liệu theo cơ chế lương cũ.
+        @DecimalMin("0.00") @Digits(integer = 13, fraction = 2) BigDecimal baseSalaryVnd,
         @NotNull @DecimalMin("0.00") @Digits(integer = 13, fraction = 2) BigDecimal rateVndPerKg,
         @NotNull @DecimalMin("0.00") @DecimalMax("100.00") @Digits(integer = 3, fraction = 2) BigDecimal commissionPercent,
         @NotNull @DecimalMin("0.00") @Digits(integer = 13, fraction = 2) BigDecimal handlingFeeVndPerKg,

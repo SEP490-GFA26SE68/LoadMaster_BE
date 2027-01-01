@@ -91,6 +91,11 @@ public class NotificationService {
         List<Visible> result = new ArrayList<>();
         for (AuditLog log : logs) {
             Trip trip = trips.get(log);
+            if (role == UserRole.DISPATCHER && log.getActionType().startsWith("TRIP_CLAIM_")
+                    && (viewer.getRegion() == null || log.getNewValues() == null
+                    || !viewer.getRegion().name().equals(log.getNewValues().get("region")))) {
+                continue;
+            }
             Long tripDriver = trip == null || trip.getDriver() == null ? null : trip.getDriver().getId();
             Long actorId = log.getUser() == null ? null : log.getUser().getId();
             NotificationRules.Event event = new NotificationRules.Event(

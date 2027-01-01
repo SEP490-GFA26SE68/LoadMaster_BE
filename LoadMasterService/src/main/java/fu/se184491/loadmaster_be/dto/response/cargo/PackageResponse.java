@@ -3,6 +3,7 @@ package fu.se184491.loadmaster_be.dto.response.cargo;
 import fu.se184491.loadmaster_be.constant.cargo.HandlingClass;
 import fu.se184491.loadmaster_be.constant.cargo.PackageFlag;
 import fu.se184491.loadmaster_be.constant.cargo.PackageStatus;
+import fu.se184491.loadmaster_be.constant.cargo.PackagingKind;
 import lombok.*;
 
 import java.math.BigDecimal;
@@ -21,6 +22,12 @@ public class PackageResponse {
     private String packageTypeCode;
 
     private String packageCode;
+    /** Mã kiện phía khách; được trùng. */
+    private String customerPackageCode;
+    /** Mã kiện gốc lúc tạo; nhóm đồng loại chia sẻ mã này. */
+    private String sourcePackageCode;
+    /** Số kiện cùng mã gốc trong công ty; 1 là kiện lẻ. */
+    private Integer sourceGroupSize;
     private String packageName;
     private String trackingBarcode;
     private String qrToken;
@@ -33,6 +40,8 @@ public class PackageResponse {
 
     // Thông tin giao hàng
     private HandlingClass handlingClass;
+    /** Bao bì ngoài đã khai; null là chưa khai. */
+    private PackagingKind packagingKind;
     private String destination;
     private String note;
     private PackageStatus status;

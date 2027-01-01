@@ -3,6 +3,7 @@ package fu.se184491.loadmaster_be.service.vehicle;
 import fu.se184491.loadmaster_be.constant.account.*;
 import fu.se184491.loadmaster_be.entity.account.User;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
+import fu.se184491.loadmaster_be.service.company.RegionalRules;
 import fu.se184491.loadmaster_be.exception.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -18,7 +19,18 @@ public class VehicleTransferService {
     private User actor(UserRole role) {
         User u=current.getCurrentUser();
         if(u.getCompany()==null || u.getStatus()!=UserStatus.ACTIVE || u.getUserRoleType()!=role) throw new AppException(ErrorCode.UNAUTHORIZED);
+        RegionalRules.workRegion(u);
         return u;
+    }
+    private void requireVehicle(User actor, Map<String, Object> vehicle) {
+        if (!actor.getRegion().name().equals(vehicle.get("region"))) {
+            throw new AppException(ErrorCode.VEHICLE_NOT_FOUND);
+        }
+    }
+    private void requireWarehouse(User actor, long warehouse) {
+        if (!presence.warehouseInRegion(warehouse, actor.getCompany().getId(), actor.getRegion())) {
+            throw new AppException(ErrorCode.VEHICLE_WAREHOUSE_FORBIDDEN);
+        }
     }
     private long number(Map<String,Object> row,String key){return ((Number)row.get(key)).longValue();}
     private void require(boolean condition){if(!condition)throw new AppException(ErrorCode.VEHICLE_TRANSFER_CONFLICT);}
@@ -27,15 +39,23 @@ public class VehicleTransferService {
         if(!allowed)throw new AppException(ErrorCode.VEHICLE_WAREHOUSE_FORBIDDEN);
     }
     @Transactional(readOnly=true)
-    public List<Map<String,Object>> warehouses(){return transfers.warehouses(actor(UserRole.DISPATCHER).getCompany().getId());}
+    public List<Map<String,Object>> warehouses() {
+        var u = actor(UserRole.DISPATCHER);
+        return transfers.warehouses(u.getCompany().getId(), u.getRegion());
+    }
     @Transactional(readOnly=true)
-    public Page<Map<String,Object>> candidates(long warehouse,int page){var u=actor(UserRole.DISPATCHER);if(page<0||page>100000)throw new AppException(ErrorCode.INVALID_INPUT);if(!presence.warehouse(warehouse,u.getCompany().getId()))throw new AppException(ErrorCode.VEHICLE_WAREHOUSE_FORBIDDEN);return transfers.candidates(u.getCompany().getId(),warehouse,page);}
+    public Page<Map<String,Object>> candidates(long warehouse,int page) {
+        var u = actor(UserRole.DISPATCHER);
+        if (page < 0 || page > 100000) throw new AppException(ErrorCode.INVALID_INPUT);
+        requireWarehouse(u, warehouse);
+        return transfers.candidates(u.getCompany().getId(), u.getRegion(), warehouse, page);
+    }
     @Transactional(readOnly=true)
     public Page<Map<String,Object>> list(Long warehouse,String status,int page) {
         if(page<0||page>100000||!Set.of("","REQUESTED","IN_TRANSIT","COMPLETED","CANCELLED").contains(status))throw new AppException(ErrorCode.INVALID_INPUT);
         var u=actor(warehouse==null?UserRole.DISPATCHER:UserRole.WAREHOUSE_WORKER);
         if(warehouse!=null)scope(u,warehouse,false);
-        return transfers.list(u.getCompany().getId(),warehouse,status,page);
+        return transfers.list(u.getCompany().getId(),u.getRegion(),warehouse,status,page);
     }
     @Transactional
     public Map<String,Object> request(long vehicle,long source,long destination,String reason,UUID key) {
@@ -44,6 +64,9 @@ public class VehicleTransferService {
         // Request key serializes cross-vehicle reuse; all vehicle-state mutations serialize on vehicle.
         presence.lockRequest(company,"transfer-request:"+key);
         var locked=presence.lockVehicle(vehicle,company);transfers.actor(u.getId(),company,"DISPATCHER");
+        requireVehicle(u, locked);
+        requireWarehouse(u, source);
+        requireWarehouse(u, destination);
         var old=transfers.byKey(company,key);
         if(old!=null){require(number(old,"vehicle_id")==vehicle&&number(old,"source_warehouse_id")==source&&number(old,"destination_warehouse_id")==destination&&number(old,"requested_by")==u.getId()&&Objects.equals(old.get("reason"),reason.trim()));return transfers.timestamps(old);}
         // Warehouse locks in ID order, independent of travel direction.
@@ -57,7 +80,8 @@ public class VehicleTransferService {
     @Transactional
     public Map<String,Object> cancel(long id) {
         var u=actor(UserRole.DISPATCHER);long company=u.getCompany().getId();
-        var row=transfers.find(id,company,false);presence.lockVehicle(number(row,"vehicle_id"),company);
+        var row=transfers.find(id,company,false);
+        requireVehicle(u, presence.lockVehicle(number(row,"vehicle_id"),company));
         row=transfers.find(id,company,true);transfers.actor(u.getId(),company,"DISPATCHER");
         if("CANCELLED".equals(row.get("status")))return transfers.timestamps(row);
         require("REQUESTED".equals(row.get("status")));
@@ -72,6 +96,7 @@ public class VehicleTransferService {
         long vehicle=number(row,"vehicle_id");
         var locked=presence.lockVehicle(vehicle,company);row=transfers.find(id,company,true);
         if(number(row,arrival?"destination_warehouse_id":"source_warehouse_id")!=warehouse)throw new AppException(ErrorCode.VEHICLE_WAREHOUSE_FORBIDDEN);
+        requireVehicle(u, locked);
         scope(u,warehouse,true);
         String prefix=arrival?"arrival":"departure";
         require(transfers.actionKeyAvailable(company,id,arrival,key));

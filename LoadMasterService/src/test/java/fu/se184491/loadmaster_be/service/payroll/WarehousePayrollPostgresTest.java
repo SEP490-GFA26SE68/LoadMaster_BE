@@ -8,6 +8,7 @@ import fu.se184491.loadmaster_be.dto.response.payroll.WarehousePayrollStatementR
 import fu.se184491.loadmaster_be.dto.response.payroll.WarehousePayrollSummaryResponse;
 import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
+import fu.se184491.loadmaster_be.service.payroll.impl.RegionalRateServiceImpl;
 import fu.se184491.loadmaster_be.service.payroll.impl.WarehousePayrollServiceImpl;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -50,7 +51,8 @@ import static org.mockito.Mockito.when;
 /**
  * Lương kho trên PostgreSQL thật: bảng lương kho dựng bằng đúng V54 rồi V68 (penalty), không phải ddl-auto,
  * và Hibernate kiểm khớp entity; kg lấy từ xác nhận xếp của nhân viên kho trong tháng, bỏ xác nhận tay còn chờ
- * duyệt và việc của công ty khác.
+ * duyệt và việc của công ty khác. Nhân viên trong test chưa có vùng nên lương cứng vẫn là mức chung của công ty
+ * (lương theo vùng đã có {@code WarehousePayrollServiceImplTest}).
  */
 class WarehousePayrollPostgresTest {
 
@@ -68,8 +70,8 @@ class WarehousePayrollPostgresTest {
             excludeFilters = @ComponentScan.Filter(type = FilterType.REGEX,
                     pattern = "^(?!.*(?:CompanyRepository|UserRepository|CompanyWarehousePayrollRateRepository"
                             + "|WarehouseBaseSalaryOverrideRepository|WarehousePayrollPeriodRepository|WarehousePayrollRepository"
-                            + "|PlacementConfirmationRepository)$).*$"))
-    @Import(WarehousePayrollServiceImpl.class)
+                            + "|PlacementConfirmationRepository|RegionalRateRepository|MinimumWageRepository)$).*$"))
+    @Import({WarehousePayrollServiceImpl.class, RegionalRateServiceImpl.class})
     static class Config {
         @Bean DataSource dataSource() {
             var target = java.net.URI.create(postgres.getJdbcUrl().substring(5));
@@ -97,6 +99,11 @@ class WarehousePayrollPostgresTest {
 
         @Bean BrevoClient brevoClient() {
             return mock(BrevoClient.class);
+        }
+
+        // Chỉ dùng khi sửa mức lương vùng (tính lại kỳ nháp của cả ba bảng lương); test này không sửa.
+        @Bean RegionalDraftService regionalDrafts() {
+            return mock(RegionalDraftService.class);
         }
     }
 

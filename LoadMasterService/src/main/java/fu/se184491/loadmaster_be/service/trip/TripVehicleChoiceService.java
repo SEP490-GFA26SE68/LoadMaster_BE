@@ -1,5 +1,6 @@
 package fu.se184491.loadmaster_be.service.trip;
 
+import fu.se184491.loadmaster_be.constant.optimization.PackingReview3;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.constant.vehicle.VehicleStatus;
 import fu.se184491.loadmaster_be.dto.response.trip.TripVehicleChoicesResponse;
@@ -13,9 +14,12 @@ import fu.se184491.loadmaster_be.entity.vehicle.Vehicle;
 import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
+import fu.se184491.loadmaster_be.service.vehicle.VehicleDepartureEligibility;
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.repository.trip.TripRepository;
 import fu.se184491.loadmaster_be.repository.vehicle.VehicleRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,16 +43,21 @@ public class TripVehicleChoiceService {
     private static final List<TripStatus> BUSY = List.of(TripStatus.LOADING, TripStatus.IN_TRANSIT);
 
     private final TripRepository tripRepository;
-    private final fu.se184491.loadmaster_be.service.vehicle.VehicleDepartureEligibility vehicleEligibility;
+    private final VehicleDepartureEligibility vehicleEligibility;
     private final VehicleRepository vehicleRepository;
     private final TripPackageResolver tripPackageResolver;
     private final CurrentUserService currentUserService;
+
+    /** Cờ Review 3: tải trục chỉ còn là số tham khảo, không loại xe. */
+    @Value(PackingReview3.FLAG)
+    private boolean packingReview3;
 
     @Transactional(readOnly = true)
     public TripVehicleChoicesResponse choices(Long tripId) {
         Long companyId = currentUserService.getCurrentCompanyId();
         Trip trip = tripRepository.findByIdAndCompanyId(tripId, companyId)
                 .orElseThrow(() -> new AppException(ErrorCode.TRIP_NOT_FOUND));
+        Region.requireSame(trip.getRegion(), currentUserService.getCurrentUser().getRegion());
         List<CargoPackage> packages = tripPackageResolver.packagesOfTrip(tripId);
 
         Map<Long, String> busyTrip = new HashMap<>();
@@ -61,23 +70,27 @@ public class TripVehicleChoiceService {
         }
         Long currentId = trip.getVehicle() == null ? null : trip.getVehicle().getId();
 
+        VehicleScheduleConflicts schedules =
+                VehicleScheduleConflicts.load(tripRepository, companyId, trip.getDepartureTime(), tripId);
         List<Choice> choices = new ArrayList<>();
         for (Vehicle vehicle : vehicleRepository.findByCompanyId(companyId, Pageable.unpaged()).getContent()) {
-            if (vehicle.getVehicleType() == null) {
+            if (vehicle.getRegion() != trip.getRegion() || vehicle.getVehicleType() == null) {
                 continue;
             }
             boolean current = Objects.equals(vehicle.getId(), currentId);
             String busy = busyTrip.get(vehicle.getId());
-            List<Issue> issues = VehicleCargoFit.issues(vehicle.getVehicleType(), packages).stream()
+            List<Issue> issues = VehicleCargoFit.issues(vehicle.getVehicleType(), packages, !packingReview3).stream()
                     .map(issue -> new Issue(issue.code(), issue.severity(), issue.params()))
                     .toList();
             boolean selectable = !current && busy == null && vehicleEligibility.eligible(vehicle, trip.getOriginWarehouse() == null ? null : trip.getOriginWarehouse().getId(), tripId)
                     && issues.isEmpty();
+            VehicleScheduleConflicts.Schedule schedule = schedules.forVehicle(vehicle.getId());
             choices.add(new Choice(TripVehicleConfigResponse.of(vehicle),
                     vehicle.getStatus() == null ? null : vehicle.getStatus().name(),
-                    current, busy, selectable, issues));
+                    current, busy, selectable, issues, schedule.conflicts(), schedule.unknown()));
         }
         choices.sort(Comparator.comparing((Choice choice) -> !choice.selectable())
+                .thenComparing(choice -> choice.selectable() && !choice.scheduleConflicts().isEmpty())
                 .thenComparing(choice -> choice.vehicle().vehicleName(), Comparator.nullsLast(String::compareTo)));
 
         BigDecimal totalKg = packages.stream().map(CargoPackage::getActualWeightKg).filter(Objects::nonNull)

@@ -36,7 +36,7 @@ public class PricingPlansTool implements AssistantTool {
     /**
      * Credit một lần tối ưu, giá một credit khi nạp thêm theo hạng gói, số nạp ít nhất. Không có số riêng cho chạy lại:
      * "Chạy lại giữ ghim" của web và app gửi lại {@code optimize-loading} kèm {@code keepPinsFromPlanId} — một lần chạy
-     * ba phương án, trừ đúng {@code creditsPerOptimization}. Đường chạy lại một phương án
+     * 1 đến 3 phương án, trừ đúng {@code creditsPerOptimization}. Đường chạy lại một phương án
      * ({@code POST /api/load-plans/{id}/rerun}) không có lối vào trên màn nào nên số của nó không đưa cho mô hình.
      */
     public record Pricing(List<Plan> plans, int creditsPerOptimization,
@@ -55,7 +55,7 @@ public class PricingPlansTool implements AssistantTool {
 
     @Tool(name = "get_pricing_plans", description = """
             Các gói cước LoadMaster đang bán: tên, hạng, giá (VND), credit mỗi tháng, chu \
-            kỳ thanh toán; số credit của một lần tối ưu xếp hàng (một lần chạy ra ba phương án A, B, C; "Chạy lại \
+            kỳ thanh toán; số credit của một lần tối ưu xếp hàng (một lần chạy ra 1 đến 3 phương án; "Chạy lại \
             giữ ghim" cũng là một lần tối ưu như vậy và tốn đúng số credit này); giá một credit khi nạp thêm theo \
             hạng gói. Dùng khi hỏi về giá, gói, credit hay chọn gói.""")
     public Pricing getPricingPlans() {

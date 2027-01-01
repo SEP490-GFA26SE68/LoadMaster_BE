@@ -97,6 +97,8 @@ class Vehicle(Base):
     vehicle_type_id = fk_id("vehicle_types.id", nullable=True)
     license_plate = Column(String(30), nullable=False)
     status = Column(String(50), nullable=True)
+    # Review 3 giai đoạn 5: gợi ý xe kiểm xe thuộc công ty của lời gọi (cột có sẵn ở DB của Spring, chỉ đọc).
+    company_id = Column(BigInteger, nullable=True)
 
     vehicle_type = relationship("VehicleType", back_populates="vehicles")
     trips = relationship("Trip", back_populates="vehicle")
@@ -135,9 +137,21 @@ class DeliveryRequirement(Base):
     # Hạn giao của yêu cầu (giờ Việt Nam, không múi giờ). delivery_stops không có cột hạn:
     # hạn của một điểm giao là hạn sớm nhất của các yêu cầu giao ở điểm đó.
     deadline = Column(DateTime, nullable=True)
+    # Review 3 giai đoạn 5: gợi ý xe từ danh sách yêu cầu (chưa có chuyến) kiểm yêu cầu thuộc công ty của lời gọi.
+    company_id = Column(BigInteger, nullable=True)
 
     # Mapping bảng trung gian DeliveryRequirement - Package
     # được thực hiện trong truy vấn SQLAlchemy.
+
+
+class DeliveryRequirementDestination(Base):
+    """Các địa chỉ giao của một yêu cầu (bảng của Spring, chỉ đọc). Java sinh một điểm giao cho mỗi địa chỉ theo
+    sequence_no khi đưa yêu cầu vào chuyến; gợi ý xe từ danh sách yêu cầu dựng điểm giao theo đúng thứ tự đó."""
+    __tablename__ = "delivery_requirement_destinations"
+
+    id = pk_id()
+    delivery_requirement_id = fk_id("delivery_requirements.id", nullable=False)
+    sequence_no = Column(Integer, nullable=False)
 
 
 class DeliveryRequirementPackage(Base):
@@ -168,6 +182,7 @@ class DeliveryStop(Base):
         "delivery_requirements.id",
         nullable=True,
     )
+    requirement_destination_id = Column(BigInteger, nullable=True)
 
     stop_sequence = Column(Integer, nullable=False)
     stop_name = Column(String(150), nullable=True)
@@ -226,6 +241,7 @@ class CargoPackage(Base):
     id = pk_id()
     order_id = fk_id("orders.id", nullable=False)
     package_type_id = fk_id("package_types.id", nullable=True)
+    requirement_destination_id = Column(BigInteger, nullable=True)
     tracking_barcode = Column(String(100), nullable=True)
     actual_weight_kg = Column(Numeric(10, 2), nullable=True)
 

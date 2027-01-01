@@ -1,5 +1,7 @@
 package fu.se184491.loadmaster_be.service.vehicle;
 
+import fu.se184491.loadmaster_be.entity.account.User;
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
 import fu.se184491.loadmaster_be.constant.vehicle.VehicleStatus;
 import fu.se184491.loadmaster_be.dto.request.vehicle.UpdateVehicleRequest;
@@ -54,6 +56,7 @@ class VehicleServiceImplTest {
     @Mock private CurrentUserService currentUserService;
     @Mock private LoadPlanRepository loadPlanRepository;
     @Mock private fu.se184491.loadmaster_be.service.vehicle.VehiclePresenceStore presenceStore;
+    @Mock private fu.se184491.loadmaster_be.service.optimization.SupersededLoadJobs supersededLoadJobs;
     @InjectMocks private VehicleServiceImpl service;
 
     private VehicleType box;
@@ -63,9 +66,10 @@ class VehicleServiceImplTest {
     void setUp() {
         Company company = Company.builder().id(1L).companyName("Long Bình").build();
         box = VehicleType.builder().id(3L).company(company).name("Thùng 6 m").build();
-        vehicle = Vehicle.builder().id(5L).company(company).vehicleType(box).name("Xe 01")
+        vehicle = Vehicle.builder().region(Region.I).id(5L).company(company).vehicleType(box).name("Xe 01")
                 .licensePlate("51C-123.45").status(VehicleStatus.AVAILABLE).build();
         when(currentUserService.getCurrentCompanyId()).thenReturn(1L);
+        when(currentUserService.getCurrentUser()).thenReturn(User.builder().company(vehicle.getCompany()).region(Region.I).build());
         when(vehicleRepository.findByIdAndCompanyId(5L, 1L)).thenReturn(Optional.of(vehicle));
         when(vehicleRepository.save(any(Vehicle.class))).thenAnswer(call -> call.getArgument(0));
         when(tripRepository.findByVehicleIdAndStatusIn(anyLong(), any())).thenReturn(List.of());
@@ -75,8 +79,9 @@ class VehicleServiceImplTest {
     void changingTheTypeMarksPlansOfUnstartedTripsStale() {
         VehicleType longer = VehicleType.builder().id(4L).company(vehicle.getCompany()).name("Thùng 8 m").build();
         when(vehicleTypeRepository.findByIdAndCompanyId(4L, 1L)).thenReturn(Optional.of(longer));
-        when(tripRepository.findByVehicleIdAndStatusIn(5L, PLANNING))
-                .thenReturn(List.of(Trip.builder().id(40L).build(), Trip.builder().id(41L).build()));
+        List<Trip> trips = List.of(Trip.builder().id(40L).build(), Trip.builder().id(41L).build());
+        when(tripRepository.findByVehicleIdForUpdate(1L, 5L, PLANNING)).thenReturn(trips);
+        when(tripRepository.findByVehicleIdAndStatusIn(5L, PLANNING)).thenReturn(trips);
 
         VehicleResponse response = service.updateVehicle(5L, new UpdateVehicleRequest(" Xe 01A ", "51c-123.45", 4L));
 

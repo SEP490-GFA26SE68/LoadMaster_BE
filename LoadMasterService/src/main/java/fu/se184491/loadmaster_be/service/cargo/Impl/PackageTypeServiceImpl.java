@@ -10,6 +10,7 @@ import fu.se184491.loadmaster_be.exception.ErrorCode;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
 import fu.se184491.loadmaster_be.repository.cargo.PackageTypeRepository;
 import fu.se184491.loadmaster_be.service.cargo.PackageTypeService;
+import fu.se184491.loadmaster_be.service.cargo.PackedCargoTrips;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -17,6 +18,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
@@ -26,6 +29,23 @@ public class PackageTypeServiceImpl implements PackageTypeService {
 
     private final PackageTypeRepository packageTypeRepository;
     private final CurrentUserService currentUserService;
+    private final PackedCargoTrips packedCargoTrips;
+
+    /** Những gì bộ tối ưu xếp hàng đọc của một loại kiện, để so trước và sau khi ghi (10, 10.0 và 10.00 là một). */
+    private static List<Object> packingInputOf(PackageType type) {
+        BigDecimal maxStackWeightKg = type.getMaxStackWeightKg();
+        return Arrays.<Object>asList(
+                type.getLength(),
+                type.getWidth(),
+                type.getHeight(),
+                maxStackWeightKg == null ? null : maxStackWeightKg.stripTrailingZeros().toPlainString(),
+                type.getRotationAllowed(),
+                type.getAllowRotateX(),
+                type.getAllowRotateY(),
+                type.getAllowRotateZ(),
+                type.getFragile()
+        );
+    }
 
     @Override
     @Transactional
@@ -33,6 +53,7 @@ public class PackageTypeServiceImpl implements PackageTypeService {
             Long companyId,
             PackageTypeRequest request
     ) {
+        request.validatePackingClearFields();
         User currentUser = currentUserService.getCurrentUser();
 
         Long currentCompanyId = getCurrentCompanyId();
@@ -74,8 +95,11 @@ public class PackageTypeServiceImpl implements PackageTypeService {
             Long id,
             PackageTypeRequest request
     ) {
+        request.validatePackingClearFields();
         Long currentCompanyId = getCurrentCompanyId();
 
+        // Khoá trước khi đọc: hai người cùng sửa thì người sau so với số người trước vừa ghi.
+        packageTypeRepository.lockIdsByCompany(currentCompanyId, id);
         PackageType packageType = packageTypeRepository
                 .findByIdAndCompanyId(id, currentCompanyId)
                 .orElseThrow(() ->
@@ -90,14 +114,20 @@ public class PackageTypeServiceImpl implements PackageTypeService {
             throw new AppException(ErrorCode.PACKAGE_TYPE_CODE_ALREADY_EXISTS);
         }
 
+        List<Object> before = packingInputOf(packageType);
+
         packageType.setTypeCode(typeCode);
         packageType.setName(request.getName().trim());
         packageType.setLength(request.getLength());
         packageType.setWidth(request.getWidth());
         packageType.setHeight(request.getHeight());
         packageType.setWeightKg(request.getWeightKg());
-        packageType.setMaxStackWeightKg(request.getMaxStackingWeightKg());
-        // Trường mới (spec 8.1): FE cũ không gửi → giữ giá trị đang có, không xoá.
+        // Trường tuỳ chọn: không gửi → giữ giá trị đang có; xoá tải trên tối đa bằng clearFields.
+        if (request.clears(PackageTypeRequest.MAX_STACKING_WEIGHT_KG)) {
+            packageType.setMaxStackWeightKg(null);
+        } else if (request.getMaxStackingWeightKg() != null) {
+            packageType.setMaxStackWeightKg(request.getMaxStackingWeightKg());
+        }
         if (request.getTopLoadCapacityKgM2() != null) {
             packageType.setTopLoadCapacityKgM2(request.getTopLoadCapacityKgM2());
         }
@@ -110,6 +140,10 @@ public class PackageTypeServiceImpl implements PackageTypeService {
         packageType.setAllowRotateX(defaultTrue(request.getAllowRotateX()));
         packageType.setAllowRotateY(defaultTrue(request.getAllowRotateY()));
         packageType.setAllowRotateZ(defaultTrue(request.getAllowRotateZ()));
+
+        if (!before.equals(packingInputOf(packageType))) {
+            packedCargoTrips.packageTypeChanged(currentCompanyId, id);
+        }
 
         return toResponse(packageType);
     }

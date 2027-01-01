@@ -13,7 +13,8 @@ import java.time.LocalDate;
  */
 public record CompanyWarehousePayrollRateRequest(
         @NotNull LocalDate effectiveFrom,
-        @NotNull @DecimalMin("0.00") @Digits(integer = 13, fraction = 2) BigDecimal baseSalaryVnd,
+        // Chỉ dùng khi sửa dữ liệu theo cơ chế lương cũ.
+        @DecimalMin("0.00") @Digits(integer = 13, fraction = 2) BigDecimal baseSalaryVnd,
         @NotNull @DecimalMin("0.00") @Digits(integer = 13, fraction = 2) BigDecimal rateVndPerKg,
         @DecimalMin(value = "0.01") @Digits(integer = 12, fraction = 2) BigDecimal kpiTargetKg,
         @DecimalMin("0.00") @Digits(integer = 13, fraction = 2) BigDecimal kpiBonusVnd

@@ -1,12 +1,14 @@
-
 package fu.se184491.loadmaster_be.service.trip.impl;
+
 import fu.se184491.loadmaster_be.constant.account.UserRole;
 import fu.se184491.loadmaster_be.constant.account.UserStatus;
 import fu.se184491.loadmaster_be.constant.cargo.PackageStatus;
+import fu.se184491.loadmaster_be.constant.company.Region;
 import fu.se184491.loadmaster_be.constant.planning.DeliveryRequirementStatus;
+import fu.se184491.loadmaster_be.constant.optimization.LoadingExecutionStatus;
 import fu.se184491.loadmaster_be.constant.trip.DeliveryStopStatus;
 import fu.se184491.loadmaster_be.constant.trip.TripStatus;
-import fu.se184491.loadmaster_be.constant.vehicle.VehicleStatus;
+import fu.se184491.loadmaster_be.constant.vehicle.VehicleBodyStyle;
 import fu.se184491.loadmaster_be.dto.request.trip.DriverResponse;
 import fu.se184491.loadmaster_be.dto.request.trip.TripCreateRequest;
 import fu.se184491.loadmaster_be.dto.response.trip.TripDetailResponse;
@@ -23,18 +25,33 @@ import fu.se184491.loadmaster_be.entity.vehicle.Vehicle;
 import fu.se184491.loadmaster_be.entity.vehicle.VehicleType;
 import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
+import fu.se184491.loadmaster_be.exception.RequirementPackagesIncompleteException;
 import fu.se184491.loadmaster_be.helpers.CurrentUserService;
 import fu.se184491.loadmaster_be.repository.account.UserRepository;
+import fu.se184491.loadmaster_be.repository.cargo.CargoPackageRepository;
 import fu.se184491.loadmaster_be.repository.company.CompanyWarehouseRepository;
+import fu.se184491.loadmaster_be.repository.optimization.LoadPlanRepository;
+import fu.se184491.loadmaster_be.repository.warehouse.LoadingExecutionRepository;
 import fu.se184491.loadmaster_be.repository.planning.DeliveryRequirementRepository;
 import fu.se184491.loadmaster_be.repository.route.RoutePlanRepository;
 import fu.se184491.loadmaster_be.repository.trip.DeliveryStopRepository;
 import fu.se184491.loadmaster_be.repository.trip.TripRepository;
 import fu.se184491.loadmaster_be.repository.vehicle.VehicleRepository;
+import fu.se184491.loadmaster_be.service.company.RegionalRules;
+import fu.se184491.loadmaster_be.service.optimization.SupersededLoadJobs;
+import fu.se184491.loadmaster_be.service.planning.PackageDestinations;
+import fu.se184491.loadmaster_be.service.planning.RequirementCargoPriority;
+import fu.se184491.loadmaster_be.constant.optimization.PackingReview3;
+import fu.se184491.loadmaster_be.service.trip.DriverAssignment;
+import fu.se184491.loadmaster_be.service.trip.RequirementPackageRules;
+import fu.se184491.loadmaster_be.service.trip.TripPackageResolver;
+import fu.se184491.loadmaster_be.service.trip.VehicleCargoFit;
 import fu.se184491.loadmaster_be.service.trip.TripService;
 import fu.se184491.loadmaster_be.service.trip.TripStatusService;
+import fu.se184491.loadmaster_be.service.vehicle.VehicleDepartureEligibility;
 import jakarta.persistence.criteria.JoinType;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -43,17 +60,16 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.*;
 
 @Service
 @RequiredArgsConstructor
 public class TripServiceImpl implements TripService {
 
-    private final fu.se184491.loadmaster_be.repository.cargo.CargoPackageRepository cargoPackageRepository;
+    private final CargoPackageRepository cargoPackageRepository;
     private final CompanyWarehouseRepository companyWarehouseRepository;
     private final TripRepository tripRepository;
-    private final fu.se184491.loadmaster_be.service.vehicle.VehicleDepartureEligibility vehicleEligibility;
+    private final VehicleDepartureEligibility vehicleEligibility;
     private final VehicleRepository vehicleRepository;
     private final UserRepository userRepository;
     private final CurrentUserService currentUserService;
@@ -61,8 +77,15 @@ public class TripServiceImpl implements TripService {
     private final DeliveryRequirementRepository deliveryRequirementRepository;
     private final RoutePlanRepository routePlanRepository;
     private final TripStatusService tripStatusService;
-    private final fu.se184491.loadmaster_be.repository.optimization.LoadPlanRepository loadPlanRepository;
-    private final fu.se184491.loadmaster_be.service.planning.RequirementCargoPriority requirementCargoPriority;
+    private final LoadPlanRepository loadPlanRepository;
+    private final RequirementCargoPriority requirementCargoPriority;
+    private final TripPackageResolver tripPackageResolver;
+    private final LoadingExecutionRepository loadingExecutionRepository;
+    private final SupersededLoadJobs supersededLoadJobs;
+
+    /** Cờ Review 3: thêm yêu cầu vào chuyến làm xe trượt lớp 1 thì từ chối (giai đoạn 5, G8). */
+    @Value(PackingReview3.FLAG)
+    private boolean packingReview3;
 
     @Transactional
     public TripResponse createTrip(TripCreateRequest request) {
@@ -88,7 +111,12 @@ public class TripServiceImpl implements TripService {
                         new AppException(ErrorCode.INVALID_INPUT)
                 );
 
-        // Không cho sử dụng kho đã ngừng hoạt động.
+        Region.requireSame(creator.getRegion(), warehouse.getRegion());
+        if (request.destinationWarehouseId() == null) throw new AppException(ErrorCode.INVALID_INPUT);
+        CompanyWarehouse destination = companyWarehouseRepository
+                .findByIdAndCompanyId(request.destinationWarehouseId(), companyId)
+                .filter(w -> w.isActive() && w.getRegion() != null && w.getLatitude() != null && w.getLongitude() != null)
+                .orElseThrow(() -> new AppException(ErrorCode.INVALID_INPUT, "Kho đích không hợp lệ"));
         if (!warehouse.isActive()) {
             throw new AppException(ErrorCode.INVALID_INPUT);
         }
@@ -103,37 +131,29 @@ public class TripServiceImpl implements TripService {
         // 2. Kiểm tra xe.
         Vehicle vehicle = vehicleEligibility.requireLocked(companyId, request.originWarehouseId(), request.vehicleId(), null);
 
-        // 3. Kiểm tra tài xế (không bắt buộc).
-        User driver = null;
+        Region.requireSame(creator.getRegion(), vehicle.getRegion());
 
-        if (request.driverId() != null) {
-            driver = userRepository
-                    .findById(request.driverId())
-                    .orElseThrow(() ->
-                            new AppException(
-                                    ErrorCode.USER_NOT_FOUND
-                            )
-                    );
-
-            if (driver.getCompany() == null
-                    || !companyId.equals(driver.getCompany().getId())) {
-                throw new AppException(
-                        ErrorCode.DRIVER_COMPANY_MISMATCH
-                );
+        // 2b. Review 3 giai đoạn 5 (G7): tạo chuyến kèm yêu cầu giao trong cùng giao dịch — xe phải chở được hàng của
+        //     các yêu cầu (lớp 1, errors.issues); lỗi ở bất kỳ bước nào thì không tạo gì.
+        List<Long> requirementIds = request.requirementIds();
+        if (requirementIds != null) {
+            if (requirementIds.isEmpty() || requirementIds.stream().anyMatch(Objects::isNull)
+                    || new HashSet<>(requirementIds).size() != requirementIds.size()) {
+                throw new AppException(ErrorCode.INVALID_INPUT, "Danh sách yêu cầu giao không hợp lệ");
             }
-
-            if (driver.getUserRoleType() != UserRole.DRIVER) {
-                throw new AppException(
-                        ErrorCode.USER_IS_NOT_DRIVER
-                );
+            List<CargoPackage> cargo = new ArrayList<>();
+            for (Long requirementId : requirementIds) {
+                deliveryRequirementRepository.findByIdAndCompanyId(requirementId, companyId)
+                        .orElseThrow(() -> new AppException(ErrorCode.DELIVERY_REQUIREMENT_NOT_FOUND));
+                List<Long> ids = cargoPackageRepository.findIdsByRequirementId(requirementId);
+                if (!ids.isEmpty()) cargo.addAll(cargoPackageRepository.findAllById(ids));
             }
-
-            if (driver.getStatus() != UserStatus.ACTIVE) {
-                throw new AppException(
-                        ErrorCode.DRIVER_NOT_AVAILABLE
-                );
-            }
+            VehicleCargoFit.requireCarries(vehicle.getVehicleType(), cargo, !packingReview3);
         }
+
+        // 3. Kiểm tra tài xế (không bắt buộc).
+        User driver = request.driverId() == null ? null : DriverAssignment
+                .lockForDirectAssignment(userRepository, tripRepository, companyId, request.driverId(), creator.getRegion());
 
         // 4. Sinh mã chuyến.
         String tripCode = "TRIP-"
@@ -148,11 +168,13 @@ public class TripServiceImpl implements TripService {
                 .vehicle(vehicle)
                 .driver(driver)
                 .createdByDispatcher(creator)
+                .region(creator.getRegion())
                 .tripCode(tripCode)
                 .tripName(request.tripName().trim())
                 .departureTime(request.departureTime())
 
                 .originWarehouse(warehouse)
+                .destinationWarehouse(destination)
                 .originName(warehouse.getWarehouseName())
                 .originAddress(warehouse.getAddress())
                 .originLatitude(warehouse.getLatitude())
@@ -163,6 +185,12 @@ public class TripServiceImpl implements TripService {
                 .build();
 
         Trip savedTrip = tripRepository.save(trip);
+        if (requirementIds != null) {
+            // Gán từng yêu cầu theo đúng thứ tự giao bằng chính hàm gán hiện có (cùng luật, cùng mã lỗi).
+            for (Long requirementId : requirementIds) {
+                assignRequirementToTrip(savedTrip.getId(), requirementId);
+            }
+        }
         return toResponse(savedTrip);
     }
 
@@ -179,6 +207,7 @@ public class TripServiceImpl implements TripService {
 
         Long companyId = currentUser.getCompany().getId();
 
+        Region workRegion = RegionalRules.workRegion(currentUser);
         List<User> drivers =
                 userRepository.findByCompanyIdAndUserRoleTypeAndStatus(
                         companyId,
@@ -186,30 +215,33 @@ public class TripServiceImpl implements TripService {
                         UserStatus.ACTIVE
                 );
 
+        Set<Long> busy = new HashSet<>(tripRepository.findAssignedDriverIds(companyId, TripStatus.UNFINISHED));
         return drivers.stream()
+                .filter(driver -> driver.getRegion() == workRegion)
                 .map(driver -> new DriverResponse(
                         driver.getId(),
-                        driver.getFullName()
+                        driver.getFullName(),
+                        busy.contains(driver.getId())
                 ))
                 .toList();
+    }
+
+    private Trip visibleTrip(Long tripId) {
+        Long companyId = currentUserService.getCurrentCompanyId();
+        User actor = currentUserService.getCurrentUser();
+        boolean driver = actor.getUserRoleType() == UserRole.DRIVER;
+        Region region = driver ? null : RegionalRules.viewRegion(actor);
+        return tripRepository.findByIdAndCompanyId(tripId, companyId)
+                .filter(trip -> driver
+                        ? trip.getDriver() != null && actor.getId().equals(trip.getDriver().getId())
+                        : region == null || trip.getRegion() == region)
+                .orElseThrow(() -> new AppException(ErrorCode.TRIP_NOT_FOUND));
     }
 
     @Override
     @Transactional(readOnly = true)
     public TripResponse getTripById(Long tripId) {
-
-        // 1. Xác định công ty từ người đăng nhập.
-        Long companyId = currentUserService.getCurrentCompanyId();
-
-        // 2. Chỉ tìm chuyến thuộc công ty hiện tại.
-        Trip trip = tripRepository
-                .findByIdAndCompanyId(tripId, companyId)
-                .orElseThrow(() ->
-                        new AppException(ErrorCode.TRIP_NOT_FOUND)
-                );
-
-        // 3. Trả DTO, không trả trực tiếp JPA Entity.
-        return toResponse(trip);
+        return toResponse(visibleTrip(tripId));
     }
 
     @Override
@@ -232,6 +264,9 @@ public class TripServiceImpl implements TripService {
 
         Long companyId = currentUser.getCompany().getId();
 
+        // Vùng làm việc dùng tính lương. Tài xế vẫn theo chuyến được giao khi đi liên vùng.
+        boolean driver = currentUser.getUserRoleType() == UserRole.DRIVER;
+        Region region = driver ? null : RegionalRules.viewRegion(currentUser);
         Specification<Trip> spec = (root, query, cb) -> {
 
             // Chỉ fetch quan hệ khi lấy danh sách Trips.
@@ -243,10 +278,11 @@ public class TripServiceImpl implements TripService {
                 root.fetch("driver", JoinType.LEFT);
             }
 
-            return cb.equal(
-                    root.get("company").get("id"),
-                    companyId
-            );
+            var sameCompany = cb.equal(root.get("company").get("id"), companyId);
+            if (driver) {
+                return cb.and(sameCompany, cb.equal(root.get("driver").get("id"), currentUser.getId()));
+            }
+            return region == null ? sameCompany : cb.and(sameCompany, cb.equal(root.get("region"), region));
         };
 
         if (search != null && !search.isBlank()) {
@@ -347,14 +383,7 @@ public class TripServiceImpl implements TripService {
     @Override
     @Transactional(readOnly = true)
     public TripDetailResponse getTripDetail(Long tripId) {
-        Long companyId = currentUserService.getCurrentCompanyId();
-
-        // Kiểm tra chuyến thuộc công ty đang đăng nhập.
-        Trip trip = tripRepository
-                .findByIdAndCompanyId(tripId, companyId)
-                .orElseThrow(() ->
-                        new AppException(ErrorCode.TRIP_NOT_FOUND)
-                );
+        Trip trip = visibleTrip(tripId);
 
         // Lấy Stops cùng Delivery Requirements trong một SELECT.
         List<TripStopResponse> stops = deliveryStopRepository
@@ -366,7 +395,20 @@ public class TripServiceImpl implements TripService {
         return TripDetailResponse.builder()
                 .trip(toResponse(trip))
                 .stops(stops)
+                .loadingCompleted(loadingCompleted(trip))
                 .build();
+    }
+
+    /**
+     * Kho đã xếp xong: phiên xếp mới nhất của chuyến đã hoàn tất. Không hỏi "có phiên nào đã xong": chuyến quay về lập kế
+     * hoạch rồi xếp lại thì phiên cũ không nói gì về lần xếp này. Ngoài các trạng thái dưới thì không cần đọc phiên.
+     */
+    private boolean loadingCompleted(Trip trip) {
+        return switch (trip.getStatus()) {
+            case LOADING, IN_TRANSIT, DELIVERED -> loadingExecutionRepository.findLatestByTripIds(List.of(trip.getId()))
+                    .stream().anyMatch(session -> session.getStatus() == LoadingExecutionStatus.COMPLETED);
+            default -> false;
+        };
     }
 
 
@@ -406,6 +448,10 @@ public class TripServiceImpl implements TripService {
                         );
 
         // 4. Kiểm tra yêu cầu chưa được phân chuyến.
+        if (trip.getRegion() != null || requirement.getRegion() != null) {
+            Region.requireSame(trip.getRegion(), requirement.getRegion());
+            Region.requireSame(trip.getRegion(), currentUserService.getCurrentUser().getRegion());
+        }
         if (requirement.getStatus() != DeliveryRequirementStatus.PENDING
                 || requirement.getTrip() != null) {
             throw new AppException(
@@ -413,37 +459,13 @@ public class TripServiceImpl implements TripService {
             );
         }
 
-        // 5. Kiểm tra yêu cầu đã tiếp nhận đủ kiện.
-        Integer expected = requirement.getExpectedPackageCount();
-        if (expected == null || expected < 1) {
-            throw new AppException(ErrorCode.REQUIREMENT_PACKAGE_COUNT_INVALID);
-        }
+        // 5. Kiểm tra yêu cầu đã tiếp nhận đủ kiện (luật dùng chung với gợi ý xe: RequirementPackageRules).
+        int expected = RequirementPackageRules.requireExpected(requirement.getExpectedPackageCount());
         List<Long> packageIds = cargoPackageRepository.findIdsByRequirementId(requirementId);
         List<CargoPackage> packages = packageIds.isEmpty() ? List.of()
                 : cargoPackageRepository.findAllByIdForUpdate(packageIds);
-        for (CargoPackage cargo : packages) {
-            if (cargo.getCompany() == null || !companyId.equals(cargo.getCompany().getId())) {
-                throw new AppException(ErrorCode.REQUIREMENT_PACKAGE_COMPANY_MISMATCH);
-            }
-            if (cargo.getFlag() != null) throw new AppException(ErrorCode.PACKAGE_FLAGGED);
-            if (cargo.getOrder() != null && cargo.getOrder().getDeliveryStop() != null
-                    && cargo.getOrder().getDeliveryStop().getTrip() != null
-                    && cargo.getOrder().getDeliveryStop().getTrip().getStatus() != TripStatus.CANCELLED) {
-                throw new AppException(ErrorCode.REQUIREMENT_PACKAGE_ALREADY_ASSIGNED);
-            }
-        }
-        if (!packageIds.isEmpty() && deliveryRequirementRepository.countOtherAssignedPackageLinks(packageIds, requirementId) > 0) {
-            throw new AppException(ErrorCode.REQUIREMENT_PACKAGE_ALREADY_ASSIGNED);
-        }
-        // PENDING is the persisted initial state used by import/manual intake; there is no RECEIVED enum.
-        long received = packages.stream().filter(p -> p.getStatus() == PackageStatus.PENDING).count();
-        // Invalid linked state is a different failure from genuinely missing received packages.
-        if (packages.size() != packageIds.size() || received != packages.size()) {
-            throw new AppException(ErrorCode.REQUIREMENT_PACKAGES_INELIGIBLE);
-        }
-        if (received < expected) {
-            throw new fu.se184491.loadmaster_be.exception.RequirementPackagesIncompleteException(expected, (int) received);
-        }
+        RequirementPackageRules.requireComplete(companyId, expected, packageIds, packages,
+                () -> deliveryRequirementRepository.countOtherAssignedPackageLinks(packageIds, requirementId));
 
         // 6. Đề phòng yêu cầu đã có điểm giao (bỏ qua điểm của chuyến đã huỷ).
         if (deliveryStopRepository
@@ -454,25 +476,60 @@ public class TripServiceImpl implements TripService {
             throw new AppException(ErrorCode.INVALID_DELIVERY_REQUIREMENT_TRANSITION);
         }
 
-        // 7. Tạo điểm giao tiếp theo.
+        // Kiện còn mang điểm đến của yêu cầu giữ nó trước đây thì không ghép được với điểm giao nào.
+        PackageDestinations.repair(requirement);
+
+        // Trước khi ghi điểm giao (thứ tự khoá: xem SupersededLoadJobs).
+        supersededLoadJobs.lockFenced(tripId);
+
+        // 7. Tạo một điểm giao cho mỗi địa chỉ của yêu cầu (Excel nhiều điểm).
         int nextSequence =
                 deliveryStopRepository.findMaxStopSequenceByTripId(
                         tripId
                 ) + 1;
 
-        DeliveryStop stop = DeliveryStop.builder()
-                .trip(trip)
-                .deliveryRequirement(requirement)
-                .stopSequence(nextSequence)
-                .stopName(requirement.getDestination())
-                .address(requirement.getDestination())
-                .latitude(requirement.getDestinationLat())
-                .longitude(requirement.getDestinationLng())
-                .status(DeliveryStopStatus.PENDING)
-                .build();
+        List<fu.se184491.loadmaster_be.entity.planning.DeliveryRequirementDestination> destinations =
+                requirement.getDestinations() == null || requirement.getDestinations().isEmpty()
+                        ? List.of()
+                        : requirement.getDestinations().stream()
+                        .sorted(java.util.Comparator.comparing(
+                                fu.se184491.loadmaster_be.entity.planning.DeliveryRequirementDestination::getSequenceNo,
+                                java.util.Comparator.nullsLast(Integer::compareTo)))
+                        .toList();
 
-        // 8. Lưu điểm giao, liên kết yêu cầu với chuyến.
-        DeliveryStop savedStop = deliveryStopRepository.save(stop);
+        DeliveryStop savedStop;
+        if (destinations.isEmpty()) {
+            DeliveryStop stop = DeliveryStop.builder()
+                    .trip(trip)
+                    .deliveryRequirement(requirement)
+                    .stopSequence(nextSequence)
+                    .stopName(requirement.getDestination())
+                    .address(requirement.getDestination())
+                    .latitude(requirement.getDestinationLat())
+                    .longitude(requirement.getDestinationLng())
+                    .status(DeliveryStopStatus.PENDING)
+                    .build();
+            savedStop = deliveryStopRepository.save(stop);
+        } else {
+            savedStop = null;
+            for (fu.se184491.loadmaster_be.entity.planning.DeliveryRequirementDestination destination : destinations) {
+                DeliveryStop stop = DeliveryStop.builder()
+                        .trip(trip)
+                        .deliveryRequirement(requirement)
+                        .requirementDestination(destination)
+                        .stopSequence(nextSequence++)
+                        .stopName(destination.getStopName() != null ? destination.getStopName() : destination.getAddress())
+                        .address(destination.getAddress())
+                        .latitude(destination.getLatitude())
+                        .longitude(destination.getLongitude())
+                        .status(DeliveryStopStatus.PENDING)
+                        .build();
+                DeliveryStop persisted = deliveryStopRepository.save(stop);
+                if (savedStop == null) {
+                    savedStop = persisted;
+                }
+            }
+        }
 
         requirement.setTrip(trip);
         requirement.setStatus(DeliveryRequirementStatus.ASSIGNED);
@@ -485,7 +542,8 @@ public class TripServiceImpl implements TripService {
         }
         requirementCargoPriority.apply(packages, requirement.getPriority());
 
-        // Hàng của chuyến vừa thêm: phương án xếp đã có tính cho hàng cũ, thành lỗi thời.
+        // Hàng của chuyến vừa thêm: lần tối ưu đang chạy dừng lại, phương án xếp đã có tính cho hàng cũ, thành lỗi thời.
+        supersededLoadJobs.end(trip, SupersededLoadJobs.TRIP_INPUT_CHANGED);
         loadPlanRepository.markStaleByTripId(tripId);
 
         // 10. Thêm điểm giao làm tuyến đã tối ưu không còn đúng: bỏ tuyến, chuyến về Nháp.
@@ -496,20 +554,20 @@ public class TripServiceImpl implements TripService {
             );
         }
 
+        // 11. Review 3 giai đoạn 5 (G8): xe của chuyến phải còn chở được cả hàng sau khi thêm (lớp 1); không thì từ
+        //     chối và giao dịch quay lại — không lưu gì. Bớt yêu cầu thì luôn được.
+        if (packingReview3 && trip.getVehicle() != null) {
+            VehicleCargoFit.requireCarries(trip.getVehicle().getVehicleType(),
+                    tripPackageResolver.packagesOfTrip(tripId), false);
+        }
+
         return TripStopResponse.fromEntity(savedStop);
     }
 
     @Override
     @Transactional(readOnly = true)
     public TripVehicleConfigResponse getTripVehicleConfig(Long tripId) {
-        Long companyId = currentUserService.getCurrentCompanyId();
-
-        // Chỉ cho phép xem chuyến thuộc công ty hiện tại.
-        Trip trip = tripRepository
-                .findByIdAndCompanyId(tripId, companyId)
-                .orElseThrow(() ->
-                        new AppException(ErrorCode.TRIP_NOT_FOUND)
-                );
+        Trip trip = visibleTrip(tripId);
 
         Vehicle vehicle = trip.getVehicle();
 
@@ -561,7 +619,7 @@ public class TripServiceImpl implements TripService {
                 type.getEmptyRearAxleLoadKg(),
 
                 obstacles,
-                fu.se184491.loadmaster_be.constant.vehicle.VehicleBodyStyle.nameOf(type)
+                VehicleBodyStyle.nameOf(type)
         );
     }
 
@@ -570,6 +628,7 @@ public class TripServiceImpl implements TripService {
         return TripResponse.builder()
                 .id(trip.getId())
                 .tripCode(trip.getTripCode())
+                .region(trip.getRegion())
                 .tripName(trip.getTripName())
                 .companyId(trip.getCompany() != null ? trip.getCompany().getId() : null)
                 .vehicleId(trip.getVehicle().getId())
@@ -580,6 +639,7 @@ public class TripServiceImpl implements TripService {
                 .createdByDispatcherId(trip.getCreatedByDispatcher().getId())
                 .departureTime(trip.getDepartureTime())
                 .originWarehouseId(trip.getOriginWarehouse() == null ? null : trip.getOriginWarehouse().getId())
+                .destinationWarehouseId(trip.getDestinationWarehouse() == null ? null : trip.getDestinationWarehouse().getId())
                 .originName(trip.getOriginName())
                 .originAddress(trip.getOriginAddress())
                 .originLatitude(trip.getOriginLatitude())
@@ -602,6 +662,7 @@ public class TripServiceImpl implements TripService {
         return TripResponse.builder()
                 .id(trip.getId())
                 .tripCode(trip.getTripCode())
+                .region(trip.getRegion())
                 .tripName(trip.getTripName())
                 .companyId(
                         trip.getCompany() != null
@@ -626,6 +687,7 @@ public class TripServiceImpl implements TripService {
                 )
                 .departureTime(trip.getDepartureTime())
                 .originWarehouseId(trip.getOriginWarehouse() == null ? null : trip.getOriginWarehouse().getId())
+                .destinationWarehouseId(trip.getDestinationWarehouse() == null ? null : trip.getDestinationWarehouse().getId())
                 .originName(trip.getOriginName())
                 .originAddress(trip.getOriginAddress())
                 .originLatitude(trip.getOriginLatitude())

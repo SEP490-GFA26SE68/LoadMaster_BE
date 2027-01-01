@@ -15,5 +15,5 @@ class PackagePlacementResponse(BaseModel):
     dim_y: float
     dim_z: float
     rotation_type: Optional[int] = 0
-    stop_zone_id: Optional[int] = Field(default=None, alias="stopZoneId")
-    stop_zone_name: Optional[str] = Field(default=None, alias="stopZoneName")
+    stop_id: Optional[int] = Field(default=None, alias="stopId")
+    stop_name: Optional[str] = Field(default=None, alias="stopName")

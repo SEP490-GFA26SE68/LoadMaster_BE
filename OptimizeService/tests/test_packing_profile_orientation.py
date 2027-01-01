@@ -83,7 +83,7 @@ def test_synthetic_five_builds_and_solver_preserves_constraints(synthetic_five):
     assert request.time_limit_sec==60
     assert request.algorithm_name=='EP_DBLF_GA_AI'
     # Exercise only existing in-process EP/DBLF. No GA, checkpoints, inference or HTTP.
-    result=OptimizationClient().solve_in_process(request,use_lumo_scorer=False)
+    result=OptimizationClient().solve_in_process(request)
     assert len(result.placements)==5
     ids=[str(p.package_id) for p in result.placements]+[str(p.package_id) for p in result.unplaced]
     assert sorted(ids)==['1','2','3','4','5']

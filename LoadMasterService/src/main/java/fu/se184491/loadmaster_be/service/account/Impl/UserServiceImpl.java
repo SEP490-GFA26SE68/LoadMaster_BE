@@ -9,6 +9,7 @@ import fu.se184491.loadmaster_be.constant.account.UserStatus;
 import fu.se184491.loadmaster_be.constant.account.UserType;
 import fu.se184491.loadmaster_be.constant.billing.SubscriptionStatus;
 import fu.se184491.loadmaster_be.constant.company.AgreementStatus;
+import fu.se184491.loadmaster_be.constant.company.CompanyStatus;
 import fu.se184491.loadmaster_be.dto.PageResponse;
 import fu.se184491.loadmaster_be.dto.request.account.ChangeMyPasswordRequest;
 import fu.se184491.loadmaster_be.dto.request.account.CreateUserRequest;
@@ -28,8 +29,9 @@ import fu.se184491.loadmaster_be.entity.company.Company;
 import fu.se184491.loadmaster_be.entity.company.CompanyAgreement;
 import fu.se184491.loadmaster_be.exception.AppException;
 import fu.se184491.loadmaster_be.exception.ErrorCode;
-import fu.se184491.loadmaster_be.helpers.CurrentUserService;
 import fu.se184491.loadmaster_be.helpers.AfterCommit;
+import fu.se184491.loadmaster_be.helpers.CurrentUserService;
+import fu.se184491.loadmaster_be.helpers.EmailTemplateBuilder;
 import fu.se184491.loadmaster_be.helpers.KeycloakAccounts;
 import fu.se184491.loadmaster_be.helpers.TemporaryPasswordGenerator;
 import fu.se184491.loadmaster_be.repository.account.UserRepository;
@@ -54,7 +56,6 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.client.HttpClientErrorException;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -98,7 +99,7 @@ public class UserServiceImpl implements UserService {
         String companyCode = null;
         String companyTaxCode = null;
         String companyBillingEmail = null;
-        fu.se184491.loadmaster_be.constant.company.CompanyStatus companyStatus = null;
+        CompanyStatus companyStatus = null;
 
         if (user.getCompany() != null) {
             Company company = user.getCompany();
@@ -138,6 +139,7 @@ public class UserServiceImpl implements UserService {
                 .companyTaxCode(companyTaxCode)
                 .companyBillingEmail(companyBillingEmail)
                 .companyStatus(companyStatus)
+                .region(user.getUserRoleType() == UserRole.MANAGER ? null : user.getRegion())
                 .userRoleType(user.getUserRoleType())
                 .userType(user.getUserType() != null ? user.getUserType() : UserType.OFFICIAL)
                 .status(user.getStatus())
@@ -377,6 +379,9 @@ public class UserServiceImpl implements UserService {
     public CreateUserResponse createUser(CreateUserRequest request) {
         User currentUser = currentUserService.getCurrentUser();
         Long targetCompanyId = resolveAndValidateTargetCompanyId(currentUser, request);
+        if (!request.isRegionValid()) {
+            throw new AppException(ErrorCode.INVALID_INPUT, "Nhân viên cần có vùng làm việc");
+        }
 
         Company company = null;
 
@@ -472,6 +477,7 @@ public class UserServiceImpl implements UserService {
                 .fullName(targetFullName)
                 .phoneNumber(targetPhone)
                 .userRoleType(request.role())
+                .region(request.region())
                 .userType(currentUser.getUserType() != null ? currentUser.getUserType() : UserType.OFFICIAL)
                 .status(UserStatus.ACTIVE)
                 .build();
@@ -513,27 +519,27 @@ public class UserServiceImpl implements UserService {
         String companyName = company.getCompanyName() != null ? company.getCompanyName() : "";
         String adminName = adminUser.getFullName() != null ? adminUser.getFullName() : adminUser.getEmail();
 
-        var items = java.util.List.of(
-                new fu.se184491.loadmaster_be.helpers.EmailTemplateBuilder.AccountProvisionItem("Tên doanh nghiệp", "Company Name", companyName),
-                new fu.se184491.loadmaster_be.helpers.EmailTemplateBuilder.AccountProvisionItem("Mã công ty", "Company Code", company.getCompanyCode()),
-                new fu.se184491.loadmaster_be.helpers.EmailTemplateBuilder.AccountProvisionItem("Họ và tên Quản trị viên", "Administrator Name", adminName),
-                new fu.se184491.loadmaster_be.helpers.EmailTemplateBuilder.AccountProvisionItem("Vai trò tài khoản", "Account Role", "Quản trị viên Doanh nghiệp (Company Admin)"),
-                new fu.se184491.loadmaster_be.helpers.EmailTemplateBuilder.AccountProvisionItem("Email đăng nhập", "Login Email", adminUser.getEmail()),
-                new fu.se184491.loadmaster_be.helpers.EmailTemplateBuilder.AccountProvisionItem("Mật khẩu tạm thời", "Temporary Password", temporaryPassword)
+        var items = List.of(
+                new EmailTemplateBuilder.AccountProvisionItem("Tên doanh nghiệp", "Company Name", companyName),
+                new EmailTemplateBuilder.AccountProvisionItem("Mã công ty", "Company Code", company.getCompanyCode()),
+                new EmailTemplateBuilder.AccountProvisionItem("Họ và tên Quản trị viên", "Administrator Name", adminName),
+                new EmailTemplateBuilder.AccountProvisionItem("Vai trò tài khoản", "Account Role", "Quản trị viên Doanh nghiệp (Company Admin)"),
+                new EmailTemplateBuilder.AccountProvisionItem("Email đăng nhập", "Login Email", adminUser.getEmail()),
+                new EmailTemplateBuilder.AccountProvisionItem("Mật khẩu tạm thời", "Temporary Password", temporaryPassword)
         );
 
-        var noticesVi = java.util.List.of(
+        var noticesVi = List.of(
                 "Đây là mật khẩu tạm thời. Bạn bắt buộc phải đổi sang mật khẩu mới ngay trong lần đăng nhập đầu tiên.",
                 "Các tài khoản nhân sự nội bộ (Manager, Dispatcher, Warehouse Worker, Driver) sẽ do chính tài khoản Quản trị công ty của bạn khởi tạo và phân quyền.",
                 "Tuyệt đối không chia sẻ mật khẩu tạm thời này cho bất kỳ ai."
         );
-        var noticesEn = java.util.List.of(
+        var noticesEn = List.of(
                 "This is a temporary password. You are required to change your password upon your first login.",
                 "Internal operational accounts (Manager, Dispatcher, Warehouse Worker, Driver) will be created and managed by your Company Admin account.",
                 "Never share this temporary password with anyone."
         );
 
-        return fu.se184491.loadmaster_be.helpers.EmailTemplateBuilder.buildAccountProvisionEmailHtml(
+        return EmailTemplateBuilder.buildAccountProvisionEmailHtml(
                 adminName,
                 "Khởi tạo tài khoản Quản trị viên Doanh nghiệp",
                 "Company Administrator Account Provisioning",
@@ -552,24 +558,24 @@ public class UserServiceImpl implements UserService {
         String companyName = company.getCompanyName() != null ? company.getCompanyName() : "";
         String employeeName = employee.getFullName() != null ? employee.getFullName() : employee.getEmail();
 
-        var items = java.util.List.of(
-                new fu.se184491.loadmaster_be.helpers.EmailTemplateBuilder.AccountProvisionItem("Tên doanh nghiệp", "Company Name", companyName),
-                new fu.se184491.loadmaster_be.helpers.EmailTemplateBuilder.AccountProvisionItem("Họ và tên nhân viên", "Full Name", employeeName),
-                new fu.se184491.loadmaster_be.helpers.EmailTemplateBuilder.AccountProvisionItem("Vai trò tài khoản", "Account Role", roleDisplayName),
-                new fu.se184491.loadmaster_be.helpers.EmailTemplateBuilder.AccountProvisionItem("Email đăng nhập", "Login Email", employee.getEmail()),
-                new fu.se184491.loadmaster_be.helpers.EmailTemplateBuilder.AccountProvisionItem("Mật khẩu tạm thời", "Temporary Password", temporaryPassword)
+        var items = List.of(
+                new EmailTemplateBuilder.AccountProvisionItem("Tên doanh nghiệp", "Company Name", companyName),
+                new EmailTemplateBuilder.AccountProvisionItem("Họ và tên nhân viên", "Full Name", employeeName),
+                new EmailTemplateBuilder.AccountProvisionItem("Vai trò tài khoản", "Account Role", roleDisplayName),
+                new EmailTemplateBuilder.AccountProvisionItem("Email đăng nhập", "Login Email", employee.getEmail()),
+                new EmailTemplateBuilder.AccountProvisionItem("Mật khẩu tạm thời", "Temporary Password", temporaryPassword)
         );
 
-        var noticesVi = java.util.List.of(
+        var noticesVi = List.of(
                 "Đây là mật khẩu tạm thời. Khi đăng nhập lần đầu tiên vào hệ thống, bạn sẽ được yêu cầu đổi sang mật khẩu cá nhân mới để đảm bảo tính bảo mật.",
                 "Tuyệt đối không chia sẻ thông tin tài khoản cho bất kỳ ai."
         );
-        var noticesEn = java.util.List.of(
+        var noticesEn = List.of(
                 "This is a temporary password. Upon your first login, you will be required to change to a new personal password for security.",
                 "Never share your account credentials with anyone."
         );
 
-        return fu.se184491.loadmaster_be.helpers.EmailTemplateBuilder.buildAccountProvisionEmailHtml(
+        return EmailTemplateBuilder.buildAccountProvisionEmailHtml(
                 employeeName,
                 "Thông tin tài khoản nhân viên",
                 "Employee Account Credentials",
@@ -587,23 +593,23 @@ public class UserServiceImpl implements UserService {
         String companyName = company != null && company.getCompanyName() != null ? company.getCompanyName() : "";
         String employeeName = employee.getFullName() != null ? employee.getFullName() : employee.getEmail();
 
-        var items = java.util.List.of(
-                new fu.se184491.loadmaster_be.helpers.EmailTemplateBuilder.AccountProvisionItem("Họ và tên", "Full Name", employeeName),
-                new fu.se184491.loadmaster_be.helpers.EmailTemplateBuilder.AccountProvisionItem("Tên doanh nghiệp", "Company Name", companyName),
-                new fu.se184491.loadmaster_be.helpers.EmailTemplateBuilder.AccountProvisionItem("Email đăng nhập", "Login Email", employee.getEmail()),
-                new fu.se184491.loadmaster_be.helpers.EmailTemplateBuilder.AccountProvisionItem("Mật khẩu tạm thời mới", "New Temporary Password", temporaryPassword)
+        var items = List.of(
+                new EmailTemplateBuilder.AccountProvisionItem("Họ và tên", "Full Name", employeeName),
+                new EmailTemplateBuilder.AccountProvisionItem("Tên doanh nghiệp", "Company Name", companyName),
+                new EmailTemplateBuilder.AccountProvisionItem("Email đăng nhập", "Login Email", employee.getEmail()),
+                new EmailTemplateBuilder.AccountProvisionItem("Mật khẩu tạm thời mới", "New Temporary Password", temporaryPassword)
         );
 
-        var noticesVi = java.util.List.of(
+        var noticesVi = List.of(
                 "Mật khẩu của bạn vừa được Quản trị viên cấp lại. Vui lòng đổi sang mật khẩu mới ngay khi đăng nhập vào hệ thống.",
                 "Không chia sẻ mật khẩu này cho bất kỳ ai."
         );
-        var noticesEn = java.util.List.of(
+        var noticesEn = List.of(
                 "Your password has been reset by the Administrator. Please change to a new password immediately upon logging in.",
                 "Never share this password with anyone."
         );
 
-        return fu.se184491.loadmaster_be.helpers.EmailTemplateBuilder.buildAccountProvisionEmailHtml(
+        return EmailTemplateBuilder.buildAccountProvisionEmailHtml(
                 employeeName,
                 "Thông báo Cấp lại Mật khẩu Tạm thời",
                 "Temporary Password Reissuance Notification",
@@ -763,10 +769,9 @@ public class UserServiceImpl implements UserService {
             throw new AppException(ErrorCode.UNAUTHORIZED);
         }
 
-        Map<String, Object> before = accountSnapshot(targetUser);
-        targetUser.setFullName(request.fullName());
-        targetUser.setPhoneNumber(request.phoneNumber());
-        boolean emailChanged = applyEmailChange(targetUser, request.email());
+        if (request.region() != null && callerRole != UserRole.ADMIN) {
+            throw new AppException(ErrorCode.UNAUTHORIZED);
+        }
 
         if (request.role() != null) {
             if (callerRole == UserRole.ADMIN
@@ -784,8 +789,19 @@ public class UserServiceImpl implements UserService {
                         "Tài khoản quản trị hệ thống không được phép gán các vai trò nội bộ của công ty: [MANAGER, DISPATCHER, WAREHOUSE_WORKER, DRIVER]"
                 );
             }
-            targetUser.setUserRoleType(request.role());
         }
+
+        UserRole nextRole = request.role() != null ? request.role() : targetRole;
+        if (nextRole.requiresWorkRegion() && request.region() == null
+                && (!targetRole.requiresWorkRegion() || targetUser.getRegion() == null)) {
+            throw new AppException(ErrorCode.INVALID_INPUT, "Nhân viên cần có vùng làm việc");
+        }
+
+        Map<String, Object> before = accountSnapshot(targetUser);
+        targetUser.setFullName(request.fullName());
+        targetUser.setPhoneNumber(request.phoneNumber());
+        boolean emailChanged = applyEmailChange(targetUser, request.email());
+        targetUser.setUserRoleType(nextRole);
 
         if (request.companyId() != null) {
             if (callerRole != UserRole.SYSTEM_ADMIN) {
@@ -799,6 +815,11 @@ public class UserServiceImpl implements UserService {
             targetUser.setCompany(targetCompany);
         }
 
+        if (nextRole == UserRole.MANAGER && targetRole != UserRole.MANAGER) {
+            targetUser.setRegion(null);
+        } else if (nextRole.requiresWorkRegion() && request.region() != null) {
+            targetUser.setRegion(request.region());
+        }
         targetUser.preUpdate();
         User saved = userRepository.save(targetUser);
         if (emailChanged && saved.getKeycloakId() != null && !saved.getKeycloakId().isBlank()) {
@@ -1029,6 +1050,7 @@ public class UserServiceImpl implements UserService {
         values.put("fullName", user.getFullName());
         values.put("phoneNumber", user.getPhoneNumber());
         values.put("role", user.getUserRoleType() == null ? null : user.getUserRoleType().name());
+        values.put("region", user.getRegion() == null ? null : user.getRegion().name());
         values.put("status", user.getStatus() == null ? null : user.getStatus().name());
         values.put("companyId", user.getCompany() == null ? null : user.getCompany().getId());
         return values;
@@ -1142,7 +1164,8 @@ public class UserServiceImpl implements UserService {
                 subscriptionStatus,
                 subscriptionExpiresAt,
                 creditBalance,
-                user.getCreatedAt()
+                user.getCreatedAt(),
+                user.getUserRoleType() == UserRole.MANAGER ? null : user.getRegion()
         );
     }
 

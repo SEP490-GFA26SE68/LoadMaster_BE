@@ -38,6 +38,8 @@ public class RoutePlanDetailResponse {
 
     private List<Long> deadlineMissedStops;
 
+    private List<RoutePlanLateStopResponse> lateStops;
+
     private LocalDateTime createdAt;
 
     private List<RouteLegResponse> legs;

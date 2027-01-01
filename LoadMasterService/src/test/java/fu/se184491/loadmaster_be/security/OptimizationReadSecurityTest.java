@@ -68,10 +68,10 @@ class OptimizationReadSecurityTest {
   when(warehouse.getTasks(1L,null,false)).thenReturn(List.of());when(driver.listTrips(11L)).thenReturn(List.of());
  }
  String user(String role)throws Exception{return "Bearer "+TestJwtSupport.userToken("own",role);}
- @ParameterizedTest @ValueSource(strings={"","/plans"}) void ownerCanReadJobAndPlans(String suffix)throws Exception{
+ @ParameterizedTest @ValueSource(strings={"","/plans","/best-layout"}) void ownerCanReadJobAndPlans(String suffix)throws Exception{
   mvc.perform(get("/api/trips/optimization-jobs/own-job"+suffix).header("Authorization",user("DISPATCHER"))).andExpect(status().isOk());
  }
- @ParameterizedTest @ValueSource(strings={"","/plans"}) void foreignJobRejectedBeforeRemoteCall(String suffix)throws Exception{
+ @ParameterizedTest @ValueSource(strings={"","/plans","/best-layout"}) void foreignJobRejectedBeforeRemoteCall(String suffix)throws Exception{
   mvc.perform(get("/api/trips/optimization-jobs/other-job"+suffix).header("Authorization",user("DISPATCHER"))).andExpect(status().isForbidden());verifyNoInteractions(client);
  }
  @ParameterizedTest @ValueSource(strings={"missing","1","orphan"}) void missingNumericOrOrphanJobNeverProxied(String key)throws Exception{
@@ -86,6 +86,14 @@ class OptimizationReadSecurityTest {
  }
  @Test void creditServiceRoleIsNotAUserReadBypass()throws Exception{
   mvc.perform(get("/api/trips/optimization-jobs/own-job").header("Authorization","Bearer "+TestJwtSupport.serviceToken("loadmaster-api","optimization-service","service-account-optimization-service",List.of("OPTIMIZATION_CREDIT")))).andExpect(status().isForbidden());verifyNoInteractions(client);
+ }
+ @Test void bestLayoutNeedsADispatcherOrManagerOfTheOwningCompany()throws Exception{
+  mvc.perform(get("/api/trips/optimization-jobs/own-job/best-layout").header("Authorization",user("MANAGER"))).andExpect(status().isOk());
+  verify(plans).getJobBestLayout("own-job");
+  mvc.perform(get("/api/trips/optimization-jobs/other-job/best-layout").header("Authorization",user("DISPATCHER"))).andExpect(status().isForbidden());
+  mvc.perform(get("/api/trips/optimization-jobs/own-job/best-layout").header("Authorization",user("DRIVER"))).andExpect(status().isForbidden());
+  mvc.perform(get("/api/trips/optimization-jobs/own-job/best-layout")).andExpect(status().isUnauthorized());
+  verifyNoMoreInteractions(plans);
  }
  @Test void driverCannotUseDispatcherProxy()throws Exception{mvc.perform(get("/api/trips/optimization-jobs/own-job").header("Authorization",user("DRIVER"))).andExpect(status().isForbidden());verifyNoInteractions(client);}
  @ParameterizedTest @ValueSource(strings={"WAREHOUSE_WORKER","DISPATCHER","MANAGER","ADMIN","COMPANY_ADMIN"}) void warehouseOperationalRolesKeepOwnList(String role)throws Exception{
